@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import zlib from "node:zlib";
 import { SHEET } from "./dye.mjs";
-import { mix, unit } from "./maths.mjs";
+import { unit } from "./maths.mjs";
 
 /** Metres to a unit of the avatar files, as our games draw them. */
 export const UNIT = 0.9;
@@ -209,6 +209,47 @@ export function goesWith(...pairs) {
 }
 
 // ------------------------------------------------------------ the file
+
+/** A plain RGB PNG, as a canvas would give it. */
+export function readPng(png) {
+    const width = png.readUInt32BE(16);
+    const height = png.readUInt32BE(20);
+    const parts = [];
+    for (let at = 8; at < png.length; ) {
+        const size = png.readUInt32BE(at);
+        if (png.toString("ascii", at + 4, at + 8) === "IDAT")
+            parts.push(png.subarray(at + 8, at + 8 + size));
+        at += size + 12;
+    }
+    const raw = zlib.inflateSync(Buffer.concat(parts));
+    const data = new Uint8ClampedArray(width * height * 4).fill(255);
+    const seen = (x, y, i) =>
+        x < 0 || y < 0 ? 0 : data[(y * width + x) * 4 + i];
+    for (let y = 0; y < height; y++) {
+        const row = y * (width * 3 + 1);
+        for (let x = 0; x < width; x++)
+            for (let i = 0; i < 3; i++) {
+                const [a, b, c] = [
+                    seen(x - 1, y, i),
+                    seen(x, y - 1, i),
+                    seen(x - 1, y - 1, i),
+                ];
+                const [da, db, dc] = [a, b, c].map((v) =>
+                    Math.abs(a + b - c - v)
+                );
+                const guess = [
+                    0,
+                    a,
+                    b,
+                    (a + b) >> 1,
+                    da <= db && da <= dc ? a : db <= dc ? b : c,
+                ][raw[row]];
+                data[(y * width + x) * 4 + i] =
+                    (raw[row + 1 + x * 3 + i] + guess) & 255;
+            }
+    }
+    return { width, height, data };
+}
 
 export function buildPng(pixels, width, height) {
     const stride = width * 3;

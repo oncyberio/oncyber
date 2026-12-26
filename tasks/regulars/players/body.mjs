@@ -1,11 +1,10 @@
 // The body under the clothes: chest and shoulders, long arms, hands with
-// long fingers, bare shins. All measures are units of the avatar files for
-// the tall build; `refit` in players.mjs takes them to another player's.
+// long fingers. All measures are units of the avatar files for the tall
+// build; `refit` takes them to another player's.
 import { goesWith } from "./figure.mjs";
 import { studio } from "./bake.mjs";
 import {
     add,
-    ball,
     cross,
     curve,
     dot,
@@ -114,10 +113,12 @@ export function trunkBones([x, y], reach, follow = 1) {
     const neck = smooth(1.84, 1.9, y);
     const head = smooth(1.91, 1.99, y);
     // The tops of the shoulders go up with the arms, and round the joint the
-    // skin turns with them: above it sooner than under the arm.
+    // skin turns with them: over a long way on top, for a round shoulder, and
+    // over a short one below, so an armpit closes and opens like a fold.
     const cap = smooth(0.075, 0.16, Math.abs(x)) * smooth(1.68, 1.79, y) * 0.8;
-    const past = (Math.abs(x) - reach.half) * 0.86 + (y - reach.height) * 0.4;
-    const arm = smooth(-0.022, 0.058, past) * smooth(1.6, 1.7, y) * follow;
+    const past = Math.abs(x) - reach.half;
+    const way = mix(0.029, 0.047, smooth(-0.036, 0.036, y - reach.height));
+    const arm = smooth(-way, way, past - 0.002) * smooth(1.6, 1.7, y) * follow;
     const body = 1 - arm;
     return goesWith(
         [side + "UpperArm", arm],
@@ -155,7 +156,7 @@ function trunkShape([x, y, z]) {
 // ------------------------------------------------------- arms and hands
 
 /** How thick an arm is, from the shoulder joint out to the wrist. */
-const ARM = curve([
+export const ARM = curve([
     [-0.06, 0.03],
     [-0.02, 0.0375],
     [0.02, 0.0385],
@@ -168,12 +169,41 @@ const ARM = curve([
     [0.8, 0.0229],
     [0.84, 0.0227],
 ]);
+export const ARM_SIDES = 10;
 const ARM_ROWS = [0.19, 0.315, 0.375, 0.435, 0.495, 0.56, 0.7];
 /** The arm is skin of its own from here on, and the hand from there. */
 const ELBOW = 0.125;
 const SHOULDER_ENDS = 0.092;
 const HAND_STARTS = 0.045;
 const FINGERS = ["Index", "Middle", "Ring", "Little"];
+
+/**
+ * A ring round one arm, `s` out from its shoulder joint and `out` off its
+ * skin. It looks straight out, or leans the way it is told to.
+ */
+export function armRing(mesh, skeleton, side, s, out, paint, turned = null) {
+    const { half } = skeleton.reach;
+    const [, Y, Z] = skeleton.at("rightUpperArm");
+    const elbow = skeleton.at("rightLowerArm")[0] - half;
+    const lower = smooth(elbow - ELBOW, elbow + ELBOW, s);
+    const which = side > 0 ? "right" : "left";
+    const bones = goesWith(
+        [which + "UpperArm", 1 - lower],
+        [which + "LowerArm", lower]
+    );
+    const r = ARM(s) + out;
+    const lean = turned ?? -(ARM(s + 0.004) - ARM(s - 0.004)) / 0.008;
+    return Array.from({ length: ARM_SIDES }, (_, k) => {
+        const a = ((k + 0.5) / ARM_SIDES) * Math.PI * 2;
+        const [u, v] = [Math.sin(a), Math.cos(a)];
+        return mesh.vertex(
+            [side * (half + s), Y + v * r, Z - u * r],
+            [side * lean, v, -u],
+            bones,
+            paint
+        );
+    });
+}
 
 /** One hand, held out to its right: its joints, and its soft shape. */
 function handOf(skeleton) {
@@ -345,7 +375,9 @@ export function bodyOf(skeleton, neck = null) {
             trunkShape(p),
             limb(p, from, to, ARM(-0.03), ARM(0.2))
         );
-        return neck && y > 1.76 ? melt(0.024, plain, neck.shape(p)) : plain;
+        if (!neck || y < 1.72) return plain;
+        // The plain neck is cut off, and the other one put in its place.
+        return melt(0.03, -melt(0.03, -plain, 1.848 - y), neck.shape(p));
     };
 }
 
@@ -362,27 +394,49 @@ const TRUNK = {
 
 /**
  * All the skin the clothes leave bare above the waist, up to where the neck
- * `ends`; what is `covered` is left out. The chest, the neck and the
- * shoulders are painted, `colour` says how; arms and hands are lit in their
- * corners, which is enough for shapes that thin.
+ * `ends`; what is `covered` is left out, and so is an arm under its
+ * `sleeve`. The chest, the neck and the shoulders are painted, `colour` says
+ * how; arms and hands are lit in their corners, which is enough for shapes
+ * that thin.
  */
 export function buildSkin(
     mesh,
     skeleton,
-    { body, colour, covered = () => false, ends = TRUNK.high, dye = "skin" }
+    {
+        body,
+        colour,
+        covered = () => false,
+        ends = TRUNK.high,
+        sleeve = null,
+        dye = "skin",
+    }
 ) {
     const { half } = skeleton.reach;
-    const [, Y, Z] = skeleton.at("rightUpperArm");
+    const [, Y] = skeleton.at("rightUpperArm");
     const reach = { half, height: Y };
     const edge = half + SHOULDER_ENDS;
+    /**
+     * How far from the middle of its half of the sheet a place is, 0 to 1. A
+     * neck that has a pattern on it is laid out flat there.
+     */
+    const across = ([x, y, z], back) => {
+        const plain = x / edge;
+        if (ends === TRUNK.high) return plain;
+        const ahead = (back ? 1 : -1) * (z - BACK(y));
+        const flat = 0.3 * Math.atan2(x, ahead);
+        return mix(plain, flat, smooth(1.82, 1.86, y));
+    };
     const trunkSkin = fewer(
         skinOf(body, [0, TRUNK.low, -0.13], [edge, ends, 0.13], 0.0065),
-        214,
+        // A neck that comes with the head ends sooner.
+        ends === TRUNK.high ? 234 : 212,
         {
-            // Places enough over the joint for a round shoulder.
+            // Places enough round the joint for a shoulder and an armpit.
             reach: ([x, y]) =>
                 y > Y + 0.004 && x > half - 0.028 && x < half + 0.066
                     ? 0.0285
+                    : y > 1.705 && x > half - 0.034 && x < half + 0.05
+                    ? 0.031
                     : x > half - 0.07 && y > 1.68
                     ? 0.05
                     : 0.11,
@@ -426,7 +480,7 @@ export function buildSkin(
                             at: [
                                 TRUNK.x +
                                     back * (TRUNK.width + TRUNK.gap) +
-                                    (p[0] / edge) * TRUNK.width,
+                                    across(p, back) * TRUNK.width,
                                 TRUNK.y +
                                     ((TRUNK.high - p[1]) /
                                         (TRUNK.high - TRUNK.low)) *
@@ -474,53 +528,33 @@ export function buildSkin(
         }
         mesh.face(hands);
         const start = mesh.tris.length;
-        // Between the two, a plain long arm in rings.
-        const AROUND = 10;
-        const elbow = skeleton.at("rightLowerArm")[0] - half;
+        // Between the two, a plain long arm in rings; under a sleeve there
+        // is nothing.
+        const under = side === sleeve?.side;
         let last = cutOf(trunkSkin, 0, edge).map((v) =>
             mesh.vertex(
                 turn(trunkSkin.p[v]),
                 turn(away[v]),
                 other([["rightUpperArm", 1]], side),
-                {
-                    dye,
-                    light: LIMB,
-                    deep: DEEP_SKIN,
-                }
+                lit
             )
         );
-        ARM_ROWS.forEach((s, i) => {
-            const r = ARM(s);
-            const lean = -(ARM(s + 0.004) - ARM(s - 0.004)) / 0.008;
-            const lower = smooth(elbow - ELBOW, elbow + ELBOW, s);
-            const ring = Array.from({ length: AROUND }, (_, k) => {
-                const a = ((k + 0.5) / AROUND) * Math.PI * 2;
-                const [u, v] = [Math.sin(a), Math.cos(a)];
-                return mesh.vertex(
-                    turn([half + s, Y + v * r, Z - u * r]),
-                    turn([lean, v, -u]),
-                    other(
-                        goesWith(
-                            ["rightUpperArm", 1 - lower],
-                            ["rightLowerArm", lower]
-                        ),
-                        side
-                    ),
-                    { dye, light: LIMB, deep: DEEP_SKIN }
-                );
-            });
+        const rows = under ? [sleeve.rows[0][0] + 0.004] : ARM_ROWS;
+        rows.forEach((s, i) => {
+            const ring = armRing(mesh, skeleton, side, s, 0, lit);
             if (i) mesh.strip(last, ring, { closed: true });
             else zip(mesh, last, ring);
             last = ring;
         });
-        zip(
-            mesh,
-            last,
-            cutOf(palmSkin, 0, -HAND_STARTS).map((v) => name[v])
-        );
+        if (!under)
+            zip(
+                mesh,
+                last,
+                cutOf(palmSkin, 0, -HAND_STARTS).map((v) => name[v])
+            );
         mesh.face(start);
     }
-    return (texel) => {
+    const paint = (texel) => {
         const p = [Math.abs(texel.p[0]), texel.p[1], texel.p[2]];
         // The light of the chest turns into the light of the arms.
         return colour({
@@ -533,53 +567,6 @@ export function buildSkin(
             open: mix(texel.open, 0.9, smooth(1.85, 1.9, p[1])),
         });
     };
-}
-// --------------------------------------------------------------- shins
-
-const SHIN = curve([
-    [0.1, 0.0262],
-    [0.3, 0.0282],
-    [0.5, 0.0306],
-    [0.75, 0.034],
-]);
-const SHIN_LIGHT = studio({
-    base: 0.83,
-    key: 0.24,
-    edge: 0.05,
-    up: 0,
-    down: 0,
-});
-export function buildShins(mesh, skeleton, dye = "skin") {
-    const AROUND = 8;
-    for (const side of [-1, 1]) {
-        const which = side < 0 ? "left" : "right";
-        const [hip, knee, foot] = ["UpperLeg", "LowerLeg", "Foot"].map((name) =>
-            skeleton.at(which + name)
-        );
-        const from = mesh.tris.length;
-        let last = null;
-        for (const y of [0.74, 0.6, 0.5, 0.11]) {
-            const above = y > knee[1];
-            const [a, b] = above ? [hip, knee] : [knee, foot];
-            const t = (y - a[1]) / (b[1] - a[1]);
-            const mid = a.map((v, i) => mix(v, b[i], t));
-            const bend = smooth(knee[1] + 0.07, knee[1] - 0.07, y);
-            const ring = Array.from({ length: AROUND }, (_, k) => {
-                const w = ((k + 0.5) / AROUND) * Math.PI * 2;
-                const [u, v] = [Math.sin(w), Math.cos(w)];
-                return mesh.vertex(
-                    [mid[0] + u * SHIN(y), y, mid[2] - v * SHIN(y)],
-                    [u, 0, -v],
-                    goesWith(
-                        [which + "UpperLeg", 1 - bend],
-                        [which + "LowerLeg", bend]
-                    ),
-                    { dye, light: SHIN_LIGHT }
-                );
-            });
-            if (last) mesh.strip(last, ring, { closed: true });
-            last = ring;
-        }
-        mesh.face(from);
-    }
+    paint.fine = colour.fine;
+    return { paint, rim: cutOf(trunkSkin, 1, ends).map((v) => trunkSkin.p[v]) };
 }

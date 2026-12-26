@@ -282,7 +282,8 @@ export function cutJersey(body) {
                 inside = !inside;
         }
         if (inside || p[0] > 0.15) return false;
-        return Math.min(toLine(p, neck.line)[0], toLine(p, arm.line)[0]) > 0.02;
+        // More skin stays by the arms, where one looks in under loose cloth.
+        return toLine(p, neck.line)[0] > 0.02 && toLine(p, arm.line)[0] > 0.04;
     };
     return { neck, arm, settle, facingAt, covers };
 }
@@ -645,7 +646,20 @@ function legBones([x, y], side) {
     );
 }
 
-export function buildTrousers(mesh) {
+/**
+ * The trousers, straight to the calf, or only as far down as their `hem`.
+ * Gives back where things can be put on the left leg: `on` finds a place by
+ * its angle and height, on the flat faces the leg is made of; two of those
+ * lie next to each other on the outer front.
+ */
+export function buildTrousers(mesh, hem = FALL) {
+    const knee = hem < 0.5 ? 0.6 : 0.66;
+    const rows = [knee, 0.79, 0.93, 1.0, CROTCH].filter((y) => y > hem + 0.05);
+    /** Where on a long leg a place of a shorter one is, for the paint. */
+    const long = (y) =>
+        hem === FALL || y >= CROTCH
+            ? y
+            : mix(FALL, CROTCH, (y - hem) / (CROTCH - hem));
     // Round a leg from behind: inner side, ahead, outer side, behind.
     const inner = [180, 214, 248, 282, 318].map((d) => (d * Math.PI) / 180);
     const outer = [0, 26, 52, 78, 104, 130, 155, 180].map(
@@ -659,7 +673,8 @@ export function buildTrousers(mesh) {
                 : ((angle - Math.PI + ROUND * 2) % ROUND) / ROUND;
         return [
             LEG_SHEET.x[side < 0 ? 0 : 1] + turn * LEG_SHEET.width,
-            LEG_SHEET.y + ((y - FALL) / (WAIST - FALL)) * LEG_SHEET.height,
+            LEG_SHEET.y +
+                ((long(y) - FALL) / (WAIST - FALL)) * LEG_SHEET.height,
         ];
     };
     for (const side of [-1, 1]) {
@@ -677,7 +692,7 @@ export function buildTrousers(mesh) {
                     }
                 );
             });
-        for (const y of [FALL, 0.66, 0.79, 0.93, 1.0, CROTCH]) {
+        for (const y of [hem, ...rows]) {
             const next = row(round, y, 0);
             if (last) mesh.strip(last, next, { part: "trousers" });
             last = next;
@@ -691,9 +706,9 @@ export function buildTrousers(mesh) {
         mesh.face(start);
         const ring = (y, inward, light, face) =>
             round.slice(0, -1).map((angle) => {
-                const n = legFace(angle, FALL + 0.006, side);
+                const n = legFace(angle, hem + 0.006, side);
                 const q = add(
-                    leg(angle, FALL + 0.006, side),
+                    leg(angle, hem + 0.006, side),
                     unit([n[0], 0, n[2]]),
                     -inward
                 );
@@ -706,8 +721,8 @@ export function buildTrousers(mesh) {
             });
         start = mesh.tris.length;
         mesh.strip(
-            ring(FALL, 0, 0.8, (n) => [n[0] * 0.4, -1, n[2] * 0.4]),
-            ring(FALL + 0.0015, 0.0105, 0.3, (n) => [
+            ring(hem, 0, 0.8, (n) => [n[0] * 0.4, -1, n[2] * 0.4]),
+            ring(hem + 0.0015, 0.0105, 0.3, (n) => [
                 -n[0] * 0.2,
                 -1,
                 -n[2] * 0.2,
@@ -717,12 +732,41 @@ export function buildTrousers(mesh) {
         mesh.face(start);
         start = mesh.tris.length;
         mesh.strip(
-            ring(FALL + 0.0015, 0.0115, 0.26, (n) => [-n[0], 0, -n[2]]),
-            ring(FALL + 0.13, 0.018, 0.03, (n) => [-n[0], 0, -n[2]]),
+            ring(hem + 0.0015, 0.0115, 0.26, (n) => [-n[0], 0, -n[2]]),
+            ring(hem + 0.13, 0.018, 0.03, (n) => [-n[0], 0, -n[2]]),
             { closed: true }
         );
         mesh.face(start);
     }
+    const low = [hem, ...rows];
+    const on = (angle, y) => {
+        // Between two rows and two angles, as straight as the mesh is there.
+        const r = low.findIndex((_, i) => y <= low[i + 1]);
+        const k = outer.findIndex((_, i) => angle <= outer[i + 1] + 1e-9);
+        const [up, turn] = [
+            (y - low[r]) / (low[r + 1] - low[r]),
+            (angle - outer[k]) / (outer[k + 1] - outer[k]),
+        ];
+        const corners = [
+            [k, r, (1 - turn) * (1 - up)],
+            [k + 1, r, turn * (1 - up)],
+            [k, r + 1, (1 - turn) * up],
+            [k + 1, r + 1, turn * up],
+        ].map(([k, r, w]) => [leg(outer[k], low[r], -1), w]);
+        const p = [0, 1, 2].map((x) =>
+            corners.reduce((sum, [q, w]) => sum + q[x] * w, 0)
+        );
+        const bones = new Map();
+        for (const [q, w] of corners)
+            for (const [name, much] of legBones(q, -1))
+                bones.set(name, (bones.get(name) ?? 0) + much * w);
+        return {
+            p,
+            n: legFace(angle, y, -1),
+            bones: goesWith(...bones),
+        };
+    };
+    return { on, hem, faces: [outer.slice(0, 2), outer.slice(1, 3)] };
 }
 
 export function paintTrousers({ x, y, open, dye }) {
@@ -886,7 +930,7 @@ const laceAt = ({ y, u }, t, rise, out) => {
 };
 const SIZE = 1.07;
 
-export function buildShoes(mesh, skeleton) {
+export function buildShoes(mesh, skeleton, lining = "kicks") {
     const AROUND = 16;
     const us = Array.from({ length: AROUND + 1 }, (_, k) => {
         // Closer together where it turns: at the toe, then at the heel.
@@ -986,7 +1030,7 @@ export function buildShoes(mesh, skeleton) {
                     [(-x / l) * side, 0.5, -(z - 0.01) / l],
                     [[which + "Foot", 1]],
                     {
-                        dye: "kicks",
+                        dye: lining,
                         light: () => light,
                         deep: 0.3,
                     }

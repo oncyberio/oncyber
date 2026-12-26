@@ -1,4 +1,4 @@
-// The alien's head, traced from Rayan's concept picture: a smooth lime
+// The alien's head, traced from the concept picture: a smooth silver
 // skull, clean from the eyes up, and two black eyes that reach round to its
 // sides. Everything on the face is measured in heads: across from the
 // middle, and down from the crown (0) to the chin (1).
@@ -7,6 +7,7 @@ import { DEEP_SKIN, LIMB } from "./body.mjs";
 import { sew, zip } from "./sculpt.mjs";
 import {
     add,
+    bends,
     clamp,
     cross,
     curve,
@@ -133,7 +134,28 @@ const LIGHT = studio({
 export const look = {
     id: "zenith",
     name: "Zenith",
-    dyes: { skin: "c6d435", frame: "2c2b2f", glass: "3a393e" },
+    dyes: {
+        skin: "b8b7bf",
+        frame: "2c2b2f",
+        glass: "3a393e",
+        button: "2b2a31",
+    },
+    /** A black sleeve on the right arm, whatever the colours of the team. */
+    sleeve: {
+        side: 1,
+        rows: [
+            [0.185, 0.0034],
+            [0.315, 0.0032],
+            [0.375, 0.003],
+            [0.435, 0.0032],
+            [0.495, 0.003],
+            [0.56, 0.003],
+            [0.7, 0.003],
+            [0.8, 0.0034],
+        ],
+        dye: "button",
+        print: 0.655,
+    },
     /** Its eyes are this far below the top of its head. */
     eyes: 0.66 * HEIGHT,
 };
@@ -247,23 +269,7 @@ export function buildHead(mesh, { top }) {
     const walk = path(EYE, true);
     const COUNT = 25;
     // More places where the outline bends: its two corners stay round.
-    const outline = (() => {
-        const many = 400;
-        const p = Array.from({ length: many + 1 }, (_, i) => walk(i / many));
-        const far = [0];
-        for (let i = 1; i <= many; i++) {
-            const [a, b, c] = [p[i - 1], p[i], p[(i + 1) % many]];
-            const [u, v] = [sub(b, a), sub(c, b)];
-            const turn = Math.abs(
-                Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])
-            );
-            far.push(far[i - 1] + Math.hypot(...u) + 0.11 * turn);
-        }
-        return Array.from({ length: COUNT }, (_, k) => {
-            const want = (k / COUNT) * far[many];
-            return p[far.findIndex((d) => d >= want)];
-        });
-    })();
+    const outline = bends(walk, COUNT, 0.11);
     const shrunk = (by) =>
         outline.map((p, i) => {
             const a = outline[(i + COUNT - 1) % COUNT];
@@ -411,7 +417,7 @@ export function buildHead(mesh, { top }) {
     mesh.face(from);
 
     // The paint knows where on the face a place is.
-    return ({ p, n, open, dye }) => {
+    const paint = ({ p, n, open, dye }) => {
         const t = (top - p[1]) / HEIGHT;
         const x = Math.abs(p[0]) / HEIGHT;
         let shade = LIGHT(n);
@@ -444,4 +450,5 @@ export function buildHead(mesh, { top }) {
         }
         return dye("skin", shade * mix(0.66, 1, open));
     };
+    return { painters: { head: paint } };
 }

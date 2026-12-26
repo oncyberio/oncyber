@@ -7,7 +7,8 @@
 //
 // `sheet` is the avatar's own picture and `clothes` is clothes.png, both as
 // a canvas gives them (getImageData); `sheet` is changed. Colours left out
-// are the ones in `CLOTHES`. It works for every player in the jersey.
+// are the ones in `CLOTHES`; the ones an avatar comes in are in its file,
+// under extras.regulars.clothes. It works for every player in the jersey.
 
 /** The sheet of an avatar, and the ramps of its dyes in the last rows. */
 export const SHEET = { width: 1024, height: 896 };

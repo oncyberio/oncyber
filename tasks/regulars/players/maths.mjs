@@ -101,6 +101,28 @@ export function path(points, closed = false) {
     return walk;
 }
 
+/**
+ * `count` places round a closed path, closer together where it bends: `much`
+ * is how long a turn of one radian counts.
+ */
+export function bends(walk, count, much) {
+    const many = 400;
+    const p = Array.from({ length: many + 1 }, (_, i) => walk(i / many));
+    const far = [0];
+    for (let i = 1; i <= many; i++) {
+        const [a, b, c] = [p[i - 1], p[i], p[(i + 1) % many]];
+        const [u, v] = [sub(b, a), sub(c, b)];
+        const turn = Math.abs(
+            Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])
+        );
+        far.push(far[i - 1] + Math.hypot(...u) + much * turn);
+    }
+    return Array.from({ length: count }, (_, k) => {
+        const want = (k / count) * far[many];
+        return p[far.findIndex((d) => d >= want)];
+    });
+}
+
 /** How far a point is from a line of points, and how far along it is. */
 export function toLine(p, line) {
     let best = Infinity;

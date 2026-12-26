@@ -7,6 +7,7 @@ import {
     SHEET,
     calm,
     calmer,
+    dyeClothes,
     hex,
     tone,
 } from "./dye.mjs";
@@ -215,17 +216,34 @@ export const SKIN = studio({
 // --------------------------------------------------------------- bake
 
 /**
- * Lights a mesh. `dyes` are its colours by name, `painters` paint the parts that are on the sheet: called for a texel with
- * its place, direction, openness and texel, they give a colour. A colour is
- * six numbers long: what it looks like, then the light that cloth, cords and
- * logo each give there, which is all `dyeClothes` needs.
+ * Lights a mesh. `dyes` are its colours by name, `painters` paint the parts
+ * that are on the sheet: called for a texel with its place, direction,
+ * openness and texel, they give a colour (`fine` ones four, for thin lines).
+ * A colour is six numbers long: what it looks like, then the light that
+ * cloth, cords and logo each give there, which is all `dyeClothes` needs.
+ * With `clothes` they are dyed from another player's light instead. What
+ * goes with the bone `loose` throws no shadow on the rest, which does not
+ * turn with it.
  */
-export function bake(mesh, { dyes, painters, rays = 48 }) {
+export function bake(
+    mesh,
+    { dyes, painters, clothes: worn, loose = null, rays = 48 }
+) {
     const { width, height } = SHEET;
     const colours = DYES.map((name) => hex(dyes[name] ?? dyes.skin));
     const all = new Uint8Array(width * height * 6);
     const done = new Uint8Array(width * height);
     const open = opener(mesh, { rays });
+    const hangs = mesh.skin.map((bones) =>
+        bones.some(([name, much]) => name === loose && much > 0.5)
+    );
+    const still = loose && {
+        p: mesh.p,
+        tris: mesh.tris.filter((tri) => !tri.every((v) => hangs[v])),
+    };
+    const openStill = still ? opener(still, { rays }) : open;
+    /** How open the sky is at a place that goes with a corner of the mesh. */
+    const openAt = (v, p, n) => (hangs[v] ? open : openStill)(p, n);
 
     // Flat colours: find the shade, and with it the place on the ramp.
     const sheet = mesh.paint.map((paint, v) => {
@@ -235,7 +253,7 @@ export function bake(mesh, { dyes, painters, rays = 48 }) {
         const deep = paint.deep ?? 0.62;
         const shade =
             light(n, mesh.p[v]) *
-            mix(1, open(mesh.p[v], n), deep) *
+            mix(1, openAt(v, mesh.p[v], n), deep) *
             (paint.much ?? 1);
         return [
             0.5 + ((RAMP.width - 1) * clamp(shade, 0, RAMP.most)) / RAMP.most,
@@ -287,10 +305,24 @@ export function bake(mesh, { dyes, painters, rays = 48 }) {
                 inside[at * 2 + 1] = w;
             }
     });
-    const place = (at) => {
+    /** What is at a texel, or `dx` and `dy` texels from its middle. */
+    const place = (at, dx = 0, dy = 0) => {
         const [a, b, c] = mesh.tris[owner[at]];
-        const v = inside[at * 2];
-        const w = inside[at * 2 + 1];
+        let v = inside[at * 2];
+        let w = inside[at * 2 + 1];
+        if (dx || dy) {
+            const [o, p, q] = [a, b, c].map((i) => sheet[i]);
+            const [e, f] = [p, q].map((t) => [t[0] - o[0], t[1] - o[1]]);
+            const area = e[0] * f[1] - e[1] * f[0];
+            v += (dx * f[1] - dy * f[0]) / area;
+            w += (e[0] * dy - e[1] * dx) / area;
+        }
+        // Just past the edge of a sliver is a place far away: stay on it.
+        if (Math.min(v, w, 1 - v - w) < -0.4) {
+            [v, w] = [clamp(v), clamp(w)];
+            const over = Math.max(1, v + w);
+            [v, w] = [v / over, w / over];
+        }
         const u = 1 - v - w;
         const blend = (list) =>
             [0, 1, 2].map(
@@ -310,7 +342,7 @@ export function bake(mesh, { dyes, painters, rays = 48 }) {
                     const at = (y * STEP + dy) * width + x * STEP + dx;
                     if (owner[at] < 0 || slack[at] < least) continue;
                     const { p, n } = place(at);
-                    seen[y * cols + x] = open(p, n);
+                    seen[y * cols + x] = openAt(mesh.tris[owner[at]][0], p, n);
                     break search;
                 }
     const part = (x, y) => {
@@ -381,17 +413,23 @@ export function bake(mesh, { dyes, painters, rays = 48 }) {
         for (let x = 0; x < width; x++) {
             const at = y * width + x;
             if (owner[at] < 0) continue;
-            const { p, n } = place(at);
-            put(
-                at,
-                painters[mesh.parts[owner[at]]]({
-                    p,
-                    n,
-                    open: shadow(x, y, mesh.parts[owner[at]]),
-                    x,
-                    y,
+            const painter = painters[mesh.parts[owner[at]]];
+            const open = shadow(x, y, mesh.parts[owner[at]]);
+            const looks = (painter.fine ? FOUR : ONE).map(([dx, dy]) =>
+                painter({
+                    ...place(at, dx, dy),
+                    open,
+                    x: x + dx,
+                    y: y + dy,
                     dye,
                 })
+            );
+            put(
+                at,
+                looks[0].map(
+                    (_, i) =>
+                        looks.reduce((sum, c) => sum + c[i], 0) / looks.length
+                )
             );
         }
     // A few texels more around every part, so its edges never fray.
@@ -415,6 +453,15 @@ export function bake(mesh, { dyes, painters, rays = 48 }) {
     const pixels = new Uint8Array(width * height * 3);
     for (let i = 0; i < pixels.length; i++)
         pixels[i] = all[((i / 3) | 0) * 6 + (i % 3)];
+    if (worn) {
+        const data = new Float32Array(width * height * 4);
+        const each = (f) => {
+            for (let i = 0; i < pixels.length; i++) f(i, ((i / 3) | 0) + i);
+        };
+        each((i, at) => (data[at] = pixels[i]));
+        dyeClothes({ data, width }, worn, dyes);
+        each((i, at) => (pixels[i] = Math.min(255, data[at] + grain())));
+    }
     const box = CLOTHES_BOX;
     const clothes = new Uint8Array(box.width * box.height * 3);
     for (let i = 0; i < clothes.length; i++) {
@@ -432,6 +479,14 @@ export function bake(mesh, { dyes, painters, rays = 48 }) {
         }
     return { sheet, pixels, clothes };
 }
+/** A texel is looked at in its middle, or for `fine` lines in four places. */
+const ONE = [[0, 0]];
+const FOUR = [
+    [-0.25, -0.25],
+    [0.25, -0.25],
+    [-0.25, 0.25],
+    [0.25, 0.25],
+];
 const SIDES = [
     [1, 0],
     [-1, 0],

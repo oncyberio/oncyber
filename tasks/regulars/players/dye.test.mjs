@@ -3,56 +3,15 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import zlib from "node:zlib";
 import { CLOTHES, CLOTHES_BOX, SHEET, dyeClothes, hex, tone } from "./dye.mjs";
+import { readPng } from "./figure.mjs";
 
 const MODELS = new URL(
     "../../../frontend/public/models/regulars/",
     import.meta.url
 );
 
-/** A plain RGB PNG as a canvas would give it. */
-function picture(png) {
-    const width = png.readUInt32BE(16);
-    const height = png.readUInt32BE(20);
-    const parts = [];
-    for (let at = 8; at < png.length; ) {
-        const size = png.readUInt32BE(at);
-        if (png.toString("ascii", at + 4, at + 8) === "IDAT")
-            parts.push(png.subarray(at + 8, at + 8 + size));
-        at += size + 12;
-    }
-    const raw = zlib.inflateSync(Buffer.concat(parts));
-    const data = new Uint8ClampedArray(width * height * 4).fill(255);
-    const seen = (x, y, i) =>
-        x < 0 || y < 0 ? 0 : data[(y * width + x) * 4 + i];
-    for (let y = 0; y < height; y++) {
-        const row = y * (width * 3 + 1);
-        for (let x = 0; x < width; x++)
-            for (let i = 0; i < 3; i++) {
-                const [a, b, c] = [
-                    seen(x - 1, y, i),
-                    seen(x, y - 1, i),
-                    seen(x - 1, y - 1, i),
-                ];
-                const [da, db, dc] = [a, b, c].map((v) =>
-                    Math.abs(a + b - c - v)
-                );
-                const guess = [
-                    0,
-                    a,
-                    b,
-                    (a + b) >> 1,
-                    da <= db && da <= dc ? a : db <= dc ? b : c,
-                ][raw[row]];
-                data[(y * width + x) * 4 + i] =
-                    (raw[row + 1 + x * 3 + i] + guess) & 255;
-            }
-    }
-    return { width, height, data };
-}
-
-/** Every avatar in the players' clothes: its name and its sheet. */
+/** Every avatar in the players' clothes: its name, colours and sheet. */
 const players = fs
     .readdirSync(MODELS)
     .filter((name) => name.endsWith(".vrm"))
@@ -60,16 +19,18 @@ const players = fs
         const file = fs.readFileSync(new URL(name, MODELS));
         const size = file.readUInt32LE(12);
         const json = JSON.parse(file.toString("utf8", 20, 20 + size));
-        if (!json.extras?.regulars?.player) return null;
+        const about = json.extras?.regulars;
+        if (!about?.player) return null;
         const view = json.bufferViews[json.images[0].bufferView];
         const from = 28 + size + (view.byteOffset ?? 0);
         return {
             name,
-            sheet: picture(file.subarray(from, from + view.byteLength)),
+            own: about.clothes,
+            sheet: readPng(file.subarray(from, from + view.byteLength)),
         };
     })
     .filter(Boolean);
-const clothes = picture(fs.readFileSync(new URL("clothes.png", MODELS)));
+const clothes = readPng(fs.readFileSync(new URL("clothes.png", MODELS)));
 
 /** The furthest apart two sheets are, where `where` says so. */
 function apart(one, other, where = () => true) {
@@ -93,14 +54,15 @@ test("the clothes are where the rule looks for them", () => {
     }
 });
 
-for (const { name, sheet } of players) {
+for (const { name, own, sheet } of players) {
     test(`${name}: its own colours give the sheet it came with`, () => {
         // Two steps of 255 are the grain that keeps soft light from banding.
-        assert.ok(apart(dyeClothes(copy(sheet), clothes), sheet) <= 2);
+        assert.ok(apart(dyeClothes(copy(sheet), clothes, own), sheet) <= 2);
     });
 
     test(`${name}: another shirt leaves everything else alone`, () => {
-        const blue = dyeClothes(copy(sheet), clothes, { shirt: "#1d4ed8" });
+        const shirt = "#1d4ed8";
+        const blue = dyeClothes(copy(sheet), clothes, { ...own, shirt });
         const jersey = (x, y) => x < CLOTHES_BOX.width && y < CLOTHES_BOX.pants;
         const ramp = (x, y) => y >= SHEET.height - 64 && x < 96;
         assert.ok(apart(blue, sheet, jersey) > 100);
