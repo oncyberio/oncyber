@@ -15,6 +15,9 @@ import { monitor } from "@colyseus/monitor";
 import { Mutex, MutexInterface, Semaphore, SemaphoreInterface, withTimeout } from "async-mutex";
 
 import { issueTurnCredentials } from "../utils/turnIssuer";
+import { activityLimiter, activityRoute } from "../rooms/cyber/match/activity";
+
+import { ServerMetrics } from "../metrics";
 
 const mutex = new Mutex();
 
@@ -22,9 +25,15 @@ const mutex = new Mutex();
 export function redactJoinBody(body: any) {
     if (!body || typeof body !== "object") return body;
     const copy = { ...body };
-    for (const key of ["matchKey", "token", "proof", "accessProof"]) if (copy[key] !== undefined) copy[key] = "[redacted]";
+    for (const key of ["matchKey", "browserKey", "token", "proof", "accessProof"]) if (copy[key] !== undefined) copy[key] = "[redacted]";
     return copy;
 }
+
+/** What the arena carries, for a line a minute and `/cyber-h/metrics`. */
+export const arenaMetrics = new ServerMetrics("arena", async () => {
+    const rooms = await matchMaker.query();
+    return { players: rooms.reduce((sum, room) => sum + room.clients, 0), rooms: rooms.length };
+});
 
 export function initializeExpress(app: any) {
     app.get("/lobby/health", lobbyHealth);
@@ -70,6 +79,9 @@ export function initializeExpress(app: any) {
             });
         }
     });
+
+    // How many people are in each game, and what its open tables offer.
+    app.get("/games/activity", activityLimiter, activityRoute);
 
     app.post("/join", async (req: Request, res: Response) => {
         if (req.body?.lobbyProtocol === 1) {
@@ -154,6 +166,16 @@ export function initializeExpress(app: any) {
         },
         challenge: true,
     });
+
+    // Behind the monitor's own password, and nowhere without one.
+    app.get(
+        "/cyber-h/metrics",
+        (req: Request, res: Response, next: any) => (process.env.MONITOR_PASSWORD ? basicAuthMiddleware(req as any, res, next) : res.status(404).end()),
+        async (_req: Request, res: Response) => {
+            res.setHeader("Cache-Control", "no-store");
+            res.json(await arenaMetrics.read());
+        }
+    );
 
     app.use(
         "/cyber-h",

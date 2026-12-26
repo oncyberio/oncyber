@@ -572,7 +572,9 @@ Still owed:
 Every game calls `reportHealth()` first thing, so uncaught errors, failed
 lifecycle stages and frame times from real visits reach `/dev/games`; and
 `GAMES_DISABLED` pauses a game or one release. Rules, what is collected and
-why: [games/field-health.md](games/field-health.md).
+why: [games/field-health.md](games/field-health.md). What matches, voice and
+downloads cost, and how the servers and the home page run:
+[telemetry.md](telemetry.md).
 
 Before any visit, the check's scene profile says what a build makes a
 visitor wait for and draw, and warns where Oncyber's own numbers say visits

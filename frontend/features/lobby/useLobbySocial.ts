@@ -9,6 +9,7 @@ import type {
 } from "../../../multiplayer/protocol/lobby-groups";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TravelDestination } from "@features/social/travelAll";
+import { partyStore } from "@features/party/partyStore";
 import { randomLobbySpawn } from "./lobbySpawn";
 import {
     initialLobbySnapshot,
@@ -86,6 +87,9 @@ export default function useLobbySocial({
         }
         let active = true;
         const id = userId || getGuestId();
+        // The page's one connection to the lobby is also its party's. A
+        // connection of its own to another place has nothing to do with it.
+        const party = nativeSpace || endpointConfig ? null : partyStore();
         const client = new LobbyConnection(
             {
                 userId: id,
@@ -95,10 +99,13 @@ export default function useLobbySocial({
                 ...avatarRef.current,
             },
             (next) => {
-                if (active) setSnapshot(next);
+                if (!active) return;
+                setSnapshot(next);
+                party?.receive(client, next);
             },
-            { endpointConfig, nativeSpace }
+            { endpointConfig, nativeSpace, seat: party?.claim(id) }
         );
+        party?.hold(client);
         connection.current = client;
         if (locationRef.current)
             client.setLobbyPresence?.(presentRef.current, locationRef.current);
@@ -115,6 +122,7 @@ export default function useLobbySocial({
         return () => {
             active = false;
             if (connection.current === client) connection.current = null;
+            party?.release(client);
             void client.close();
         };
     }, [
@@ -136,6 +144,8 @@ export default function useLobbySocial({
     const groupAction = useCallback(
         (command: Omit<LobbyGroupAction, "requestId">) => {
             const client = connection.current;
+            if (command.action === "leave")
+                partyStore().leaving(command.groupId);
             return client
                 ? client.groupAction(command)
                 : Promise.reject(new Error("Reconnect to use parties."));
@@ -236,6 +246,7 @@ export default function useLobbySocial({
         flashRef.current = null;
         const client = connection.current;
         connection.current = null;
+        if (client) partyStore().release(client);
         await client?.close();
     }, []);
     const sampleParticipants = useCallback(

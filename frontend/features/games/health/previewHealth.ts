@@ -10,6 +10,11 @@ export function previewHealthEnabled() {
     );
 }
 
+/** The commit this page was built from; events carry it as their build. */
+export const siteBuild = () =>
+    process.env.NEXT_PUBLIC_GAME_HEALTH_BUILD ||
+    process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ||
+    "unknown";
 // Public branch-specific game builds on the designated dev site (e.g.
 // Luna's isolated dev park) are useful QA visits. Private version previews
 // must never emit field health, and other branch sites stay excluded.
@@ -31,6 +36,21 @@ export function capturePreviewHealth(event: GameHealthEvent, visit: string) {
         event.kind === "error" || event.kind === "stage-failed"
             ? { ...event, message: "Details withheld", where: "" }
             : event;
+    capturePreviewEvent(
+        "game health",
+        { ...safe, gameBuild: siteBuild() },
+        visit
+    );
+}
+
+/** One event from the dev preview, for a sender that checked it holds nothing
+ * about anyone. */
+export function capturePreviewEvent(
+    event: string,
+    properties: object,
+    visit: string
+) {
+    if (!previewHealthEnabled()) return;
     // PostHog capture via the same-origin rewrite. A fresh random identifier
     // groups this visit's windows without sending a URL, account or room id.
     void fetch("/ingest/i/v0/e", {
@@ -41,17 +61,11 @@ export function capturePreviewHealth(event: GameHealthEvent, visit: string) {
         keepalive: true,
         body: JSON.stringify({
             api_key: process.env.NEXT_PUBLIC_GAME_HEALTH_KEY,
-            event: "game health",
+            event,
             properties: {
-                ...safe,
+                ...properties,
                 gameEnvironment: "dev",
-                gameBuild:
-                    process.env.NEXT_PUBLIC_GAME_HEALTH_BUILD ||
-                    process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(
-                        0,
-                        12
-                    ) ||
-                    "unknown",
+                gameBuild: siteBuild(),
                 distinct_id: visit,
                 $process_person_profile: false,
                 $geoip_disable: true,

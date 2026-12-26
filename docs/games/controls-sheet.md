@@ -14,7 +14,7 @@ suggestions, and no game has to build them: the page and the SDK do.
 
 | Button                    | What it does                                  | Check                                  |
 | ------------------------- | --------------------------------------------- | -------------------------------------- |
-| Start / Options           | Opens the menu and pauses                     | `CONTROLLER_START`, `CONTROLLER_PAUSE` |
+| Start / Options           | Opens the Oncyber menu and pauses             | `CONTROLLER_START`, `CONTROLLER_PAUSE` |
 | A / Cross                 | Confirms in a menu                            |                                        |
 | B / Circle                | Goes back in a menu                           |                                        |
 | B / Circle, held a second | Leaves a ride or a game, never on a tap       | `CONTROLLER_LEAVE`                     |
@@ -30,7 +30,9 @@ never stops either. `pauseMode(roster, players)` from
 `@oncyber/game-runtime/roster` says which it is, as `mode` for
 `sessionPausing` ([loading-and-pausing.md](loading-and-pausing.md)). Never
 draw a "Paused" screen of your own over a match others are in, and put the
-game's own actions (restart, change team) in the menu with `connectGameMenu`.
+game's own actions (restart, change team) in the menu's More with
+`connectGameMenu`. On a keyboard O opens the same menu
+([keys-focus.md](keys-focus.md#o-opens-the-oncyber-menu)).
 
 ## In every kind
 

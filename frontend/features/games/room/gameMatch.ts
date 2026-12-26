@@ -1,6 +1,7 @@
 import type { TransportMonitor } from "../health/transportHealth";
 import { MatchMesh, type IceConfig } from "./matchMesh";
 import { EdgeClock } from "./edgeClock";
+import { readMatchRoute } from "./matchRoute";
 /**
  * The page's half of a party's roster and real-time match channel. The
  * party's room (multiplayer/src/rooms/cyber/events/MatchChannelHandler.ts)
@@ -110,7 +111,7 @@ export function readRoomRoster(value: any, online = true): PageRoster | null {
 /** A game's outgoing packet, or null when it isn't one or is too large. */
 export function readMatchSend(
     message: any
-): { data: unknown[]; to?: string } | null {
+): { data: unknown[]; to?: string; sure?: true } | null {
     const data = message?.data;
     if (!Array.isArray(data)) return null;
     try {
@@ -119,7 +120,11 @@ export function readMatchSend(
         return null;
     }
     const to = text(message?.to, 64);
-    return to ? { data, to } : { data };
+    return {
+        data,
+        ...(to && { to }),
+        ...(message.sure === true && { sure: true }),
+    };
 }
 
 /**
@@ -268,9 +273,11 @@ export class MatchBridge {
                         member.seat === "player" && member.state === "here"
                 ).length
             );
-            this.directEnabled = message.rtc === 1;
-            if (message.rtc === 1)
-                this.mesh?.roster("party", roster.self, roster.members);
+            // Before `route`, `rtc` in a party meant a direct link.
+            const route = readMatchRoute(message, "direct");
+            this.directEnabled = !!route;
+            if (route)
+                this.mesh?.roster("party", roster.self, roster.members, route);
             else this.mesh?.clear();
             this.roster = roster;
             this.post("roster", { roster });
@@ -333,6 +340,7 @@ export class MatchBridge {
         try {
             if (this.mesh?.send(packet)) return true;
             if (!this.room) return false;
+            delete packet.sure;
             if (this.mesh && this.directEnabled) {
                 const accepted = this.mesh.relayParty(packet);
                 if (!accepted) this.refuse(now);

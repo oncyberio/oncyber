@@ -74,6 +74,9 @@ size includes a **solo** option: no member ever waits on another to play.
 -   `play`: an option two members can start together. The check starts it
     and drops a member mid-match. Leave it out only if no option is played
     between members yet.
+-   `matchmaking`: optional, `true` when the game also seats strangers
+    together, so someone on their own can find a match
+    ([matchmaking.md](matchmaking.md#say-so-in-gamejson)).
 -   `shared`: for a game that is one activity for everyone whatever the
     count (an island everyone shares). Say why in a sentence; `formats` then
     offers the same option throughout and the check skips the live part.
@@ -184,8 +187,8 @@ See [multiplayer.md](multiplayer.md) for request IDs, recovery snapshots
 and the distinction between social presence and party play. An event can
 be lost on disconnect or overflow. Always include the result in state.
 
-About thirty packets a second per member, relayed by the party's room to
-the other members (or to one, with `to`). The server enforces, per sender:
+About thirty packets a second per member, to
+the other members (or to one, with `to`). The page and the room enforce, per sender:
 32 packets a second with a burst of 16, and 1200 characters of JSON a
 packet. What exceeds that is dropped and you are told (`match-limit`).
 
@@ -202,9 +205,11 @@ link.on("match", ({ from, kind, data }) => { ... });
 -   One member simulates (`matchAuthority(roster, playerIds)`), the others
     send input and draw what they receive. Do not run the simulation on
     two machines and hope they agree.
--   The channel is a WebSocket today: ordered, and it stalls briefly when
-    a packet is lost. Design for a snapshot arriving late, not out of
-    order.
+-   Packets go straight to the other player where they may, else by the
+    room. The channel keeps each sender's order either way: an event comes
+    before any state sent after it, and the last state always arrives
+    ([direct.md](direct.md)). Design for a snapshot arriving late or not at
+    all, not out of order.
 -   Never trust a packet's contents: clamp numbers, check ids against the
     roster, ignore senders who aren't in your match.
 

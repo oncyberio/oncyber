@@ -248,6 +248,11 @@ export function checkListing(manifest, { build = null, sizes = null } = {}) {
                 "LISTING_PLAYERS",
                 `listing.players.min is ${players.min}, but no party of ${players.min} is offered and there is no shared room to find players in`
             );
+        if (manifest.party?.matchmaking === true && players.max < 2)
+            add(
+                "LISTING_PLAYERS",
+                "party.matchmaking says strangers can meet in a match, but listing.players.max is 1"
+            );
     }
 
     // Devices are declared once, at the top of game.json, where the device
@@ -332,6 +337,8 @@ export function catalogEntry(id, manifest, files) {
             );
         entry.commerce = commerce;
     }
+    // Strangers can find a match here (docs/games/matchmaking.md).
+    if (manifest.party?.matchmaking === true) entry.matchmaking = true;
     if (page.socialRoom) entry.socialRoom = text(page.socialRoom);
     // How many others in the room the page tells the game about (nearest
     // first). Left out: the page's default (32).

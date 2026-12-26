@@ -6,7 +6,7 @@ export const Page = styled.div`
     position: relative;
     --accent: var(--oc-accent);
     --landing-header-height: 30.6svh;
-    /* Keep the search and Jump In controls in proportion as space tightens. */
+    /* Keep the search and its controls in proportion as space tightens. */
     --landing-control-height: clamp(
         40px,
         min(calc(32px + 1.25vw), 6.6667svh),
@@ -101,8 +101,8 @@ export const BrowseSurface = styled.div`
 `;
 
 // The accent span rule is for the footer's own buttons only: a bare span rule
-// also restyled the Jump In and grid controls inside it (19px accent text
-// while the grid loads).
+// also restyled the grid controls inside it (19px accent text while the grid
+// loads).
 export const EmptyFooter = styled.div`
     height: 17.8svh;
     min-height: 76px;

@@ -22,7 +22,6 @@ import ConsoleHome from "./console/Home";
 import { LocalPlayersProvider } from "@features/local-players/LocalPlayers";
 import { useJump } from "./console/useJump";
 import type { Outfit } from "./console/AvatarLooks";
-import type { PartyMember } from "./console/PartyFigures";
 import type { Panel } from "./console/Panels";
 import type { HomeChatState } from "./console/HomeChat";
 import type {
@@ -40,20 +39,14 @@ import {
     phoneHeaderLeft,
     phoneHeaderRight,
 } from "@features/content-host/experienceChrome";
-import { ActionButton, actionButton, outlineAction } from "@styles/brand";
+import { ActionButton } from "@styles/brand";
 import EmptyState from "@ui/components/EmptyState";
 import ExperienceControlIcon from "@ui/components/ExperienceControlIcon";
-import {
-    Page,
-    BrowseSurface,
-    EmptyFooter,
-    ViewControls,
-} from "./components/GridPage";
+import { Page, BrowseSurface, EmptyFooter } from "./components/GridPage";
 import DiscoveryHeader from "./components/DiscoveryHeader";
 import BottomSearch from "./components/BottomSearch";
 import { BUILD_CARDS } from "./buildOptions";
 import Icon from "./components/Icon";
-import { GLASSES_ICON_URL } from "./glassesIcon";
 import LoadingGrid from "./components/LoadingGrid";
 import { CoverImage } from "./components/ExperienceCard";
 import { LandingPageProps } from "./types";
@@ -61,7 +54,8 @@ import { searchWordSuggestions } from "./notFound";
 import { setDefaultFeedCategory } from "./data";
 import useDiscovery from "./hooks/useDiscovery";
 import useWordMatches from "./hooks/useWordMatches";
-import { useLobbyPopulation } from "@features/lobby/useLobbyPopulation";
+import { readPartyInvite } from "@features/party-ui/partyLinks";
+import { partyPresent } from "@features/party/partyPresence";
 import { pendingLobbyReturn } from "@utils/lobbyReturnTransition";
 import useDestinationPreviews from "./hooks/useDestinationPreviews";
 import useYourSpaces from "./hooks/useYourSpaces";
@@ -231,30 +225,50 @@ function LandingContent(props: LandingPageProps) {
     const returning = consoleLobby && lobbyClosing && !!props.consoleGames;
     const [chatDock, setChatDock] = useState<HTMLDivElement | null>(null);
     const [socialMode, setSocialMode] = useState<"party">();
+    const [person, setPerson] = useState<string>();
     // Set once they have opened it, and open or closed from then on.
     const [chat, setChat] = useState<HomeChatState>();
     const [panel, setPanel] = useState<Panel>();
-    const [partyMembers, setPartyMembers] = useState<readonly PartyMember[]>(
-        []
-    );
+    const [invitable, setInvitable] = useState<number>();
     const [previewCardId, setPreviewCardId] = useState<string>();
     const [hosting, setHosting] = useState<{ id: string; games: boolean }>();
     const onHosting = useCallback((id?: string, games = false) => {
         setHosting(id ? { id, games } : undefined);
     }, []);
+    // The connection to the lobby. It opens for whoever chats or looks at
+    // their party, comes with a friend's link, or already has a party.
     const [joined, setJoined] = useState(false);
     const [alerts, setAlerts] = useState<SocialAlerts>();
     // Party opens over the chat, which is still there once Party closes.
-    const openSocial = useCallback((mode: SocialMode, thread?: string) => {
+    const openSocial = useCallback((mode: SocialMode, on?: string) => {
         setJoined(true);
         setSocialMode(mode === "party" ? mode : undefined);
-        if (mode === "chat") setChat({ open: true, thread });
+        if (mode === "chat") setChat({ open: true, thread: on });
+        else setPerson(on);
     }, []);
-    const closeSocial = useCallback(() => setSocialMode(undefined), []);
+    const closeSocial = useCallback(() => {
+        setSocialMode(undefined);
+        setPerson(undefined);
+    }, []);
     const closeChat = useCallback(
         () => setChat((chat) => (chat?.open ? { open: false } : chat)),
         []
     );
+    const { party: code } = router.query;
+    const friendLink =
+        typeof code === "string"
+            ? readPartyInvite("party=" + encodeURIComponent(code))
+            : undefined;
+    useEffect(() => {
+        if (friendLink || partyPresent()) setJoined(true);
+    }, [friendLink]);
+    const dropFriendLink = useCallback(() => {
+        const { party, ...query } = router.query;
+        void router.replace({ pathname: router.pathname, query }, undefined, {
+            shallow: true,
+            scroll: false,
+        });
+    }, [router]);
     useEffect(() => {
         if (!inLobby) return;
         closeSocial();
@@ -275,12 +289,6 @@ function LandingContent(props: LandingPageProps) {
     }, [inLobby]);
     const setLobby = useCallback(
         (open: boolean) => {
-            // A not-found page is the landing in search mode at the missing
-            // link's address: the lobby opens from the home page instead.
-            if (open && props.notFound) {
-                void router.push("/?lobby=1");
-                return;
-            }
             const query = open
                 ? { ...router.query }
                 : outsideLobby(router.query);
@@ -310,7 +318,7 @@ function LandingContent(props: LandingPageProps) {
                     }
                 );
         },
-        [router, props.notFound, props.consoleGames, jump.finish]
+        [router, props.consoleGames, jump.finish]
     );
     // A profile link (/@name) opens the lobby with their sidebar on the left.
     const visitedProfile =
@@ -440,9 +448,6 @@ function LandingContent(props: LandingPageProps) {
     const pagedHasMore = notFoundMode ? false : hasMore;
     // The staff feed's second page is Popular. It has its own console tab.
     const consoleStaff = consoleRoute && filters.category === "staff";
-    // The lobby's avatar and its animations are only fetched once a visitor
-    // reaches for Jump In (pointer, focus or press): most visitors of the
-    // grid never open the lobby, and the files competed with the covers.
     const emptyPageLoader = useRef(loadMore);
     emptyPageLoader.current = loadMore;
     useEffect(() => {
@@ -766,45 +771,6 @@ function LandingContent(props: LandingPageProps) {
     );
     const home =
         !!props.consoleGames && !props.notFound && homeQuery(router.query);
-    const lobbyPopulation = useLobbyPopulation(!creating && !inLobby && !home);
-    const viewControls = (
-        <ViewControls>
-            {!creating && (
-                <span className="jump-group">
-                    {/* Who is in the lobby sits beside the button, not in
-                        it: the button stays the size of Sign in. */}
-                    {lobbyPopulation != null && (
-                        <span
-                            className="lobby-count"
-                            role="img"
-                            aria-label={t(
-                                lobbyPopulation === 1
-                                    ? "{count} person in the lobby"
-                                    : "{count} people in the lobby",
-                                { count: lobbyPopulation }
-                            )}
-                        >
-                            {lobbyPopulation}
-                        </span>
-                    )}
-                    <button
-                        className="jump-in"
-                        onPointerEnter={warmLobbyAvatar}
-                        onPointerDown={warmLobbyAvatar}
-                        onFocus={warmLobbyAvatar}
-                        onClick={() => {
-                            warmLobbyAvatar();
-                            setLobby(true);
-                        }}
-                    >
-                        <EnterPortalIcon aria-hidden="true" />
-                        <span className="jump-in-label">{t("Jump In")}</span>
-                    </button>
-                </span>
-            )}
-        </ViewControls>
-    );
-
     const fallback = (
         <noscript>
             <FallbackLinks>
@@ -877,7 +843,7 @@ function LandingContent(props: LandingPageProps) {
                 paused={parked}
                 returning={returning}
                 onOutfitChange={setOutfit}
-                partyMembers={partyMembers}
+                invitable={joined ? invitable : undefined}
                 social={socialMode}
                 chat={chat}
                 closeChat={closeChat}
@@ -1035,7 +1001,7 @@ function LandingContent(props: LandingPageProps) {
                                 columns={grid.columns}
                                 visibleRows={grid.rows}
                                 footerStart={footerStart}
-                                viewControls={viewControls}
+                                viewControls={null}
                                 resetKey={discovery.resultKey}
                                 hasMore={!creating && !loading && pagedHasMore}
                                 loadingMore={!creating && loadingMore}
@@ -1211,7 +1177,6 @@ function LandingContent(props: LandingPageProps) {
                             data-landing-footer=""
                         >
                             {footerStart}
-                            {viewControls}
                         </EmptyFooter>
                     )}
                     {fallback}
@@ -1269,6 +1234,10 @@ function LandingContent(props: LandingPageProps) {
                 {discoveryView}
                 {(inLobby || (joined && home)) && (
                     <SocialSession
+                        link={home ? friendLink : undefined}
+                        onLinkDone={dropFriendLink}
+                        leaving={!!jump.phase}
+                        person={person}
                         controls={() => {
                             closeSocial();
                             setPanel("controls");
@@ -1278,7 +1247,7 @@ function LandingContent(props: LandingPageProps) {
                         chatDock={home && !blocked ? chatDock : null}
                         openSocial={openSocial}
                         onJoined={setJoined}
-                        onPartyMembers={setPartyMembers}
+                        onInvitable={setInvitable}
                         stageModel={stageModel}
                         reviewTrip={
                             home && !blocked ? () => enterLobby() : undefined
@@ -1319,16 +1288,6 @@ const ConsolePage = styled(Page)`
         min-height: 0;
         overscroll-behavior: none;
     }
-`;
-
-const EnterPortalIcon = styled.span`
-    display: block;
-    flex: 0 0 22.5px;
-    width: 22.5px;
-    height: 10px;
-    margin: 0 1px 0 -2px;
-    /* Anaglyph 3D glasses; the red lens is the Create accent token. */
-    background: url("${GLASSES_ICON_URL}") center / contain no-repeat;
 `;
 
 const FooterLinks = styled.span`
@@ -1535,51 +1494,6 @@ const LobbyPage = styled(Page)`
     &[data-lobby-ready] > header .account-detail {
         color: #969aa3;
     }
-    /* The shared outline action, exactly: the same height, padding,
-       corners, type and edge as every other action button (Sign in above
-       is its blue sibling). Nothing here resizes it. */
-    .jump-in {
-        ${actionButton}
-        ${outlineAction}
-        /* At rest it sits at the level of "create": the same secondary ink,
-           and an edge of that colour. */
-        color: var(--oc-secondary);
-        border-color: color-mix(in srgb, var(--oc-secondary) 55%, transparent);
-    }
-    /* Under the pointer it is white. */
-    .jump-in:hover:not(:disabled) {
-        color: #fff;
-        border-color: #fff;
-    }
-    .jump-group {
-        display: inline-flex;
-        align-items: center;
-        gap: 12px;
-    }
-    /* On a phone the arrows sit close by: keep the count clear of them. */
-    @media (max-width: 700px) {
-        .jump-group {
-            gap: 10px;
-            margin-left: 12px;
-        }
-    }
-    /* How many people are in the lobby: a count, so the quiet mono voice,
-       beside the button it belongs to. */
-    .lobby-count {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        font: 400 11px/1 var(--oc-mono);
-        color: var(--oc-secondary);
-        font-variant-numeric: tabular-nums;
-    }
-    .lobby-count::before {
-        content: "";
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background: #4ade80;
-    }
     @media (max-width: 700px) {
         &[data-in-lobby] > header {
             margin: 0 20px;
@@ -1599,8 +1513,7 @@ const LobbyPage = styled(Page)`
     }
     @media (prefers-reduced-motion: reduce) {
         > main,
-        > header .brand,
-        .jump-in {
+        > header .brand {
             transition: none;
             transform: none !important;
         }

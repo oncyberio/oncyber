@@ -100,6 +100,8 @@ function pageKinds(file: string, source: string) {
         "stage",
         "stage-failed",
         "load-failed",
+        // What a visit used, as the page records it (usageSummary.ts).
+        "downloads",
         // Ledger inventory classes and authenticated private room proofs.
         // None of these are game-frame messages.
         "consumable",

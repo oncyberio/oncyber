@@ -122,7 +122,9 @@ export class MatchPeer {
         // Sample twice per second once stable. Give backgrounded tabs
         // enough time to answer before rebuilding a live connection.
         if (this.probe && now - this.probe < 450) return;
-        if (this.probe > this.echo) {
+        const lost = this.probe > this.echo;
+        // Not the network's doing when this page itself stood still.
+        if (lost) {
             // This page stood still (a game loads, say): the answer may be
             // waiting behind this very tick. Ask again. Three times at most,
             // so a page that is always busy still notices a dead link.

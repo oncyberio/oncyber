@@ -10,6 +10,15 @@
  * Server-side only.
  */
 import type { GameHealthEvent } from "./gameHealth";
+import {
+    USAGE_KINDS,
+    USAGE_NUMBERS,
+    USAGE_TEXTS,
+    readUsageEvent,
+    summarizeUsage,
+    type UsageEvent,
+    type UsageSummary,
+} from "./usageSummary";
 import { readTransportWindow } from "./transportHealth";
 
 export interface ReleaseHealth {
@@ -38,6 +47,8 @@ export interface ReleaseHealth {
         recoveries: number;
         recoveryMaxMs: number | null;
     };
+    /** What sampled visits used: missing when none reported. */
+    usage?: UsageSummary;
     loadFailures: number;
     /** Most frequent first. */
     failures: Array<{
@@ -64,8 +75,13 @@ const KINDS = [
     "stage-failed",
     "load-failed",
     "multiplayer",
+    ...USAGE_KINDS,
     "transport",
 ];
+const isUsage = (
+    event: GameHealthEvent
+): event is Extract<GameHealthEvent, UsageEvent> =>
+    USAGE_KINDS.includes(event.kind);
 const GAME_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const COUNT_FIELDS = ["intervals", "lateIntervals", "drops", "recoveries"];
 const TIMING_FIELDS = ["variationP95Ms", "recoveryMaxMs"];
@@ -91,6 +107,10 @@ export function readGameHealthEvent(value: any): GameHealthEvent | null {
         release: short(value.release, 64) || "unknown",
         device: short(value.device, 16) || "desktop",
     };
+    if (USAGE_KINDS.includes(value.kind)) {
+        const usage = readUsageEvent(value);
+        return usage && ({ ...visit, ...usage } as GameHealthEvent);
+    }
     if (value.kind === "transport") {
         const window = readTransportWindow(value);
         return window ? ({ ...visit, ...window } as GameHealthEvent) : null;
@@ -206,7 +226,12 @@ export function summarizeGameHealth(
         const variation: number[] = [];
         let recoveryMaxMs: number | null = null;
         let loadFailures = 0;
+        const used: UsageEvent[] = [];
         for (const event of list) {
+            if (isUsage(event)) {
+                used.push(event);
+                continue;
+            }
             if (event.kind === "first-frame") {
                 firsts.push(event.ms);
                 of(event.device).firsts.push(event.ms);
@@ -254,6 +279,7 @@ export function summarizeGameHealth(
                 failures.set(key, entry);
             }
         }
+        const usage = summarizeUsage(used);
         const first = (values: number[]) =>
             values.length
                 ? { median: quantile(values, 0.5), p95: quantile(values, 0.95) }
@@ -283,6 +309,7 @@ export function summarizeGameHealth(
                 ])
             ),
             loadFailures,
+            ...(usage && { usage }),
             ...(mp.windows > 0 && {
                 multiplayer: {
                     ...mp,
@@ -346,6 +373,8 @@ export async function fetchPosthogGameHealth(
         "occupancy",
         ...COUNT_FIELDS,
         ...TIMING_FIELDS,
+        ...USAGE_TEXTS,
+        ...USAGE_NUMBERS,
     ];
     // Filter before applying the row cap. A busy game must not crowd out
     // the one its maker asked about. Only literal slug characters enter SQL.
@@ -369,6 +398,7 @@ export async function fetchPosthogGameHealth(
         "frames",
         ...COUNT_FIELDS,
         ...TIMING_FIELDS,
+        ...USAGE_NUMBERS,
     ]);
     const response = await fetcher(`${host}/api/projects/${project}/query/`, {
         method: "POST",

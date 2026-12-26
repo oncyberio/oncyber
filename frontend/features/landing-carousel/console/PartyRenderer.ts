@@ -1,24 +1,68 @@
-import { PerspectiveCamera, Scene, WebGPURenderer } from "three/webgpu";
+import {
+    Color,
+    PerspectiveCamera,
+    Scene,
+    WebGPURenderer,
+    type Material,
+    type Mesh,
+} from "three/webgpu";
 import {
     createAvatar,
     type LobbyAvatar,
 } from "@features/lobby/webgpu/avatarAdapter";
 import { lobbyPortraitUrl } from "@features/lobby/lobbyIdentity";
+import { feetAt, standAt } from "./partyStage";
 
 type Figure = {
     id: string;
     model: { id: string; url: string };
     avatar?: string;
+    away?: boolean;
 };
 type Seat = {
     model: Figure["model"];
     photo?: string;
     request: AbortController;
     actor?: LobbyAvatar;
+    /** Time since this one last moved. */
+    waiting: number;
+    away: boolean;
+    node?: HTMLElement;
 };
 
-// Share one context, camera and frame loop. The lobby loader caches the model
-// bytes while giving each player their own skeleton and profile texture.
+const fov = 21;
+const idleFrame = 1000 / 24;
+/** Sharp on a laptop and a phone, and no more than this on a large screen. */
+const mostPixels = 1_800_000;
+/** Frames without a change of place before the pace goes down again. */
+const settled = 4;
+/** The loader makes every avatar this tall. The stills show a Regular at its
+ * own height, this much of it in a picture. */
+const loadedHeight = 1.8;
+const stillHeight = 2.02;
+
+/** The lights go down on someone whose connection dropped. */
+function dim(actor: LobbyAvatar, away: boolean) {
+    actor.root.traverse((object) => {
+        const material = (object as Mesh).material;
+        for (const one of [material].flat() as (Material & {
+            color?: Color;
+        })[]) {
+            if (!one?.color?.isColor) continue;
+            const full = (one.userData.full ??= one.color.clone()) as Color;
+            one.color.copy(full).multiplyScalar(away ? 0.3 : 1);
+        }
+    });
+}
+
+/**
+ * Everyone beside the visitor on one canvas, so that they share a context, a
+ * camera and a frame loop. The lobby loader caches the model bytes while
+ * giving each player their own skeleton and profile texture.
+ *
+ * The page has the places. While its elements move, each figure is drawn over
+ * its own element in every frame, so the two can't drift apart.
+ */
 export function createPartyRenderer(canvas: HTMLCanvasElement) {
     if (!window.WebGL2RenderingContext) return;
     const renderer = new WebGPURenderer({
@@ -28,23 +72,65 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
         forceWebGL: true,
     });
     const scene = new Scene();
-    const camera = new PerspectiveCamera(21, 1, 0.1, 30);
-    camera.position.set(0, 1.1, 5.72);
-    camera.lookAt(0, 0.97, 0);
-    const row = canvas.parentElement;
+    const camera = new PerspectiveCamera(fov, 1, 1, 300);
+    const stage = canvas.parentElement;
     const seats = new Map<string, Seat>();
     let members: readonly Figure[] = [];
+    let limit = 0;
     let paused = false,
         disposed = false,
-        ready = false;
+        ready = false,
+        loading = false;
     let frame = 0,
-        last = 0;
+        last = 0,
+        turn = 0,
+        still = settled;
 
     function hide() {
         cancelAnimationFrame(frame);
         canvas.hidden = true;
-        for (const node of Array.from(row.children))
-            node.removeAttribute("data-party-live");
+        for (const { node } of seats.values())
+            node?.removeAttribute("data-party-live");
+    }
+
+    const element = (id: string) =>
+        [...stage.querySelectorAll<HTMLElement>("[data-party-id]")].find(
+            (node) => node.dataset.partyId === id
+        );
+
+    /** Puts everyone over their element. True while somebody moves. */
+    function place() {
+        const area = canvas.getBoundingClientRect();
+        let moved = false;
+        for (const { actor, node, model } of seats.values()) {
+            if (!actor || !node) continue;
+            const { left, top, width, height } = node.getBoundingClientRect();
+            const { x, y, z } = standAt(
+                {
+                    x: left + width / 2,
+                    feet: top + height * feetAt,
+                    body: height,
+                },
+                area,
+                fov,
+                model.id.startsWith("regulars-")
+                    ? stillHeight * actor.root.scale.y
+                    : loadedHeight
+            );
+            const { position, rotation } = actor.root;
+            if (
+                Math.abs(position.x - x) +
+                    Math.abs(position.y - y) +
+                    Math.abs(position.z - z) >
+                0.001
+            ) {
+                position.set(x, y, z);
+                // Everyone faces the viewer, wherever they stand.
+                rotation.y = Math.PI - 0.2 - Math.atan2(x, -z);
+                moved = true;
+            }
+        }
+        return moved;
     }
 
     function draw(now: number) {
@@ -56,12 +142,22 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
             !scene.children.length
         )
             return;
-        if (!last || now - last >= 1000 / 24) {
-            const dt = Math.min((now - last) / 1000, 0.06);
+        if (!last || still < settled || now - last >= idleFrame) {
+            const step = Math.min((now - last) / 1000, 0.06);
             last = now;
             try {
-                for (const { actor } of seats.values())
-                    actor?.update(dt, "IDLE");
+                still = place() ? 0 : still + 1;
+                // A large party takes turns, so its rigs cost half as much.
+                const turns = scene.children.length > 4 ? 2 : 1;
+                turn++;
+                let index = 0;
+                for (const seat of seats.values()) {
+                    if (!seat.actor) continue;
+                    seat.waiting += step;
+                    if ((index++ + turn) % turns) continue;
+                    seat.actor.update(seat.waiting, "IDLE");
+                    seat.waiting = 0;
+                }
                 renderer.render(scene, camera);
             } catch {
                 return hide();
@@ -72,56 +168,88 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
 
     function layout() {
         cancelAnimationFrame(frame);
-        const w = row.clientWidth,
-            h = row.clientHeight;
+        const w = canvas.clientWidth,
+            h = canvas.clientHeight;
         if (disposed || !ready || !w || !h) return;
-        const ratio = Math.min(2, devicePixelRatio || 1, 1280 / Math.max(w, h));
+        const ratio = Math.min(
+            2,
+            devicePixelRatio || 1,
+            Math.sqrt(mostPixels / (w * h))
+        );
         const width = Math.round(w * ratio),
             height = Math.round(h * ratio);
         if (canvas.width !== width || canvas.height !== height)
             renderer.setSize(width, height, false);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
-        // Project equal-width CSS slots onto the plane through the feet.
-        const span =
-            2 *
-            camera.position.z *
-            Math.tan((camera.fov * Math.PI) / 360) *
-            camera.aspect;
-        members.forEach(({ id }, i) => {
-            const actor = seats.get(id)?.actor;
-            const node = row.children[i] as HTMLElement;
-            if (!actor) {
-                delete node.dataset.partyLive;
-                return;
-            }
-            const x = ((i + 0.5) / members.length - 0.5) * span;
-            actor.root.position.x = x;
-            actor.root.rotation.y =
-                Math.PI - 0.2 - Math.atan2(x, camera.position.z);
-            node.dataset.partyLive = "true";
-        });
+        for (const { actor, node } of seats.values())
+            if (actor && node) node.dataset.partyLive = "true";
         canvas.hidden = !scene.children.length;
         last = 0;
+        still = 0;
         draw(performance.now());
     }
 
-    function update(next: readonly Figure[], covered: boolean) {
-        if (
+    /** One model at a time, from the nearest person on. */
+    async function load() {
+        if (loading || disposed || paused) return;
+        const next = [...seats.values()].find(
+            ({ actor, request }) => !actor && !request.signal.aborted
+        );
+        if (!next) return;
+        loading = true;
+        const { signal } = next.request;
+        try {
+            const actor = await createAvatar(next.model.url, {
+                signal,
+                profilePhoto: lobbyPortraitUrl(next.photo),
+            });
+            if (signal.aborted) actor.dispose();
+            else {
+                next.actor = actor;
+                if (next.away) dim(actor, true);
+                scene.add(actor.root);
+                layout();
+            }
+        } catch {
+            // A failed model keeps just that player's still in place.
+            next.request.abort();
+        }
+        loading = false;
+        void load();
+    }
+
+    function update(
+        next: readonly Figure[],
+        covered: boolean,
+        most = Infinity
+    ) {
+        const same =
             paused === covered &&
+            limit === most &&
             members.length === next.length &&
             next.every(
-                ({ id, model, avatar }, i) =>
+                ({ id, model, avatar, away }, i) =>
                     id === members[i].id &&
                     model === members[i].model &&
-                    avatar === members[i].avatar
-            )
-        )
-            return;
+                    avatar === members[i].avatar &&
+                    !!away === !!members[i].away
+            );
         members = next;
         paused = covered;
+        limit = most;
+        // Someone may stand on another element after a change of the page.
+        for (const [id, seat] of seats) seat.node = element(id);
+        if (same) return;
+        // A model without a still of its own comes first: its stand-in shows
+        // someone else.
+        const own = ({ model }: Figure) =>
+            Number(model.id.startsWith("regulars-"));
+        const alive = [...members]
+            .sort((a, b) => own(a) - own(b))
+            .slice(0, limit);
         for (const [id, seat] of seats) {
-            const member = members.find((item) => item.id === id);
+            const member = alive.find((item) => item.id === id);
             if (
                 member &&
                 member.model === seat.model &&
@@ -130,32 +258,34 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
                 continue;
             seat.request.abort();
             seat.actor?.dispose();
+            seat.node?.removeAttribute("data-party-live");
             seats.delete(id);
         }
-        for (const { id, model, avatar } of members) {
-            if (covered || seats.has(id)) continue;
-            const request = new AbortController();
-            const seat: Seat = { model, photo: avatar, request };
-            seats.set(id, seat);
-            void createAvatar(model.url, {
-                signal: request.signal,
-                profilePhoto: lobbyPortraitUrl(avatar),
-            })
-                .then((actor) => {
-                    if (request.signal.aborted) return actor.dispose();
-                    seat.actor = actor;
-                    scene.add(actor.root);
-                    layout();
-                })
-                .catch(() => {
-                    // A failed model keeps just that player's still in place.
-                });
+        for (const { id, model, avatar, away = false } of alive) {
+            const seat = seats.get(id);
+            if (seat) {
+                if (seat.away !== away) {
+                    seat.away = away;
+                    if (seat.actor) dim(seat.actor, away);
+                }
+                continue;
+            }
+            if (covered) continue;
+            seats.set(id, {
+                model,
+                photo: avatar,
+                away,
+                request: new AbortController(),
+                waiting: 0,
+                node: element(id),
+            });
         }
         layout();
+        void load();
     }
 
     const observer = new ResizeObserver(layout);
-    observer.observe(row);
+    observer.observe(canvas);
     document.addEventListener("visibilitychange", layout);
     canvas.addEventListener("webglcontextlost", hide);
     void renderer

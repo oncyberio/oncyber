@@ -77,6 +77,21 @@ export interface LobbyGroup {
     messages: LobbyGroupMessage[];
     travel?: LobbyGroupTravel;
     previewCardId?: string;
+    /** Members who said they are ready. Starts over with every game. */
+    readyIds?: string[];
+    /** Members whose connection is down. Their place is kept for a few minutes. */
+    awayIds?: string[];
+    play?: LobbyGroupPlay;
+}
+/** The game the leader took the party to, for as long as somebody is in it. */
+export interface LobbyGroupPlay {
+    /** Names the room the party plays in. */
+    id: string;
+    destination: LobbyGroupDestination;
+    /** When it was started, on the server's clock (`serverNow`). */
+    at: number;
+    /** Members who are in it now. */
+    playerIds: string[];
 }
 export interface LobbyGroupInvitation {
     id: string;
@@ -89,11 +104,13 @@ export interface LobbyGroupsSnapshot {
     supported: boolean;
     groupPreviewSupported?: boolean;
     gameTravelSupported?: boolean;
+    /** The server knows `ready`, `transfer`, `play` and `restore`, and keeps a party while its members change pages. */
+    partyPlaySupported?: boolean;
     groups: LobbyGroup[];
     invitations: LobbyGroupInvitation[];
     serverNow: number;
 }
-export type LobbyGroupActionName = "create" | "invite" | "respond-invite" | "leave" | "message" | "join" | "travel-propose" | "travel-respond" | "travel-ready" | "travel-launch" | "travel-cancel" | "travel-entered" | "active-world";
+export type LobbyGroupActionName = "create" | "invite" | "respond-invite" | "leave" | "message" | "join" | "travel-propose" | "travel-respond" | "travel-ready" | "travel-launch" | "travel-cancel" | "travel-entered" | "active-world" | "ready" | "transfer" | "play" | "restore";
 export interface LobbyGroupAction {
     requestId: string;
     action: LobbyGroupActionName;
@@ -110,6 +127,12 @@ export interface LobbyGroupAction {
     success?: boolean;
     active?: boolean;
     location?: LobbyGroupLocation;
+    /** For `ready`. */
+    ready?: boolean;
+    /** For `transfer`: who leads the party from now on. */
+    memberId?: string;
+    /** With `active-world`: the party game (`LobbyGroupPlay.id`) this page is in. */
+    playId?: string;
 }
 export interface LobbyGroupResult {
     requestId: string;

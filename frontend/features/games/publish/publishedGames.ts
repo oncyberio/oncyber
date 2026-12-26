@@ -427,6 +427,7 @@ export const publishEntrySchema = z
         devices: z.array(z.enum(DEVICES)).min(1).max(DEVICES.length),
         tags: z.array(z.string().regex(TAG)).min(1).max(6),
         crowdLabel: plain(0, 40).default(""),
+        matchmaking: z.unknown().optional(),
         // The house part: read field by field, never refused (`readHouse`).
         room: z.unknown().optional(),
         relay: z.unknown().optional(),
@@ -448,6 +449,7 @@ export const publishEntrySchema = z
             devices: DEVICES.filter((device) => entry.devices.includes(device)),
             tags: unique(entry.tags),
             crowdLabel: entry.crowdLabel,
+            ...(entry.matchmaking === true ? { matchmaking: true } : {}),
             ...(house ? { house } : {}),
         };
     });
@@ -514,6 +516,8 @@ export interface PublishedEntry {
     devices: GameDevice[];
     tags: string[];
     crowdLabel: string;
+    /** It seats strangers together. Absent from records made before this. */
+    matchmaking?: boolean;
     /**
      * What the entry asks for beyond a listing: a room of its own, media,
      * where the controls sit. Kept only for a game of the site's own
@@ -969,6 +973,7 @@ export function registeredGameEntry(record: PublishedGame): GameEntry {
             max: Number(entry.players?.max) || 1,
         },
         partySizes: Array.isArray(entry.partySizes) ? entry.partySizes : [],
+        ...(entry.matchmaking === true ? { matchmaking: true } : {}),
         devices: DEVICES.filter((device) => entry.devices?.includes(device)),
         tags: Array.isArray(entry.tags) ? entry.tags : [],
         room: house.room ?? null,

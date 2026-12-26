@@ -110,19 +110,6 @@ export default function DiscoveryHeader({
                       })
         );
         const goTo: Command[] = [
-            {
-                id: "go-lobby",
-                section: "Go to",
-                label: "Jump into the lobby",
-                detail: "Hang out with people live",
-                icon: "portal" as const,
-                keywords: "jump in multiplayer people world",
-                run: () =>
-                    navigate((query) => {
-                        query.lobby = "1";
-                        delete query.create;
-                    }),
-            },
             templates && {
                 id: "go-explore",
                 section: "Go to",

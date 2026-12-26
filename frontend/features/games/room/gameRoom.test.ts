@@ -653,6 +653,28 @@ describe("moderator commands", () => {
         await game.close();
     });
 
+    it("hands a packet sent to this page alone to the page, never to the game", async () => {
+        const { game, handlers } = await joined({ me: {}, bo: {} });
+        const relayed = jest.fn();
+        const direct = jest.fn(() => true);
+        const social = { receive: jest.fn(), receiveDirect: jest.fn() };
+        game.onRelay(relayed);
+        game.onDirect = direct;
+        game.social = social as any;
+        const data = { oncyber: "stay-together", table: "t1", code: "ABCD" };
+        handlers.get("chat-peer")({ from: "bo", to: "other", data });
+        expect(direct).not.toHaveBeenCalled();
+        handlers.get("chat-peer")({ from: "bo", to: "me", data });
+        expect(direct).toHaveBeenCalledWith("bo", data);
+        expect(social.receiveDirect).toHaveBeenCalledTimes(1);
+        expect(relayed).not.toHaveBeenCalled();
+        // What the page doesn't know is a private message, as before.
+        direct.mockReturnValue(false);
+        handlers.get("chat-peer")({ from: "bo", to: "me", data: "hi" });
+        expect(social.receiveDirect).toHaveBeenCalledTimes(2);
+        await game.close();
+    });
+
     it("uses the live room for park landings and rechecks moderator status", async () => {
         const mod = {
             isAdmin: true,

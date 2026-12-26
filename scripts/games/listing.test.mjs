@@ -499,3 +499,15 @@ test("a public character card is checked before publish, without changing the li
         );
     }
 });
+
+test("the catalog says when strangers can find a match, and only then", () => {
+    const game = good();
+    assert.equal("matchmaking" in catalogEntry("a", game), false);
+    game.party.matchmaking = true;
+    assert.equal(catalogEntry("a", game).matchmaking, true);
+    // A game for one has nobody to be matched with.
+    const alone = noParties(good());
+    alone.party.matchmaking = true;
+    alone.listing.players = { min: 1, max: 1 };
+    assert.deepEqual(codes(alone), ["LISTING_PLAYERS"]);
+});

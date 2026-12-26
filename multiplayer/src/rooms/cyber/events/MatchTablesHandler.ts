@@ -1,8 +1,8 @@
 import { relayMetrics } from "../match/transportMetrics";
-import { MatchSignals } from "../match/signaling";
+import { MatchSignals, matchRoute } from "../match/signaling";
 import { Client, Room } from "colyseus";
 
-import { MATCH_BURST, MATCH_MAX_BYTES, MATCH_RATE, isGameRoom } from "../match/limits";
+import { MATCH_BURST, MATCH_MAX_BYTES, MATCH_RATE, isGameRoom, isPartyRoom } from "../match/limits";
 import { PacketBudget, seatId } from "../match/roster";
 import { MatchTables, TableChanges, TableMail } from "../match/tables";
 import { assetUrl } from "./MatchChannelHandler";
@@ -14,7 +14,7 @@ import { assetUrl } from "./MatchChannelHandler";
 // runtime runs in memory (games/runtime/src/tables.ts).
 //
 // From a client: "game-table" ({ op: "join" | "leave" | "start" | "end" |
-// "sync", ... }) and "game-table-data" ({ data, to? }). To a client:
+// "rematch" | "sync", ... }) and "game-table-data" ({ data, to? }). To a client:
 // "game-table" (their table, or what is gathering for an activity),
 // "game-table-data" ([from, data]) and "game-table-limit" ({ dropped }).
 //
@@ -47,9 +47,10 @@ export class MatchTablesHandler {
 
     private telemetry: ReturnType<typeof relayMetrics>;
 
-    private constructor(private room: Room, label: unknown) {
+    private constructor(private room: Room, label: string) {
         this.telemetry = relayMetrics(label, "game-table-data");
-        this.signals = new MatchSignals(room, "game-table-rtc", (session) => {
+        // Tables in a public room seat people who never chose each other.
+        this.signals = new MatchSignals(room, "game-table-rtc", matchRoute(isPartyRoom(label)), (session) => {
             const table = this.tables.tableOf(session);
             const member = this.tables.memberOf(session);
             return table && member ? { id: member.id, scope: table.id } : null;
@@ -61,7 +62,7 @@ export class MatchTablesHandler {
 
     /** Null for a room that isn't a game's: galleries keep no tables. */
     static for(room: Room, label: unknown) {
-        return isGameRoom(label) ? new MatchTablesHandler(room, label) : null;
+        return isGameRoom(label) ? new MatchTablesHandler(room, String(label)) : null;
     }
 
     join(client: Client, options: any) {
@@ -107,13 +108,13 @@ export class MatchTablesHandler {
     }
 
     private publish(changes: TableChanges) {
-        if (changes.changed.length || changes.ended.length) this.post(this.tables.announce(changes, this.sessions(), Date.now()));
+        if (changes.changed.length || changes.ended.length || changes.rematches?.length) this.post(this.tables.announce(changes, this.sessions(), Date.now()));
     }
 
     private post(mail: TableMail) {
         if (!mail.length) return;
         const clients = new Map(this.room.clients.map((c) => [c.sessionId, c]));
-        for (const [session, message] of mail) clients.get(session)?.send("game-table", this.signals.enabled && message.self ? { ...message, rtc: 1 } : message);
+        for (const [session, message] of mail) clients.get(session)?.send("game-table", message.self ? { ...message, ...this.signals.notice } : message);
     }
 
     private relay(client: Client, message: any) {

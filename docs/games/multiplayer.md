@@ -109,6 +109,8 @@ Check `roster.online` and a nonempty authority before acting.
    avatar via the member's session, which changes on reconnect. Watch
    `link.channel.stats` for dropped, limited and stale packets. The channel
    keeps only the newest queued state and has a bounded event queue.
+   It hands over one sender's events and states in the order they were
+   sent, whichever way they travel ([direct.md](direct.md)).
    Repeat unanswered requests with the same ID and acknowledge in state.
 
 A local save and a live match are separate. Persistent competitive rankings

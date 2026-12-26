@@ -45,6 +45,7 @@ import dynamic from "next/dynamic";
 
 import Iframe from "@components/layouts/iframe";
 import ControllerHost from "@features/controller/ControllerHost";
+import PartyCompanion from "@features/party/PartyCompanion";
 import { isSupportedRuntime } from "@utils/runtimeKind";
 import { FramedWorldContext } from "@features/worlds/worldDocument";
 import { watchChunkErrors, withChunkReload } from "@utils/browser/chunkReload";
@@ -225,6 +226,7 @@ const MyApp = ({ Component, pageProps }: AppProps) => {
                                             this copy. */}
                                         <SignInSheetHost>
                                             <ControllerHost />
+                                            <PartyCompanion />
                                             <Iframe />
                                             {router.query.mode === "signIn" &&
                                                 router.query.oobCode &&

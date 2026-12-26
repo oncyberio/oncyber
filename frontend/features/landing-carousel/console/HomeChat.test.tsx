@@ -18,7 +18,6 @@ let root: ReturnType<typeof createRoot>;
 const openSocial = jest.fn(),
     closeChat = jest.fn(),
     onReading = jest.fn(),
-    onParty = jest.fn(),
     retry = jest.fn(),
     sendMessage = jest.fn(() => true),
     groupAction = jest.fn(async () => ({}));
@@ -58,7 +57,6 @@ function render(patch: any = {}, next = chat) {
                     openSocial,
                     closeChat,
                     onReading,
-                    onParty,
                 }}
             />
         )
@@ -132,7 +130,6 @@ test("opens on what was asked for, else on what waits unread, else on a new part
     open();
     expect(input().getAttribute("aria-label")).toBe("Message Friday");
     expect(document.activeElement).toBe(input());
-    expect(onParty).toHaveBeenLastCalledWith("friday");
     expect(onReading).toHaveBeenLastCalledWith("group:friday");
     expect(preview().hidden).toBe(true);
     open("global");
@@ -226,7 +223,6 @@ test("a person or a party is managed in Party", () => {
             )
             .click()
     );
-    expect(onParty).toHaveBeenLastCalledWith("friday");
     expect(openSocial).toHaveBeenLastCalledWith("party");
 });
 
@@ -261,6 +257,7 @@ test("a controller sends, scrolls and leaves from inside the chat", async () => 
         useController(page, {
             booting: false,
             editing: false,
+            party: jest.fn(),
             browsing: true,
             launch: home,
             search: home,

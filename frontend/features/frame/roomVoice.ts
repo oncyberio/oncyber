@@ -51,6 +51,11 @@ export class RoomVoice {
         }
     ) {}
 
+    /** How many voices this browser receives now. */
+    get heard() {
+        return this.audio.size;
+    }
+
     /** The room's voice plan; null in a room without one. */
     plan: VoicePlan | null = null;
     private panning = false;

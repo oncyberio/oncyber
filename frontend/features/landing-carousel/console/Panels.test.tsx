@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import ControllerHost from "@features/controller/ControllerHost";
 import {
@@ -9,6 +9,7 @@ import {
 import { toLandingCards } from "../data";
 import { CatalogGrid, HomePanel } from "./Panels";
 import PanelBoundary from "./PanelBoundary";
+import { shortcuts } from "./shortcuts";
 import { reportError } from "@utils/analytics";
 
 const mockRouter = { asPath: "/", replace: jest.fn() };
@@ -79,9 +80,15 @@ afterEach(() => {
 });
 afterAll(() => view.remove());
 
+/** What a button says, without the key beside it. */
+function words(button: Element) {
+    const copy = button.cloneNode(true) as Element;
+    copy.querySelectorAll("[data-hint]").forEach((hint) => hint.remove());
+    return copy.textContent;
+}
 function click(label: string) {
     const buttons = Array.from(view.querySelectorAll("button"));
-    act(() => buttons.find((b) => b.textContent === label).click());
+    act(() => buttons.find((b) => words(b) === label).click());
 }
 
 function type(query: string) {
@@ -326,6 +333,39 @@ test("details copy the real URL and expose launch and save", async () => {
     expect(props.save).toHaveBeenCalled();
     expect(writeText).toHaveBeenCalledWith(window.location.origin + game.href);
     expect(view.textContent).toContain("Copied");
+    // useController.ts presses it by this mark, with the key it shows.
+    expect(view.querySelector("[data-save] [data-hint]").textContent).toBe(
+        shortcuts.save.key
+    );
+});
+
+test("details keep who is playing now apart from how many a game takes", () => {
+    const render = (activity: ComponentProps<typeof HomePanel>["activity"]) =>
+        act(() =>
+            root.render(
+                <HomePanel {...props} panel="details" activity={activity} />
+            )
+        );
+    const line = () =>
+        Array.from(view.querySelectorAll("[data-game-activity] > *"), (el) => [
+            el.hasAttribute("data-live"),
+            el.textContent,
+        ]);
+    render(null);
+    expect(line()).toEqual([[false, "Up to 5 players"]]);
+    render({
+        "kite-tag": {
+            humans: 6,
+            looking: 1,
+            seats: 3,
+            playing: 5,
+            waiting: true,
+        },
+    });
+    expect(line()).toEqual([
+        [true, "5 playing now · 1 looking for a match · 3 seats open"],
+        [false, "Up to 5 players"],
+    ]);
 });
 
 test("a long description can be read with keys, a short one is no stop", () => {
@@ -431,8 +471,12 @@ test("controls keep settings without duplicating Saved or Add player or replayin
     act(() => root.render(<HomePanel {...props} panel="controls" />));
     expect(view.textContent).not.toContain("Saved");
     expect(view.textContent).not.toContain("Add player");
-    expect(view.querySelector("dl").textContent).not.toContain("Save");
-    expect(view.textContent).toContain("Enter");
+    expect(
+        Array.from(view.querySelectorAll("dl > div"), (row) => [
+            row.querySelector("dt").textContent,
+            row.querySelector("kbd").textContent,
+        ])
+    ).toEqual(Object.values(shortcuts).map(({ label, key }) => [label, key]));
     click("Controller");
     expect(props.setHints).toHaveBeenCalledWith(true);
     expect(view.textContent).toContain("Left stick");
@@ -467,6 +511,8 @@ test("controls names match the PlayStation pad", () => {
         Details: "Square",
         Search: "Triangle",
         "Switch sections": "L1 / R1",
+        Party: "Create",
+        Chat: "L3",
     });
 });
 

@@ -1,4 +1,12 @@
-import React, { useContext, useEffect, useRef, useState } from "react";
+import React, {
+    useContext,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type CSSProperties,
+    type RefObject,
+} from "react";
 import { UPDATE_USER_DATA, UserContext } from "@components/context/UserContext";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
@@ -23,12 +31,26 @@ import type { createAvatarRenderer } from "./AvatarRenderer";
 import { Stage, Figure, Trigger, Editor } from "./AvatarStyles";
 import { phoneHome } from "./display";
 import type { Player } from "@features/local-players/LocalPlayers";
-import PartyFigures, { type PartyMember } from "./PartyFigures";
+import type { PartyPerson } from "@features/party/partyLine";
+import PartyFigures, {
+    PartyPlaces,
+    stageFigures,
+    type StageInvite,
+    type StageSize,
+} from "./PartyFigures";
+import { livingFigures, partyStage } from "./partyStage";
+import { deviceTier } from "./homePerformance";
 
 type Props = {
     camera?: BriefCamera;
-    partyMembers?: readonly PartyMember[];
+    /** Everyone in the visitor's party, themself included. */
+    party?: readonly PartyPerson[];
     localPlayers?: readonly Player[];
+    /** The + on the floor. Without it no one can be invited from here. */
+    invite?: StageInvite;
+    onPerson?(id: string): void;
+    /** The shelf shows as a grid and leaves the party less room. */
+    expanded?: boolean;
     editing: boolean;
     gameFocus?: boolean;
     hidden?: boolean;
@@ -83,10 +105,41 @@ function usePreviewMode() {
     return mode;
 }
 
+const nobody: readonly PartyPerson[] = [];
+const noPlayers: readonly Player[] = [];
+
+/** The size of the stage itself, which a sidebar or an address bar changes. */
+function useStageSize(stage: RefObject<HTMLElement>) {
+    const [size, setSize] = useState<StageSize>();
+    useEffect(() => {
+        const read = () => {
+            const width = stage.current.clientWidth || window.innerWidth;
+            const height = stage.current.clientHeight || window.innerHeight;
+            setSize((old) =>
+                old?.width === width && old.height === height
+                    ? old
+                    : { width, height }
+            );
+        };
+        read();
+        const observer = window.ResizeObserver && new ResizeObserver(read);
+        observer?.observe(stage.current);
+        window.addEventListener("resize", read);
+        return () => {
+            observer?.disconnect();
+            window.removeEventListener("resize", read);
+        };
+    }, []);
+    return size;
+}
+
 export default function AvatarStage({
     camera,
-    partyMembers = [],
-    localPlayers = [],
+    party = nobody,
+    localPlayers = noPlayers,
+    invite,
+    onPerson,
+    expanded = false,
     editing,
     hidden = false,
     gameFocus = false,
@@ -315,22 +368,71 @@ export default function AvatarStage({
         onEditingChange(false);
     }
 
-    const companions = partyMembers.length + localPlayers.length;
+    const frame = useRef<HTMLDivElement>(null);
+    const size = useStageSize(frame);
+    const self = party.find((person) => person.self);
+    const figures = useMemo(
+        () =>
+            stageFigures(
+                party.filter((person) => !person.self),
+                localPlayers,
+                saved.character
+            ),
+        [party, localPlayers, saved.character]
+    );
+    const layout = useMemo(
+        () =>
+            size &&
+            partyStage({
+                ...size,
+                people: figures.length + 1,
+                marker: !!invite,
+                expanded,
+            }),
+        [size, figures.length, !!invite, expanded]
+    );
+    const [visitor, ...others] = layout?.people ?? [];
+    // Alone, the stylesheet has the pose, from the first painted frame on.
+    const together =
+        visitor && figures.length > 0 && !editing && !turning
+            ? ({
+                  "--center": (visitor.x / size.width) * 100 + "%",
+                  "--feet": (visitor.feet / size.height) * 100 + "%",
+                  "--body": (visitor.body / size.height) * 100 + "%",
+                  "--reach":
+                      (visitor.hit.width / visitor.body / 0.58) * 50 + "%",
+              } as CSSProperties)
+            : undefined;
+    // Friends move where the visitor's own figure does, as many of them as
+    // the device can carry.
+    const living =
+        mode === "limited" || mode === "still" || renderer?.software
+            ? 0
+            : livingFigures(
+                  mode === "phone",
+                  deviceTier(
+                      navigator.hardwareConcurrency,
+                      (navigator as { deviceMemory?: number }).deviceMemory
+                  ) === "low"
+              );
     return (
         <Stage
+            ref={frame}
+            style={together}
             data-brief-stage={!!camera || undefined}
-            data-party-count={companions}
+            data-party-count={figures.length}
             hidden={hidden}
             data-editing={editing}
             data-turning={turning || undefined}
             data-game-pose={(pose && (ready || wearingProfile)) || undefined}
         >
-            {companions > 0 && (
+            {layout && (
                 <PartyFigures
-                    members={partyMembers}
-                    local={localPlayers}
-                    host={saved.character}
-                    still={still}
+                    figures={figures}
+                    places={others}
+                    size={size}
+                    marker={layout.marker}
+                    live={living}
                     paused={paused || hidden || editing || turning}
                 />
             )}
@@ -367,6 +469,7 @@ export default function AvatarStage({
                         <Trigger
                             type="button"
                             data-console-avatar
+                            data-stage-spot=""
                             aria-label={t("Customize avatar")}
                             ref={trigger}
                             aria-haspopup="dialog"
@@ -384,6 +487,12 @@ export default function AvatarStage({
                             </span>
                             <span>{t("Customize avatar")}</span>
                         </Trigger>
+                    )}
+                    {self?.ready && !editing && !turning && !camera && (
+                        <span className="ready">
+                            <Icon name="check" />
+                            {t("Ready")}
+                        </span>
                     )}
                 </Figure>
                 {camera && (
@@ -414,6 +523,16 @@ export default function AvatarStage({
                     </div>
                 )}
             </div>
+            {layout && !editing && !turning && (
+                <PartyPlaces
+                    figures={figures}
+                    places={others}
+                    size={size}
+                    marker={layout.marker}
+                    invite={invite}
+                    select={onPerson}
+                />
+            )}
             {editing && (
                 <Wardrobe
                     outfit={outfit}

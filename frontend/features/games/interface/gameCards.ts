@@ -11,6 +11,7 @@ import {
 import { partyJoinHref, rememberedGameParties } from "../room/gamePartyJoin";
 import { gameOnDevice } from "./gameDevices";
 import { gameDevice, type VisitorDevice } from "../health/gameHealth";
+import { gamePlay } from "../discovery/gamePlay";
 
 /** "1 player", "1 to 8 players". */
 export function playersLabel({ min, max }: GameEntry["players"]): string {
@@ -29,6 +30,7 @@ function card(game: GameEntry, presence?: GamePresence): LandingCard {
         creator: "Oncyber",
         owner: "",
         room: "game",
+        play: gamePlay(game),
         visits: 0,
         chains: [],
         collections: [],

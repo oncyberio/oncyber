@@ -5,8 +5,8 @@ import {
     landingTokens,
     lobbyTokens as lobby,
 } from "@styles/tokens";
-import { GLASSES_ICON_URL } from "../glassesIcon";
 import { portraitStage } from "./display";
+import { shelfWidth, titleWidth } from "./partyStage";
 import { orbitMs, revealMs } from "./useJump";
 
 const ui = landingTokens.console;
@@ -236,8 +236,9 @@ export const Shell = styled.div`
             position: relative;
             flex: none;
             height: 44px;
-            width: 44px;
-            border-radius: 50%;
+            min-width: 44px;
+            padding: 0 10px;
+            border-radius: 22px;
         }
         .tool-icon:hover {
             background: ${line.soft};
@@ -246,24 +247,17 @@ export const Shell = styled.div`
             width: 1.7em;
             height: 1.7em;
         }
-        .account-actions > .portal {
-            height: 44px;
-            padding: 0 19px 0 18px;
-            gap: 11px;
-            font-weight: 500;
-            line-height: 1;
-            background: linear-gradient(${line.soft}, transparent), ${ui.glass};
-            border: 1px solid ${line.hover};
-            border-radius: 100px;
-            backdrop-filter: blur(25px);
+        /* Beside words, a key says less than they do. */
+        nav {
+            --hint-face: transparent;
+            --hint-ink: ${line.selected};
         }
-        .portal [aria-hidden] {
-            width: 27px;
-            height: 12px;
-            background: url("${GLASSES_ICON_URL}") center/contain no-repeat;
+        nav [data-hint] {
+            font-size: 0.6em;
+            color: ${line.selected};
         }
-        .portal:hover {
-            border-color: currentColor;
+        nav [data-device="controller"] {
+            font-size: 1em;
         }
     }
     .interface > [data-content] {
@@ -399,26 +393,9 @@ export const Shell = styled.div`
         }
     }
     .stage {
-        width: var(--party-start, 73.8%);
+        width: ${shelfWidth}%;
         margin-top: auto;
         margin-bottom: calc(var(--foot) + var(--bottom));
-    }
-    &[data-companions="1"] {
-        --party-start: 64vw;
-    }
-    &[data-companions="2"] {
-        --party-start: 55vw;
-    }
-    &[data-companions="3"] {
-        --party-start: 48vw;
-    }
-    &[data-companions="4"] {
-        --party-start: 43vw;
-    }
-    @media (prefers-reduced-motion: no-preference) {
-        .stage {
-            transition: width var(--oc-enter) var(--oc-ease);
-        }
     }
     /* Keep the retry action above the footer's pointer target. */
     .joining.plain {
@@ -451,7 +428,8 @@ export const Shell = styled.div`
         position: absolute;
         top: 46%;
         left: var(--pad);
-        width: min(62vw, calc(var(--party-start, 100vw) - var(--pad) - 1vw));
+        /* The party stands from here on, so the title never makes way. */
+        width: calc(${titleWidth}vw - var(--pad));
         transform: translateY(-60%);
         display: flex;
         flex-direction: column;
@@ -478,6 +456,11 @@ export const Shell = styled.div`
     }
     .hero h1[data-long] {
         font-size: ${ui.type.longTitle};
+    }
+    .hero .players {
+        color: ${ui.secondary};
+        font-size: 1em;
+        text-shadow: 0 2px 6px ${ui.shade};
     }
     .metadata {
         display: flex;
@@ -857,6 +840,20 @@ export const Shell = styled.div`
                 display: inline-flex;
                 font-size: 22px;
             }
+            /* The round button has no room inside for its key. */
+            [data-hint] {
+                position: absolute;
+                right: -5px;
+                bottom: -5px;
+                font-size: ${base.font.size.xs}px;
+                background: ${base.color.frame};
+                &[data-device="controller"] {
+                    background: ${white};
+                }
+                .pad-glyph {
+                    font-size: inherit;
+                }
+            }
         }
         [data-console-party] .local-count {
             display: inline-grid;
@@ -870,25 +867,20 @@ export const Shell = styled.div`
             color: ${base.color.frame};
             background: ${white};
         }
-        .unread {
-            position: absolute;
-            top: -6px;
-            right: -4px;
-            min-width: 18px;
-            padding: 0 4px;
-            border-radius: 99px;
-            background: ${ui.active};
-            color: ${base.color.frame};
-            box-shadow: 0 0 0 2px ${base.color.frame};
-            font-size: ${base.font.size.xs}px;
-            font-weight: ${base.font.weight.medium};
-            font-variant-numeric: tabular-nums;
-            letter-spacing: 0;
-            line-height: 18px;
-        }
-        .plain.invite-party {
+        .party-note {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.55em;
             white-space: nowrap;
-            @media (max-width: 740px) {
+            small {
+                color: ${ui.secondary};
+                font-size: 0.92em;
+            }
+            &[aria-pressed="true"] svg {
+                color: ${ui.active};
+            }
+            /* A phone's footer is full. Up here it covers nobody. */
+            @media (max-width: 740px) and (min-height: 511px) {
                 position: fixed;
                 top: calc(var(--head) + 6dvh);
                 left: var(--pad);
@@ -900,6 +892,20 @@ export const Shell = styled.div`
                 padding: 0 14px;
                 min-height: 38px;
             }
+        }
+        /* The line under the title says it already. */
+        .party-note[data-reason] {
+            @media (max-width: 1040px) {
+                display: none;
+            }
+        }
+        .party-error {
+            position: absolute;
+            right: 0;
+            bottom: 100%;
+            max-width: min(420px, 100%);
+            background: ${ui.glass};
+            backdrop-filter: blur(18px);
         }
         /* A template's action is longer than Play or Visit. Give it the room
            that is left, and a second line only when that isn't enough. */
@@ -924,63 +930,35 @@ export const Shell = styled.div`
             --tools: 3vw;
         }
     }
-    .interface kbd {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-width: 1.78em;
-        height: 1.78em;
-        padding: 0 0.45em;
-        border-radius: 0.4em;
-        border: 1px solid ${line.hover};
-        font: 500 0.78em var(--oc-font);
-        letter-spacing: 0;
-        color: ${white};
-    }
-    .interface nav kbd {
-        font-size: 0.56em;
-        color: ${line.selected};
-        min-width: 2.55em;
-    }
-    /* A controller has no Tab, and the field needs the room more. */
-    &[data-pad] .interface kbd.chat-shortcut {
-        display: none;
-    }
-    @media (max-width: 1240px), (pointer: coarse) {
-        .interface kbd.chat-shortcut {
-            display: none;
-        }
-    }
-    .interface kbd.face {
-        font-size: 0.88em;
-        border: 0;
-        border-radius: 50%;
-        background: ${white};
+    .interface .unread {
+        position: absolute;
+        top: -6px;
+        right: -4px;
+        min-width: 18px;
+        padding: 0 4px;
+        border-radius: 99px;
+        background: ${ui.active};
         color: ${base.color.frame};
-        padding: 0;
-        .pad-glyph {
-            display: inline-flex;
-            font-size: 1.4em;
-        }
+        box-shadow: 0 0 0 2px ${base.color.frame};
+        font-size: ${base.font.size.xs}px;
+        font-weight: ${base.font.weight.medium};
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0;
+        line-height: 18px;
     }
     .interface .launch {
         ${actionButton}
         ${whiteAction}
         ${pillAction}
-        font-size:1.12em;
+        --hint-line: ${ui.shade};
+        --hint-face: ${base.color.frame};
+        --hint-ink: ${white};
+        font-size: 1.12em;
         min-width: 6.35em;
-        padding: 0 1.03em 0 0.78em;
+        padding: 0 0.95em;
         height: clamp(44px, 3.5vw, 66px);
         gap: 0.55em;
         letter-spacing: inherit;
-        kbd {
-            border-color: ${ui.shade};
-            color: inherit;
-        }
-        .face {
-            color: ${white};
-            background: ${base.color.frame};
-        }
     }
     .notice,
     [data-content] > [role="alert"] {
@@ -1054,21 +1032,18 @@ export const Shell = styled.div`
                 gap: 1.8vw;
                 --portrait: 40px;
             }
-            .account-actions > .portal {
-                padding: 0 15px 0 14px;
-                gap: 9px;
-            }
         }
         .interface > footer {
             font-size: 15px;
         }
-        .metadata {
+        .metadata,
+        .hero .players {
             font-size: 14px;
         }
     }
     @media (max-width: 1040px) {
         .interface > header {
-            nav kbd {
+            [data-hint] {
                 display: none;
             }
             .account-actions {
@@ -1108,8 +1083,15 @@ export const Shell = styled.div`
         .hero h1[data-long] {
             font-size: min(8.1vw, 4.53dvh);
         }
-        .metadata {
+        .metadata,
+        .hero .players {
             font-size: clamp(12px, 3.25vw, 17px);
+        }
+        /* One line under the title: who is there, else what the game takes.
+           Details has the rest. */
+        .hero:has(.players) .metadata,
+        .players[data-game-activity="live"] > :not([data-live]) {
+            display: none;
         }
         .crumb {
             top: 25%;
@@ -1156,16 +1138,6 @@ export const Shell = styled.div`
                 --portrait: 37px;
                 gap: clamp(5px, 18vw - 55px, 20px);
             }
-            .account-actions > .portal {
-                height: 40px;
-                padding: 0 14px 0 13px;
-                gap: 8px;
-                font-size: 14px;
-            }
-            .portal [aria-hidden] {
-                width: 22.5px;
-                height: 10px;
-            }
             .tool-icon svg {
                 width: 24px;
                 height: 24px;
@@ -1175,7 +1147,7 @@ export const Shell = styled.div`
             }
         }
         .interface > footer {
-            kbd,
+            [data-hint],
             .details span {
                 display: none;
             }
@@ -1235,9 +1207,6 @@ export const Shell = styled.div`
     }
     @media (max-width: 390px) {
         --tools: 3.4vw;
-        .interface > header .account-actions > .portal {
-            padding: 0 10px;
-        }
         .interface > footer .launch {
             min-width: 0;
             font-size: 14px;
@@ -1312,7 +1281,8 @@ export const Shell = styled.div`
         .hero h1[data-long] {
             font-size: min(5.9vw, 9.2dvh);
         }
-        .metadata {
+        .metadata,
+        .hero .players {
             font-size: 12px;
         }
         .crumb {
@@ -1336,7 +1306,7 @@ export const Shell = styled.div`
                 font-size: 16px;
                 --tab-gap: 18px;
             }
-            nav kbd {
+            [data-hint] {
                 display: none;
             }
             .account-actions {
@@ -1345,10 +1315,6 @@ export const Shell = styled.div`
             }
             .brand img:first-child {
                 width: 34px;
-            }
-            .account-actions > .portal {
-                padding: 0 10px;
-                font-size: 13px;
             }
         }
         .interface > footer .launch {
@@ -1365,11 +1331,6 @@ export const Shell = styled.div`
         }
         .interface > header .account-actions {
             gap: 5px;
-        }
-    }
-    @media (min-width: 540px) and (max-width: 690px) and (max-height: 510px) {
-        .interface > header .portal-label {
-            display: none;
         }
     }
     @media (hover: none) {

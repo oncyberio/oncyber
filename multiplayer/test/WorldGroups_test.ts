@@ -1,5 +1,5 @@
 import assert from "assert";
-import { GROUP_RECONNECT_GRACE_MS, LobbyGroups } from "../src/world/groups";
+import { GROUP_RECONNECT_GRACE_MS, LobbyGroups, PARTY_AWAY_GRACE_MS, PARTY_AWAY_SHOWN_MS, PARTY_LEADER_GRACE_MS } from "../src/world/groups";
 import { FORMATION_SPACING } from "../src/world/formation";
 import { WorldGateway } from "../src/world/gateway";
 import { createSharedWorld, SharedWorld, blankPose } from "../src/world/shared";
@@ -169,7 +169,7 @@ describe("authoritative lobby groups", () => {
         assert(!f.action("2", "travel-propose", { groupId, destination }).error, "no longer counted as inside a world");
         assert(!f.action("2", "travel-cancel", { groupId, travelId: f.service.snapshot("2").groups[0].travel!.id }).error);
         // Once the grace has run out the old session is no member of anything.
-        f.service.disconnect("2"); f.time(1000 + GROUP_RECONNECT_GRACE_MS); f.service.connect("2");
+        f.service.disconnect("2"); f.time(1000 + PARTY_AWAY_GRACE_MS); f.service.connect("2");
         assert.equal(f.service.snapshot("2").groups.length, 0);
         assert(f.action("2", "message", { groupId, text: "Old session" }).error);
     });
@@ -264,11 +264,14 @@ describe("authoritative lobby groups", () => {
         f.time(1000 + GROUP_RECONNECT_GRACE_MS - 1);
         assert.equal(f.service.snapshot("2").groups[0].travel!.status, "inviting");
         f.time(1000 + GROUP_RECONNECT_GRACE_MS);
-        assert.equal(f.service.snapshot("2").groups[0].ownerId, "2");
-        assert.deepEqual(f.service.snapshot("2").groups[0].members.map(member => member.id), ["2"]);
         assert.equal(f.service.snapshot("2").groups[0].travel!.status, "cancelled");
         assert.equal(f.service.snapshot("2").groups[0].travel!.reason, "A traveller left the party. Everyone is still in the lobby.");
-        f.action("2", "travel-propose", { groupId, destination });
+        // Their place in the party outlasts the trip, and leading it goes to someone who is here.
+        assert.deepEqual(f.service.snapshot("2").groups[0].members.map(member => member.id), ["1", "2"]);
+        assert.equal(f.service.snapshot("2").groups[0].ownerId, "1");
+        f.time(1000 + PARTY_LEADER_GRACE_MS);
+        assert.equal(f.service.snapshot("2").groups[0].ownerId, "2");
+        assert(!f.action("2", "travel-propose", { groupId, destination }).error);
         f.time(200000); assert.equal(f.service.snapshot("2").groups[0].travel!.status, "cancelled");
         assert.equal(f.service.snapshot("3").invitations.length, 0);
     });
@@ -375,11 +378,12 @@ describe("authoritative lobby groups", () => {
         assert.equal(travel.status, "gathering"); assert.equal(travel.reason, undefined); assert.equal(travel.waitingFor, undefined);
         assert.deepEqual(travel.acceptedIds, ["1", "3"]); assert.deepEqual(travel.readyIds, ["1", "3"]);
         assert.equal(travel.responses["2"], "declined"); assert.deepEqual(Object.keys(travel.poses), ["1", "3"]);
-        assert.deepEqual(group.members.map(member => member.id), ["1", "3"]);
+        assert.deepEqual(group.members.map(member => member.id), ["1", "2", "3"]);
         assert(!t.places.some(place => place[4] === false), "nobody else was sent back to the lobby");
-        // Too late is too late: they are a newcomer now, and free to start another trip.
+        // Too late for the trip, not for the party: they are a member who is not going.
         t.arrive("9", "traveller-2");
-        assert.equal(t.service.snapshot("9").groups.length, 0);
+        assert.deepEqual(t.service.snapshot("9").groups[0].members.map(member => member.id), ["1", "9", "3"]);
+        assert.equal(t.travel("9").responses["9"], "declined"); assert(!t.places.some(place => place[0] === "9"));
         t.service.placed("1", t.travelId); t.service.placed("3", t.travelId);
         t.time(t.travel().startAt!); t.act("1", "travel-entered"); t.act("3", "travel-entered");
         assert.equal(t.travel().status, "complete");
@@ -390,7 +394,7 @@ describe("authoritative lobby groups", () => {
         t.service.disconnect("1");
         t.time(1000 + GROUP_RECONNECT_GRACE_MS);
         let group = t.service.snapshot("2").groups[0], travel = group.travel!;
-        assert.equal(group.ownerId, "2"); assert.equal(travel.initiatorId, "2");
+        assert.equal(group.ownerId, "1"); assert.equal(travel.initiatorId, "2");
         assert.equal(travel.status, "gathering"); assert.deepEqual(travel.acceptedIds, ["2", "3"]);
         // The formation gathers around the new initiator, who is held where they stand.
         assert.deepEqual(travel.poses["2"], { x: 20, y: 0, z: 4, rotation: 0.2 });
@@ -460,9 +464,9 @@ describe("authoritative lobby groups", () => {
         assert(t.action("9", "travel-respond", { groupId: t.groupId, travelId: t.travelId, accepted: true }).error);
         // Not back in time, they leave the party as before, and the trip is none the wiser.
         const u = trip(["3"]);
-        u.service.disconnect("2"); u.time(1000 + GROUP_RECONNECT_GRACE_MS);
+        u.service.disconnect("2"); u.time(1000 + PARTY_AWAY_GRACE_MS);
         assert.deepEqual(u.service.snapshot("1").groups[0].members.map(member => member.id), ["1", "3"]);
-        assert.equal(u.travel().status, "preparing"); assert.deepEqual(u.travel().acceptedIds, ["1", "3"]);
+        assert.deepEqual(u.travel().acceptedIds, ["1", "3"]);
         u.arrive("9", "traveller-2");
         assert.equal(u.service.snapshot("9").groups.length, 0);
         for (const check of [t, u]) check.wellFormed();
@@ -491,7 +495,7 @@ describe("authoritative lobby groups", () => {
         assert(!v.places.some(place => place[0] === "9"), "they come back to the party, held nowhere");
         // Away for longer than the grace, they have left the party, as before.
         const w = trip();
-        w.service.disconnect("2"); w.act("3", "travel-cancel"); w.time(1000 + GROUP_RECONNECT_GRACE_MS);
+        w.service.disconnect("2"); w.act("3", "travel-cancel"); w.time(1000 + PARTY_AWAY_GRACE_MS);
         assert.deepEqual(w.service.snapshot("1").groups[0].members.map(member => member.id), ["1", "3"]);
         w.arrive("9", "traveller-2");
         assert.equal(w.service.snapshot("9").groups.length, 0);
@@ -504,9 +508,9 @@ describe("authoritative lobby groups", () => {
         // The first grace to run out leaves the trip to the traveller who may still come back.
         t.time(1000 + GROUP_RECONNECT_GRACE_MS);
         t.arrive("8", "traveller-2");
-        assert.deepEqual(t.service.snapshot("8").groups[0].members.map(member => member.id), ["8"]);
+        assert.deepEqual(t.service.snapshot("8").groups[0].members.map(member => member.id), ["1", "8"]);
         assert.equal(t.travel("8").status, "preparing"); assert.equal(t.travel("8").initiatorId, "8"); assert.deepEqual(t.travel("8").acceptedIds, ["8"]);
-        t.service.disconnect("8"); t.time(40000);
+        t.service.disconnect("8"); t.time(40000 + PARTY_AWAY_GRACE_MS);
         t.arrive("9", "traveller-2"); t.arrive("10", "traveller-1");
         assert.equal(t.service.snapshot("9").groups.length, 0); assert.equal(t.service.snapshot("10").groups.length, 0);
         assert(t.action("9", "join", { code: joinCode }).error);
@@ -561,13 +565,23 @@ describe("authoritative lobby groups", () => {
         const code = f.service.snapshot("2").groups.find(group => group.id === solo)!.joinCode;
         assert.equal(f.service.snapshot("4").invitations.length, 1);
         f.at(3000); f.service.disconnect("1"); f.service.disconnect("2"); f.service.disconnect("2");
-        f.time(3000 + GROUP_RECONNECT_GRACE_MS - 1);
+        f.time(3000 + PARTY_LEADER_GRACE_MS - 1);
         assert.deepEqual(f.service.snapshot("3").groups[0].members.map(member => member.id), ["1", "2", "3"]);
         assert.equal(f.service.snapshot("3").groups[0].ownerId, "1");
         assert.equal(f.service.snapshot("4").invitations[0].groupId, solo);
+        // Leading passes to the member who is here, not to the next one in line who is away too. The others keep their places.
+        f.time(3000 + PARTY_LEADER_GRACE_MS);
+        assert.equal(f.service.snapshot("3").groups[0].ownerId, "3");
+        assert.deepEqual(f.service.snapshot("3").groups[0].members.map(member => member.id), ["1", "2", "3"]);
+        // Nobody else is there to lead the other party, so it still waits for the one who does.
+        assert.equal((f.service as any).groups.get(solo).ownerId, "2");
+        f.time(3000 + PARTY_AWAY_GRACE_MS - 1);
+        assert.deepEqual(f.service.snapshot("3").groups[0].members.map(member => member.id), ["1", "2", "3"]);
+        // Asked again: an invitation lasts two minutes of its own.
+        f.service.connect("2"); assert(!f.action("2", "invite", { groupId: solo, inviteeId: "4" }).error);
+        f.at(4000 + PARTY_AWAY_GRACE_MS); f.service.disconnect("2"); f.service.tick();
         const sent = f.events.length;
-        f.time(3000 + GROUP_RECONNECT_GRACE_MS);
-        // Removed as before, and ownership passes to the member who is here, not to the next one in line who is away too.
+        f.time(4000 + 2 * PARTY_AWAY_GRACE_MS);
         const group = f.service.snapshot("3").groups[0];
         assert.deepEqual(group.members.map(member => member.id), ["3"]); assert.equal(group.ownerId, "3"); assert.equal(group.id, groupId);
         assert(f.events.slice(sent).some(item => item.id === "3" && item.event === "lobby-groups"));
@@ -607,8 +621,8 @@ describe("authoritative lobby groups", () => {
         const g = fixture(); g.create();
         g.service.disconnect("1"); g.accept("2");
         assert.deepEqual(g.service.snapshot("2").groups[0].members.map(member => member.id), ["1", "2"]);
-        g.time(1000 + GROUP_RECONNECT_GRACE_MS - 1); assert.equal(g.service.snapshot("3").invitations.length, 1);
-        g.time(1000 + GROUP_RECONNECT_GRACE_MS);
+        g.time(100_000); assert.equal(g.service.snapshot("3").invitations.length, 1);
+        g.time(1000 + PARTY_AWAY_GRACE_MS);
         assert.equal(g.service.snapshot("3").invitations.length, 0);
         assert.deepEqual(g.service.snapshot("2").groups[0].members.map(member => member.id), ["2"]); assert.equal(g.service.snapshot("2").groups[0].ownerId, "2");
         // An invitee who never returns loses theirs, and the wait never adds to an invitation's own two minutes.
@@ -627,6 +641,7 @@ describe("authoritative lobby groups", () => {
         assert.equal(f.action("9", "join", { code }).error, "This party is full.");
         assert.equal(f.service.snapshot("1").groups[0].members.length, 8);
         f.time(1000 + GROUP_RECONNECT_GRACE_MS);
+        assert.equal(f.service.snapshot("1").groups[0].members.length, 8, "nobody gives way until somebody needs the place");
         assert(!f.action("9", "join", { code }).error);
         assert.deepEqual(f.service.snapshot("1").groups[0].members.map(member => member.id), ["1", "2", "3", "4", "5", "6", "7", "9"]);
         // Four parties each: the places kept while away are the places they come back to, and no fifth.
@@ -652,14 +667,91 @@ describe("authoritative lobby groups", () => {
         assert.deepEqual(t.service.snapshot("9").groups.map(group => group.id), [t.groupId, other]);
         assert.equal(t.travel("9").responses["9"], "accepted"); assert.equal(t.travel("9").waitingFor, undefined);
         assert.equal(t.service.snapshot("4").invitations[0].inviter.id, "9");
-        // Not back in time, the trip goes on without them and they leave both parties.
+        // Not back in time, the trip goes on without them, and long after that they leave both parties.
         const u = trip(); u.ready("1", "3");
         const solo = u.action("2", "create", { name: "Solo", memberIds: [] }).groupId;
         u.service.disconnect("2"); u.time(1000 + GROUP_RECONNECT_GRACE_MS);
         assert.equal(u.travel().status, "gathering"); assert.deepEqual(u.travel().acceptedIds, ["1", "3"]);
+        assert.deepEqual(u.service.snapshot("1").groups[0].members.map(member => member.id), ["1", "2", "3"]);
+        u.time(1000 + PARTY_AWAY_GRACE_MS);
         assert.deepEqual(u.service.snapshot("1").groups[0].members.map(member => member.id), ["1", "3"]);
         assert.equal((u.service as any).groups.has(solo), false);
         for (const check of [t, u]) check.wellFormed();
+    });
+    it("shows who is away after a moment, and passes the lead to someone here for good", () => {
+        const f = fixture(), groupId = f.create(); f.accept("2"); f.accept("3");
+        const party = (viewer: string) => f.service.snapshot(viewer).groups[0];
+        assert.equal(f.service.snapshot("1").partyPlaySupported, true);
+        f.service.disconnect("1");
+        const sent = f.events.length;
+        f.time(1000 + PARTY_AWAY_SHOWN_MS - 1);
+        assert.equal(party("2").awayIds, undefined); assert.equal(f.events.length, sent, "a page that only changes says nothing");
+        f.time(1000 + PARTY_AWAY_SHOWN_MS);
+        assert.deepEqual(party("2").awayIds, ["1"]); assert(f.events.length > sent);
+        f.time(1000 + PARTY_LEADER_GRACE_MS);
+        assert.equal(party("2").ownerId, "2");
+        f.arrive("9", "traveller-1");
+        assert.equal(party("9").ownerId, "2", "who leads now keeps leading"); assert.equal(party("9").awayIds, undefined);
+        // By choice, too: only the leader, and only to someone who is here.
+        assert(f.action("9", "transfer", { groupId, memberId: "9" }).error);
+        assert(f.action("2", "transfer", { groupId, memberId: "4" }).error);
+        f.service.disconnect("3"); assert(f.action("2", "transfer", { groupId, memberId: "3" }).error);
+        assert(!f.action("2", "transfer", { groupId, memberId: "9" }).error);
+        assert.equal(party("2").ownerId, "9");
+        wellFormed(f.events);
+    });
+    it("lets a party of nobody be led by the first who returns", () => {
+        const f = fixture(), groupId = f.create(); f.accept("2");
+        f.service.disconnect("1"); f.service.disconnect("2");
+        f.time(1000 + PARTY_LEADER_GRACE_MS);
+        f.arrive("9", "traveller-2");
+        f.time(2000 + PARTY_LEADER_GRACE_MS);
+        assert.equal(f.service.snapshot("9").groups[0].ownerId, "9");
+        assert(!f.action("9", "message", { groupId, text: "Anyone?" }).error);
+        wellFormed(f.events);
+    });
+    it("takes the party from game to game: readiness, who is in it, and the way home", () => {
+        const f = fixture(), groupId = f.create(); f.accept("2"); f.accept("3");
+        const party = (viewer = "1") => f.service.snapshot(viewer).groups[0];
+        const game = { id: "sushi", title: "Sushi rush", href: "/games/sushi" };
+        assert(!f.action("2", "ready", { groupId, ready: true }).error); assert(!f.action("3", "ready", { groupId, ready: true }).error);
+        assert(!f.action("3", "ready", { groupId, ready: false }).error); assert(f.action("3", "ready", { groupId }).error);
+        assert.deepEqual(party().readyIds, ["2"]);
+        assert(f.action("2", "play", { groupId, destination: game }).error, "only the leader starts a game");
+        assert(f.action("1", "play", { groupId, destination: { ...game, href: "https://evil.test/x" } }).error);
+        f.at(5000); assert(!f.action("1", "play", { groupId, destination: game }).error);
+        const first = party().play!;
+        assert.match(first.id, /^[A-Za-z0-9_-]{24}$/); assert.equal(first.at, 5000); assert.deepEqual(first.destination, game); assert.deepEqual(first.playerIds, []);
+        assert.equal(party().readyIds, undefined, "ready is for one game");
+        // Each page moves on by itself: its connection drops and comes back from the game.
+        f.service.disconnect("1"); f.arrive("11", "traveller-1");
+        assert(!f.action("11", "active-world", { active: true, playId: first.id, location: { state: "space" } }).error);
+        f.service.disconnect("2"); f.arrive("12", "traveller-2");
+        f.action("12", "active-world", { active: true, playId: first.id, location: { state: "space" } });
+        assert.deepEqual(party("3").play!.playerIds, ["11", "12"]); assert.equal(party("3").ownerId, "11");
+        // A reload inside the game is not leaving it, until the page says otherwise.
+        f.service.disconnect("12"); f.arrive("13", "traveller-2");
+        assert.deepEqual(party("3").play!.playerIds, ["11", "13"]);
+        // The next game replaces it, and coming home ends it once nobody is left in it.
+        assert(!f.action("11", "play", { groupId, destination: { id: "golf", title: "Golf", href: "/games/golf" } }).error);
+        const next = party("3").play!; assert.notEqual(next.id, first.id); assert.deepEqual(next.playerIds, []);
+        for (const id of ["11", "13"]) f.action(id, "active-world", { active: true, playId: next.id, location: { state: "space" } });
+        f.action("13", "active-world", { active: false, location: { state: "lobby" } });
+        assert.deepEqual(party("3").play!.playerIds, ["11"]);
+        f.action("11", "active-world", { active: false, location: { state: "lobby" } });
+        assert.equal(party("3").play, undefined);
+        assert.deepEqual(party("3").members.map(member => member.id), ["11", "13", "3"], "home again, together");
+        wellFormed(f.events);
+    });
+    it("brings back a party the server lost, once, under the same link", () => {
+        const f = fixture(), restored = "A".repeat(24);
+        for (const bad of [{ code: "short", name: "Friends" }, { code: restored, name: " " }, { code: restored }]) assert(f.action("1", "restore", bad).error);
+        const { groupId, error } = f.action("1", "restore", { code: restored, name: "Friends" }); assert(!error, error);
+        assert.equal(f.action("2", "restore", { code: restored, name: "Friends" }).groupId, groupId);
+        assert(!f.action("3", "join", { code: restored }).error);
+        const group = f.service.snapshot("3").groups[0];
+        assert.deepEqual(group.members.map(member => member.id), ["1", "2", "3"]); assert.equal(group.ownerId, "1"); assert.equal(group.joinCode, restored);
+        wellFormed(f.events);
     });
     it("rejects cross-origin/malformed destinations and repeated request IDs have one effect", () => {
         const f = fixture(), groupId = f.create();

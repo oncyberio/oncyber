@@ -195,13 +195,14 @@ test("menu has filter, create, go-to and help sections", () => {
     expect(labels).toEqual(
         expect.arrayContaining([
             "New gallery",
-            "Jump into the lobby",
             "Search worlds",
             "Sign in",
             "Docs",
             "Contribute",
         ])
     );
+    // Nobody is sent into a lobby that may be empty.
+    expect(labels.join()).not.toMatch(/lobby/i);
 });
 
 test("arrows move the active command and Enter runs it without leaking keys", () => {
@@ -234,12 +235,12 @@ test("arrows move the active command and Enter runs it without leaking keys", ()
 test("typing filters commands across sections", () => {
     render();
     openMenu();
-    type("lobby");
-    expect(options().map(label)).toEqual(["Jump into the lobby"]);
-    expect(label(active())).toBe("Jump into the lobby");
+    type("new gall");
+    expect(options().map(label)).toEqual(["New gallery"]);
+    expect(label(active())).toBe("New gallery");
     key(input(), "Enter");
     expect(mockPush).toHaveBeenCalledWith(
-        { pathname: "/", query: { lobby: "1" } },
+        { pathname: "/", query: { create: "gallery" } },
         undefined,
         { shallow: true, scroll: false }
     );

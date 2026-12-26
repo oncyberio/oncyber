@@ -217,6 +217,8 @@ export type LobbySnapshot = {
     groupsSupported: boolean;
     groupPreviewSupported: boolean;
     gameTravelSupported: boolean;
+    /** Parties last through page changes: ready, leader, playing together. */
+    partyPlaySupported: boolean;
     /** Older deployments and legacy CyberRoom keep Flash local. */
     flashSupported: boolean;
     groupClock: { serverNow: number; receivedAt: number } | null;
@@ -246,6 +248,7 @@ export const initialLobbySnapshot = (): LobbySnapshot => ({
     groupsSupported: false,
     groupPreviewSupported: false,
     gameTravelSupported: false,
+    partyPlaySupported: false,
     flashSupported: false,
     groupClock: null,
     groupPosition: null,
@@ -333,6 +336,8 @@ export class LobbyConnection {
     private sentFlash: string | null = null;
     private flashOrigin: { x: number; y: number; z: number } | null = null;
     private groupLocation: LobbyGroupLocation = { state: "lobby" };
+    /** The party game this page is in (LobbyGroupPlay.id). */
+    private playId?: string;
     private groupRepositionPending = false;
     private groupRequests = new Map<
         string,
@@ -388,8 +393,14 @@ export class LobbyConnection {
         private options: {
             endpointConfig?: string;
             nativeSpace?: NativeSocialSpace;
+            /**
+             * The seat a visitor held on the page they came from (`seat`):
+             * the server takes them for the same person, party and all.
+             */
+            seat?: string;
         } = {}
     ) {
+        this.lastWorldToken = options.seat || null;
         if (
             options.nativeSpace !== undefined &&
             !Object.prototype.hasOwnProperty.call(
@@ -419,6 +430,14 @@ export class LobbyConnection {
                 );
             });
         }
+    }
+    /** Names this visitor's seat to the next connection, on this page or the next. */
+    get seat() {
+        return this.lastWorldToken;
+    }
+    /** The browser brought this page back after another one held the seat. */
+    resumeFrom(seat: string) {
+        if (!this.closed) this.lastWorldToken = seat;
     }
     private get roomKey() {
         return this.options.nativeSpace
@@ -902,7 +921,9 @@ export class LobbyConnection {
             this.publishFlash();
             this.sendPosition();
             if (
-                (!this.lobbyPresent || this.groupLocation.state !== "lobby") &&
+                (this.snapshot.partyPlaySupported ||
+                    !this.lobbyPresent ||
+                    this.groupLocation.state !== "lobby") &&
                 this.snapshot.groupsSupported
             )
                 this.publishWorldPresence();
@@ -960,6 +981,7 @@ export class LobbyConnection {
             groupsSupported: false,
             groupPreviewSupported: false,
             gameTravelSupported: false,
+            partyPlaySupported: false,
             groupClock: null,
             groupPosition: null,
             groupError: "",
@@ -1530,6 +1552,8 @@ export class LobbyConnection {
                 next.supported && next.groupPreviewSupported === true,
             gameTravelSupported:
                 next.supported && next.gameTravelSupported === true,
+            partyPlaySupported:
+                next.supported && next.partyPlaySupported === true,
             groupClock: {
                 serverNow: next.serverNow,
                 receivedAt: performance.now(),
@@ -1538,7 +1562,10 @@ export class LobbyConnection {
         if (
             !wasSupported &&
             next.supported &&
-            (!this.lobbyPresent || this.groupLocation.state !== "lobby") &&
+            // A party's game counts them in until their page says otherwise.
+            (next.partyPlaySupported ||
+                !this.lobbyPresent ||
+                this.groupLocation.state !== "lobby") &&
             this.snapshot.status === "connected"
         )
             this.publishWorldPresence();
@@ -1673,6 +1700,9 @@ export class LobbyConnection {
             action: "active-world",
             active: !this.lobbyPresent,
             location: this.groupLocation,
+            ...(!this.lobbyPresent && this.playId
+                ? { playId: this.playId }
+                : {}),
         }).catch((error) => {
             if (!this.closed) this.update({ groupError: error.message });
         });
@@ -1758,6 +1788,13 @@ export class LobbyConnection {
             ...(!present ? { voiceState: "off" as const } : {}),
         });
         this.publishWorldPresence();
+    };
+
+    /** Says which of the party's games this page is, or that it is none. */
+    setPlay = (id?: string) => {
+        if (this.playId === id) return;
+        this.playId = id;
+        if (!this.lobbyPresent) this.publishWorldPresence();
     };
 
     private receiveDirectMessage = (

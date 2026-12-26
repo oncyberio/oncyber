@@ -17,6 +17,34 @@ function visible(root: Element) {
     );
 }
 
+/** The dialog that takes the input. One that the browser put over the whole
+ * page (`showModal`) is over a sidebar, whatever their order in the page. */
+function frontDialog() {
+    const open = Array.from(
+        document.querySelectorAll<HTMLElement>(
+            'dialog[open], [role="dialog"][aria-modal="true"]'
+        )
+    );
+    const over = open.filter((dialog) => {
+        try {
+            return dialog.matches(":modal");
+        } catch {
+            return false;
+        }
+    });
+    return over.at(-1) ?? open.at(-1);
+}
+
+/** Everyone on the stage and the +, from left to right as they stand. */
+function stageSpots(root: HTMLElement) {
+    return Array.from(root.querySelectorAll<HTMLElement>("[data-stage-spot]"))
+        .filter((el) => el.offsetWidth)
+        .sort(
+            (a, b) =>
+                a.getBoundingClientRect().left - b.getBoundingClientRect().left
+        );
+}
+
 /** Follow the visual layout in panels, including wrapped rows on phones. */
 function spatial(root: HTMLElement, active: HTMLElement, x: number, y: number) {
     const choices = visible(root);
@@ -51,6 +79,7 @@ type Options = {
     launch: () => void;
     search: () => void;
     chat: () => void;
+    party: () => void;
     details: () => void;
     back: () => void;
     sound: () => void;
@@ -77,12 +106,17 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
             sendKey();
         return;
     }
-    const modal = document.querySelector<HTMLElement>(
-        'dialog[open], [role="dialog"][aria-modal="true"]'
-    );
+    const modal = frontDialog();
     const ownDialog = modal?.hasAttribute("data-console-dialog");
     if (!pad && modal && !ownDialog) return;
-    if (!modal && active !== document.body && !root.contains(active)) return;
+    // An invitation floats beside the page and leaves the page its keys.
+    if (
+        !modal &&
+        active !== document.body &&
+        !root.contains(active) &&
+        !active.closest("[data-party-card]")
+    )
+        return;
     const input = active.matches(
         'input, textarea, select, [contenteditable="true"]'
     );
@@ -138,13 +172,23 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
         }
     }
     if (modal) {
-        const search = modal.dataset.consoleDialog === "search";
-        if (
-            pad &&
-            modal.dataset.consoleDialog === "party" &&
-            (key === "q" || key === "e")
-        ) {
-            opt.cycle(key === "e" ? 1 : -1);
+        const { consoleDialog } = modal.dataset;
+        const search = consoleDialog === "search";
+        if (pad && consoleDialog === "party") {
+            if (key === "q" || key === "e") {
+                opt.cycle(key === "e" ? 1 : -1);
+                return true;
+            }
+            // The button that opened it closes it.
+            if (key === "p") key = "Escape";
+            else if (key === "t") {
+                opt.chat();
+                return true;
+            }
+        }
+        // Search has nothing to look for in Details, so its button saves.
+        if (consoleDialog === "details" && key === (pad ? "/" : "s")) {
+            modal.querySelector<HTMLElement>("[data-save]")?.click();
             return true;
         }
         if (x || y) {
@@ -239,9 +283,14 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
             focus(
                 y < 0 || x < 0 ? currentTile ?? category : find("[data-launch]")
             );
-        } else if (opt.browsing && active.matches("[data-console-avatar]")) {
+        } else if (opt.browsing && active.matches("[data-stage-spot]")) {
+            // Along the line of people, then on to the games at its left end.
+            const spots = stageSpots(root);
+            const next = spots[spots.indexOf(active) + x];
             focus(
-                find(y < 0 ? account : y > 0 ? "[data-launch]" : selectedTile)
+                y
+                    ? find(y < 0 ? account : "[data-launch]")
+                    : next ?? (x < 0 ? currentTile : active)
             );
         } else if (x && active.closest("header,footer")) {
             const row = visible(active.closest("header,footer"));
@@ -258,6 +307,7 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
     } else if (key === "Escape") opt.back();
     else if (key === "/") opt.search();
     else if (key === "t") opt.chat();
+    else if (key === "p") opt.party();
     else if (key === "Menu") find(account)?.click();
     else if (key === "e" || key === "q") opt.cycle(key === "e" ? 1 : -1);
     else if (!opt.browsing) return;
@@ -436,7 +486,7 @@ export default function useController(
         connected,
         family,
         hints: input === "controller",
-        keyboardHints: input === "keyboard",
+        keyboard: input === "keyboard",
         setHints: (pad: boolean) => setInput(pad ? "controller" : "keyboard"),
     };
 }

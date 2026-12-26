@@ -2,6 +2,7 @@ import {
     HeldActions,
     InputGate,
     KEY_MESSAGES,
+    MENU_KEY,
     RESERVED_KEYS,
     PAGE_CHORDS,
     isPageChord,
@@ -23,7 +24,7 @@ import { pauseRumble, RUMBLE_MESSAGES, setHapticsEnabled } from "./rumble.ts";
 
 /**
  * Pad buttons the page owns, like its keys: Start (Options, Menu) opens
- * the page's More menu, and d-pad down steps onto its bottom panel. A game
+ * the Oncyber menu, and d-pad down steps onto its bottom panel. A game
  * that already binds Start keeps it; one that needs the d-pad (an action
  * with no other button) keeps that, and a menu open in the game uses it.
  */
@@ -204,6 +205,22 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
                 post({ type: prefix + KEY_MESSAGES.key, code: event.code });
             return;
         }
+        // O opens the page's menu, as Start does, unless it is the game's.
+        if (event.code === MENU_KEY && !held.bound(MENU_KEY)) {
+            if (
+                event.ctrlKey ||
+                event.metaKey ||
+                event.altKey ||
+                event.shiftKey ||
+                event.defaultPrevented ||
+                event.keyCode === 229
+            )
+                return;
+            event.preventDefault();
+            if (pressed && !event.repeat)
+                post({ type: prefix + KEY_MESSAGES.key, code: MENU_KEY });
+            return;
+        }
         if (
             !held.bound(event.code) ||
             event.ctrlKey ||
@@ -236,6 +253,7 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
                 typeof data.reason === "string" ? data.reason : "page"
             );
             pauseRumble(data.paused === true);
+            if (data.ask === true) tellHands();
         } else if (type === RUMBLE_MESSAGES.haptics) {
             setHapticsEnabled(data.enabled !== false, false);
             setLookInverted(data.invertLook === true);
@@ -322,6 +340,21 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
     let startHeld = false,
         downHeld = false,
         padFrame = 0;
+    // A menu open in the game has the d-pad meanwhile.
+    const handsDown = () => pageDpad && !padMenuActive();
+    // The page draws a shortcut only where it works: it asks which of these
+    // the game hands over, and hears of a change.
+    let toldDown: boolean | null = null;
+    const tellHands = () => {
+        toldDown = handsDown();
+        post({
+            type: prefix + KEY_MESSAGES.key,
+            hands: [
+                ...(held.bound(MENU_KEY) ? [] : [MENU_KEY]),
+                ...(toldDown ? ["dpad-down"] : []),
+            ],
+        });
+    };
     const watchPad = () => {
         if (disposed) return;
         padFrame = win.requestAnimationFrame(watchPad);
@@ -336,9 +369,10 @@ export function bindPageKeys(options: PageKeysOptions): PageKeys {
             post({ type: prefix + PAD_MESSAGE, button: "button-start" });
         startHeld = pressed;
         const down = !!pad?.buttons[13]?.pressed;
-        if (down && !downHeld && pageDpad && !gate.paused && !padMenuActive())
+        if (down && !downHeld && !gate.paused && handsDown())
             post({ type: prefix + PAD_MESSAGE, button: "dpad-down" });
         downHeld = down;
+        if (toldDown !== null && toldDown !== handsDown()) tellHands();
     };
     const pageDpad = dpadSpare((options.input ?? {}) as any);
     const ownStart = Object.values(options.input ?? {}).some((binding) =>
@@ -472,13 +506,24 @@ export function relayPageKeys(
                 return;
             }
             if (type !== prefix + KEY_MESSAGES.key) return;
-            const { code, mod } = event.data;
-            if (mod === true && Object.hasOwn(PAGE_CHORDS, code))
+            const { code, mod, hands } = event.data;
+            if (Array.isArray(hands))
+                win.parent.postMessage(
+                    {
+                        type,
+                        hands: [MENU_KEY, "dpad-down"].filter((one) =>
+                            hands.includes(one)
+                        ),
+                    },
+                    "*"
+                );
+            else if (mod === true && Object.hasOwn(PAGE_CHORDS, code))
                 win.parent.postMessage({ type, code, mod: true }, "*");
             else if (
                 mod !== true &&
-                Object.hasOwn(RESERVED_KEYS, code) &&
-                RESERVED_KEYS[code] !== "unlock"
+                (code === MENU_KEY ||
+                    (Object.hasOwn(RESERVED_KEYS, code) &&
+                        RESERVED_KEYS[code] !== "unlock"))
             )
                 win.parent.postMessage({ type, code }, "*");
         } else if (
@@ -492,6 +537,7 @@ export function relayPageKeys(
                     paused: event.data.paused === true,
                     reason: String(event.data.reason ?? "page").slice(0, 24),
                     muted: event.data.muted === true,
+                    ...(event.data.ask === true ? { ask: true } : {}),
                     ...(type === prefix + RUMBLE_MESSAGES.haptics
                         ? {
                               enabled: event.data.enabled !== false,

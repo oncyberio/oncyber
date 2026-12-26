@@ -1,4 +1,4 @@
-import styled, { keyframes } from "styled-components";
+import styled, { css, keyframes } from "styled-components";
 import {
     baseTokens as base,
     landingTokens,
@@ -6,24 +6,57 @@ import {
     actionTokens as action,
 } from "@styles/tokens";
 import { consoleStage as stage } from "@styles/tokens/consoleStage";
+import { promptGlass } from "@ui/components/PromptGlass";
 import { portraitStage } from "./display";
 import { avatarTurnCurve } from "./AvatarLooks";
 import { orbitMs } from "./useJump";
+import {
+    compactHeight,
+    feetAt,
+    poseStyles,
+    ringTilt,
+    smallPhone,
+} from "./partyStage";
 
-const compactHeight =
-    "(max-height:660px) and (min-width:791px), (max-height:510px) and (min-width:540px)";
-const smallPhone =
-    "(max-height:740px) and (max-width:790px) and (min-height:511px)";
+/** The bottom of a picture is this far below the feet in it. */
+const onFeet = `-50% -${feetAt * 100}%`;
+const travel = "var(--avatar-travel)";
+const landing = landingTokens.console;
+
+/** Over a head: a name, or a small sign of what the person is doing. */
+const nameTag = css`
+    position: absolute;
+    left: 50%;
+    translate: -50% 0;
+    display: flex;
+    align-items: center;
+    gap: 0.35em;
+    width: max-content;
+    padding: 0.36em 0.72em;
+    border-radius: ${action.radius.pill}px;
+    background: color-mix(in srgb, ${base.color.frame} 74%, transparent);
+    box-shadow: inset 0 0 0 1px ${base.color.line.default};
+    color: ${base.color.white};
+    font-size: clamp(12px, 0.95vw, 16px);
+    font-weight: ${base.font.weight.medium};
+    letter-spacing: -0.015em;
+    line-height: 1.2;
+    white-space: nowrap;
+    svg {
+        flex: none;
+        width: 1.15em;
+        height: 1.15em;
+        color: ${landing.active};
+    }
+`;
 
 export const Stage = styled.div`
     position: absolute;
     inset: 0;
     z-index: 2;
     pointer-events: none;
-    --feet: 80%;
-    --body: min(73dvh, 48vw);
-    --center: 83.75%;
     --avatar-travel: ${stage.screenFade}ms ${base.motion.ease};
+    ${poseStyles}
 
     &[data-brief-stage] {
         &::before {
@@ -145,66 +178,23 @@ export const Stage = styled.div`
         background: color-mix(in srgb, ${stage.dark} 45%, transparent);
         backdrop-filter: blur(${base.radius.panel}px) saturate(0.8);
     }
-    @media ${compactHeight} {
-        --body: 70dvh;
-        --feet: 78%;
-    }
     @media (min-width: 791px) and (min-aspect-ratio: 9/10) and (max-aspect-ratio: 7/5) {
-        --body: min(70dvh, 53vw);
-        --center: 84.4%;
-        --feet: 77%;
         &[data-editing="true"] {
             --body: 78dvh;
             --feet: 84%;
         }
     }
     @media ${portraitStage} {
-        --body: min(41dvh, 70vw);
-        --feet: 54%;
-        --center: 77%;
         &[data-editing="true"] {
             --body: min(46dvh, 87vw);
             --center: 50%;
             --feet: 44%;
         }
     }
-    @media (min-width: 791px) and (max-aspect-ratio: 9/10) {
-        --body: 36dvh;
-        --feet: 48.5%;
-    }
-    @media (max-width: 790px) and (min-height: 741px) and (max-height: 835px) {
-        --body: min(36dvh, 70vw);
-        --feet: 52.5%;
-    }
     @media ${smallPhone} {
-        --body: 33dvh;
-        --feet: 53%;
         &[data-editing="true"] {
             --body: 42dvh;
             --feet: 43%;
-        }
-    }
-    [data-companions] &:where([data-editing="false"]):not([data-turning]) {
-        --center: 88%;
-        --body: min(69dvh, 40vw);
-        --feet: 79%;
-        @media ${compactHeight} {
-            --body: min(65dvh, 38vw);
-            --feet: 77%;
-        }
-        @media ${portraitStage} {
-            --center: 78%;
-            --body: min(33dvh, 69vw);
-            --feet: 53%;
-            &[data-party-count="1"] {
-                --center: 68%;
-            }
-            @media (max-height: 740px) {
-                --body: min(31dvh, 64vw);
-            }
-            @media (min-width: 791px) {
-                --feet: 48%;
-            }
         }
     }
     &[data-turning="true"] {
@@ -232,7 +222,7 @@ export const Figure = styled.div`
     left: var(--center);
     height: var(--body);
     aspect-ratio: 0.58;
-    translate: -50% -95.55%;
+    translate: ${onFeet};
     pointer-events: none;
     transition: top var(--avatar-travel), left var(--avatar-travel),
         height var(--avatar-travel);
@@ -255,6 +245,10 @@ export const Figure = styled.div`
         border-radius: 50%;
         margin: auto;
         -webkit-box-reflect: none;
+    }
+    .ready {
+        ${nameTag}
+        bottom: 94.5%;
     }
     @media (prefers-reduced-motion: no-preference) {
         .shadow {
@@ -299,130 +293,271 @@ export const Figure = styled.div`
     }
 `;
 
+/* Whoever joins walks in from where the + was. A party that was there
+   already just appears in its places. */
 const arrive = keyframes`
-    from { opacity: 0; transform: translateY(1.5%) }
+    from {
+        opacity: 0;
+        left: var(--from-left);
+        top: var(--from-top);
+    }
 `;
+const land = keyframes`
+    from { opacity: 0.9; scale: 0.4 }
+    to { opacity: 0; scale: 1.5 }
+`;
+const leave = keyframes`to { opacity: 0 }`;
 
-// A single transparent canvas overlays the same slots as the static art.
-// Match the main figure's foot contact, floor shadow and reflection.
+/* Everyone else on the floor. One transparent canvas covers all the places,
+   so it never changes size while people move, and shows whoever is alive in
+   3D over their still. */
 export const Lineup = styled.div`
-    --span: calc(81vw - var(--party-start));
-    --size: min(59dvh, calc(2.65 * var(--span) / var(--columns)));
     position: absolute;
-    left: var(--party-start);
-    top: calc(var(--feet) - 4dvh);
-    width: var(--span);
-    height: var(--size);
-    display: flex;
-    justify-content: center;
-    translate: 0 -95.55%;
+    inset: 0;
+    isolation: isolate;
     pointer-events: none;
-    transition: opacity var(--oc-standard) var(--oc-ease);
-    [data-editing="true"] &,
-    [data-turning] & {
+    transition: opacity ${base.motion.standard}ms ${base.motion.ease};
+    [data-editing="true"] > &,
+    [data-turning] > & {
         opacity: 0;
     }
-    @media (prefers-reduced-motion: no-preference) {
-        animation: ${arrive} var(--oc-enter) var(--oc-ease) both;
+    .body {
+        position: absolute;
+        aspect-ratio: 0.58;
+        translate: ${onFeet};
+        transition: top ${travel}, left ${travel}, height ${travel};
     }
-    > div {
-        position: relative;
-        width: calc(100% / var(--columns));
-        height: 100%;
-        display: flex;
-        justify-content: center;
-    }
-    > canvas,
     img {
         position: absolute;
-        top: 0;
-        height: 100%;
-        -webkit-box-reflect: below -9% linear-gradient(transparent 82%, ${lobby
-                        .control.dockPressedBorder}
-                    97%);
-    }
-    > canvas {
-        left: 0;
+        inset: 0;
         width: 100%;
+        height: 100%;
     }
-    img {
-        width: auto;
-        max-width: none;
-        aspect-ratio: 0.58;
+    .mirror {
+        top: ${2 * feetAt * 100 - 100}%;
+        transform: scaleY(-1);
+        -webkit-mask-image: linear-gradient(
+            transparent 82%,
+            ${lobby.control.dockPressedBorder} 97%
+        );
+        mask-image: linear-gradient(
+            transparent 82%,
+            ${lobby.control.dockPressedBorder} 97%
+        );
     }
-    [data-party-live] img {
+    [data-party-live] > img:not(.mirror) {
         visibility: hidden;
     }
     .shadow {
         position: absolute;
         top: 95.2%;
+        left: 50%;
         width: 135%;
         height: 9%;
-        translate: 0 -50%;
+        translate: -50% -50%;
         background: radial-gradient(
             ellipse,
             ${base.color.black},
             transparent 69%
         );
     }
-    bdi {
+    /* Their connection dropped and their place is kept: the lights go down. */
+    [data-away] > img {
+        filter: brightness(0.42) saturate(0.5);
+    }
+    > canvas {
         position: absolute;
-        z-index: 1;
-        bottom: 94%;
-        max-width: 96%;
-        padding: 0.4em 0.78em;
-        border-radius: ${action.radius.pill}px;
-        background: color-mix(in srgb, ${base.color.frame} 74%, transparent);
-        border: 1px solid ${base.color.line.hover};
-        font-weight: ${base.font.weight.medium};
-        font-size: clamp(12px, 1vw, 16px);
+        z-index: 20;
+        left: 50%;
+        top: 6%;
+        width: 50%;
+        height: 80%;
+        @media ${portraitStage} {
+            left: 0;
+            top: 10%;
+            width: 100%;
+            height: 50%;
+        }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        img {
+            transition: filter ${travel};
+        }
+        .body {
+            animation: ${arrive} ${travel} backwards;
+        }
+        /* A ring of light on the floor where a newcomer stops. */
+        [data-arriving]::before {
+            content: "";
+            position: absolute;
+            top: ${feetAt * 100}%;
+            left: 50%;
+            width: 120%;
+            aspect-ratio: 1 / ${ringTilt};
+            translate: -50% -50%;
+            border: 2px solid ${base.color.line.selected};
+            border-radius: 50%;
+            opacity: 0;
+            animation: ${land} 900ms ${base.motion.ease} 120ms;
+        }
+        .body[data-leaving] {
+            animation: ${leave} ${base.motion.enter}ms ease forwards;
+        }
+    }
+`;
+
+/* The names, the presses and the +, over everyone. */
+export const Places = styled.div`
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    transition: opacity ${base.motion.standard}ms ${base.motion.ease};
+    [data-editing="true"] > &,
+    [data-turning] > & {
+        opacity: 0;
+        visibility: hidden;
+    }
+    button {
+        position: absolute;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: ${base.color.white};
+        font: inherit;
         letter-spacing: -0.015em;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        cursor: pointer;
+        pointer-events: auto;
+        touch-action: manipulation;
+        transition: top ${travel}, left ${travel}, width ${travel},
+            height ${travel};
     }
-    @media ${portraitStage} {
-        --party-start: 3vw;
-        --span: 61vw;
-        --size: min(28dvh, 58vw, calc(2.65 * var(--span) / var(--columns)));
-        top: calc(var(--feet) - 2dvh);
-        [data-party-count="1"] & {
-            --party-start: 16vw;
-            --span: 38vw;
-        }
+    /* A press covers the whole person. The ring is on the name, as the
+       visitor's own is on the pencil. */
+    &&& button:focus {
+        outline: none;
+    }
+    svg {
+        flex: none;
+        width: 1.15em;
+        height: 1.15em;
+    }
+    .tag {
+        ${nameTag}
+        bottom: calc(100% + 0.35em);
+        transition: background ${base.motion.standard}ms,
+            color ${base.motion.standard}ms, opacity ${base.motion.standard}ms;
         bdi {
-            font-size: 12px;
-            padding: 0.32em 0.64em;
+            min-width: 0;
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
         }
     }
-    &[data-compact] bdi {
-        font-size: 11px;
-        padding: 0.3em 0.48em;
-        @media (max-width: 900px) {
-            &[data-short] {
-                font-size: 0;
-                padding: 3px 5px;
-                &::before {
-                    content: attr(data-short);
-                    font-size: 11px;
-                }
-            }
+    /* Names that would touch take turns on two lines. */
+    [data-raised] .tag {
+        bottom: calc(100% + 2.35em);
+    }
+    [data-away] .tag {
+        opacity: 0.6;
+    }
+    .person:is(:hover, :focus-visible) .tag,
+    [data-pad] & .person:focus .tag {
+        z-index: 1;
+        opacity: 1;
+        background: ${base.color.white};
+        color: ${action.white.ink};
+        svg {
+            color: inherit;
         }
     }
-    &[data-crowded] {
-        @media (max-width: 520px) {
-            bdi {
-                display: none;
-            }
+    .person:focus-visible .tag,
+    [data-pad] & .person:focus .tag,
+    .plus:focus-visible .words,
+    [data-pad] & .plus:focus .words {
+        outline: ${base.focus.width}px solid ${base.color.white};
+        outline-offset: ${base.focus.offsetLoose}px;
+    }
+    .ring {
+        position: absolute;
+        left: 50%;
+        bottom: 0;
+        width: 88%;
+        height: auto;
+        translate: -50% 0;
+        overflow: visible;
+        fill: ${base.color.line.faint};
+        stroke: currentColor;
+        opacity: 0.42;
+        transition: opacity ${base.motion.standard}ms,
+            fill ${base.motion.standard}ms, filter ${base.motion.standard}ms;
+        ellipse {
+            stroke-width: 1.2;
+        }
+    }
+    .words {
+        ${promptGlass}
+        position: absolute;
+        right: 0;
+        top: 0;
+        display: flex;
+        align-items: center;
+        gap: 0.5em;
+        width: max-content;
+        height: 30px;
+        padding: 0 0.95em;
+        border-radius: ${action.radius.pill}px;
+        font-size: clamp(12px, 0.92vw, 15px);
+        font-weight: ${base.font.weight.medium};
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        color: ${landing.secondary};
+        opacity: 0.78;
+        transition: opacity ${base.motion.standard}ms,
+            color ${base.motion.standard}ms;
+        > span {
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+    }
+    .plus:is(:hover, :focus-visible),
+    [data-pad] & .plus:focus {
+        .ring {
+            opacity: 1;
+            fill: ${base.color.line.default};
+            filter: drop-shadow(0 0 9px ${base.color.line.selected});
+        }
+        .words {
+            opacity: 1;
+            color: ${base.color.white};
+        }
+    }
+    @media ${compactHeight} {
+        .tag {
+            font-size: 11px;
+        }
+    }
+    @media (max-width: 790px) {
+        .tag {
+            font-size: 11px;
+            padding: 0.3em 0.6em;
+        }
+        .words [data-hint] {
+            display: none;
+        }
+    }
+    @media (forced-colors: active) {
+        .ring {
+            opacity: 1;
         }
     }
 `;
 
 export const Trigger = styled.button`
     position: absolute;
-    left: 24%;
+    /* In a party it leaves the place on the left to whoever stands there. */
+    left: calc(50% - var(--reach, 26%));
     top: 5%;
-    width: 53%;
+    width: calc(27% + var(--reach, 26%));
     height: 91%;
     display: flex;
     justify-content: center;

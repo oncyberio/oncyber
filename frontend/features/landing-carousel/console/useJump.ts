@@ -4,8 +4,9 @@ export type JumpPhase = "loading" | "turning" | "arriving";
 export const orbitMs = 760;
 export const revealMs = 300;
 
-/** A direct lobby link has no stage to leave. For Jump In keep the same
- * avatar until the lobby has actually rendered the visitor's model. */
+/** From Home into the lobby, for a party's trip: the same avatar stays until
+ * the lobby has actually rendered the visitor's model. A direct lobby link has
+ * no stage to leave. */
 export function useJump(inside: boolean, ready: boolean, closing: boolean) {
     const [phase, set] = useState<JumpPhase>();
     const entered = useRef(false);

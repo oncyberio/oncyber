@@ -19,6 +19,8 @@ jest.mock("./LobbyConnection", () => {
                 new (require("./LobbyPrediction").LobbyPrediction)();
             const client = {
                 prediction,
+                snapshot: original.initialLobbySnapshot(),
+                seat: null,
                 connect: jest.fn(async () => {
                     if (mockWelcomeOnConnect) prediction.welcome([9, 0, -3, 1]);
                 }),

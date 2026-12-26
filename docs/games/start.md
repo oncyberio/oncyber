@@ -106,6 +106,7 @@ the lobby keeps everything they had:
 | Their party (1 to 8 people who travelled together), its room, who arrived late or dropped     | sockets, WebRTC, a lobby or matchmaking  |
 | The dock: voice, chat, avatar, sound, Search worlds, More (full screen, copy link, hide chat) | a chat box, a microphone, a mute button  |
 | The same dock and chat on phones, the touch stick and buttons for the actions you declare     | your own touch controls for movement     |
+| The Oncyber menu (Start, O or its button): Resume, Back to Home, party, friends, settings     | a way home, an invite, a settings panel  |
 | Saved data per visitor, credits, the way back to the lobby (results: see below)               | storage, a scoreboard server             |
 
 Two of these are kept today only for a game of the site's own: a

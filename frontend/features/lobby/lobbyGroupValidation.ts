@@ -9,6 +9,7 @@ import type {
     LobbyGroup,
     LobbyGroupMember,
     LobbyGroupMessage,
+    LobbyGroupPlay,
     LobbyGroupPosition,
     LobbyGroupsSnapshot,
     LobbyGroupTravel,
@@ -60,6 +61,19 @@ function message(value: any, groupId: string): value is LobbyGroupMessage {
         media(value.avatar) &&
         text(value.text, 500) &&
         finite(value.sentAt)
+    );
+}
+function play(value: any, members: Set<string>): value is LobbyGroupPlay {
+    return (
+        record(value) &&
+        /^[A-Za-z0-9_-]{16,80}$/.test(value.id) &&
+        record(value.destination) &&
+        text(value.destination.id, 128) &&
+        text(value.destination.title, 80) &&
+        text(value.destination.href, 200) &&
+        /^\/(?!\/)[a-z0-9@_/-]+$/i.test(value.destination.href) &&
+        finite(value.at) &&
+        ids(value.playerIds, members)
     );
 }
 function travel(value: any, members: Set<string>): value is LobbyGroupTravel {
@@ -124,6 +138,9 @@ function group(value: any, selfId: string): value is LobbyGroup {
         members.size === value.members.length &&
         members.has(selfId) &&
         members.has(value.ownerId) &&
+        (value.readyIds === undefined || ids(value.readyIds, members)) &&
+        (value.awayIds === undefined || ids(value.awayIds, members)) &&
+        (value.play === undefined || play(value.play, members)) &&
         (!value.travel || travel(value.travel, members))
     );
 }

@@ -34,8 +34,6 @@ interface Props {
     closeChat: () => void;
     /** The conversation the visitor is reading now, if any. */
     onReading: (thread?: string) => void;
-    /** The party whose conversation was opened. */
-    onParty: (groupId: string) => void;
 }
 
 // The lobby's chat names a person by their id alone, and the room by null.
@@ -57,7 +55,6 @@ export default function HomeChat({
     openSocial,
     closeChat,
     onReading,
-    onParty,
 }: Props) {
     const { t } = useCyberTranslation();
     useKeyboardLift();
@@ -204,12 +201,9 @@ export default function HomeChat({
                             ? {
                                   groups,
                                   messages: groupMessages || [],
-                                  onSelect: (id) => id && onParty(id),
+                                  onSelect: () => {},
                                   onCreate: () => openSocial("party"),
-                                  onManage: (id) => {
-                                      onParty(id);
-                                      openSocial("party");
-                                  },
+                                  onManage: () => openSocial("party"),
                                   sendMessage: async (groupId, text) => {
                                       await social.groupAction({
                                           action: "message",

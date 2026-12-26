@@ -1,5 +1,7 @@
 import type { TransportMonitor } from "../health/transportHealth";
 import { MatchMesh, type IceConfig } from "./matchMesh";
+import { readMatchRoute, type MatchRoute } from "./matchRoute";
+import type { TableWatch } from "./tableWatch";
 /**
  * The page's half of matchmaking (docs/games/matchmaking.md): a game asks
  * to gather players for itself or for one part of it, the game's room
@@ -8,8 +10,9 @@ import { MatchMesh, type IceConfig } from "./matchMesh";
  * the game's frame. It works in any game room, public or a party's.
  *
  * From the game: `table` ({ op: "join" | "leave" | "start" | "end" |
- * "sync" | "display", ... }) and `table-data` ({ data, to? }).
- * To the game: `table` ({ state }), `table-data` ({ from, data }) and
+ * "sync" | "display" | "rematch", ... }) and `table-data` ({ data, to? }).
+ * To the game: `table` ({ state }, or the page's own { find } and { stop },
+ * tableWatch.ts), `table-data` ({ from, data }) and
  * `table-limit` ({ dropped }).
  *
  * The room checks everything. The page drops only what could never pass
@@ -28,7 +31,15 @@ export const TABLE_OP_RATE = 5;
 export const TABLE_OP_BURST = 10;
 /** Activities the page keeps in step for one game. */
 const WATCHED_MAX = 16;
-const TABLE_OPS = ["join", "leave", "start", "end", "sync", "display"];
+const TABLE_OPS = [
+    "join",
+    "leave",
+    "start",
+    "end",
+    "sync",
+    "display",
+    "rematch",
+];
 const ACTIVITY = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const RESULT_BYTES = 1000;
 
@@ -74,6 +85,16 @@ export function readTableRequest(message: any): Record<string, unknown> | null {
             if (Number.isFinite(message[key])) out[key] = message[key];
         if (message.parallel === true) out.parallel = true;
         if (message.open === true) out.open = true;
+        if (message.wait === true) out.wait = true;
+    }
+    if (op === "rematch") {
+        if (
+            typeof message.table !== "string" ||
+            !/^t[1-9][0-9]{0,30}$/.test(message.table)
+        )
+            return null;
+        out.table = message.table;
+        if (message.want === false) out.want = false;
     }
     if (op === "end" && message.result !== undefined) {
         try {
@@ -116,13 +137,16 @@ export class TablesBridge {
     private watched = new Set<string>();
     private dropped = 0;
     private toldAt = 0;
+    private watcher?: TableWatch;
 
     constructor(
         /** `table`, `table-data` and `table-limit`, to the game's frame. */
         private post: (kind: string, data: object) => void,
         private now: () => number = () => Date.now(),
         ice?: IceConfig,
-        private telemetry?: TransportMonitor
+        private telemetry?: TransportMonitor,
+        /** What `rtc` means from a room that names no route. */
+        private unsaid: MatchRoute = "relay"
     ) {
         if (ice)
             this.mesh = new MatchMesh(
@@ -135,7 +159,18 @@ export class TablesBridge {
             );
     }
 
+    /** The page's own reading of the tables (tableWatch.ts). */
+    observe(watcher: TableWatch) {
+        this.watcher = watcher;
+        watcher.attach({
+            post: (data) => this.post("table", data),
+            ask: (request) => this.request(request),
+        });
+    }
+
     dispose() {
+        this.watcher?.attach(null);
+        this.watcher = undefined;
         clearTimeout(this.expiry);
         this.mesh?.close();
         this.room = null;
@@ -162,6 +197,7 @@ export class TablesBridge {
         if (!room) {
             this.telemetry?.matchSeats(0, "table");
             this.active = null;
+            this.watcher?.lost();
             for (const activity of this.watched) this.offline(activity);
             return;
         }
@@ -192,11 +228,13 @@ export class TablesBridge {
                     activity: message.activity,
                     table: message.table,
                 };
-                if (message.rtc === 1)
+                const route = readMatchRoute(message, this.unsaid);
+                if (route)
                     this.mesh?.roster(
                         message.table,
                         message.self,
-                        message.members
+                        message.members,
+                        route
                     );
                 else this.mesh?.clear();
             } else if (
@@ -207,7 +245,8 @@ export class TablesBridge {
                 this.telemetry?.matchSeats(0, "table");
                 this.active = null;
             }
-            const { rtc, ...state } = message;
+            this.watcher?.heard(message);
+            const { rtc, route, ...state } = message;
             this.post("table", { state });
         });
         room.onMessage("game-table-data", (message) => {
@@ -256,6 +295,7 @@ export class TablesBridge {
     request(message: unknown) {
         const request = readTableRequest(message);
         if (!request) return false;
+        this.watcher?.requested(message);
         const activity = request.activity;
         if (
             request.op !== "display" &&
@@ -296,6 +336,7 @@ export class TablesBridge {
         try {
             if (this.mesh?.send(packet)) return true;
             if (!this.room) return false;
+            delete packet.sure;
             this.room.send("game-table-data", packet);
             if (!this.mesh) this.telemetry?.fallback("policy");
             this.telemetry?.room("match", "Sent", packet);

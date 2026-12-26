@@ -10,10 +10,13 @@ import { DEFAULT_FILTERS, creatorLabel, filterBrowseCards } from "../data";
 import useDiscovery from "../hooks/useDiscovery";
 import type { LandingCard } from "../types";
 import { isGame } from "./catalog";
+import Hint from "./Hint";
 import { type Shelf, templateTitle } from "./navigation";
-import { Meta } from "./Shelf";
+import { Meta, Players } from "./Shelf";
+import { shortcuts } from "./shortcuts";
 import { Grid, Modal } from "./PanelStyles";
 
+import type { GamesActivity } from "@features/games/discovery/gameActivity";
 import { buttonLabel, type PadFamily } from "../../../../games/runtime/src/pad";
 import { setControllerPanelOpen } from "@features/controller/controllerStore";
 
@@ -32,6 +35,7 @@ interface PanelProps {
     select: (card: LandingCard) => void;
     catalogue: LandingCard[];
     staffPicks?: LandingCard[];
+    activity?: GamesActivity | null;
     showSaved: () => void;
     close: () => void;
 }
@@ -372,6 +376,7 @@ function Details({
     save,
     saved,
     showSaved,
+    activity,
 }: PanelProps) {
     const { t } = useCyberTranslation();
     const [copied, setCopied] = useState(false);
@@ -398,6 +403,7 @@ function Details({
                 <h2>
                     <bdi>{current.title}</bdi>
                 </h2>
+                <Players card={current} activity={activity} />
                 {current.description && (
                     <p>
                         <bdi>{current.description}</bdi>
@@ -424,9 +430,16 @@ function Details({
                 >
                     {action}
                 </ActionButton>
-                <ActionButton $shape="pill" aria-pressed={saved} onClick={save}>
+                <ActionButton
+                    $shape="pill"
+                    data-save=""
+                    aria-pressed={saved}
+                    aria-keyshortcuts={shortcuts.save.key}
+                    onClick={save}
+                >
                     <Icon name={saved ? "check" : "plus"} />
                     {t(saved ? "Saved" : "Save")}
+                    <Hint name="save" />
                 </ActionButton>
                 <ActionButton $shape="pill" onClick={copy}>
                     <Icon name={copied ? "check" : "copy"} />
@@ -448,17 +461,6 @@ function Details({
         </>
     );
 }
-
-const shortcuts = [
-    ["Browse", "← / →", "Left stick"],
-    ["Select", "Enter", "button-a"],
-    ["Back", "Esc", "button-b"],
-    ["Details", "I", "button-x"],
-    ["Search", "/", "button-y"],
-    ["Switch sections", "Q / E", "left-bumper", "right-bumper"],
-    ["Avatar", "V", "right-stick-press"],
-    ["Chat", "T", "left-stick-press"],
-];
 
 function Controls({
     connected,
@@ -511,7 +513,7 @@ function Controls({
                 </p>
             )}
             <dl>
-                {shortcuts.map(([label, key, ...buttons]) => (
+                {Object.values(shortcuts).map(({ label, key, buttons }) => (
                     <div key={label}>
                         <dt>{t(label)}</dt>
                         <dd>
