@@ -122,6 +122,39 @@ it("releases a live renderer on Escape without routing or leaking the next visit
     }
 });
 
+it("does not mount the game's scripts until the crouched frame is presented", async () => {
+    let painted: () => void;
+    const held = new Promise<void>((resolve) => {
+        painted = resolve;
+    });
+    const align = jest.fn(() => held);
+    const dispose = jest.fn();
+    const unregister = registerConsoleTravel({
+        restore: jest.fn(),
+        depart: async () => ({ view: pose, mount: () => ({ align, dispose }) }),
+    });
+    const push = jest.fn(async () => true);
+    jest.useFakeTimers();
+    try {
+        const result = launchConsoleGame(href, push);
+        await Promise.resolve();
+        jest.advanceTimersByTime(1200);
+        await Promise.resolve();
+        expect(align).toHaveBeenCalledTimes(1);
+        expect(push).not.toHaveBeenCalled();
+        painted();
+        expect(await result).toBe(true);
+        expect(push).toHaveBeenCalledWith(href);
+        const trip = claimWorldArrival(false);
+        expect(trip.align()).toBe(held);
+        trip.lift(true);
+        expect(dispose).toHaveBeenCalledTimes(1);
+    } finally {
+        unregister();
+        jest.useRealTimers();
+    }
+});
+
 it("restores input if the Home avatar changes before the trip starts", async () => {
     const restore = jest.fn();
     const start = { depart: async () => pose, restore };

@@ -66,8 +66,11 @@ export function claimWorldArrival(
             // Swap rigs in one frame. Even a small difference between game
             // and lobby idle phases would double the head on a crossfade.
             // Let the light open from the player to the edges of the pitch.
-            const canvas = cover.querySelector("canvas");
-            if (canvas) canvas.style.display = "none";
+            cover
+                .querySelectorAll<HTMLElement>("canvas, [data-hold-halo]")
+                .forEach((part) => {
+                    part.style.display = "none";
+                });
             cover.style.background = `radial-gradient(ellipse 24vh 42vh at 50% 55%, transparent 58%, ${base.color.black} 106%)`;
             cover.style.transformOrigin = "50% 55%";
             frames = [

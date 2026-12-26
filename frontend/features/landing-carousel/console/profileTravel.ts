@@ -1,12 +1,16 @@
-import { sampleTravelDeparture } from "@features/lobby/travelAnimationSequence";
 import { isVrm0, type LobbyAvatar } from "@features/lobby/webgpu/avatarAdapter";
-import { bindGameCrouch, GAME_CROUCH_MS, gameCrouchWeight } from "./gameCrouch";
+import {
+    sampleGameDeparture,
+    bindGameCrouch,
+    GAME_CROUCH_MS,
+    gameCrouchWeight,
+} from "./gameCrouch";
 
 /** The same normalized rig drives the Home portrait and its departure. */
 export function bindProfileTravel(model: LobbyAvatar) {
     const { vrm } = model;
     const travel = (elapsed: number) =>
-        model.sampleTravelPose?.(sampleTravelDeparture(elapsed));
+        model.sampleTravelPose?.(sampleGameDeparture(elapsed));
     if (!vrm) return travel;
     const { humanoid } = vrm;
     const bone = (name: string) => humanoid.getNormalizedBoneNode(name);
@@ -23,8 +27,8 @@ export function bindProfileTravel(model: LobbyAvatar) {
     return (elapsed: number, alignmentMs = 0) => {
         const weight = gameCrouchWeight(alignmentMs);
         if (!weight) return travel(elapsed);
-        // The game's first idle frame supplies the shoulders, torso and
-        // hands. Let its breathing continue while the game finishes loading.
+        // The idle supplies the remaining fingers and accessories. The
+        // matched joints stay fixed until the game can take over.
         if (
             !model.sampleTravelPose?.({
                 name: "IDLE",

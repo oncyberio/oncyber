@@ -13,8 +13,11 @@ import {
     loadTravelAnimationPack,
     type TravelAnimationName,
 } from "@features/lobby/travelAnimationPack";
-import { sampleTravelDeparture } from "@features/lobby/travelAnimationSequence";
-import { bindGameCrouch, gameCrouchWeight } from "./gameCrouch";
+import {
+    sampleGameDeparture,
+    bindGameCrouch,
+    gameCrouchWeight,
+} from "./gameCrouch";
 import manifest from "../../../public/lobby/travel/manifest.json";
 
 /** Apply after makeIdle on the same Regular, including during the turn. */
@@ -110,7 +113,7 @@ export async function prepareRegularTravel(
             time,
             previous,
             blend = 1,
-        } = sampleTravelDeparture(elapsedMs);
+        } = sampleGameDeparture(elapsedMs);
         if (!isTravelAnimation(name)) return;
         // The first blend starts from this frame's live idle. All others
         // sample both authored clips, even when a slow frame skips a cut.

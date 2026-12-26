@@ -19,33 +19,50 @@ import {
     TRAVEL_DISSOLVE_AT_MS,
     WORLD_DISSOLVE_MS,
 } from "@features/lobby/worldTravelTiming";
-import { TRAVEL_ANIMATION_PLAY_MS } from "@features/lobby/travelAnimationPack";
 import { ALIGN_MS, GAME_CROUCH_MS } from "./gameCrouch";
 import { consoleStage } from "@styles/tokens/consoleStage";
 import type { LiveDeparture } from "@utils/nativeWorldTravel";
 import { gameFigure, type GameFigure } from "./gameFigure";
 import { createTravelWall } from "./travelWall";
+import { holdHalo } from "./holdHalo";
 
-// Keep the brisk clap, then let the knees bend and settle at lobby speed.
-// The game may load at any point. Preserve the wide crouch until it's ready.
-const pace = 1.45;
-const bend = TRAVEL_DEPARTURE_MS - TRAVEL_ANIMATION_PLAY_MS.TRAVEL_CROUCH_DOWN;
-const readyAt = bend / pace + GAME_CROUCH_MS - bend;
-const holdFrame = 1000 / 30;
+// Start the arm sweep during the zoom. The final leg bend lands directly
+// in the game's pose, independent of when its first frame becomes ready.
+const pace = 2.08;
+const bendPace = 1.2;
+const bend = TRAVEL_DEPARTURE_MS - ALIGN_MS;
+const bendAt = bend / pace;
+const readyAt = bendAt + ALIGN_MS / bendPace;
 const clamp = (t: number) => Math.min(1, Math.max(0, t));
 function ease(value: number) {
     const t = clamp(value);
     return t * t * (3 - 2 * t);
 }
 export function stageTime(ms: number) {
-    const time = Math.min(ms * pace, bend) + Math.max(0, ms - bend / pace);
+    const settled = ms >= readyAt;
+    const time = settled
+        ? GAME_CROUCH_MS
+        : Math.min(ms * pace, bend) + Math.max(0, ms - bendAt) * bendPace;
     return {
         time,
+        alignmentMs: settled ? ALIGN_MS : Math.max(0, time - bend),
         isolate: ease(ms / 620),
         dissolve: clamp((time - TRAVEL_DISSOLVE_AT_MS) / WORLD_DISSOLVE_MS),
         halo: ms - TRAVEL_DISSOLVE_AT_MS / pace,
-        settled: ms >= readyAt,
+        settled,
     };
+}
+
+// The kit samples IDLE_CC0 at 92.57 cm relative to IDLE's 97.30 cm
+// hips, while Home plants the shoes on the visible floor. Shift both
+// camera points by that root difference to keep the same projection.
+// Measure against the Regular bind ratio (hips at 48% of model height).
+export function gameEntryView() {
+    const view = entryView();
+    const drop = view.avatarHeight * 0.48 * (1 - 92.57321 / 97.297);
+    view.cameraOffset.y -= drop;
+    view.cameraTargetOffset.y -= drop;
+    return view;
 }
 
 export function entryView() {
@@ -132,9 +149,10 @@ function floorHalo() {
     ring.add(glow);
     return {
         ring,
-        tick(elapsed: number) {
+        tick(elapsed: number, movingLight = true) {
             // The contact shadow is a child of the ring and stays visible.
-            ring.material.visible = glow.visible = elapsed > 0;
+            ring.material.visible = elapsed > 0;
+            glow.visible = movingLight && elapsed > 0;
             if (elapsed <= 0) return;
             const k = ease(elapsed / 180);
             ring.material.opacity = k * 0.34;
@@ -200,7 +218,7 @@ export function liveStage(
     prepared: ReturnType<GameFigure["prepare"]>
 ): LiveDeparture {
     return {
-        view: entryView(),
+        view: gameEntryView(),
         mount(overlay) {
             const figure = canvas.closest<HTMLElement>("[data-console-figure]");
             const rect = figure?.getBoundingClientRect();
@@ -238,11 +256,12 @@ export function liveStage(
                 resolve = done;
             });
             let pose: Awaited<ReturnType<GameFigure["prepare"]>>;
-            let alignAt = Infinity;
-            let deadline: ReturnType<typeof setTimeout>;
+            let stopHalo: (() => void) | undefined;
+            // Never hold navigation hostage to a suspended tab or renderer.
+            const deadline = setTimeout(resolve, readyAt + 750);
             let frame = 0,
-                last = 0,
-                nextHold = 0,
+                elapsed = 0,
+                settled = false,
                 width = 0,
                 height = 0,
                 isolated = false,
@@ -251,6 +270,8 @@ export function liveStage(
                 "(prefers-reduced-motion: reduce)"
             );
             const started = performance.now();
+            let last = started,
+                firstHold = 0;
             void prepared
                 .then((draw) => {
                     pose = draw;
@@ -263,6 +284,7 @@ export function liveStage(
                 width: "100%",
                 height: "100%",
                 opacity: "1",
+                zIndex: "1",
                 pointerEvents: "none",
             });
             overlay.append(canvas);
@@ -274,8 +296,10 @@ export function liveStage(
                 if (closed) return;
                 closed = true;
                 canvas.removeEventListener("webglcontextlost", failed);
+                window.removeEventListener("resize", resize);
                 cancelAnimationFrame(frame);
                 clearTimeout(deadline);
+                stopHalo?.();
                 resolve();
                 try {
                     wall?.dispose();
@@ -304,31 +328,16 @@ export function liveStage(
                 }
             }
             function align() {
-                if (closed || motion?.matches) return Promise.resolve();
-                const now = performance.now();
-                if (!Number.isFinite(alignAt)) {
-                    alignAt = Math.max(started + readyAt, now);
-                    // Background tabs and lost contexts may stop painting.
-                    deadline = setTimeout(
-                        resolve,
-                        alignAt - now + ALIGN_MS + 220
-                    );
-                }
                 return posed;
             }
             function draw(now: number) {
-                if (closed) return;
-                const step = stageTime(
-                    motion?.matches ? readyAt : Math.max(0, now - started)
-                );
-                // Only pace the waiting loop. Track a clock so a 60Hz
-                // display gets a frame every other refresh without drift.
-                if (step.settled && now < alignAt) {
-                    if (now + 0.5 < nextHold) return;
-                    if (now - nextHold > holdFrame) nextHold = now;
-                    nextHold += holdFrame;
-                }
-                const alignmentMs = Math.max(0, now - alignAt);
+                // A sporadic slow frame must not skip the entire knee bend.
+                // Bound catch-up without slowing a 24 or 30 Hz display.
+                if (motion?.matches || now - started >= readyAt + 700)
+                    elapsed = readyAt;
+                else if (!settled)
+                    elapsed += Math.min(50, Math.max(0, now - last));
+                const step = stageTime(elapsed);
                 if (innerWidth !== width || innerHeight !== height) {
                     isolated = false;
                     width = Math.max(1, innerWidth);
@@ -364,25 +373,51 @@ export function liveStage(
                     wall.dispose();
                     wall = undefined;
                 } else wall?.update(step.dissolve, step.isolate);
-                halo.tick(step.halo);
+                if (step.settled && !motion?.matches) {
+                    if (!settled) firstHold = now;
+                    stopHalo?.();
+                    stopHalo = holdHalo(
+                        overlay,
+                        step.halo + Math.max(0, now - firstHold),
+                        source.height,
+                        entryView()
+                    );
+                }
+                halo.tick(step.halo, !stopHalo);
                 if (pose && step.time >= TRAVEL_ISOLATE_MS)
-                    pose(step.time, alignmentMs);
+                    pose(step.time, step.alignmentMs);
                 else source.idle(now, now - last);
                 source.render(lens);
                 last = now;
+                settled = step.settled;
+            }
+            function resize() {
+                if (!closed && settled) {
+                    try {
+                        draw(performance.now());
+                    } catch {
+                        failed();
+                    }
+                }
             }
             function tick(now: number) {
+                if (closed) return;
+                if (settled) {
+                    // Give the compositor a paint before routing. Leave
+                    // the final 3D canvas presented without any more rig
+                    // updates, even if game readiness takes several seconds.
+                    clearTimeout(deadline);
+                    resolve();
+                    return;
+                }
                 try {
                     draw(now);
-                    if (closed) return;
-                    if (now >= alignAt + ALIGN_MS || motion?.matches) {
-                        clearTimeout(deadline);
-                        resolve();
-                    } else frame = requestAnimationFrame(tick);
+                    if (!closed) frame = requestAnimationFrame(tick);
                 } catch {
                     failed();
                 }
             }
+            window.addEventListener("resize", resize);
             canvas.addEventListener("webglcontextlost", failed);
             tick(started);
             return { align, dispose };

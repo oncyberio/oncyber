@@ -61,19 +61,11 @@ export function launchConsoleGame(
                     game: true,
                     live: departure,
                 });
-                // Let the camera start on Home before route work competes
-                // with the first frames. Escape still cancels during the move.
-                await new Promise<void>((resolve) => {
-                    const timer = setTimeout(resolve, 520);
-                    signal.addEventListener(
-                        "abort",
-                        () => {
-                            clearTimeout(timer);
-                            resolve();
-                        },
-                        { once: true }
-                    );
-                });
+                // Play already started the route downloads. Only mount the
+                // game (script evaluation, scene creation, shader compilation)
+                // after the live avatar has presented the game's first pose.
+                // Escape disposes the cover, which releases this wait too.
+                await cover.align?.();
             } else view = departure as LobbyTravelView | undefined;
         } catch {
             /* A lost renderer can still open the game. */

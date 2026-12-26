@@ -7,6 +7,7 @@ import {
     stageTime,
     warmTravelStage,
 } from "./travelStage";
+import { ALIGN_MS } from "./gameCrouch";
 import * as travelWall from "./travelWall";
 import { gameFigure, shareGameFigure, type GameFigure } from "./gameFigure";
 import {
@@ -83,9 +84,9 @@ test("the settled camera matches what the game receives in avatar units", () => 
     expect(camera.fov).toEqual(view.fov);
     expect(camera.view?.offsetX).toBeCloseTo(0);
 });
-test("the same clap cues the dissolve and orbit, and the hold loops at native speed", () => {
+test("the same clap cues the dissolve and orbit, then the pose locks while the halo keeps moving", () => {
     const before = stageTime(800),
-        during = stageTime(1550),
+        during = stageTime(1100),
         after = stageTime(3200);
     expect(before.time).toBeLessThan(TRAVEL_DISSOLVE_AT_MS);
     expect(before.halo).toBeLessThan(0);
@@ -93,9 +94,15 @@ test("the same clap cues the dissolve and orbit, and the hold loops at native sp
     expect(during.halo).toBeGreaterThan(0);
     expect(during.dissolve).toBeGreaterThan(0);
     expect(during.dissolve).toBeLessThan(1);
-    expect(after.time).toBeGreaterThan(TRAVEL_DEPARTURE_MS);
+    expect(after.time).toBe(TRAVEL_DEPARTURE_MS);
     expect(after.settled).toBe(true);
-    expect(stageTime(4200).time - after.time).toBeCloseTo(1000);
+    expect(stageTime(4200).time).toBe(after.time);
+    expect(stageTime(4200).halo - after.halo).toBeCloseTo(1000);
+    expect(stageTime(400).isolate).toBeLessThan(1);
+    expect(stageTime(400).time).toBeGreaterThan(600);
+    expect(stageTime(1600).alignmentMs).toBeGreaterThan(0);
+    expect(stageTime(1600).alignmentMs).toBeLessThan(ALIGN_MS);
+    expect(after.alignmentMs).toBe(ALIGN_MS);
 });
 
 beforeEach(() => {
@@ -179,30 +186,59 @@ test("bounded drawing buffer, full-speed movement and no cover texture left duri
         const { rigged, stage, owner } = setup();
         const draws = jest.mocked(rigged.render);
         expect(rigged.resize).toHaveBeenCalledWith(1138, 1138);
-        jest.advanceTimersByTime(1600);
-        expect(draws).toHaveBeenCalledTimes(101);
+        jest.advanceTimersByTime(1120);
+        expect(draws).toHaveBeenCalledTimes(71);
         expect(wall.dispose).not.toHaveBeenCalled();
         jest.advanceTimersByTime(1600);
         expect(wall.dispose).toHaveBeenCalledTimes(1);
         draws.mockClear();
         jest.advanceTimersByTime(1000);
-        expect(draws.mock.calls.length).toBeGreaterThanOrEqual(29);
-        expect(draws.mock.calls.length).toBeLessThanOrEqual(31);
+        expect(draws).not.toHaveBeenCalled();
         expect(rigged.resize).toHaveBeenCalledTimes(1);
-        draws.mockClear();
-        const aligned = stage.align();
-        jest.advanceTimersByTime(350);
-        await aligned;
-        expect(draws.mock.calls.length).toBeGreaterThanOrEqual(20);
-        draws.mockClear();
+        await stage.align();
         jest.advanceTimersByTime(500);
         expect(draws).not.toHaveBeenCalled();
+        window.innerHeight = 1000;
+        window.dispatchEvent(new Event("resize"));
+        expect(draws).toHaveBeenCalledTimes(1);
         stage.dispose();
         owner.dispose();
         expect(wall.dispose).toHaveBeenCalledTimes(1);
     } finally {
         Object.assign(window, original);
     }
+});
+
+test("a suspended tab cannot keep either side waiting for a frame", async () => {
+    jest.mocked(window.requestAnimationFrame).mockReturnValue(0);
+    const { stage, owner } = setup();
+    const ready = jest.fn();
+    const waiting = stage.align().then(ready);
+    jest.advanceTimersByTime(3000);
+    await waiting;
+    expect(ready).toHaveBeenCalledTimes(1);
+    await stage.align();
+    stage.dispose();
+    owner.dispose();
+});
+
+test("an interrupted animation cannot skip the bend or replay it on resize", async () => {
+    let callback: FrameRequestCallback;
+    jest.mocked(window.requestAnimationFrame).mockImplementation((fn) => {
+        callback = fn;
+        return 1;
+    });
+    const { stage, owner, pose } = setup();
+    await Promise.resolve();
+    for (let now = 16; now <= 1440; now += 16) callback(now);
+    callback(1900);
+    expect(pose.mock.calls.at(-1)[1]).toBeLessThan(ALIGN_MS / 3);
+    for (let now = 1916; now <= 2500; now += 16) callback(now);
+    await stage.align();
+    window.dispatchEvent(new Event("resize"));
+    expect(pose.mock.calls.at(-1)).toEqual([TRAVEL_DEPARTURE_MS, ALIGN_MS]);
+    stage.dispose();
+    owner.dispose();
 });
 
 test.each(["lost context", "failed draw"])(
@@ -253,18 +289,24 @@ test.each([true, false])(
             frame.remove();
             owner.dispose();
             expect(destroy).not.toHaveBeenCalled();
-            jest.advanceTimersByTime(3100);
-            // The entire loading hold uses the unmodified lobby pose.
-            expect(pose.mock.calls.at(-1)[1]).toBe(0);
-            jest.advanceTimersByTime(1550);
-            expect(pose.mock.calls.at(-1)[1]).toBe(0);
-            const aligned = stage.align();
-            jest.advanceTimersByTime(170);
+            const ready = jest.fn();
+            const aligned = stage.align().then(ready);
+            jest.advanceTimersByTime(1650);
+            await Promise.resolve();
+            expect(ready).not.toHaveBeenCalled();
             expect(pose.mock.calls.at(-1)[1]).toBeGreaterThan(0);
-            jest.advanceTimersByTime(200);
+            expect(pose.mock.calls.at(-1)[1]).toBeLessThan(ALIGN_MS);
+            jest.advanceTimersByTime(400);
             await aligned;
-            expect(pose.mock.calls.at(-1)[1]).toBeGreaterThanOrEqual(320);
-            expect(pose).toHaveBeenCalled();
+            expect(pose.mock.calls.at(-1)).toEqual([
+                TRAVEL_DEPARTURE_MS,
+                ALIGN_MS,
+            ]);
+            const calls = pose.mock.calls.length;
+            jest.advanceTimersByTime(3500);
+            await stage.align();
+            expect(ready).toHaveBeenCalledTimes(1);
+            expect(pose).toHaveBeenCalledTimes(calls);
             expect(rendered.mock.calls.length).toBeGreaterThan(20);
         }
         stage.dispose();

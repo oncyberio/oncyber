@@ -4,6 +4,7 @@ import { join } from "path";
 import { type Object3D, Vector3 } from "three";
 import { createAvatar } from "@features/lobby/webgpu/avatarAdapter";
 import { ALIGN_MS, GAME_CROUCH_MS } from "./gameCrouch";
+import { stageTime } from "./travelStage";
 import { bindProfileTravel } from "./profileTravel";
 
 jest.mock("three/examples/jsm/loaders/DRACOLoader.js", () => ({
@@ -98,8 +99,9 @@ test.each([
             );
 
             let last: Vector3[] = [];
-            for (let ms = -600; ms <= ALIGN_MS; ms += 10) {
-                travel(GAME_CROUCH_MS + Math.min(0, ms), ms);
+            for (let ms = 1400; ms <= 2300; ms += 10) {
+                const step = stageTime(ms);
+                travel(step.time, step.alignmentMs);
                 const hands = [at("leftHand"), at("rightHand")];
                 for (let i = 0; i < last.length; i++)
                     expect(hands[i].distanceTo(last[i])).toBeLessThan(0.1);
@@ -122,7 +124,7 @@ test.each([
             travel(GAME_CROUCH_MS, ALIGN_MS);
             expect(at("rightHand").distanceTo(hand)).toBeLessThan(0.00001);
             travel(GAME_CROUCH_MS + 1000, ALIGN_MS);
-            expect(at("rightHand").distanceTo(hand)).toBeGreaterThan(0.0001);
+            expect(at("rightHand").distanceTo(hand)).toBeLessThan(0.00001);
         } finally {
             model.dispose();
         }

@@ -1,18 +1,56 @@
 import { Euler, type Object3D, Quaternion, type Vector3 } from "three";
-import { TRAVEL_POSE_BLEND_MS } from "@features/lobby/travelAnimationSequence";
-import { TRAVEL_DEPARTURE_MS } from "@features/lobby/worldTravelTiming";
+import { sampleTravelDeparture } from "@features/lobby/travelAnimationSequence";
+import {
+    TRAVEL_ANIMATION_PLAY_MS,
+    TRAVEL_ANIMATION_SPEED,
+} from "@features/lobby/travelAnimationPack";
+import {
+    TRAVEL_CLAP_MS,
+    TRAVEL_DEPARTURE_MS,
+} from "@features/lobby/worldTravelTiming";
 import { crouchPose } from "../../../../games/kits/avatar/src/arrival";
 
-export const GAME_CROUCH_MS = TRAVEL_DEPARTURE_MS + TRAVEL_POSE_BLEND_MS;
-export const ALIGN_MS = 320;
+export const GAME_CROUCH_MS = TRAVEL_DEPARTURE_MS;
+
+// The lobby clip starts with a full squat and recovery. Home starts at
+// the upright arm sweep (frame 49) instead. Keep the crossfade from idle,
+// the authored hand impact and everything after impact on the same clock.
+const sweep = 49 / 30;
+const clap = (TRAVEL_CLAP_MS * TRAVEL_ANIMATION_SPEED.TRAVEL_ATTACK) / 1000;
+export function sampleGameDeparture(elapsed: number) {
+    const pose = sampleTravelDeparture(elapsed);
+    if (pose.name === "TRAVEL_ATTACK" && pose.time < clap)
+        pose.time = sweep + (clap - sweep) * (pose.time / clap);
+    return pose;
+}
+
+// The descent itself is the entire alignment window.
+export const ALIGN_MS = TRAVEL_ANIMATION_PLAY_MS.TRAVEL_CROUCH_DOWN;
 
 export function gameCrouchWeight(elapsed: number) {
-    const t = Math.max(0, Math.min(1, elapsed / ALIGN_MS));
+    const progress = Math.max(0, Math.min(1, elapsed / ALIGN_MS));
+    // Take the knees early, through the small upward set at the start
+    // of the authored crouch. Ease off as the shoes reach their marks.
+    const t = 1 - (1 - progress) ** 2.5;
     return t * t * (3 - 2 * t);
 }
 
+// Only the joints left free by the SDK crouch. Bake the first IDLE_CC0
+// keys so a cold Home can match the game's stance without fetching its
+// locomotion pack. Checked against kits/avatar/motion in the rig tests.
+export const gameIdle = {
+    hips: [-0.04627, -0.11588, -0.0054, 0.99217],
+    chest: [0.09259, 0.00012, 0.00024, 0.9957],
+    upperChest: [0.09259, 0.00034, 0.00024, 0.9957],
+    neck: [-0.09259, -0.00021, -0.00027, 0.9957],
+    leftShoulder: [-0.01584, -0.05475, -0.01559, 0.99825],
+    rightShoulder: [-0.01569, -0.04935, 0.0159, 0.99853],
+    leftHand: [0.00659, -0.11457, -0.0256, 0.99306],
+    rightHand: [-0.00253, 0.12525, 0.0448, 0.99111],
+};
+
 // Match the SDK's avatar rig at full crouch. Every rig is in model units.
-// VRM 0 faces -Z and VRM 1 faces +Z. Idle motion continues under the pose.
+// VRM 0 faces -Z and VRM 1 faces +Z.
 export function bindGameCrouch(
     bone: (name: string) => Object3D | null,
     rest: Vector3,
@@ -24,10 +62,14 @@ export function bindGameCrouch(
         bone("leftFoot")?.position.length() ?? 0
     );
     const fixed = new Map<Object3D, Quaternion>();
-    function rotate(name: string, x: number, y = 0, z = 0) {
-        const q = new Quaternion().setFromEuler(new Euler(x, y, z, "YZX"));
+    function target(name: string, q: Quaternion) {
         if (vrm0) q.set(-q.x, q.y, -q.z, q.w);
         fixed.set(bone(name), q);
+    }
+    for (const [name, key] of Object.entries(gameIdle))
+        target(name, new Quaternion().fromArray(key).normalize());
+    function rotate(name: string, x: number, y = 0, z = 0) {
+        target(name, new Quaternion().setFromEuler(new Euler(x, y, z, "YZX")));
     }
     for (const side of ["left", "right"]) {
         const sign = side === "left" ? 1 : -1;

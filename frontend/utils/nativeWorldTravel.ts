@@ -15,7 +15,7 @@ export type WorldTravel = {
     /** Tab-local presentation for a single Home visit. Never put this in
      * the game URL or turn an implicit guest model into an account save. */
     fromHome?: { game: string; character: LobbyAvatarSource };
-    /** Move out of the lobby crouch only when the game has a frame ready. */
+    /** Resolves once Home has painted the game pose. Both routes share this wait. */
     align?: () => Promise<void>;
     view?: LobbyTravelView;
     /**

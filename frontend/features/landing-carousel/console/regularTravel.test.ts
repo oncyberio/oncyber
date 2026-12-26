@@ -18,11 +18,13 @@ import {
 } from "@features/lobby/travelAnimationPack";
 import { TRAVEL_POSE_BLEND_MS } from "@features/lobby/travelAnimationSequence";
 import {
+    TRAVEL_CLAP_MS,
     TRAVEL_DEPARTURE_MS,
     TRAVEL_ISOLATE_MS,
 } from "@features/lobby/worldTravelTiming";
 import { crouchPose } from "../../../../games/kits/avatar/src/arrival";
-import { ALIGN_MS } from "./gameCrouch";
+import { ALIGN_MS, sampleGameDeparture, gameIdle } from "./gameCrouch";
+import { entryView, gameEntryView, stageTime } from "./travelStage";
 import { makeIdle } from "./idle";
 import { prepareRegularTravel } from "./regularTravel";
 
@@ -53,6 +55,47 @@ beforeAll(() => {
 });
 afterAll(() => {
     globalThis.fetch = savedFetch;
+});
+
+test("the baked torso and hand rotations match the kit's ready idle", () => {
+    const { IDLE_CC0, IDLE } = JSON.parse(
+        readFileSync(
+            join(
+                __dirname,
+                "../../../../games/kits/avatar/motion/locomotion.json"
+            ),
+            "utf8"
+        )
+    );
+    const rootY = (clip: typeof IDLE) =>
+        clip.tracks.find(
+            ({ name }: { name: string }) => name === "mixamorigHips.position"
+        ).values[1];
+    const home = entryView(),
+        game = gameEntryView();
+    const hipHeight = 0.48 * home.avatarHeight;
+    const movement = hipHeight * (rootY(IDLE_CC0) / rootY(IDLE) - 1);
+    expect(game.cameraOffset.y - home.cameraOffset.y).toBeCloseTo(movement, 6);
+    expect(game.cameraTargetOffset.y - home.cameraTargetOffset.y).toBeCloseTo(
+        movement,
+        6
+    );
+    for (const [name, joint] of Object.entries({
+        hips: "Hips",
+        chest: "Spine1",
+        upperChest: "Spine2",
+        neck: "Neck",
+        leftShoulder: "LeftShoulder",
+        rightShoulder: "RightShoulder",
+        leftHand: "LeftHand",
+        rightHand: "RightHand",
+    })) {
+        const track = IDLE_CC0.tracks.find(
+            ({ name }: { name: string }) =>
+                name === "mixamorig" + joint + ".quaternion"
+        );
+        expect(gameIdle[name]).toEqual(track.values.slice(0, 4));
+    }
 });
 
 test("two Regulars share the pack but have independent poses", async () => {
@@ -92,10 +135,16 @@ test.each([orange, "models/regulars/zenith.vrm"])(
         const rise = clips.TRAVEL_ATTACK.tracks.find(
             (track) => track.name === "mixamorigHips.position"
         );
+        // The arm sweep and clap never revisit the deep wind-up.
+        for (let ms = 0; ms < TRAVEL_CLAP_MS; ms += 16) {
+            idle(ms / 1000, 0);
+            travel(TRAVEL_ISOLATE_MS + ms);
+            expect(hips.position.y / rest.y).toBeGreaterThan(0.8);
+        }
         for (let i = 0; i < rise.times.length; i++) {
             const ms =
                 (1000 * rise.times[i]) / TRAVEL_ANIMATION_SPEED.TRAVEL_ATTACK;
-            if (ms < TRAVEL_POSE_BLEND_MS) continue;
+            if (ms < TRAVEL_CLAP_MS) continue;
             travel(TRAVEL_ISOLATE_MS + ms);
             expect(hips.position.y / rest.y).toBeCloseTo(
                 rise.values[i * 3 + 1] / 96.7448,
@@ -143,7 +192,7 @@ test.each([orange, "models/regulars/zenith.vrm"])(
         const first = chest.quaternion.clone();
         idle(arrived / 1000 + 1, 0);
         travel(arrived + 1000, ALIGN_MS);
-        expect(first.angleTo(chest.quaternion)).toBeGreaterThan(0.001);
+        expect(first.angleTo(chest.quaternion)).toBeLessThan(0.00001);
         expect(model.rotation.y).toBe(1.25);
         expect(model.scale.y).toBe(0.72);
         // Check the bottom of the actual shoes as well as the bone pivots.
@@ -172,9 +221,16 @@ test("the hands settle into the game pose continuously, including the first wait
         model.getObjectByName(name)
     );
     let last: Vector3[] = [];
-    for (let ms = arrived - 600; ms <= arrived + 1200; ms += 10) {
-        idle(ms / 1000, 0);
-        travel(ms, ms - arrived - 700);
+    const hips = model.getObjectByName("hips");
+    let lowest = Infinity;
+    for (let ms = 1400; ms <= 3250; ms += 10) {
+        const step = stageTime(ms);
+        idle(step.time / 1000, 0);
+        travel(step.time, step.alignmentMs);
+        if (ms >= 1560) {
+            lowest = Math.min(lowest, hips.position.y);
+            expect(hips.position.y - lowest).toBeLessThan(0.01);
+        }
         const points = hands.map((hand) =>
             hand.getWorldPosition(new Vector3())
         );
@@ -217,7 +273,17 @@ test("the live idle blends into the attack, then its last frame blends into the 
     const half = TRAVEL_POSE_BLEND_MS / 2;
     travel(TRAVEL_ISOLATE_MS + half);
     expect(
-        hand.quaternion.angleTo(start.slerp(handAt("TRAVEL_ATTACK", half), 0.5))
+        hand.quaternion.angleTo(
+            start.slerp(
+                handAt(
+                    "TRAVEL_ATTACK",
+                    (sampleGameDeparture(TRAVEL_ISOLATE_MS + half).time *
+                        1000) /
+                        TRAVEL_ANIMATION_SPEED.TRAVEL_ATTACK
+                ),
+                0.5
+            )
+        )
     ).toBeLessThan(0.001);
     const last = handAt(
         "TRAVEL_ATTACK",

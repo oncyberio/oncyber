@@ -91,6 +91,8 @@ describe("a game as the destination of a trip from another world", () => {
 
 test("a live Home arrival switches rigs before lifting the cover and releases exactly once", async () => {
     const canvas = document.createElement("canvas");
+    const arc = document.createElement("div");
+    arc.dataset.holdHalo = "";
     const dispose = jest.fn();
     let end: () => void;
     const finished = new Promise<void>((resolve) => {
@@ -101,7 +103,7 @@ test("a live Home arrival switches rigs before lifting the cover and releases ex
         live: {
             view,
             mount(overlay) {
-                overlay.append(canvas);
+                overlay.append(canvas, arc);
                 return { align: async () => {}, dispose };
             },
         },
@@ -112,6 +114,7 @@ test("a live Home arrival switches rigs before lifting the cover and releases ex
     expect(canvas.style.display).not.toBe("none");
     trip.lift();
     expect(canvas.style.display).toBe("none");
+    expect(arc.style.display).toBe("none");
     expect(dispose).not.toHaveBeenCalled();
     end();
     await travel.done;
