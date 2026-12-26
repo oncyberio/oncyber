@@ -329,6 +329,18 @@ test("only the controller changing a gallery, filter or destination gets feedbac
     }
 });
 
+test("the understated avatar confirmation expires and errors keep their own treatment", () => {
+    jest.useFakeTimers();
+    render();
+    act(() => mockStage.onMessage("Avatar saved", "saved"));
+    expect(mockStage.confirmation).toBe("Avatar saved");
+    expect(view.querySelector(".notice")).toBeNull();
+    act(() => jest.advanceTimersByTime(1900));
+    expect(mockStage.confirmation).toBeFalsy();
+    act(() => mockStage.onMessage("Couldn’t save"));
+    expect(view.querySelector(".notice")?.textContent).toBe("Couldn’t save");
+    expect(mockStage.confirmation).toBeFalsy();
+});
 test("ranks the games for whoever is here, and keeps the one on the page", () => {
     render();
     expect(shelf()).toEqual(["Luna", "Hotfoot", "Hoops"]);

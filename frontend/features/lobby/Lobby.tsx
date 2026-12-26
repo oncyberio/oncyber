@@ -1,5 +1,5 @@
 import type { Outfit } from "@features/landing-carousel/console/AvatarLooks";
-import { shirts } from "@features/avatar-picker/regularShirts";
+import { dressedUrl } from "@features/avatar-picker/regularShirts";
 import { claimPad } from "@features/controller/pagePad";
 import { useProfilePhoto } from "./profilePhoto";
 import { rememberTravelAvatar } from "@utils/travelAvatar";
@@ -378,7 +378,9 @@ export default function Lobby({
         // and account updates resolve from the current profile as usual.
         void resolveLobbyAvatar(
             userData,
-            !avatar ? consoleOutfit?.character : undefined
+            !avatar && consoleOutfit
+                ? { ...consoleOutfit.character, shirt: consoleOutfit.shirt }
+                : undefined
         )
             .then((source) => {
                 if (!cancelled) setAvatar(source);
@@ -394,6 +396,8 @@ export default function Lobby({
         };
     }, [
         userData?.settings?.vrm,
+        userData?.settings?.vrmShirt?.id,
+        userData?.settings?.vrmShirt?.color,
         userData?.avatarContractAddress,
         userData?.walletId,
     ]);
@@ -1479,12 +1483,6 @@ export default function Lobby({
                         onAvatarStatus={avatarStatus}
                         avatarUrl={avatar?.url}
                         avatarScale={avatar?.scale}
-                        avatarShirt={
-                            consoleOutfit &&
-                            avatar?.id === consoleOutfit.character.id
-                                ? shirts[consoleOutfit.shirt]?.paint
-                                : undefined
-                        }
                         profilePhoto={profilePhoto}
                         selfName={lobbyDisplayName(
                             authenticated && !isAnonymous
@@ -2049,7 +2047,10 @@ export default function Lobby({
                                 setAvatar({
                                     id: item.id,
                                     name: item.name,
-                                    url: item.url,
+                                    url: dressedUrl(
+                                        item,
+                                        userData?.settings?.vrmShirt
+                                    ),
                                 });
                                 setEmote((value) => ({
                                     index: -1,

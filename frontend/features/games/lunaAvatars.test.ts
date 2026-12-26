@@ -31,6 +31,8 @@ test("the Regulars are Summer and her friends, never a worker", () => {
 
 test("a Regular stays as they are, by path or full address", () => {
     expect(isLunaRegular("/models/regulars/haze.vrm")).toBe(true);
+    expect(isLunaRegular("/models/regulars/shirts/3/haze.vrm")).toBe(true);
+    expect(isLunaRegular("/models/regulars/shirts/9/haze.vrm")).toBe(false);
     expect(isLunaRegular("https://oncyber.com/models/regulars/haze.vrm")).toBe(
         true
     );

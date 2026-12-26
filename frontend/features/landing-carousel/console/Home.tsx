@@ -198,7 +198,8 @@ export default function Home({
 }: Props) {
     const root = useRef<HTMLDivElement>(null);
     const { t } = useCyberTranslation();
-    const { muted, toggle, sound, message, notify } = useFeedback();
+    const { muted, toggle, sound, message, notify, savedNotice } =
+        useFeedback();
     const [wake, setWake] = useState(false);
     useEffect(() => {
         if (!wake) return;
@@ -775,6 +776,7 @@ export default function Home({
                         onEditProfile={() => setEditProfile(true)}
                         onPortraitChange={setPortrait}
                         onMessage={notify}
+                        confirmation={savedNotice ? message : undefined}
                         onSound={sound}
                     />
                 </>
@@ -997,7 +999,7 @@ export default function Home({
                     {t("Joining lobby…")}
                 </div>
             )}
-            {message && (
+            {message && !savedNotice && (
                 <div role="status" className="notice">
                     {message}
                 </div>

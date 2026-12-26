@@ -1,3 +1,4 @@
+import { dressedUrl } from "@features/avatar-picker/regularShirts";
 import { readTravelAvatar, rememberTravelAvatar } from "@utils/travelAvatar";
 import { adoptsOwnedAvatar } from "./ownedAvatarChoice";
 import {
@@ -551,6 +552,11 @@ function VrmProvider_Child({ children, isSceneLoaded, vrmUrl }) {
                 });
             }
 
+            if (avatar && !travellingAvatar) {
+                const url = dressedUrl(avatar, userData?.settings?.vrmShirt);
+                if (url !== avatar.url)
+                    avatar = { ...avatar, url, urlCompressed: url };
+            }
             if (vrmUrl?.current) {
                 vrmUrl.current = avatar.url;
             }
@@ -747,10 +753,22 @@ function VrmProvider_Child({ children, isSceneLoaded, vrmUrl }) {
                     await _handleSaveSettings?.current("vrm", selectedVrm.id);
                 }
 
+                if (selectedVrm && type === "DEFAULT") {
+                    const url = dressedUrl(
+                        selectedVrm,
+                        latestUserData.current?.settings?.vrmShirt
+                    );
+                    if (url !== selectedVrm.url)
+                        selectedVrm = {
+                            ...selectedVrm,
+                            url,
+                            urlCompressed: url,
+                        };
+                }
                 if (selectedVrm?.id) wantedVrmId.current = selectedVrm.id;
                 setActiveVrm(selectedVrm);
                 // The size travels in the visitor's settings, not with the avatar.
-                rememberTravelAvatar(userData, {
+                rememberTravelAvatar(latestUserData.current, {
                     id: selectedVrm?.id,
                     name: selectedVrm?.name,
                     url: selectedVrm?.url,

@@ -25,7 +25,7 @@ const travel = "var(--avatar-travel)";
 const landing = landingTokens.console;
 
 /** Over a head: a name, or a small sign of what the person is doing. */
-const nameTag = css`
+export const nameTag = css`
     position: absolute;
     left: 50%;
     translate: -50% 0;

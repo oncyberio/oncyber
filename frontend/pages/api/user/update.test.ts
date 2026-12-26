@@ -76,6 +76,20 @@ test("a saved change leaves a mark, so the person's next page reads it fresh", a
     expect(res.headers["Set-Cookie"]).toMatch(/^_pw=\d+; Max-Age=7200; /);
 });
 
+test("the account stores a shirt change with the same model and retains other settings", async () => {
+    const res = response();
+    const vrm = "regulars-haze";
+    const settings = {
+        vrm,
+        avatar_size: 1.25,
+        vrmShirt: { id: vrm, color: 3 },
+    };
+    await handler(request({ settings }), res);
+    expect(res.body).toEqual({ success: true, userId: "0xalice" });
+    expect(mockUpdate).toHaveBeenCalledWith({ settings });
+    expect(res.headers["Set-Cookie"]).toMatch(/^_pw=/);
+});
+
 test("a refused change leaves none", async () => {
     const res = response();
     await handler(request({ linkedAccounts: ["0xwhale"] }), res);

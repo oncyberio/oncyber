@@ -5,6 +5,7 @@ export type Sound = "move" | "select" | "back";
 const preference = "oncyber:console-muted";
 export default function useFeedback() {
     const [message, setMessage] = useState("");
+    const [savedNotice, setSavedNotice] = useState(false);
     const [muted, setMuted] = useState(false);
     const audio = useRef<AudioContext>();
     const timer = useRef<number>();
@@ -17,7 +18,8 @@ export default function useFeedback() {
             void audio.current?.close().catch(() => {});
         };
     }, []);
-    const notify = useCallback((text: string) => {
+    const notify = useCallback((text: string, kind?: "saved") => {
+        setSavedNotice(kind === "saved");
         clearTimeout(timer.current);
         setMessage(text);
         timer.current = window.setTimeout(() => setMessage(""), 1900);
@@ -53,5 +55,5 @@ export default function useFeedback() {
             localStorage.setItem(preference, String(!muted));
         } catch {}
     }
-    return { muted, toggle, sound, message, notify };
+    return { muted, toggle, sound, message, notify, savedNotice };
 }

@@ -31,6 +31,7 @@ import {
 } from "./AvatarLooks";
 import type { BriefCamera } from "./briefCamera";
 import type { createAvatarRenderer } from "./AvatarRenderer";
+import AvatarSaved from "./AvatarSaved";
 import { Stage, Figure, Trigger, Editor } from "./AvatarStyles";
 import { phoneHome } from "./display";
 import type { Player } from "@features/local-players/LocalPlayers";
@@ -64,7 +65,8 @@ type Props = {
     onEditingChange(editing: boolean): void;
     onEditProfile?(): void;
     onPortraitChange?(url: string): void;
-    onMessage?(message: string): void;
+    confirmation?: string;
+    onMessage?(message: string, kind?: "saved"): void;
     onSound?(sound: "move" | "select" | "back"): void;
 };
 
@@ -174,6 +176,7 @@ export default function AvatarStage({
     onEditProfile,
     onPortraitChange,
     onSound,
+    confirmation,
     onMessage,
 }: Props) {
     const account = useContext(UserContext);
@@ -194,7 +197,7 @@ export default function AvatarStage({
     const [enabled, setEnabled] = useState(false);
     const [renderedId, setRenderedId] = useState<string>(null);
     const [saved, setSaved] = useState(() =>
-        accountOutfit(userData?.settings?.vrm)
+        accountOutfit(userData?.settings?.vrm, userData?.settings?.vrmShirt)
     );
     const [draft, setDraft] = useState<Outfit>();
     // Only the Regulars have the compact preview rig. Custom and profile
@@ -245,6 +248,14 @@ export default function AvatarStage({
 
     const owner = isSignedIn ? user.id : "guest";
     const previousOwner = useRef(owner);
+    const saveQueue = useRef(Promise.resolve());
+    const saveId = useRef(0);
+    useEffect(
+        () => () => {
+            saveId.current++;
+        },
+        [owner]
+    );
     useEffect(() => {
         if (paused) return;
         const restored = restoreOutfit(account);
@@ -259,7 +270,9 @@ export default function AvatarStage({
             previousOwner.current !== owner ||
             saved.character !== restored.character ||
             (saved === initialOutfit && restored !== saved) ||
-            restored.shirt
+            restored.shirt ||
+            (isSignedIn &&
+                userData?.settings?.vrmShirt?.id === restored.character.id)
         )
             setSaved(restored);
         previousOwner.current = owner;
@@ -267,6 +280,8 @@ export default function AvatarStage({
         user?.id,
         isSignedIn,
         userData?.settings?.vrm,
+        userData?.settings?.vrmShirt?.id,
+        userData?.settings?.vrmShirt?.color,
         userData?.walletId,
         direct,
         paused,
@@ -397,28 +412,41 @@ export default function AvatarStage({
         setProfile(undefined);
         const { settings, stored } = wearOutfit(account, outfit);
         setSaved(outfit);
-        if (settings) {
-            account.dispatch({ type: UPDATE_USER_DATA, payload: { settings } });
-            if (isSignedIn) {
-                const failed = () =>
-                    onMessage?.(
-                        t(
-                            "Avatar changed for this visit. Couldn’t save to your account."
-                        )
+        const savedMessage = () => onMessage?.(t("Avatar saved"), "saved");
+        if (isSignedIn) {
+            // Serialize quick successive choices. A late response must not
+            // acknowledge a newer outfit, or write to a different account.
+            const revision = ++saveId.current;
+            saveQueue.current = saveQueue.current.then(async () => {
+                if (revision !== saveId.current) return;
+                try {
+                    const { updateUser } = await import("@utils/saveToDb");
+                    if (revision !== saveId.current) return;
+                    const result = await updateUser(
+                        token,
+                        { settings },
+                        user.id
                     );
-                void import("@utils/saveToDb")
-                    .then(({ updateUser }) =>
-                        updateUser(token, { settings }, user.id)
+                    if (revision !== saveId.current) return;
+                    if (result?.success) {
+                        account.dispatch({
+                            type: UPDATE_USER_DATA,
+                            payload: { settings },
+                        });
+                        savedMessage();
+                        return;
+                    }
+                } catch {
+                    if (revision !== saveId.current) return;
+                }
+                onMessage?.(
+                    t(
+                        "Avatar changed for this visit. Couldn’t save to your account."
                     )
-                    .then((result) => {
-                        if (!result?.success) failed();
-                    })
-                    .catch(failed);
-            }
-        }
-        if (!stored) onMessage?.(t("Avatar changed for this visit"));
-        else if (outfit.shirt)
-            onMessage?.(t("Shirt color saved on this device"));
+                );
+            });
+        } else if (stored) savedMessage();
+        else onMessage?.(t("Avatar changed for this visit"));
         onSound?.("select");
         onEditingChange(false);
     }
@@ -589,6 +617,12 @@ export default function AvatarStage({
                     select={onPerson}
                 />
             )}
+            {confirmation &&
+                !editing &&
+                !turning &&
+                !camera &&
+                !paused &&
+                !hidden && <AvatarSaved message={confirmation} />}
             {editing && (
                 <Wardrobe
                     outfit={outfit}

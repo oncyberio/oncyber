@@ -63,7 +63,7 @@ jest.mock(
                             onOutfitChange({
                                 character: {
                                     id: "regulars-haze",
-                                    url: "/haze.vrm",
+                                    url: "/models/regulars/haze.vrm",
                                 },
                                 shirt: 2,
                             })
@@ -366,7 +366,9 @@ it.each(["button", "browser"])(
             expect(container.querySelector("[data-test-session]")).toBeNull();
             await click("[data-test-change]");
             await click("[data-test-warm]");
-            expect(mockAvatarPreload).toHaveBeenLastCalledWith("/haze.vrm");
+            expect(mockAvatarPreload).toHaveBeenLastCalledWith(
+                "/models/regulars/shirts/2/haze.vrm"
+            );
             await click("[data-test-party]");
             const session = container.querySelector("[data-test-session]");
             expect(session).not.toBeNull();

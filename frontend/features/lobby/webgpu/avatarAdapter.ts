@@ -42,6 +42,10 @@ import {
     POSSIBLE_ACTIONS,
 } from "@components/_3DExhibit-v2/three/factory/player/instanceavatarvrm/constants";
 import { defaultAvatarId, pfpAvatarId } from "@utils/defaultAvatar";
+import {
+    dressedUrl,
+    type ShirtSetting,
+} from "@features/avatar-picker/regularShirts";
 import catalogue from "@components/_3DExhibit-v2/three/factory/player/vrms.json";
 import {
     applyNativeAvatarMaterials,
@@ -50,7 +54,7 @@ import {
 } from "./avatarMaterials";
 
 export interface LobbyAvatarIdentity {
-    settings?: { vrm?: string; avatar_size?: number };
+    settings?: { vrm?: string; avatar_size?: number; vrmShirt?: ShirtSetting };
     avatarContractAddress?: string;
     walletId?: string;
     vrmUrl?: string;
@@ -220,7 +224,12 @@ export async function resolveLobbyAvatar(
     if (id === "square") return { ...fallback, scale };
     const builtin = Object.values(catalogue).find((avatar) => avatar.id === id);
     if (builtin)
-        return { id: builtin.id, name: builtin.name, url: builtin.url, scale };
+        return {
+            id: builtin.id,
+            name: builtin.name,
+            url: dressedUrl(builtin, identity?.settings?.vrmShirt),
+            scale,
+        };
 
     // Custom metadata is resolved by avatarSelection.ts outside this renderer's
     // dependency layer. Callers pass that source URL into preloading/creation.

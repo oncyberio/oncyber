@@ -1,3 +1,4 @@
+import { shirtAtPath } from "@features/avatar-picker/regularShirts";
 import catalogue from "@components/_3DExhibit-v2/three/factory/player/vrms.json";
 import { cc0 } from "./lunaCc0Avatars.json";
 
@@ -64,7 +65,10 @@ function pathOf(url: string): string {
 export function isLunaRegular(url: string | null | undefined): boolean {
     if (!url) return false;
     const path = pathOf(url);
-    return regulars.some((avatar) => pathOf(avatar.url) === path);
+    return (
+        !!shirtAtPath(path) ||
+        regulars.some((avatar) => pathOf(avatar.url) === path)
+    );
 }
 
 /** How long a visitor is seen as they came before they turn. */

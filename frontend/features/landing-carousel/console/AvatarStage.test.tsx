@@ -151,6 +151,37 @@ afterEach(() => {
     sessionStorage.clear();
 });
 
+test("a save confirmation lives on the local avatar stage and stays out of the editor and departures", async () => {
+    const show = async (editing = false, turning = false) => {
+        await act(async () =>
+            root.render(
+                <UserContext.Provider
+                    value={account as unknown as UserContextState}
+                >
+                    <AvatarStage
+                        editing={editing}
+                        turning={turning}
+                        onEditingChange={jest.fn()}
+                        confirmation="Avatar saved"
+                    />
+                </UserContext.Provider>
+            )
+        );
+    };
+    await show();
+    const badge = () => host.querySelector(".avatar-saved");
+    expect(badge()?.textContent).toBe("Avatar saved");
+    expect(badge()?.getAttribute("role")).toBe("status");
+    expect(badge()?.querySelector("svg")).toBeTruthy();
+    expect(badge()?.parentElement).toBe(
+        host.querySelector("[data-party-count]")
+    );
+    await show(true);
+    expect(badge()).toBeNull();
+    await show(false, true);
+    expect(badge()).toBeNull();
+});
+
 test("server markup already contains a full-body render before hydration", () => {
     const { renderToStaticMarkup } = require("react-dom/server.node");
     const html = renderToStaticMarkup(
@@ -307,7 +338,7 @@ test("arrow and controller previews are temporary and Escape restores the accoun
     expect(localStorage.length + sessionStorage.length).toBe(0);
 });
 
-test("save carries the character to worlds, keeps dye local and preserves other settings", async () => {
+test("save carries the colored model to worlds and stores the outfit alongside existing settings", async () => {
     await mount(account);
     click("Customize avatar");
     click("Haze");
@@ -317,7 +348,17 @@ test("save carries the character to worlds, keeps dye local and preserves other 
     await act(async () => button("Save avatar").click());
     expect(portrait).toHaveBeenLastCalledWith(characters[2].image);
     expect(readTravelAvatar(account.userData)?.id).toBe(characters[2].id);
-    const payload = { settings: { vrm: characters[2].id, avatar_size: 1.25 } };
+    expect(readTravelAvatar(account.userData)?.url).toContain(
+        "/models/regulars/shirts/3/haze.vrm"
+    );
+    expect(message).toHaveBeenLastCalledWith("Avatar saved", "saved");
+    const payload = {
+        settings: {
+            vrm: characters[2].id,
+            avatar_size: 1.25,
+            vrmShirt: { id: characters[2].id, color: 3 },
+        },
+    };
     expect(account.dispatch).toHaveBeenCalledWith({
         type: "UPDATE_USER_DATA",
         payload,
@@ -327,7 +368,13 @@ test("save carries the character to worlds, keeps dye local and preserves other 
         payload,
         account.user.id
     );
-    expect(restoreOutfit(account)).toEqual({
+    sessionStorage.clear();
+    localStorage.clear();
+    const onAnotherDevice = {
+        ...account,
+        userData: { ...account.userData, ...payload },
+    };
+    expect(restoreOutfit(onAnotherDevice)).toEqual({
         character: characters[2],
         shirt: 3,
     });
@@ -353,6 +400,7 @@ test("guest controls wrap and Enter advances from character through shirt to sav
     expect(document.activeElement).toBe(button("Save avatar"));
     press("Enter");
     expect(updateUser).not.toHaveBeenCalled();
+    expect(message).toHaveBeenCalledWith("Avatar saved", "saved");
     sessionStorage.clear();
     expect(
         restoreOutfit({ ...account, isSignedIn: false, userData: null })
@@ -435,6 +483,91 @@ test("a refused profile write keeps the tab choice and tells the visitor", async
         expect.stringContaining("Couldn’t save")
     );
     expect(readTravelAvatar(account.userData)?.id).toBe(characters[7].id);
+    expect(account.dispatch).not.toHaveBeenCalled();
+    expect(message).not.toHaveBeenCalledWith("Avatar saved", "saved");
+    sessionStorage.clear();
+    expect(restoreOutfit(account).character).toBe(characters[1]);
+});
+
+test("a shirt change alone saves, even with storage blocked, and reset wins over an older cache", async () => {
+    await mount(account);
+    const write = jest
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(() => {
+            throw Error("blocked");
+        });
+    try {
+        click("Customize avatar");
+        click("Mint");
+        await act(async () => button("Save avatar").click());
+        expect(updateUser).toHaveBeenCalledTimes(1);
+        expect(message).toHaveBeenLastCalledWith("Avatar saved", "saved");
+    } finally {
+        write.mockRestore();
+    }
+    const { settings } = jest.mocked(updateUser).mock.calls[0][1];
+    expect(settings).toEqual({
+        ...account.userData.settings,
+        vrmShirt: { id: characters[1].id, color: 4 },
+    });
+    const signed = { ...account, userData: { ...account.userData, settings } };
+    localStorage.setItem(
+        "oncyber:console-avatar:player",
+        JSON.stringify({ id: characters[1].id, shirt: 1 })
+    );
+    expect(restoreOutfit(signed).shirt).toBe(4);
+    await mount(signed);
+    click("Customize avatar");
+    click("Original");
+    await act(async () => button("Save avatar").click());
+    const reset = jest.mocked(updateUser).mock.calls[1][1].settings;
+    expect(reset.vrmShirt.color).toBe(0);
+    sessionStorage.clear();
+    expect(
+        restoreOutfit({
+            ...account,
+            userData: { ...account.userData, settings: reset },
+        }).shirt
+    ).toBe(0);
+});
+
+test("a delayed response cannot confirm a newer color or another account", async () => {
+    let finish: (response: { success: boolean }) => void;
+    jest.mocked(updateUser).mockImplementationOnce(
+        () =>
+            new Promise((resolve) => {
+                finish = resolve;
+            })
+    );
+    await mount(account);
+    click("Customize avatar");
+    click("Rose");
+    await act(async () => button("Save avatar").click());
+    expect(message).not.toHaveBeenCalled();
+    click("Customize avatar");
+    click("Mint");
+    await act(async () => button("Save avatar").click());
+    expect(updateUser).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ success: true }));
+    expect(updateUser).toHaveBeenCalledTimes(2);
+    expect(account.dispatch).toHaveBeenCalledTimes(1);
+    expect(
+        account.dispatch.mock.calls[0][0].payload.settings.vrmShirt.color
+    ).toBe(4);
+    expect(message).toHaveBeenCalledTimes(1);
+    jest.mocked(updateUser).mockImplementationOnce(
+        () =>
+            new Promise((resolve) => {
+                finish = resolve;
+            })
+    );
+    click("Customize avatar");
+    click("Rose");
+    await act(async () => button("Save avatar").click());
+    await mount();
+    await act(async () => finish({ success: true }));
+    expect(account.dispatch).toHaveBeenCalledTimes(1);
+    expect(message).toHaveBeenCalledTimes(1);
 });
 
 test("storage denied still allows a temporary outfit", async () => {

@@ -22,7 +22,7 @@ import type { LobbyMic } from "@features/lobby/useLobbyMic";
 import ConsoleHome from "./console/Home";
 import { LocalPlayersProvider } from "@features/local-players/LocalPlayers";
 import { useJump } from "./console/useJump";
-import type { Outfit } from "./console/AvatarLooks";
+import { outfitUrl, type Outfit } from "./console/AvatarLooks";
 import type { Panel } from "./console/Panels";
 import type { HomeChatState } from "./console/HomeChat";
 import type {
@@ -167,7 +167,7 @@ function LandingContent(props: LandingPageProps) {
     const [outfit, setOutfit] = useState<Outfit>();
     const avatarIdentity = useRef(userData);
     avatarIdentity.current = userData;
-    const stageModel = props.consoleGames && outfit?.character.url;
+    const stageModel = props.consoleGames && outfit && outfitUrl(outfit);
     const avatarKey = JSON.stringify([
         stageModel,
         userData?.settings?.vrm,
