@@ -140,11 +140,18 @@ function warmGame(href: string) {
 
 // Let a Play during hydration start the live preview immediately. The stage,
 // selected rig and clip data all load in parallel under one startup budget.
-async function prepareDeparture(root: HTMLElement, signal: AbortSignal) {
+async function prepareDeparture(
+    root: HTMLElement,
+    signal: AbortSignal,
+    shared: boolean
+) {
     const current = visibleFigure(root);
     const needsParty =
         !!root.querySelector("[data-party-present]") &&
         !root.querySelector("[data-party-present][data-party-live]");
+    // A missing companion can use the 500 ms cue plus a little of the
+    // stage's 400 ms catch-up window. Ready rigs never wait for this.
+    const lateCompanion = needsParty && shared;
     if (!current || needsParty) {
         const target = root.querySelector<HTMLCanvasElement>(
             "[data-console-figure] canvas"
@@ -168,17 +175,16 @@ async function prepareDeparture(root: HTMLElement, signal: AbortSignal) {
     const deadline = new Promise<null>((resolve) => {
         cancel = () => resolve(null);
         signal.addEventListener("abort", cancel, { once: true });
-        timer = window.setTimeout(cancel, current ? 650 : 1000);
+        const timeout = current && !lateCompanion ? 650 : 1000;
+        timer = window.setTimeout(cancel, timeout);
     });
-    const start = performance.now();
+    const collectUntil = performance.now() + (lateCompanion ? 850 : 470);
     const rig = new Promise<ReturnType<typeof visibleFigure>>((resolve) => {
         function check() {
             const live = current || visibleFigure(root);
-            // A just-joined friend may still be decoding while our model is
-            // already live. Use the shared cue's lead time to collect them.
             const awaitingParty =
                 needsParty &&
-                performance.now() - start < 470 &&
+                performance.now() < collectUntil &&
                 root.querySelector("[data-party-present]") &&
                 !root.querySelector("[data-party-present][data-party-live]");
             if (live && !awaitingParty) resolve(live);
@@ -302,7 +308,7 @@ export function useGameEntrance(
                 )
                     return;
                 const stage = root.current;
-                const ready = await prepareDeparture(stage, signal);
+                const ready = await prepareDeparture(stage, signal, !!cue);
                 // Load the local rig immediately, then move on the shared
                 // party cue. A late rig still plays the complete gesture.
                 const startAt = cue && (await cue);

@@ -266,7 +266,11 @@ function LandingContent(props: LandingPageProps) {
     useEffect(() => {
         if (friendLink || partyPresent()) setJoined(true);
     }, [friendLink]);
+    const pendingRoutes = useRef(new Set<string>());
     const dropFriendLink = useCallback(() => {
+        // The joined notice may expire while the party's game loads. A
+        // shallow replace back to Home would cancel that navigation.
+        if (pendingRoutes.current.size) return;
         const { party, ...query } = router.query;
         void router.replace({ pathname: router.pathname, query }, undefined, {
             shallow: true,
@@ -573,7 +577,7 @@ function LandingContent(props: LandingPageProps) {
     );
     const routeActivity = useActivitySignal();
     useEffect(() => {
-        const pending = new Set<string>();
+        const pending = pendingRoutes.current;
         const start = (url: string) => {
             pending.add(url);
             routeActivity(true);
@@ -590,6 +594,7 @@ function LandingContent(props: LandingPageProps) {
             router.events.off("routeChangeStart", start);
             router.events.off("routeChangeComplete", finish);
             router.events.off("routeChangeError", fail);
+            pending.clear();
             routeActivity(false);
         };
     }, [router.events, routeActivity]);

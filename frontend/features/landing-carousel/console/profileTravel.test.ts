@@ -162,9 +162,9 @@ test.each([
                 travel(GAME_CROUCH_MS, ALIGN_MS, 1);
                 for (const side of ["left", "right"] as const) {
                     expect(bend(side)).toBeGreaterThan(lead[side] * 0.8);
-                    expect(screen(side + "Hand").y).toBeLessThan(
-                        screen(side + "UpperArm").y
-                    );
+                    const wrist = screen(side + "Hand").y;
+                    expect(wrist).toBeLessThan(screen(side + "UpperArm").y);
+                    expect(wrist).toBeGreaterThan(screen(side + "LowerLeg").y);
                 }
             }
         } finally {

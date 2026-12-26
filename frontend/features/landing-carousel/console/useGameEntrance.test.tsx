@@ -212,6 +212,24 @@ it("uses the party cue to admit a late companion without waiting through a missi
     jest.advanceTimersByTime(500);
     await cold;
     expect(liveStage).toHaveBeenCalledTimes(2);
+
+    // A just-joined friend's rig can finish a few frames after the shared
+    // cue. Travel still starts on the original timeline and catches up.
+    const cue = performance.now() + 500;
+    const shared = stage.depart(
+        "/games/hoop3000?join=room-987654321098",
+        new AbortController().signal,
+        Promise.resolve(cue)
+    );
+    await act(async () => {
+        jest.advanceTimersByTime(575);
+    });
+    expect(liveStage).toHaveBeenCalledTimes(2);
+    jest.advanceTimersByTime(165);
+    friend.dataset.partyLive = "true";
+    jest.advanceTimersByTime(24);
+    await shared;
+    expect(jest.mocked(liveStage).mock.calls[2][4]).toBe(cue);
     owner.dispose();
 });
 

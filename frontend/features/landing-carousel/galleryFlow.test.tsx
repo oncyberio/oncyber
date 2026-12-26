@@ -735,6 +735,26 @@ it("an address without a proper code connects to nothing", async () => {
     expect(session()).toBeNull();
 });
 
+it("expiring the joined notice cannot cancel a party's pending game route", async () => {
+    await home({ party: "abc123" });
+    const start = mockRouter.events.on.mock.calls.find(
+        ([event]) => event === "routeChangeStart"
+    )[1];
+    const failed = mockRouter.events.on.mock.calls.find(
+        ([event]) => event === "routeChangeError"
+    )[1];
+    const game = "/games/hoop3000?join=room-987654321098";
+    await act(async () => start(game));
+    await click("[data-test-linked]");
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+
+    // A failed navigation leaves Home able to clean up subsequent links.
+    await act(async () => failed(new Error("Cancelled"), game));
+    await home({ party: "xyz789" });
+    await click("[data-test-linked]");
+    expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+});
+
 it.each([{ lobby: "1" }, { lobby: "1", profile: "visitor", profileLink: "1" }])(
     "loads fresh home data on leaving a direct lobby link %o",
     async (query) => {
