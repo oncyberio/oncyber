@@ -2,12 +2,19 @@
 import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { experienceControlIconAsset } from "@ui/components/ExperienceControlIcon";
+import {
+    controllerPanelShown,
+    setControllerPanelOpen,
+} from "@features/controller/controllerStore";
 import { Footer, Tabs, Tools } from "./Chrome";
 import { HintProvider, type HintDevice } from "./Hint";
 
 let mockGuests = 0;
+const originalPads = Object.getOwnPropertyDescriptor(navigator, "getGamepads");
 jest.mock("@features/local-players/LocalPlayers", () => ({
-    useLocalPlayers: () => ({ session: { players: Array(mockGuests) } }),
+    useLocalPlayers: () => ({
+        session: { players: Array(mockGuests) },
+    }),
 }));
 
 jest.mock("@components/InAppLink", () => ({
@@ -29,7 +36,13 @@ beforeEach(() => {
     jest.clearAllMocks();
     root = createRoot(view);
 });
-afterEach(() => act(() => root.unmount()));
+afterEach(() => {
+    act(() => root.unmount());
+    setControllerPanelOpen(false);
+    if (originalPads)
+        Object.defineProperty(navigator, "getGamepads", originalPads);
+    else Reflect.deleteProperty(navigator, "getGamepads");
+});
 afterAll(() => view.remove());
 
 const footer = {
@@ -85,8 +98,8 @@ const hints = (selector: string) =>
             el.textContent
     );
 
-test("leads to search, the party, sound and About, and nowhere into an empty lobby", () => {
-    render({ partyOpen: true });
+test("leads to search, controller setup, sound and About, and nowhere into an empty lobby", () => {
+    render();
     const labels = (selector: string) =>
         Array.from(view.querySelectorAll(selector), (el) => {
             const words = el.cloneNode(true) as HTMLElement;
@@ -101,15 +114,12 @@ test("leads to search, the party, sound and About, and nowhere into an empty lob
         "Create",
         "Search",
     ]);
-    expect(labels("footer .utility > *")).toEqual([
-        "Party",
+    expect(labels("footer .utility button, footer .utility a")).toEqual([
+        "Connect a controller",
         "Enable sound",
         "About Oncyber",
     ]);
-    const party = view.querySelector<HTMLElement>("[data-console-party]");
-    expect(party.getAttribute("aria-expanded")).toBe("true");
-    act(() => party.click());
-    expect(footer.party).toHaveBeenCalledTimes(1);
+    expect(view.querySelector("[data-console-party]")).toBeNull();
     // There is nobody to talk to yet.
     expect(view.querySelector("[data-console-chat]")).toBeNull();
     expect(view.querySelector('[aria-label="Controls"]')).toBeNull();
@@ -128,22 +138,23 @@ test("Home links to About with the same info mark as the page", () => {
     expect(icon.style.maskImage).toContain(experienceControlIconAsset("info"));
 });
 
-test("a round button left of Party opens the chat, and is the way out of it", () => {
+test("a round button left of the controller opens the chat, and is the way out of it", () => {
     const toggle = jest.fn();
     const chat = { open: false, unread: 127, toggle };
     render({ chat });
-    const [button, party] = view.querySelectorAll<HTMLButtonElement>(
+    const [button, controller] = view.querySelectorAll<HTMLButtonElement>(
         ".utility .social button"
     );
     expect(button.getAttribute("aria-label")).toBe("Chat");
     expect(button.getAttribute("aria-expanded")).toBe("false");
-    expect(party.hasAttribute("data-console-party")).toBe(true);
+    expect(controller.hasAttribute("data-console-controller")).toBe(true);
     expect(button.querySelector(".unread").textContent).toBe("99+");
     expect(described(button)).toEqual(["127 unread"]);
     act(() => button.click());
     expect(toggle).toHaveBeenCalledTimes(1);
     render({ chat: { ...chat, open: true } });
     expect(view.querySelector("[data-console-chat]")).toBe(button);
+    expect(view.querySelector("[data-console-controller]")).toBe(controller);
     expect(button.getAttribute("aria-label")).toBe("Close chat");
     expect(button.getAttribute("aria-expanded")).toBe("true");
     // The open chat says itself what is new, and where.
@@ -153,34 +164,71 @@ test("a round button left of Party opens the chat, and is the way out of it", ()
     expect(button.hasAttribute("aria-describedby")).toBe(false);
 });
 
-test("solo Party keeps its name, shortcut and controller hint on the same button", () => {
+test("the shortcut opens controller setup and reflects connected devices independently of input hints", () => {
     render();
-    const party = view.querySelector<HTMLButtonElement>("[data-console-party]");
-    expect(party.hasAttribute("data-quiet")).toBe(true);
-    expect(party.title).toBe("Party");
-    expect(party.getAttribute("aria-label")).toBe("Party");
-    expect(party.getAttribute("aria-keyshortcuts")).toBe("P");
-    expect(hints("[data-console-party]")).toEqual(["P"]);
-    act(() => party.click());
-    expect(footer.party).toHaveBeenCalledTimes(1);
-    render({ partyOpen: true }, { controller: "xbox" });
-    expect(view.querySelector("[data-console-party]")).toBe(party);
-    expect(party.hasAttribute("data-quiet")).toBe(false);
-    expect(hints("[data-console-party]")).toEqual(["View"]);
+    const button = view.querySelector<HTMLButtonElement>(
+        "[data-console-controller]"
+    );
+    expect(button.title).toBe("Connect a controller");
+    expect(button.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(button.querySelector("svg").getAttribute("aria-hidden")).toBe(
+        "true"
+    );
+    expect(button.hasAttribute("data-connected")).toBe(false);
+    expect(button.querySelector("[data-hint]")).toBeNull();
+    act(() => button.click());
+    expect(controllerPanelShown()).toBe(true);
+    expect(footer.party).not.toHaveBeenCalled();
+    setControllerPanelOpen(false);
+    let present = true;
+    Object.defineProperty(navigator, "getGamepads", {
+        configurable: true,
+        value: () =>
+            present
+                ? [
+                      {
+                          index: 0,
+                          id: "DualSense",
+                          connected: true,
+                          axes: [],
+                          buttons: [],
+                      },
+                  ]
+                : [],
+    });
+    act(() => {
+        window.dispatchEvent(new Event("gamepadconnected"));
+    });
+    expect(button.hasAttribute("data-connected")).toBe(true);
+    render({}, { keyboard: true });
+    expect(view.querySelector("[data-console-controller]")).toBe(button);
+    expect(button.hasAttribute("data-connected")).toBe(true);
+    expect(button.getAttribute("aria-label")).toBe("Controller settings");
+    act(() => button.click());
+    expect(controllerPanelShown()).toBe(true);
+    present = false;
+    act(() => {
+        window.dispatchEvent(new Event("gamepaddisconnected"));
+    });
+    expect(button.hasAttribute("data-connected")).toBe(false);
 });
 
-test("Party stands out for a host, friends, invitations or another local player", () => {
+test("an existing party or invitation has its own action outside the chat controls", () => {
     for (const props of [{ inParty: true }, { friends: 1 }, { invites: 1 }]) {
         render(props);
+        expect(view.querySelector("[data-console-party]")).toBeTruthy();
+        expect(view.querySelector(".social [data-console-party]")).toBeNull();
         expect(
-            view.querySelector("[data-console-party][data-quiet]")
-        ).toBeNull();
+            view.querySelector(".social [data-console-controller]")
+        ).toBeTruthy();
     }
     mockGuests = 1;
-    render();
-    const party = view.querySelector("[data-console-party]");
-    expect(party.hasAttribute("data-quiet")).toBe(false);
+    render({ partyOpen: true });
+    const party = view.querySelector<HTMLButtonElement>("[data-console-party]");
+    expect(party.getAttribute("aria-expanded")).toBe("true");
     expect(described(party)).toEqual(["2 local players"]);
+    act(() => party.click());
+    expect(footer.party).toHaveBeenCalledTimes(1);
 });
 
 test("Party announces both how many are in and who is asking", () => {
@@ -189,7 +237,7 @@ test("Party announces both how many are in and who is asking", () => {
     expect(party.querySelector(".local-count").textContent).toBe("3");
     expect(described(party)).toEqual(["3 in party", "1 invitation"]);
     render();
-    expect(party.hasAttribute("aria-describedby")).toBe(false);
+    expect(view.querySelector("[data-console-party]")).toBeNull();
 });
 
 test("Search keeps a centred slash on keyboards and its own controller button", () => {
@@ -206,12 +254,11 @@ test("every main action shows its key, and the button once a controller is used"
     const shown = () => [
         hints("nav"),
         hints("header .find"),
-        hints("[data-console-party]"),
         hints(".details"),
         hints("[data-launch]"),
     ];
     render({ current: game, plan });
-    expect(shown()).toEqual([["Q", "E"], ["/"], ["P"], ["I"], ["↵"]]);
+    expect(shown()).toEqual([["Q", "E"], ["/"], ["I"], ["↵"]]);
     expect(main().getAttribute("aria-label")).toBeNull();
     render({ current: game, plan }, { controller: "xbox" });
     expect(shown().at(-1)).toEqual(["A"]);

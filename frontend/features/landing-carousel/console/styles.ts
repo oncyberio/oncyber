@@ -947,8 +947,37 @@ export const Shell = styled.div`
             display: flex;
             align-items: center;
         }
-        [data-console-chat] ~ [data-console-party] {
+        [data-console-chat] ~ [data-console-controller] {
             margin-left: var(--chat-gap);
+        }
+        .social > [data-console-controller] {
+            position: relative;
+            flex: none;
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            &:hover,
+            &:focus-visible {
+                background: ${line.soft};
+            }
+            svg {
+                width: 26px;
+                height: 26px;
+            }
+            &::after {
+                content: "";
+                position: absolute;
+                right: 5px;
+                top: 9px;
+                width: 7px;
+                height: 7px;
+                border-radius: 50%;
+                background: ${base.color.muted};
+                box-shadow: 0 0 0 2px ${ui.glass};
+            }
+            &[data-connected]::after {
+                background: ${ui.active};
+            }
         }
         .chat-dock {
             display: contents;
@@ -973,28 +1002,6 @@ export const Shell = styled.div`
             &[aria-expanded="true"] {
                 background-color: ${base.color.frame};
                 box-shadow: inset 0 0 0 1px ${white};
-            }
-            /* Keep the label's space so opening Party doesn't shift the
-               other tools. The key stays beside the icon while solo. */
-            &[data-quiet] {
-                color: ${ui.secondary};
-                background: none;
-                backdrop-filter: none;
-                box-shadow: none;
-                .social-label {
-                    order: 1;
-                    visibility: hidden;
-                }
-                &:hover,
-                &:focus-visible,
-                &:is([data-pad] :focus) {
-                    color: ${white};
-                    background: ${line.soft};
-                    .social-label {
-                        order: 0;
-                        visibility: visible;
-                    }
-                }
             }
         }
         [data-console-chat] {
@@ -1197,9 +1204,6 @@ export const Shell = styled.div`
         .social:has(.chat-faces) ~ .plain {
             display: none;
         }
-        &[data-chat="open"] [data-console-party] {
-            display: none;
-        }
     }
     @media (max-width: 1100px) {
         --tools: 20px;
@@ -1362,16 +1366,17 @@ export const Shell = styled.div`
             .utility > a .about-label {
                 display: none;
             }
-            .utility .plain > svg {
+            .utility > .plain > svg {
                 width: 21px;
                 height: 21px;
             }
-            [data-console-party] {
-                padding: 0 12px;
-                gap: 6px;
-                font-size: 14px;
+            .social > [data-console-controller] svg {
+                width: 24px;
+                height: 24px;
             }
-            .social:has([data-console-chat]) .social-label {
+            /* The chat menu, stage and incoming invitation cards already
+               manage the group here. Leave room for the game's action. */
+            .utility [data-console-party] {
                 display: none;
             }
             .launch {
@@ -1394,10 +1399,6 @@ export const Shell = styled.div`
     }
     @media (max-width: 374px) {
         .interface > footer {
-            [data-console-party] {
-                gap: 4px;
-                padding-inline: 9px;
-            }
             .launch:not([data-template]) {
                 max-width: calc(100vw - 230px);
                 padding-inline: 10px;

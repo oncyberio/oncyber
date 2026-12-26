@@ -7,6 +7,9 @@ import { useCyberTranslation } from "@components/context/I18nContext";
 import { useLocalPlayers } from "@features/local-players/LocalPlayers";
 import ExperienceControlIcon from "@ui/components/ExperienceControlIcon";
 import InlineError from "@ui/components/InlineError";
+import { setControllerPanelOpen } from "@features/controller/controllerStore";
+import { usePadConnected } from "@features/controller/usePadConnected";
+import ControllerGlyph from "../components/ControllerGlyph";
 import Icon from "../components/Icon";
 import type { LandingCard } from "../types";
 import Hint from "./Hint";
@@ -96,7 +99,7 @@ interface ChatProps {
     toggle: () => void;
 }
 
-/** Left of Party. The chat opens out of it, and it becomes the way out. */
+/** The chat opens out of this button, and it becomes the way out. */
 export function ChatButton({ open, unread, toggle, presence }: ChatProps) {
     const { t } = useCyberTranslation();
     const unreadId = useId();
@@ -154,6 +157,27 @@ export function ChatButton({ open, unread, toggle, presence }: ChatProps) {
     );
 }
 
+/** The setup guide before pairing, controller settings once connected. */
+function ControllerButton() {
+    const { t } = useCyberTranslation();
+    const connected = usePadConnected();
+    const label = t(connected ? "Controller settings" : "Connect a controller");
+    return (
+        <button
+            type="button"
+            className="plain"
+            data-console-controller=""
+            data-connected={connected || undefined}
+            aria-label={label}
+            title={label}
+            aria-haspopup="dialog"
+            onClick={() => setControllerPanelOpen(true)}
+        >
+            <ControllerGlyph size={26} />
+        </button>
+    );
+}
+
 interface PartyButtonProps {
     party: () => void;
     partyOpen: boolean;
@@ -176,9 +200,11 @@ export function PartyButton({
     const guests = useLocalPlayers()?.session.players.length ?? 0;
     const companions = guests + friends;
     const label = t("Party");
-    const quiet = !partyOpen && !inParty && !companions && !invites;
     const countId = useId();
     const invitesId = useId();
+    // The floor and chat menu already offer invitations. Only show a
+    // separate party control once there's a group or an invite to manage.
+    if (!inParty && !companions && !invites) return null;
     const descriptions = [companions > 0 && countId, invites > 0 && invitesId]
         .filter(Boolean)
         .join(" ");
@@ -187,7 +213,6 @@ export function PartyButton({
             type="button"
             className="plain"
             data-console-party=""
-            data-quiet={quiet || undefined}
             title={label}
             aria-label={label}
             aria-expanded={partyOpen}
@@ -196,8 +221,7 @@ export function PartyButton({
             aria-haspopup="dialog"
             onClick={party}
         >
-            <Icon name="invite" strokeWidth="1.5" />
-            <span className="social-label">{label}</span>
+            {label}
             {companions > 0 && (
                 <span
                     id={countId}
@@ -218,7 +242,6 @@ export function PartyButton({
                     { count: invites }
                 )}
             />
-            <Hint name="party" />
         </button>
     );
 }
@@ -299,7 +322,7 @@ function PartyNote({
 
 interface Props extends PartyButtonProps {
     chat?: ChatProps;
-    /** Where the chat opens, between its button and Party. */
+    /** Where the chat opens, between its button and the controller. */
     chatDock?: (element: HTMLDivElement | null) => void;
     current: LandingCard | null;
     /** What the main button does. A template opens by `launch` instead. */
@@ -359,7 +382,7 @@ export function Footer({
                 <div className="social">
                     {chat && <ChatButton {...chat} />}
                     <div className="chat-dock" ref={chatDock} />
-                    <PartyButton {...party} />
+                    <ControllerButton />
                 </div>
                 <button
                     className="plain"
@@ -378,6 +401,7 @@ export function Footer({
                     <ExperienceControlIcon name="info" />
                     <span className="about-label">{t("About")}</span>
                 </Link>
+                <PartyButton {...party} />
             </div>
             <div className="shortcuts">
                 {current ? (

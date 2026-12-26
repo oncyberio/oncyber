@@ -30,7 +30,7 @@ export interface HomeChatState {
 
 interface Props {
     social: SocialConnection;
-    /** In the footer, between the round button and Party. */
+    /** In the footer, between the round button and the controller. */
     dock: HTMLElement;
     chat?: HomeChatState;
     unread: Record<string, number>;
@@ -47,7 +47,7 @@ const threadOf = (id: string) =>
     id === "global" || id.startsWith("group:") ? id : directKey(id);
 
 /**
- * The lobby's own chat, on Home: its newest line above Party, and the
+ * The lobby's own chat, on Home: its newest line above the footer, and the
  * conversations over the screen once the round button opens them. It stays
  * mounted while closed, so a draft is still there.
  */
@@ -484,7 +484,7 @@ const Bar = styled.div`
         .lobby-chat {
             width: calc(100% + ${besideButton});
         }
-        /* The lines go on over Party, across the screen. */
+        /* The lines can extend across the controls beside the chat. */
         .chat-view-viewport {
             width: min(calc(100vw - 2 * var(--pad) + 8px), 560px);
         }
