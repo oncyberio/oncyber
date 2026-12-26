@@ -350,7 +350,25 @@ export default function Home({
         : ["Galleries"];
     const sections = [...tabs, "create", "party"] as const;
     const active = social ? "party" : tab;
+    // Wait for the requested shelf to render, even when reselecting the
+    // active tab. A late gallery response mustn't pull focus off a filter.
+    const focusFromTab = useRef<Element | null>(null);
+    useEffect(() => {
+        const from = focusFromTab.current;
+        if (!from) return;
+        focusFromTab.current = null;
+        if (from !== document.activeElement || view !== "home" || panel) return;
+        const tile = root.current?.querySelector<HTMLElement>(
+            '[data-tile][tabindex="0"]'
+        );
+        if (tile) tile.focus({ preventScroll: true });
+        else if (loading) focusFromTab.current = from;
+    });
     function switchTo(target: (typeof sections)[number]) {
+        focusFromTab.current =
+            target === "Games" || target === "Galleries"
+                ? document.activeElement
+                : null;
         if (target === "party") openSocial("party");
         else {
             if (social) closeSocial();

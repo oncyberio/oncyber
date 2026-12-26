@@ -145,11 +145,15 @@ const shelf = () =>
 const main = () => view.querySelector<HTMLElement>("[data-launch]");
 const note = () => view.querySelector<HTMLElement>(".party-note");
 const tab = (name: string) =>
-    act(() =>
-        Array.from(view.querySelectorAll<HTMLElement>("nav button"))
-            .find((el) => words(el) === name)
-            .click()
-    );
+    act(() => {
+        const button = Array.from(
+            view.querySelectorAll<HTMLElement>("nav button")
+        ).find((el) => words(el) === name);
+        button.focus();
+        button.click();
+    });
+const selectedTile = () =>
+    view.querySelector('[data-tile][aria-pressed="true"]');
 const key = (name: string) =>
     act(() => {
         document.activeElement.dispatchEvent(
@@ -185,6 +189,44 @@ afterEach(() => {
 });
 afterAll(() => view.remove());
 
+test("activating a tab puts the keyboard on its remembered thumbnail", () => {
+    render({
+        cards: [gallery, { ...gallery, id: "two", title: "Two", href: "/two" }],
+    });
+    tab("Games");
+    expect(document.activeElement).toBe(selectedTile());
+    key("ArrowRight");
+    expect(title()).toBe("Hotfoot");
+    tab("Galleries");
+    expect(document.activeElement).toBe(selectedTile());
+    key("ArrowRight");
+    expect(title()).toBe("Two");
+    tab("Games");
+    expect(title()).toBe("Hotfoot");
+    expect(document.activeElement).toBe(selectedTile());
+    tab("Galleries");
+    expect(title()).toBe("Two");
+    expect(document.activeElement).toBe(selectedTile());
+    key("ArrowLeft");
+    expect(title()).toBe("Loft");
+    expect(props.enterLobby).not.toHaveBeenCalled();
+});
+
+test("a delayed gallery list only takes focus if the user is still waiting", () => {
+    render({ cards: [], loading: true });
+    tab("Galleries");
+    render();
+    expect(document.activeElement).toBe(selectedTile());
+    render({ cards: [], loading: true });
+    tab("Galleries");
+    const filter = view.querySelector<HTMLElement>(
+        '.gallery-categories [aria-pressed="true"]'
+    );
+    filter.focus();
+    render();
+    expect(document.activeElement).toBe(filter);
+});
+
 test("only the controller changing a gallery, filter or destination gets feedback", () => {
     jest.useFakeTimers();
     const buttons = Array.from({ length: 17 }, () => ({
@@ -210,7 +252,8 @@ test("only the controller changing a gallery, filter or destination gets feedbac
     function press(button: number) {
         for (const pressed of [true, false]) {
             buttons[button] = { pressed, value: Number(pressed) };
-            act(() => jest.advanceTimersByTime(40));
+            // Let React commit the selection before the next animation frame.
+            act(() => jest.advanceTimersByTime(16));
         }
     }
     const pulses = () => motor.mock.calls.map(([, params]) => params.duration);
@@ -244,6 +287,11 @@ test("only the controller changing a gallery, filter or destination gets feedbac
         main().focus();
         press(0);
         tab("Games");
+        press(15);
+        expect(title()).toBe("Hotfoot");
+        expect(document.activeElement).toBe(selectedTile());
+        press(14);
+        expect(title()).toBe("Luna");
         main().focus();
         press(0);
         expect(pulses()).toEqual([22, 22, 110, 110]);
