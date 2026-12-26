@@ -22,10 +22,12 @@ import {
     same,
     address,
     type Payment,
+    type Sent,
 } from "../../mainnet/terms";
 import { requestWalletFunding } from "../../mainnet/walletFunding";
 import type { CashoutQuote } from "../../mainnet/cashout";
 import {
+    FOLLOW_UP,
     isPrivyFunding,
     swapTerms,
     type PrivyFunding,
@@ -43,10 +45,15 @@ import type {
     EmbeddedApp,
     EmbeddedIdentity,
 } from "../../mainnet/embedded";
-import { embeddedTerms, sendEmbedded } from "./embeddedPayment";
+import { embeddedTerms, reachTempo, sendEmbedded } from "./embeddedPayment";
 import { birdPayments } from "./birdPayment";
 
 type SessionError = "account" | "wallet-setup" | "wallet-link" | PreviewIssue;
+
+// How long the server's answer to "who is paying" covers the payment it was
+// asked for. The wallet signs without a prompt, so a payment is on its way
+// well within it. One that took longer asks again before it leaves.
+const identityMs = 3000;
 
 // A receipt alone can never authorize a signature. Only the same live
 // checkout may complete one exact observation after the reviewed swap.
@@ -58,10 +65,12 @@ type BirdApproval = {
     delivered: boolean;
 };
 
-function currentPair(bird: BirdQuote, funding: PrivyFunding) {
-    const now = Math.floor(Date.now() / 1000);
+// `grace` is for the observation that follows an approved swap. The swap
+// itself only ever goes out while both prices hold.
+function currentPair(bird: BirdQuote, funding: PrivyFunding, grace = 0) {
+    const now = Math.floor(Date.now() / 1000) - grace;
     return (
-        isPrivyFunding(funding) &&
+        isPrivyFunding(funding, grace) &&
         funding.expires > now &&
         bird.expires > now &&
         same(bird.owner, funding.owner) &&
@@ -82,6 +91,19 @@ function covered(funding: PrivyFunding, status: SwapStatus) {
     );
 }
 
+// Couldn't ask who is paying, as opposed to asked and told someone else. The
+// payment stops either way. Only the second is a reason to end the session.
+function unanswered(error: unknown) {
+    const reason = error instanceof Error ? error.message : undefined;
+    return (
+        error instanceof TypeError ||
+        ["unavailable", "preview-verify", "preview-provider"].includes(
+            reason
+        ) ||
+        jwtIssue(error) === "preview-jwt-network"
+    );
+}
+
 function guard(signal: AbortSignal) {
     if (
         !nodeEnv.TEMPO_MAINNET ||
@@ -95,6 +117,18 @@ function guard(signal: AbortSignal) {
         throw Error("unavailable");
 }
 
+/** Whatever comes first: the answer, or the end of what it was asked for. */
+function whileWanted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+    return new Promise((resolve, reject) => {
+        const over = () => reject(Error("unavailable"));
+        if (signal.aborted) over();
+        signal.addEventListener("abort", over);
+        work.then(resolve, reject).finally(() =>
+            signal.removeEventListener("abort", over)
+        );
+    });
+}
+
 async function attest<T extends EmbeddedApp>(
     account: string,
     signal: AbortSignal,
@@ -104,15 +138,26 @@ async function attest<T extends EmbeddedApp>(
         | { action: "available" }
 ): Promise<T> {
     guard(signal);
-    const response = await fetch("/api/commerce/embedded", {
-        method: "POST",
-        mode: "same-origin",
-        credentials: "same-origin",
-        redirect: "error",
-        cache: "no-store",
-        headers: { "Content-Type": "application/json", "X-OC-Embedded": "1" },
-        body: JSON.stringify(request),
-        signal,
+    const ask = () =>
+        fetch("/api/commerce/embedded", {
+            method: "POST",
+            mode: "same-origin",
+            credentials: "same-origin",
+            redirect: "error",
+            cache: "no-store",
+            headers: {
+                "Content-Type": "application/json",
+                "X-OC-Embedded": "1",
+            },
+            body: JSON.stringify(request),
+            signal,
+        });
+    // A connection that was dropped says nothing about who is paying. The
+    // server only answers questions here, so asking once more is safe.
+    const response = await ask().catch((error) => {
+        if (!(error instanceof TypeError)) throw error;
+        guard(signal);
+        return ask();
     });
     if (response.status === 409) throw Error("wallet-link");
     if (response.status === 404) throw Error("wallet-setup");
@@ -138,6 +183,29 @@ async function attest<T extends EmbeddedApp>(
     return result;
 }
 
+// Which Privy app this account opens, asked while the visitor is still
+// deciding. It only saves a wait: the session that follows goes through every
+// check again, and has to name the same app and the same kind of login.
+const earlyMs = 60_000;
+let early: { account: string; at: number; app: Promise<EmbeddedApp> };
+
+export function askEarly(account: string) {
+    const asking = new AbortController();
+    const timer = setTimeout(() => asking.abort(), 10_000);
+    const app = attest<EmbeddedApp>(account, asking.signal, {
+        action: "available",
+    }).finally(() => clearTimeout(timer));
+    app.catch(() => {});
+    early = { account, at: performance.now(), app };
+}
+
+function takeEarly(account: string) {
+    const answer = early;
+    early = undefined;
+    if (answer?.account === account && performance.now() - answer.at < earlyMs)
+        return answer.app;
+}
+
 export async function connectEmbedded(
     account: string,
     signal: AbortSignal,
@@ -147,7 +215,8 @@ export async function connectEmbedded(
     if (!account) throw Error("account");
     const available = () =>
         attest<EmbeddedApp>(account, signal, { action: "available" });
-    const app = await available().catch(async (error) => {
+    const asked = takeEarly(account)?.catch(available) ?? available();
+    const app = await asked.catch(async (error) => {
         // Signed in before this site could open wallets. Google can vouch
         // for them unseen; anyone else is asked once, where they are.
         if (error?.message !== "preview-login") throw error;
@@ -338,8 +407,11 @@ export async function connectEmbedded(
                         !signer()
                     )
                         throw Error("account");
-                } catch {
-                    if (!abort.aborted) lost();
+                } catch (error) {
+                    if (!abort.aborted) {
+                        if (unanswered(error)) throw Error("unavailable");
+                        lost();
+                    }
                     throw Error("account");
                 }
             }
@@ -420,28 +492,29 @@ export async function connectEmbedded(
                     issuedBird = undefined;
                     approval = undefined;
                 }
-                async function signVerified(
+                async function signNow(
                     transaction: Parameters<
                         typeof current.current.signTransaction
                     >[0]["transaction"],
-                    abort: AbortSignal,
                     expires: number,
-                    permitted: () => void
+                    permitted: () => void,
+                    abort: AbortSignal
                 ) {
-                    await recheck(abort);
                     permitted();
                     const wallet = signer();
                     if (!wallet) throw Error("account");
                     if (expires <= Math.floor(Date.now() / 1000))
                         throw Error("expired");
-                    const { signedTransaction } =
-                        await current.current.signTransaction({
+                    // A wallet that stalls must not keep the next payment
+                    // waiting. What it signs after this one was called off
+                    // is dropped here, never sent.
+                    const { signedTransaction } = await whileWanted(
+                        current.current.signTransaction({
                             transaction,
                             wallet,
-                        });
-                    // Abort, expiry or a changed identity during a signing
-                    // prompt must not result in a late broadcast.
-                    await recheck(abort);
+                        }),
+                        abort
+                    );
                     permitted();
                     return signedTransaction;
                 }
@@ -449,8 +522,9 @@ export async function connectEmbedded(
                     request: string | CashoutQuote,
                     abort: AbortSignal,
                     beforeBroadcast?: (payment: Payment) => void,
-                    allow?: () => boolean
-                ) {
+                    allow?: () => boolean,
+                    hold?: () => Promise<void>
+                ): Promise<Sent> {
                     const permitted = () => {
                         live(abort);
                         if (allow && allow() !== true) throw Error("expired");
@@ -470,20 +544,42 @@ export async function connectEmbedded(
                             permitted();
                             if (!signer()) throw Error("account");
                         };
-                        const sign: Parameters<typeof sendEmbedded>[2] = (
+                        // The limit, the person and the chain are asked at
+                        // the same time. All three have to agree before the
+                        // wallet signs anything.
+                        const held = hold?.();
+                        const asked = performance.now();
+                        const identity = recheck(abort);
+                        identity.catch(() => {});
+                        const cleared = (async () => {
+                            await held;
+                            await identity;
+                        })();
+                        cleared.catch(() => {});
+                        const sign: Parameters<typeof sendEmbedded>[2] = async (
                             transaction
-                        ) =>
-                            signVerified(
+                        ) => {
+                            await cleared;
+                            const raw = await signNow(
                                 transaction,
-                                abort,
                                 expires,
-                                permitted
+                                permitted,
+                                abort
                             );
+                            // A changed identity during a slow signature
+                            // must not result in a late broadcast.
+                            if (performance.now() - asked > identityMs) {
+                                await recheck(abort);
+                                permitted();
+                            }
+                            return raw;
+                        };
                         return await sendEmbedded(
                             transfer,
                             check,
                             sign,
-                            beforeBroadcast
+                            beforeBroadcast,
+                            cleared
                         );
                     } finally {
                         busy = false;
@@ -553,9 +649,18 @@ export async function connectEmbedded(
                             busy = false;
                         }
                     },
-                    async once(memo, abort, beforeBroadcast, allow) {
+                    // Unlike the check before a payment, this one can't end
+                    // the session: a slow network here says nothing.
+                    async prepare() {
+                        if (closed || busy) return;
+                        await Promise.allSettled([
+                            identity(signal),
+                            reachTempo(),
+                        ]);
+                    },
+                    async once(memo, abort, beforeBroadcast, allow, hold) {
                         if (typeof memo !== "string") throw Error("invalid");
-                        return send(memo, abort, beforeBroadcast, allow);
+                        return send(memo, abort, beforeBroadcast, allow, hold);
                     },
                     async swap(quote, abort, beforeSubmit, allow, observation) {
                         if (
@@ -620,7 +725,17 @@ export async function connectEmbedded(
                                 walletId,
                                 request
                             );
-                            permitted();
+                            // It is on its way. A window in front of this
+                            // one, or a price that ran out meanwhile, takes
+                            // nothing back. A closed checkout or another
+                            // wallet does.
+                            if (
+                                closed ||
+                                signal.aborted ||
+                                abort.aborted ||
+                                !signer()
+                            )
+                                throw Error("account");
                             const status = swapResult(action, walletId, {
                                 owner,
                                 units,
@@ -628,7 +743,11 @@ export async function connectEmbedded(
                                 reference,
                                 started,
                             });
-                            if (observation && covered(quote, status))
+                            if (
+                                observation &&
+                                allow() === true &&
+                                covered(quote, status)
+                            )
                                 approval = {
                                     bird: observation,
                                     funding: quote,
@@ -646,7 +765,6 @@ export async function connectEmbedded(
                         // Never restore an interrupted checkout from a
                         // receipt, a reference search or another attempt.
                         const attempt = approval;
-                        approval = undefined;
                         const row = { ...receipt };
                         if (!same(row.owner, owner)) throw Error("account");
                         const active = () => {
@@ -654,10 +772,12 @@ export async function connectEmbedded(
                             if (!signer()) throw Error("account");
                         };
                         active();
+                        approval = undefined;
                         busy = true;
+                        let result: SwapStatus;
                         try {
                             await recheck(abort);
-                            const result = await readSwap(
+                            result = await readSwap(
                                 current.current.actions,
                                 walletId,
                                 owner,
@@ -665,24 +785,42 @@ export async function connectEmbedded(
                                 active
                             );
                             active();
+                        } catch (error) {
+                            // A look that didn't get through says nothing
+                            // about the swap. The next one can still find
+                            // what was approved. An answer that doesn't fit
+                            // it ends it.
                             if (
-                                attempt &&
-                                attempt.signal === abort &&
-                                attempt.actionId === row.actionId &&
-                                attempt.funding.reference === row.reference &&
-                                attempt.funding.units === row.units &&
-                                attempt.funding.output === row.output &&
-                                currentPair(attempt.bird, attempt.funding) &&
-                                covered(attempt.funding, result)
+                                attempt?.signal === abort &&
+                                !abort.aborted &&
+                                !closed &&
+                                error?.message !== "unconfirmed" &&
+                                error?.message !== "account"
                             )
-                                approval = {
-                                    ...attempt,
-                                    delivered: result.status === "delivered",
-                                };
-                            return result;
+                                approval = attempt;
+                            throw error;
                         } finally {
                             busy = false;
                         }
+                        if (
+                            attempt &&
+                            attempt.signal === abort &&
+                            attempt.actionId === row.actionId &&
+                            attempt.funding.reference === row.reference &&
+                            attempt.funding.units === row.units &&
+                            attempt.funding.output === row.output &&
+                            currentPair(
+                                attempt.bird,
+                                attempt.funding,
+                                FOLLOW_UP
+                            ) &&
+                            covered(attempt.funding, result)
+                        )
+                            approval = {
+                                ...attempt,
+                                delivered: result.status === "delivered",
+                            };
+                        return result;
                     },
                     async birdQuote(sighting, abort) {
                         live(abort);
@@ -726,13 +864,19 @@ export async function connectEmbedded(
                                 throw Error("unavailable");
                         } else if (navigator.userActivation?.isActive !== true)
                             throw Error("unavailable");
+                        const until =
+                            quote.expires + (approvedSwap ? FOLLOW_UP : 0);
                         const check = () => {
                             live(abort);
                             if (!signer()) throw Error("account");
                             if (
                                 allow() !== true ||
                                 (approvedSwap &&
-                                    !currentPair(quote, approvedSwap))
+                                    !currentPair(
+                                        quote,
+                                        approvedSwap,
+                                        FOLLOW_UP
+                                    ))
                             )
                                 throw Error("expired");
                         };
@@ -744,13 +888,10 @@ export async function connectEmbedded(
                                 abort,
                                 check,
                                 (transaction) =>
-                                    signVerified(
-                                        transaction,
-                                        abort,
-                                        quote.expires,
-                                        check
-                                    ),
-                                beforeBroadcast
+                                    signNow(transaction, until, check, abort),
+                                beforeBroadcast,
+                                () => recheck(abort),
+                                until
                             );
                         } finally {
                             busy = false;
@@ -759,7 +900,11 @@ export async function connectEmbedded(
                     async sendCashout(quote, abort) {
                         if (!quote || typeof quote !== "object")
                             throw Error("invalid");
-                        return send(quote, abort);
+                        const { address, transaction } = await send(
+                            quote,
+                            abort
+                        );
+                        return { address, transaction };
                     },
                     dispose,
                 });

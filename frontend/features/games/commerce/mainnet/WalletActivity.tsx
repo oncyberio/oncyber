@@ -4,9 +4,10 @@ import Icon from "@features/landing-carousel/components/Icon";
 import {
     actionTokens as action,
     baseTokens as base,
+    gameTokens as game,
     lobbyTokens as lobby,
 } from "@styles/tokens";
-import { CENTS, catalog } from "./terms";
+import { CENTS } from "./terms";
 import items from "../checkoutItems.json";
 import { commerceTokens as commerce } from "@styles/tokens/commerce";
 import { balanceText, feeText } from "./display";
@@ -27,8 +28,7 @@ export function walletActivity(
     view: State,
     manage: () => void
 ): WalletActivity | undefined {
-    const { purchase, grant, busy, notice, restoreProblem, personal, paused } =
-        view;
+    const { purchase, grant, notice, restoreProblem, personal, paused } = view;
     const fee = view.embedded && purchase && feeText(purchase.fee);
     const left = grant && balanceText(grant.remaining) + "$ left";
     const limit = grant && (
@@ -47,7 +47,25 @@ export function walletActivity(
             {paused ? "Paused" : left}
         </Limit>
     );
-    if (purchase)
+    if (purchase) {
+        const { bird } = purchase;
+        const receipt = bird
+            ? {
+                  label: `${bird.name} collected${
+                      bird.price ? " · " + bird.price : ""
+                  }`,
+                  name: bird.name,
+                  charge: bird.price ? "−" + bird.price : "Collected",
+                  image: bird.image,
+              }
+            : {
+                  label: `Lemonade paid · ${CENTS}¢${
+                      fee ? ", fee " + fee : ""
+                  }`,
+                  name: "Lemonade",
+                  charge: `−${CENTS}¢`,
+                  image: "/" + items.products.lemonade.image,
+              };
         return {
             limit,
             paid: !!view.embedded,
@@ -55,7 +73,7 @@ export function walletActivity(
             fee,
             row: (
                 <Activity
-                    key="paid"
+                    key={receipt.name}
                     data-receipt=""
                     role="status"
                     aria-atomic="true"
@@ -64,44 +82,27 @@ export function walletActivity(
                         type="button"
                         onClick={manage}
                         title="Manage wallet"
-                        aria-label={`Lemonade paid · ${CENTS}¢${
-                            fee ? ", fee " + fee : ""
-                        }. Manage wallet`}
+                        aria-label={receipt.label + ". Manage wallet"}
                     >
-                        <span className="copy">
-                            <span className="drink">
-                                {catalog.lemonade.name}
-                            </span>
-                            <span className="paid">
-                                <svg
-                                    viewBox="0 0 14 14"
-                                    width="14"
-                                    height="14"
-                                    aria-hidden="true"
-                                >
-                                    <path
-                                        d="M2.5 7.4 5.6 10.4 11.8 3.8"
-                                        pathLength="1"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        strokeWidth="1.8"
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                    />
-                                </svg>
-                                Paid {CENTS}¢
-                            </span>
-                        </span>
-                        <span className="product">
-                            <img
-                                src={"/" + items.products.lemonade.image}
-                                alt=""
-                            />
+                        <span className="copy">{receipt.name}</span>
+                        <span className="charge">{receipt.charge}</span>
+                        <span
+                            className="product"
+                            data-portrait={!!bird || undefined}
+                        >
+                            {receipt.image ? (
+                                <img src={receipt.image} alt="" />
+                            ) : (
+                                <Icon name="check" size={18} />
+                            )}
                         </span>
                     </button>
                 </Activity>
             ),
         };
+    }
+    // A bird on its way is only mentioned while there is no other news.
+    const busy = view.busy || (!notice && view.birdStatus);
     const label =
         busy ||
         notice ||
@@ -125,10 +126,7 @@ export function walletActivity(
                     >
                         <span className="copy">{label}</span>
                         <span className="wallet-icon">
-                            <Icon
-                                name={notice ? "check" : "wallet"}
-                                size={18}
-                            />
+                            <Icon name="wallet" size={18} />
                         </span>
                     </button>
                 )}
@@ -145,7 +143,7 @@ const Limit = styled.button`
     padding: 0;
     border: 0;
     background: none;
-    color: ${lobby.color.controlInk};
+    color: ${lobby.color.noticeInk};
     text-shadow: ${lobby.header.textShadow};
     cursor: pointer;
     white-space: nowrap;
@@ -166,21 +164,17 @@ const Limit = styled.button`
 `;
 
 const tuck = keyframes`
-    to { opacity: 0; transform: translateY(-25%) scale(.97); }
+    to { opacity: 0; transform: translateY(-35%) scale(.96); visibility: hidden; }
 `;
 const appear = keyframes`
-    0% { opacity: 0; transform: translateY(-45%) scale(.94); }
-    65% { opacity: 1; transform: translateY(2px) scale(1.01); }
+    0% { opacity: 0; transform: translateY(-45%) scale(.96); }
+    70% { opacity: 1; transform: translateY(1px); }
     100% { transform: none; }
 `;
 const tip = keyframes`
-    0% { transform: scale(.54) rotate(-30deg); }
-    58% { transform: scale(1.12) rotate(9deg); }
+    0% { transform: scale(.72) rotate(-16deg); }
+    60% { transform: scale(1.06) rotate(4deg); }
     100% { transform: none; }
-`;
-const check = keyframes`
-    from { stroke-dashoffset: 1; }
-    to { stroke-dashoffset: 0; }
 `;
 const Activity = styled.div`
     position: absolute;
@@ -192,7 +186,24 @@ const Activity = styled.div`
     pointer-events: none;
     font-variant-numeric: tabular-nums;
     color: ${lobby.color.ink};
-    text-shadow: none;
+    text-shadow: ${lobby.header.textShadow};
+    isolation: isolate;
+
+    /* Pending and informational messages float directly over the world. */
+    &:not([data-receipt])::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: -24px -64px -40px;
+        max-width: 320px;
+        margin-left: auto;
+        background: radial-gradient(
+            ellipse closest-side,
+            ${lobby.glass.profileWash} 25%,
+            ${lobby.glass.profileFade} 70%,
+            transparent
+        );
+    }
 
     > button,
     .working {
@@ -204,27 +215,26 @@ const Activity = styled.div`
         width: 100%;
         box-sizing: border-box;
         min-height: var(--portrait);
-        padding: 0 0 0 ${base.radius.card}px;
+        padding: 0;
         border: 0;
-        border-radius: ${action.radius.pill}px;
-        background: ${lobby.glass.sheen}, ${lobby.control.notice};
-        box-shadow: inset 0 0 0 1px ${base.color.line.default},
-            ${lobby.glass.shadow};
+        background: transparent;
         font: inherit;
         color: inherit;
+        text-shadow: inherit;
         cursor: pointer;
         text-align: right;
     }
     .working {
         pointer-events: none;
-        padding: 0 ${base.radius.control}px;
-        justify-content: center;
         font-size: ${base.font.size.md}px;
     }
-    button:hover,
+    &:not([data-receipt]) button:hover .copy {
+        color: ${base.color.selectionEnd};
+    }
     button:focus-visible {
-        box-shadow: inset 0 0 0 1px ${base.color.line.hover},
-            ${lobby.glass.shadow};
+        outline: 2px solid var(--accent);
+        outline-offset: 5px;
+        border-radius: var(--oc-radius-control);
     }
     .copy {
         display: grid;
@@ -234,12 +244,36 @@ const Activity = styled.div`
         font-weight: ${base.font.weight.medium};
         gap: 2px;
     }
-    .paid {
-        display: flex;
-        align-items: center;
-        gap: 3px;
-        font: ${base.font.size.xs}px / 1.15 var(--oc-mono);
-        color: ${lobby.color.live};
+    /* Keep the price and artwork on the balance and avatar columns. */
+    &[data-receipt] {
+        top: calc(100% + ${base.radius.inset}px);
+        width: max-content;
+        min-width: 0;
+        border-radius: ${action.radius.pill}px;
+        -webkit-backdrop-filter: blur(${lobby.glass.blur}px);
+        backdrop-filter: blur(${lobby.glass.blur}px);
+        text-shadow: ${lobby.glass.textShadow};
+        > button {
+            padding-left: ${base.radius.card}px;
+            border-radius: inherit;
+            white-space: nowrap;
+            background: ${lobby.glass.sheen}, ${game.glass.tint};
+            box-shadow: inset 0 0 0 1px ${base.color.line.default},
+                ${lobby.glass.shadow};
+        }
+        > button:hover {
+            background-color: ${lobby.glass.profileWash};
+        }
+        .copy {
+            display: block;
+            overflow: hidden;
+            max-width: 20ch;
+            text-overflow: ellipsis;
+            margin-right: ${base.radius.inset}px;
+        }
+        .charge {
+            font: ${base.font.size.sm}px / 1.35 var(--oc-mono);
+        }
     }
     .product,
     .wallet-icon {
@@ -248,23 +282,20 @@ const Activity = styled.div`
         flex: none;
         display: grid;
         place-items: center;
-        border-radius: 50%;
-        background: ${base.color.line.subtle};
-    }
-    .product {
-        background: radial-gradient(
-            circle at 35% 20%,
-            ${base.color.paper},
-            ${base.color.selectionEnd} 75%
-        );
-        box-shadow: inset 0 0 0 1px ${base.color.line.selected};
+        filter: drop-shadow(${lobby.glass.textShadow});
     }
     img {
         display: block;
+        width: 86%;
+        height: 86%;
+        object-fit: contain;
+    }
+    /* A bird fills its place, as the visitor's own portrait does above it. */
+    [data-portrait] img {
         width: 100%;
         height: 100%;
-        object-fit: contain;
-        filter: drop-shadow(${lobby.glass.textShadow});
+        object-fit: cover;
+        border-radius: 50%;
     }
     @media (max-width: ${base.breakpoint.compact}px) {
         .copy {
@@ -287,11 +318,6 @@ const Activity = styled.div`
         }
         img {
             animation: ${tip} calc(2 * var(--oc-enter)) var(--oc-ease) both;
-        }
-        path[pathLength] {
-            stroke-dasharray: 1;
-            animation: ${check} var(--oc-enter) var(--oc-ease)
-                var(--oc-standard) both;
         }
     }
 `;

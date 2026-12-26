@@ -1,9 +1,13 @@
 /** @jest-environment jsdom */
 import { act } from "react";
-import { connectEmbedded } from "./EmbeddedTempo";
-import { sendEmbedded } from "./embeddedPayment";
+import { askEarly, connectEmbedded } from "./EmbeddedTempo";
+import { reachTempo, sendEmbedded } from "./embeddedPayment";
 import type { EmbeddedTempo } from "../../mainnet/embedded";
-import type { PrivyFunding, SwapReceipt } from "../../../birdwatch/privySwap";
+import {
+    FOLLOW_UP,
+    type PrivyFunding,
+    type SwapReceipt,
+} from "../../../birdwatch/privySwap";
 import { OUSD } from "../../mainnet/terms";
 import {
     readFundingWallet,
@@ -62,6 +66,7 @@ jest.mock("./embeddedPayment", () => ({
         expires: Math.floor(Date.now() / 1000) + 25,
     }),
     sendEmbedded: jest.fn(),
+    reachTempo: jest.fn(),
 }));
 jest.mock(
     "@privy-io/react-auth",
@@ -279,9 +284,11 @@ describe("Privy bird funding", () => {
                 })
             );
             mockBirds.observe.mockImplementation(
-                async (_quote, _signal, check, sign, record) => {
+                async (_quote, _signal, check, sign, record, identify) => {
                     check();
+                    await identify();
                     await sign({ type: 2, chainId: 1, from: owner });
+                    await identify();
                     check();
                     record(payment);
                     return payment;
@@ -360,7 +367,6 @@ describe("Privy bird funding", () => {
             "other reference",
             "different minimum",
             "other signal",
-            "network interruption",
             "re-quoted bird",
             "expired swap",
             "aborted",
@@ -382,10 +388,6 @@ describe("Privy bird funding", () => {
                 changes.reference = "00000000-1111-4222-8333-000000000001";
             if (condition === "other action") changes.actionId = "other";
             if (condition === "different minimum") changes.output = output - 1n;
-            if (condition === "network interruption") {
-                mockGetAction.mockRejectedValueOnce(Error("interrupted"));
-                await expect(poll()).rejects.toThrow();
-            }
             if (condition !== "not checked") {
                 const result = ["pending", "failed", "rejected"].includes(
                     condition
@@ -416,13 +418,103 @@ describe("Privy bird funding", () => {
             const time = jest.spyOn(Date, "now");
             try {
                 if (condition === "expired swap")
-                    time.mockReturnValue(funding.expires * 1000);
+                    time.mockReturnValue((funding.expires + FOLLOW_UP) * 1000);
                 await expect(observe()).rejects.toThrow();
             } finally {
                 time.mockRestore();
             }
             expect(mockSign).not.toHaveBeenCalled();
         });
+        test.each([
+            "the wallet service is unreachable",
+            "the page is in the background",
+            "the account server is unreachable",
+            "the account server has no answer",
+        ])("a look at the swap while %s takes nothing back", async (when) => {
+            const { submit, poll, observe, before } = await prepare();
+            await submit();
+            activation.isActive = false;
+            const hidden = jest.spyOn(document, "hidden", "get");
+            if (when === "the wallet service is unreachable")
+                mockGetAction.mockRejectedValueOnce(Error("interrupted"));
+            if (when === "the page is in the background")
+                mockGetAction.mockImplementationOnce(async () => {
+                    hidden.mockReturnValue(true);
+                    return delivered();
+                });
+            if (when === "the account server is unreachable")
+                mockPost
+                    .mockRejectedValueOnce(TypeError("Failed to fetch"))
+                    .mockRejectedValueOnce(TypeError("Failed to fetch"));
+            if (when === "the account server has no answer")
+                mockPost.mockResolvedValueOnce({
+                    ok: false,
+                    status: 502,
+                    json: async () => {
+                        throw Error("html");
+                    },
+                });
+            await expect(poll()).rejects.toThrow();
+            // Still hidden: refused before anything is asked.
+            if (when === "the page is in the background")
+                await expect(poll()).rejects.toThrow("unavailable");
+            hidden.mockRestore();
+            expect(mockDisconnect).not.toHaveBeenCalled();
+            mockGetAction.mockResolvedValueOnce(delivered());
+            await poll();
+            await expect(observe()).resolves.toEqual(payment);
+            expect(before).toHaveBeenCalledTimes(1);
+            expect(mockSign).toHaveBeenCalledTimes(1);
+            expect(mockSwap).toHaveBeenCalledTimes(1);
+        });
+
+        test("a swap that outlasts its price, sent as the page went to the back, still pays for the bird", async () => {
+            const { submit, poll, observe, funding, bird } = await prepare();
+            const hidden = jest.spyOn(document, "hidden", "get");
+            mockSwap.mockImplementationOnce(async () => {
+                hidden.mockReturnValue(true);
+                return action();
+            });
+            await expect(submit()).resolves.toBe(id);
+            hidden.mockRestore();
+            activation.isActive = false;
+            const last = (Math.min(funding.expires, bird.expires) + 119) * 1000;
+            const time = jest.spyOn(Date, "now").mockReturnValue(last);
+            try {
+                mockGetAction.mockResolvedValueOnce(
+                    delivered({ created_at: new Date(last).toISOString() })
+                );
+                await poll(undefined, { started: last - 90_000 });
+                await expect(observe()).resolves.toEqual(payment);
+                // The transaction itself is held to the same deadline.
+                expect(mockBirds.observe.mock.calls[0][6]).toBe(
+                    bird.expires + FOLLOW_UP
+                );
+            } finally {
+                time.mockRestore();
+            }
+            expect(mockSign).toHaveBeenCalledTimes(1);
+        });
+
+        test("a limit removed while the swap was being sent leaves the ETH and no approval", async () => {
+            const { wallet, signal, funding, bird, poll, observe } =
+                await prepare();
+            let allowed = true;
+            mockSwap.mockImplementationOnce(async () => {
+                allowed = false;
+                return action();
+            });
+            await expect(
+                wallet.swap(funding, signal, jest.fn(), () => allowed, bird)
+            ).resolves.toBe(id);
+            mockGetAction.mockResolvedValueOnce(delivered());
+            await expect(poll()).resolves.toMatchObject({
+                status: "delivered",
+            });
+            await expect(observe()).rejects.toThrow("unavailable");
+            expect(mockSign).not.toHaveBeenCalled();
+        });
+
         test.each(["bird", "funding", "signal", "permission"])(
             "a different %s at signing invalidates the approval",
             async (condition) => {
@@ -778,8 +870,21 @@ test.each(["external", "ambiguous"])(
         }
     }
 );
-test("wallet rebinding during signing stops broadcast and disconnects", async () => {
+/** Signs after this much of the page's clock has passed. */
+function signIn(ms: number) {
+    let passed = 0;
+    const clock = jest
+        .spyOn(performance, "now")
+        .mockImplementation(() => 1000 + passed);
+    mockSign.mockImplementationOnce(async () => {
+        passed = ms;
+        return { signedTransaction: "0x76" };
+    });
+    return clock;
+}
+test("wallet rebinding during a slow signature stops broadcast and disconnects", async () => {
     const payer = await start();
+    const clock = signIn(3100);
     mockPost
         .mockResolvedValueOnce(response(verified))
         .mockResolvedValueOnce(response({ ...verified, walletId: "other" }));
@@ -788,7 +893,247 @@ test("wallet rebinding during signing stops broadcast and disconnects", async ()
             "account"
         );
     });
+    clock.mockRestore();
     expect(mockSign).toHaveBeenCalledTimes(1);
+    expect(mockDisconnect).toHaveBeenCalledTimes(1);
+});
+test("a quick signature needs one fresh answer about who is paying", async () => {
+    const payer = await start();
+    mockPost.mockClear();
+    const clock = signIn(400);
+    await payer.once(memo, lifetime.signal);
+    clock.mockRestore();
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(mockPost.mock.calls[0][1].body).action).toBe("verify");
+    await payer.once("0x" + "cd".repeat(32), lifetime.signal);
+    expect(mockPost).toHaveBeenCalledTimes(2);
+});
+test("the limit and the person are asked at once, and nothing signs before both agree", async () => {
+    const payer = await start();
+    const steps: string[] = [];
+    let person: () => void, limit: () => void;
+    mockPost.mockClear();
+    mockPost.mockImplementationOnce(() => {
+        steps.push("person");
+        return new Promise((resolve) => {
+            person = () => resolve(response(verified));
+        });
+    });
+    mockSign.mockImplementation(async () => {
+        steps.push("sign");
+        return { signedTransaction: "0x76" };
+    });
+    const paying = payer.once(
+        memo,
+        lifetime.signal,
+        undefined,
+        () => true,
+        () => {
+            steps.push("limit");
+            return new Promise<void>((resolve) => (limit = resolve));
+        }
+    );
+    await act(async () => {});
+    expect(steps.sort()).toEqual(["limit", "person"]);
+    limit();
+    await act(async () => {});
+    expect(mockSign).not.toHaveBeenCalled();
+    person();
+    await paying;
+    expect(mockSign).toHaveBeenCalledTimes(1);
+});
+describe("an answer asked for early", () => {
+    const actions = () =>
+        mockPost.mock.calls.map(([, req]) => JSON.parse(req.body).action);
+    test("saves the wallet one wait, once, and only for the same account", async () => {
+        askEarly(account);
+        await start();
+        expect(actions()).toEqual(["available", "session", "verify"]);
+        // It has been used. A second connection asks for itself.
+        mockPost
+            .mockClear()
+            .mockResolvedValueOnce(response(app))
+            .mockResolvedValueOnce(response(session));
+        await start();
+        expect(actions()).toEqual(["available", "session", "verify"]);
+        mockPost
+            .mockClear()
+            .mockResolvedValueOnce(response({ ...app, account: owner }))
+            .mockResolvedValueOnce(response(app))
+            .mockResolvedValueOnce(response(session));
+        askEarly(owner);
+        await start();
+        expect(actions()).toEqual([
+            "available",
+            "available",
+            "session",
+            "verify",
+        ]);
+    });
+    test("is asked again when it failed or went stale", async () => {
+        mockPost
+            .mockReset()
+            .mockRejectedValueOnce(Error("offline"))
+            .mockResolvedValueOnce(response(app))
+            .mockResolvedValueOnce(response(session))
+            .mockResolvedValue(response(verified));
+        askEarly(account);
+        await start();
+        expect(actions()).toEqual([
+            "available",
+            "available",
+            "session",
+            "verify",
+        ]);
+        mockPost
+            .mockClear()
+            .mockResolvedValueOnce(response(app))
+            .mockResolvedValueOnce(response(app))
+            .mockResolvedValueOnce(response(session));
+        askEarly(account);
+        const later = performance.now() + 61_000;
+        const clock = jest.spyOn(performance, "now").mockReturnValue(later);
+        try {
+            await start();
+        } finally {
+            clock.mockRestore();
+        }
+        expect(actions().slice(0, 3)).toEqual([
+            "available",
+            "available",
+            "session",
+        ]);
+    });
+    test("can't change the app or the login that the session names", async () => {
+        mockPost
+            .mockReset()
+            .mockResolvedValueOnce(response({ ...app, appId: "other" }))
+            .mockResolvedValueOnce(response(session));
+        askEarly(account);
+        await expect(start()).rejects.toThrow("account");
+        expect(mockSync).not.toHaveBeenCalled();
+    });
+});
+test("waking the wallet reads who is paying, signs nothing, and a failure keeps the session", async () => {
+    const payer = await start();
+    mockPost.mockClear();
+    await payer.prepare();
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(reachTempo).toHaveBeenCalledTimes(1);
+    mockPost.mockRejectedValueOnce(Error("offline"));
+    (reachTempo as jest.Mock).mockRejectedValueOnce(Error("offline"));
+    await payer.prepare();
+    mockPost.mockResolvedValueOnce(
+        response({ ...verified, walletId: "other" })
+    );
+    await payer.prepare();
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(mockDisconnect).not.toHaveBeenCalled();
+    // The payment still asks for itself.
+    mockPost.mockClear();
+    await payer.once(memo, lifetime.signal);
+    expect(mockPost).toHaveBeenCalledTimes(1);
+});
+test("a limit that can't be set aside stops the payment before it is signed", async () => {
+    const payer = await start();
+    await expect(
+        payer.once(
+            memo,
+            lifetime.signal,
+            undefined,
+            () => true,
+            async () => {
+                throw Error("limit");
+            }
+        )
+    ).rejects.toThrow("limit");
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(mockDisconnect).not.toHaveBeenCalled();
+});
+test.each([
+    ["the server can't be reached", () => Promise.reject(TypeError("offline"))],
+    [
+        "the server has no answer",
+        async () => ({ ok: false, status: 503, json: async () => ({}) }),
+    ],
+])(
+    "nothing is signed when %s, and the wallet stays open for another try",
+    async (_when, answer) => {
+        const payer = await start();
+        mockPost.mockImplementation(answer);
+        await act(async () => {
+            await expect(payer.once(memo, lifetime.signal)).rejects.toThrow(
+                "unavailable"
+            );
+        });
+        expect(mockSign).not.toHaveBeenCalled();
+        expect(mockDisconnect).not.toHaveBeenCalled();
+        mockPost.mockResolvedValue(response(verified));
+        const next = "0x" + "cd".repeat(32);
+        await payer.once(next, lifetime.signal);
+        expect(mockSign).toHaveBeenCalledTimes(1);
+    }
+);
+test("a connection that drops is asked over once, and the payment goes on", async () => {
+    const payer = await start();
+    mockPost.mockClear().mockRejectedValueOnce(TypeError("Failed to fetch"));
+    await payer.once(memo, lifetime.signal);
+    expect(mockPost).toHaveBeenCalledTimes(2);
+    expect(mockPost.mock.calls[1]).toEqual(mockPost.mock.calls[0]);
+    expect(mockSign).toHaveBeenCalledTimes(1);
+});
+test("a payment that was called off is not asked about again", async () => {
+    const payer = await start();
+    const abort = new AbortController();
+    mockPost.mockClear().mockImplementationOnce(async () => {
+        abort.abort();
+        throw TypeError("Failed to fetch");
+    });
+    await expect(payer.once(memo, abort.signal)).rejects.toThrow();
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(mockDisconnect).not.toHaveBeenCalled();
+});
+test("a wallet that stalls holds up no other payment, and its late signature is never sent", async () => {
+    const payer = await start();
+    const abort = new AbortController();
+    let sign: (signed: object) => void;
+    mockSign.mockImplementationOnce(
+        () => new Promise((resolve) => (sign = resolve))
+    );
+    const signed = jest.fn();
+    (sendEmbedded as jest.Mock).mockImplementation(
+        async (transfer, check, signNow) => {
+            signed(await signNow({ type: 118 }), transfer.memo);
+            check();
+            return { address: owner, transaction: transfer.memo };
+        }
+    );
+    const stalled = payer.once(memo, abort.signal);
+    stalled.catch(() => {});
+    await act(async () => {});
+    expect(mockSign).toHaveBeenCalledTimes(1);
+    const next = "0x" + "cd".repeat(32);
+    await expect(payer.once(next, lifetime.signal)).rejects.toThrow(
+        "unavailable"
+    );
+    abort.abort();
+    await expect(stalled).rejects.toThrow("unavailable");
+    await payer.once(next, lifetime.signal);
+    sign({ signedTransaction: "0x76ff" });
+    await act(async () => {});
+    expect(signed.mock.calls).toEqual([["0x76", next]]);
+    expect(mockDisconnect).not.toHaveBeenCalled();
+});
+test("being told it is someone else ends the wallet session", async () => {
+    const payer = await start();
+    mockPost.mockResolvedValueOnce({ ok: false, status: 409 });
+    await act(async () => {
+        await expect(payer.once(memo, lifetime.signal)).rejects.toThrow(
+            "account"
+        );
+    });
+    expect(mockSign).not.toHaveBeenCalled();
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
 });
 test("cancellation cannot dispatch a pending payment", async () => {
@@ -859,9 +1204,11 @@ describe("Ethereum observations", () => {
             })
         );
         mockBirds.observe.mockImplementation(
-            async (_quote, _abort, check, sign, before) => {
+            async (_quote, _abort, check, sign, before, identify) => {
                 check();
+                await identify();
                 await sign(transaction);
+                await identify();
                 check();
                 before(result);
                 return result;

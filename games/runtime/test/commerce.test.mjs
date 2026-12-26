@@ -170,6 +170,82 @@ test("only the transferred port can complete the single pending order", async ()
     assert.equal((await store.buy("lemonade")).bought, false);
 });
 
+test("an order the visitor's limit covers is announced once, and only by its own port", async () => {
+    const location = new URL("https://play.example/game-builds/game/");
+    let sent;
+    const parent = {
+        postMessage(data, origin, [port]) {
+            sent = { data, origin, port };
+        },
+    };
+    const store = connectCommerce(shop, { location, parent });
+    const reply = (fields) =>
+        sent.port.postMessage({
+            type: "oncyber:game:purchase-result",
+            request: sent.data.request,
+            ...fields,
+        });
+    const steps = [];
+    const paid = store
+        .buy("lemonade", { onPaying: () => steps.push("rise") })
+        .then(({ bought }) => steps.push(bought ? "open" : "lower"));
+    // The order itself says nothing about who is listening.
+    assert.deepEqual(Object.keys(sent.data).sort(), [
+        "cents",
+        "product",
+        "request",
+        "type",
+    ]);
+    reply({ pending: true });
+    reply({ pending: true, paying: true, request: "stale" });
+    reply({ pending: true, paying: true });
+    reply({ pending: true, paying: true });
+    reply({ bought: true, order: sent.data.request });
+    await paid;
+    assert.deepEqual(steps, ["rise", "open"]);
+
+    steps.length = 0;
+    const refused = store
+        .buy("lemonade", { onPaying: () => steps.push("rise") })
+        .then(({ bought }) => steps.push(bought ? "open" : "lower"));
+    reply({ pending: true, paying: true });
+    reply({ bought: false, reason: "cancelled" });
+    await refused;
+    assert.deepEqual(steps, ["rise", "lower"]);
+
+    // A sheet opened, so there was nothing to announce.
+    steps.length = 0;
+    const asked = store.buy("lemonade", { onPaying: () => steps.push("rise") });
+    reply({ pending: true });
+    reply({ bought: true, order: sent.data.request });
+    assert.equal((await asked).bought, true);
+    assert.deepEqual(steps, []);
+    store.dispose();
+});
+
+test("standing at a counter only sends the product's name, and never opens an order", () => {
+    const location = new URL("https://play.example/game-builds/game/");
+    const sent = [];
+    const parent = { postMessage: (...args) => sent.push(args) };
+    const store = connectCommerce(shop, { location, parent });
+    store.prepare("lemonade");
+    store.prepare("constructor");
+    store.prepare("free");
+    assert.deepEqual(sent, [
+        [
+            { type: "oncyber:game:commerce-prepare", product: "lemonade" },
+            location.origin,
+        ],
+    ]);
+    assert.equal(store.pending, false);
+    store.dispose();
+    store.prepare("lemonade");
+    assert.equal(sent.length, 1);
+    const alone = {};
+    alone.parent = alone;
+    connectCommerce(shop, alone).prepare("lemonade");
+});
+
 test("standalone games cannot grant a purchase", async () => {
     const win = {};
     win.parent = win;

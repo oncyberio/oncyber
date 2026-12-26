@@ -34,6 +34,8 @@ import {
     openOverlay,
     wrapFocus,
     ownsPad,
+    padBack,
+    padPress,
     padWorld,
     pressDock,
     pressKey,
@@ -108,9 +110,10 @@ export function startPagePad() {
             )
                 blur();
         },
+        onPress: padPress,
         onBack() {
             if (!openOverlay()) return blur();
-            pressKey("Escape");
+            padBack();
             backToWorld();
         },
         onDirection(direction) {

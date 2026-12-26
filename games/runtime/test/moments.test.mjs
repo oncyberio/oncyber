@@ -21,11 +21,16 @@ function fixture(onOffer) {
             listener = null;
         },
     });
-    const hello = (source = parent, origin = location.origin, mode) =>
+    const hello = (
+        source = parent,
+        origin = location.origin,
+        mode,
+        printedCard
+    ) =>
         listener?.({
             source,
             origin,
-            data: { type: "oncyber:game:moments-ready", mode },
+            data: { type: "oncyber:game:moments-ready", mode, printedCard },
         });
     return { sdk, hello };
 }
@@ -48,6 +53,19 @@ test("no support in standalone, a wrong window or a wrong origin", async () => {
     sdk.dispose();
     assert.equal(sdk.available, false);
     assert.equal(await sdk.open(offer, assert.fail), "unavailable");
+});
+
+test("only a supporting parent can request the finished print", () => {
+    const { sdk, hello } = fixture(assert.fail);
+    hello();
+    assert.equal(sdk.acceptsPrint, false);
+    hello({}, undefined, "sepolia", true);
+    assert.equal(sdk.acceptsPrint, false);
+    hello(undefined, undefined, "sepolia", true);
+    assert.equal(sdk.acceptsPrint, true);
+    hello(undefined, undefined, "off");
+    assert.equal(sdk.acceptsPrint, false);
+    sdk.dispose();
 });
 
 test("one bounded request, private reply, one capture and no account data", async () => {

@@ -134,6 +134,8 @@ export function birdBudget(
             used.add(key);
             let settled = false;
             return {
+                /** The swap was never submitted. */
+                cancel: settle.cancel,
                 settle(delivered: bigint, actualFee?: bigint): boolean {
                     if (settled) return false;
                     settled = true;
@@ -175,6 +177,10 @@ export function birdBudget(
             if (!settle) return;
             used.add(key);
             return {
+                /** The observation was never sent. It can be quoted again. */
+                cancel(): boolean {
+                    return settle.cancel() && used.delete(key);
+                },
                 settle(): boolean {
                     return settle(debit);
                 },

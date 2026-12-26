@@ -91,14 +91,6 @@ function setup(cover?: string) {
         configurable: true,
         value: Frame,
     });
-    const context = {
-        drawImage: jest.fn(),
-        fillText: jest.fn(),
-        fillRect: jest.fn(),
-    };
-    jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
-        context as any
-    );
     const proto = Object.getPrototypeOf(document.createElement("dialog"));
     proto.showModal = jest.fn();
     proto.close = jest.fn();
@@ -124,7 +116,6 @@ function setup(cover?: string) {
         activation,
         frame,
         send,
-        context,
         pause,
         resume,
         stop() {
@@ -161,6 +152,22 @@ test("reject other image sizes and release the transferred bitmap", () => {
     h.stop();
 });
 
+test("a finished print goes through the existing one-shot review", () => {
+    const h = setup();
+    try {
+        const data = new Frame();
+        data.width = data.height = 1064;
+        h.send().onmessage({ data });
+        expect(data.close).toHaveBeenCalledTimes(1);
+        expect(h.pause).toHaveBeenCalledTimes(1);
+        expect(document.querySelector("dialog")?.textContent).toContain(
+            "731 pts"
+        );
+    } finally {
+        h.stop();
+    }
+});
+
 test("preview draws the reported score, simulates both outcomes and releases the game", () => {
     const h = setup();
     const port = h.send();
@@ -168,10 +175,11 @@ test("preview draws the reported score, simulates both outcomes and releases the
     expect(h.send().postMessage).toHaveBeenCalledWith("unavailable");
     const data = new Frame();
     port.onmessage({ data });
-    expect(h.context.fillText).toHaveBeenCalledWith("0731", 1032, 1016);
     expect(data.close).toHaveBeenCalledTimes(1);
     const dialog = document.querySelector("dialog")!;
     expect(dialog.querySelector("canvas, img")).toBeNull();
+    expect(dialog.textContent).toContain("731 pts");
+    expect(dialog.textContent).not.toContain("Save PNG");
     expect(dialog.textContent).toContain("Keep in Privy");
     const linked = dialog.querySelector<HTMLInputElement>(
         'input[value="linked"]'

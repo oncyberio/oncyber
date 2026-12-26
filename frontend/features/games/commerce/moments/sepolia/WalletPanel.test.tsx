@@ -140,6 +140,7 @@ function render() {
             signal: controller.signal,
         });
     });
+    expect(root.textContent).not.toContain("Save PNG");
     const click = async (label: string) => {
         const button = Array.from(root.querySelectorAll("button")).find(
             (el) => el.textContent === label

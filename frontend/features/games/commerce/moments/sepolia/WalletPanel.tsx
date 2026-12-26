@@ -262,7 +262,7 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
         <dialog
             open
             className="oc-moment"
-            aria-label="Collect your Moment"
+            aria-label="Mint your postcard"
             onKeyDown={(e) => {
                 e.stopPropagation();
                 if (e.key === "Escape") close();
@@ -270,10 +270,10 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
         >
             <style>
                 {css +
-                    "dialog.oc-moment[open] { z-index: 1000; } .oc-moment code { overflow-wrap: anywhere; } .oc-moment button:disabled { opacity: .62; }"}
+                    ".oc-moment code { overflow-wrap: anywhere; } .oc-moment button:disabled { opacity: .62; }"}
             </style>
             <header>
-                <h2>Collect your Moment</h2>
+                <h2>Mint your postcard</h2>
                 <button
                     className="icon"
                     autoFocus
@@ -289,7 +289,7 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
                     <h3>Schießbude · Luna Luna</h3>
                     <strong>
                         {offer.score.toLocaleString("en-US")} pts · {offer.cans}{" "}
-                        cans
+                        {offer.cans === 1 ? "hit" : "hits"}
                     </strong>
                 </section>
                 {delivery?.needs === "link" && (
@@ -412,7 +412,7 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
                     <p>
                         {card
                             ? "This print is now public."
-                            : "Publishing makes this photo and score public on IPFS, even if you cancel minting. Only publish content you can share."}
+                            : "Publishing makes the entire print public on IPFS, including any opponent’s name, even if you cancel minting. Only publish content you can share."}
                     </p>
                     {card && <code>{card.uri}</code>}
                     <p role="status">
@@ -448,17 +448,6 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
                             Check balance
                         </button>
                     )}
-                    <button
-                        onClick={() => {
-                            const link = document.createElement("a");
-                            link.href = canvas.toDataURL("image/png");
-                            link.download =
-                                "luna-luna-gallery-" + offer.score + ".png";
-                            link.click();
-                        }}
-                    >
-                        Save PNG
-                    </button>
                     {authenticated && !card && (
                         <button
                             disabled={disabled}

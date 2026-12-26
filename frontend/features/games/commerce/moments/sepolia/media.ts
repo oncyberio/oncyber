@@ -65,7 +65,7 @@ export async function publishPrint(
             image_sha256: photo,
             attributes: [
                 { trait_type: "Score", value: offer.score },
-                { trait_type: "Cans", value: offer.cans },
+                { trait_type: "Hits", value: offer.cans },
             ],
         })
     );

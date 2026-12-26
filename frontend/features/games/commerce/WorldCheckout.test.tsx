@@ -164,6 +164,8 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
         expect(wallet.allow).toHaveBeenCalledWith(10, expect.any(AbortSignal));
         expect(wallet.charge).toHaveBeenCalledWith("lemonade", first.request);
         expect(first.replies().every((r) => r.pending === true)).toBe(true);
+        // The sheet was open, so the game has nothing to start serving yet.
+        expect(first.replies().some((r) => r.paying)).toBe(false);
         expect(text()).not.toContain("You spent");
         await act(async () => receipt());
         expect(first.replies().at(-1)).toMatchObject({
@@ -184,6 +186,7 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
         expect(wallet.charge).toHaveBeenCalledTimes(2);
         expect(wallet.allow).toHaveBeenCalledTimes(1);
         expect(direct.replies().every((r) => r.pending)).toBe(true);
+        expect(direct.replies().filter((r) => r.paying)).toHaveLength(1);
         expect((await press()).replies().at(-1)).toMatchObject({
             bought: false,
         });

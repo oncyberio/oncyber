@@ -10,6 +10,7 @@ export type MomentResult = "closed" | "unavailable" | "busy" | "failed";
 export function connectMoments(win: Window = window) {
     const origin = pageOrigin(win.location);
     let mode: "off" | "preview" | "sepolia" = "off";
+    let printedCard = false;
     let disposed = false;
     let cancel: (() => void) | undefined;
     const ready = (event: MessageEvent) => {
@@ -20,6 +21,7 @@ export function connectMoments(win: Window = window) {
             event.data?.type === GAME_MESSAGE_PREFIX + "moments-ready"
         ) {
             const next = event.data.mode;
+            printedCard = event.data.printedCard === true;
             mode =
                 next === "sepolia"
                     ? "sepolia"
@@ -34,6 +36,9 @@ export function connectMoments(win: Window = window) {
     return {
         get available() {
             return mode !== "off" && !disposed;
+        },
+        get acceptsPrint() {
+            return printedCard && mode !== "off" && !disposed;
         },
         get canMint() {
             return mode === "sepolia" && !disposed;

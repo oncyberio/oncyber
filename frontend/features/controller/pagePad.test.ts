@@ -8,9 +8,12 @@ import {
     focusDock,
     openOverlay,
     ownsPad,
+    padBack,
     padJumps,
+    padPress,
     padWalks,
     padWorld,
+    pressedByPad,
     pressStart,
     wrapFocus,
 } from "./pagePad";
@@ -116,4 +119,70 @@ test("the menu goes round, and its big piece leads to the list beside it", () =>
     expect(wrapFocus(menu, "down")).toBe(true);
     expect(at()).toBe("big");
     expect(wrapFocus(menu, "left")).toBe(false);
+});
+
+test("a control only a visitor may press knows a press from the controller", () => {
+    document.body.innerHTML = `<button id="price">Pay</button>`;
+    const price = document.getElementById("price");
+    const seen: boolean[] = [];
+    price.addEventListener("click", (event) =>
+        seen.push(event.isTrusted || pressedByPad())
+    );
+    price.click();
+    padPress(price);
+    expect(seen).toEqual([false, true]);
+    expect(pressedByPad()).toBe(false);
+});
+
+test("the first press in a checkout picks its main action, the next one presses it", () => {
+    document.body.innerHTML = `<dialog open>
+        <button id="close"></button>
+        <h2 tabindex="-1">Lemonade</h2>
+        <button id="pay" data-main-action></button>
+    </dialog>`;
+    const pay = document.getElementById("pay") as HTMLButtonElement;
+    const paid = jest.fn(),
+        closed = jest.fn();
+    pay.addEventListener("click", paid);
+    document.getElementById("close").addEventListener("click", closed);
+    const title = document.querySelector("h2");
+    title.focus();
+    padPress(title);
+    expect(document.activeElement).toBe(pay);
+    expect(paid).not.toHaveBeenCalled();
+    padPress(pay);
+    expect(paid).toHaveBeenCalledTimes(1);
+    // Any other control is pressed as it is.
+    padPress(document.getElementById("close"));
+    expect(closed).toHaveBeenCalledTimes(1);
+    pay.disabled = true;
+    title.focus();
+    padPress(title);
+    expect(document.activeElement).toBe(title);
+    expect(paid).toHaveBeenCalledTimes(1);
+});
+
+test("B closes a dialog the way Escape does, once and only when it lets go", () => {
+    document.body.innerHTML = `<dialog open><button></button></dialog>`;
+    const dialog = document.querySelector("dialog");
+    dialog.close = jest.fn();
+    document.querySelector("button").focus();
+    padBack();
+    expect(dialog.close).toHaveBeenCalledTimes(1);
+    const cancel = jest.fn((event: Event) => event.preventDefault());
+    dialog.addEventListener("cancel", cancel);
+    padBack();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(dialog.close).toHaveBeenCalledTimes(1);
+    // A menu inside it that takes Escape keeps the dialog open.
+    const menu = (event: Event) => event.preventDefault();
+    document.querySelector("button").addEventListener("keydown", menu);
+    padBack();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    // A panel that is no dialog hears Escape only.
+    document.body.innerHTML = `<div role="dialog"><button></button></div>`;
+    const escape = jest.fn();
+    document.body.addEventListener("keydown", escape, { once: true });
+    padBack();
+    expect(escape).toHaveBeenCalledTimes(1);
 });

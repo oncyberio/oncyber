@@ -10,7 +10,7 @@ import { SocialRoom } from "./commerce/social/bridge";
 import { catalogFor } from "./commerce/social/catalog";
 import type { Visit } from "./commerce/social/visit";
 import { MainnetCheckout } from "./commerce/mainnet/MainnetCheckout";
-import type { MainnetVisit } from "./commerce/mainnet/visit";
+import type { BirdVisit } from "./commerce/mainnet/visit";
 import { isLunaBirdsFrame } from "./lunaBirdsRelease";
 import type { WalletActivity } from "./commerce/mainnet/WalletActivity";
 import { BranchCheckout } from "./commerce/mainnet/BranchCheckout";
@@ -423,7 +423,7 @@ export default function GamePage({
     const [paymentsRoom] = useState(() => new SocialRoom());
     const walletPanel = useRef<Visit | null>(null);
     const [checkoutBusy, setCheckoutBusy] = useState(false);
-    const birdVisit = useRef<Pick<MainnetVisit, "openBirdReview">>();
+    const birdVisit = useRef<BirdVisit>();
     const [walletActivity, setWalletActivity] = useState<WalletActivity>();
     // The postcard bridge lives for the whole frame visit.
     const checkoutActive = useRef(false);
@@ -1462,6 +1462,9 @@ export default function GamePage({
                 wornAvatar.current ?? identity.avatarUrl
             );
     }, [hasPostcard, accountId, identity]);
+    // An iframe load invalidates the previous bridge even when the URL
+    // stays the same. Re-announce the capability to the new document.
+    const [postcardDocument, setPostcardDocument] = useState(0);
     const [guestPrint, setGuestPrint] = useState<React.ReactNode>(null);
     const mintAccount =
         nodeEnv.MOMENT_TRIAL && isSignedIn ? accountId : undefined;
@@ -1517,7 +1520,14 @@ export default function GamePage({
             controller.abort();
             detach?.();
         };
-    }, [collecting, accountId, mintAccount, frameSrc, game.thumbnail]);
+    }, [
+        collecting,
+        accountId,
+        mintAccount,
+        frameSrc,
+        game.thumbnail,
+        postcardDocument,
+    ]);
 
     return (
         <main
@@ -1574,6 +1584,8 @@ export default function GamePage({
                         parkTravel.setAvailable(false);
                         postGame.current("park-teleport", { probe: true });
                     }
+                    if (hasPostcard)
+                        setPostcardDocument(documentGeneration.current);
                 }}
                 referrerPolicy="no-referrer"
                 allow={`${CONTENT_PERMISSIONS}; gamepad *`}

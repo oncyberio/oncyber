@@ -646,7 +646,7 @@ describe("commerce account controls", () => {
             );
             expect(
                 document.querySelector("[data-receipt]").textContent
-            ).toContain("Paid 2¢");
+            ).toContain("−2¢");
             expect(request).toHaveBeenCalledTimes(1);
             open();
             expect(profile.getAttribute("aria-expanded")).toBe("true");
@@ -681,7 +681,10 @@ describe("commerce account controls", () => {
             expect(row.querySelector(".balance-amount").textContent).toBe(
                 "$4.92"
             );
-            expect(receipt.textContent).toContain("Paid 2¢");
+            expect(receipt.textContent).toContain("−2¢");
+            expect(receipt.getAttribute("aria-label")).toContain(
+                "Lemonade paid · 2¢"
+            );
             expect(receipt.querySelector("img").getAttribute("src")).toBe(
                 "/game-media/lemonade.webp"
             );

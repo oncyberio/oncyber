@@ -153,6 +153,12 @@ export function matchesPayment(
 export interface Payment {
     address: string;
     transaction: string;
+    /** In seconds. From then on the chain doesn't take it any more. */
+    expires?: number;
+}
+/** Sent, with the receipt the network gave back. Nothing has checked it yet. */
+export interface Sent extends Payment {
+    receipt?: unknown;
 }
 export interface Grant {
     id?: string;
@@ -195,12 +201,27 @@ export interface TempoProvider {
         allowed?: () => boolean
     ): Promise<Payment>;
     remaining(): Promise<bigint>;
+    /**
+     * `known` is a receipt already in hand. It passes the same checks. False,
+     * or any other error, means that nobody can tell yet. A payment that can't
+     * happen any more throws what `neverPaid` knows.
+     */
     verify(
         payment: Payment,
         memo: string,
         signal: AbortSignal,
-        onFee?: (fee: bigint) => void
+        onFee?: (fee: bigint) => void,
+        known?: unknown
     ): Promise<boolean>;
+}
+
+/**
+ * A payment that was sent and still never happened. The chain ran out of time
+ * to take it ("lapsed"), or took it and turned it down for the fee ("reverted").
+ */
+export function neverPaid(error: unknown): "lapsed" | "reverted" | undefined {
+    const reason = error instanceof Error ? error.message : undefined;
+    if (reason === "lapsed" || reason === "reverted") return reason;
 }
 
 // Tempo takes a decimal hint. Never round it or accept a zero-value request.

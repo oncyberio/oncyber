@@ -82,7 +82,12 @@ function mount(funding?: () => BirdFundingAccess) {
             <BirdCheckout
                 frame={{ current: frame }}
                 account="player"
-                birdVisit={{ current: { openBirdReview: () => park } }}
+                birdVisit={{
+                    current: {
+                        openBirdReview: () => park,
+                        followBird: jest.fn(),
+                    },
+                }}
                 onBusyChange={jest.fn()}
             />
         )

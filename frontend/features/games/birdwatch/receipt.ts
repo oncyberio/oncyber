@@ -1,19 +1,35 @@
 import type { BirdSession, Receipt } from "./session";
 
+// Every few seconds while somebody is waiting, then now and then for a
+// while. A conversion or a busy Ethereum can take its time.
+const often = 4000;
+const seldom = 20_000;
+const quickLooks = 45;
+const looks = 105;
+// New blocks that may bring a look forward. Two minutes' worth.
+const earlyLooks = 12;
+
+const away = () => typeof document !== "undefined" && document.hidden;
+
+// Follows one payment to its receipt, however long that takes and however
+// often a look fails on the way. `seen` gets every receipt it reads. Returns
+// the last one: settled, or still pending when it stops looking.
+//
 // Public heads are wake-ups only. No addresses, transactions or wallet
 // credentials go to this socket. The session verifies every receipt over HTTP.
 export async function readReceipt(
     client: Pick<BirdSession, "check">,
     signal: AbortSignal,
-    attempts: number
+    from: Receipt,
+    seen?: (receipt: Receipt) => void
 ): Promise<Receipt | undefined> {
+    let receipt = from;
     let socket: WebSocket;
     let listening = false;
     let subscription: string;
     let lastHead = 0;
     let wake: (() => void) | undefined;
-    // Allow at most three extra reads without shortening the normal fallback.
-    let early = 3;
+    let early = earlyLooks;
     function stop() {
         wake?.();
         if (!socket) return;
@@ -65,7 +81,6 @@ export async function readReceipt(
                 lastHead = Number(number);
                 if (early && wake) {
                     early--;
-                    attempts++;
                     wake();
                 }
             };
@@ -73,23 +88,50 @@ export async function readReceipt(
             // A blocked socket leaves the timer in charge.
         }
     }
+    // Resolves on the timer, a new block, the page coming back or an abort.
+    // A page nobody is looking at waits until somebody does.
+    function pause(ms: number) {
+        return new Promise<void>((resolve) => {
+            let due = false;
+            const timer = setTimeout(() => {
+                due = true;
+                if (!away()) done();
+            }, ms);
+            const back = () => {
+                if (due && !away()) done();
+            };
+            function done() {
+                wake = undefined;
+                clearTimeout(timer);
+                if (typeof document !== "undefined")
+                    document.removeEventListener("visibilitychange", back);
+                resolve();
+            }
+            if (typeof document !== "undefined")
+                document.addEventListener("visibilitychange", back);
+            wake = () => {
+                if (signal.aborted || !away()) done();
+            };
+        });
+    }
     signal.addEventListener("abort", stop, { once: true });
     try {
-        while (!signal.aborted && attempts-- > 0) {
-            const receipt = await client.check(signal);
-            if (signal.aborted) return;
-            if (receipt.record.status !== "pending" || !attempts)
+        for (let look = 1; !signal.aborted; look++) {
+            try {
+                receipt = await client.check(signal, receipt);
+                if (signal.aborted) return;
+                seen?.(receipt);
+            } catch (error) {
+                if (signal.aborted) return;
+                // Nothing more will be learnt here. Anything else is a look
+                // that didn't get through, which the next one makes up for.
+                if (["inactive", "settled"].includes(error?.message))
+                    return receipt;
+            }
+            if (receipt.record.status !== "pending" || look === looks)
                 return receipt;
             if (!listening && receipt.step === "observation") listen();
-            await new Promise<void>((resolve) => {
-                const timer = setTimeout(done, 4000);
-                function done() {
-                    wake = undefined;
-                    clearTimeout(timer);
-                    resolve();
-                }
-                wake = done;
-            });
+            await pause(look < quickLooks ? often : seldom);
         }
     } finally {
         signal.removeEventListener("abort", stop);
