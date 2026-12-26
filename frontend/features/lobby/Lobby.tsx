@@ -38,6 +38,8 @@ import {
     type LobbyFlash,
 } from "../../../multiplayer/protocol/lobby-flash.js";
 const FlashPicker = dynamic(() => import("./FlashPicker"), { ssr: false });
+import { useSignInSheet } from "@ui/components/ConnectWallet/SignInSheetHost";
+import { nameTagProfile } from "./nameTagProfile";
 import { brandTokens } from "@styles/brand/tokens";
 import { lobbyTokens as lobby } from "@styles/tokens";
 import { UPDATE_USER_DATA, UserContext } from "@components/context/UserContext";
@@ -170,6 +172,18 @@ export default function Lobby({
     useEffect(() => {
         if (profileId) setLobbyInfoOpen(true);
     }, [profileId]);
+    // A click or tap on a name tag: that person, or you, in the sidebar.
+    const [pickedProfile, setPickedProfile] =
+        useState<ReturnType<typeof nameTagProfile>>(null);
+    const signInSheet = useSignInSheet();
+    const pickContext = useRef<Parameters<typeof nameTagProfile>[1]>({
+        self: {},
+        players: [],
+    });
+    const pickNameTag = useCallback((id: string) => {
+        const next = nameTagProfile(id, pickContext.current);
+        if (next) setPickedProfile(next);
+    }, []);
     const journeyView = lobbyJourneyView(journey);
     const { entered, returning, preparingReturn } = journeyView;
     // Walking through a portal is no trip: no travel overlay and no
@@ -945,6 +959,18 @@ export default function Lobby({
         () => social.players.filter((player) => !player.isLocal),
         [social.players]
     );
+    const signedIn = authenticated && !isAnonymous;
+    pickContext.current = {
+        self: {
+            userId: signedIn ? user?.id : undefined,
+            userData: {
+                walletId: signedIn ? userData?.walletId || user?.id : "",
+                username: signedIn ? userData?.username : lobbyDisplayName(),
+                avatar: profilePhoto,
+            },
+        },
+        players: participants,
+    };
     const sceneReady = useCallback(() => {
         setReady(true);
         onReady();
@@ -1450,6 +1476,7 @@ export default function Lobby({
                         crowdEnabled={true}
                         proceduralMotion={true}
                         participants={participants}
+                        onPickNameTag={pickNameTag}
                         initializePose={social.initializePose}
                         advanceMovement={social.advanceMovement}
                         sampleParticipants={social.sampleParticipants}
@@ -1555,9 +1582,9 @@ export default function Lobby({
                     onBack={onExit}
                     backLabel="Back to exploring"
                 />
-                {lobbyInfoOpen && (
+                {(lobbyInfoOpen || pickedProfile) && (
                     <SpaceInfoSidebar
-                        key={profileId || "lobby"}
+                        key={pickedProfile?.id || profileId || "lobby"}
                         id="lobby-info"
                         fallback={{
                             title: "Lobby",
@@ -1575,8 +1602,25 @@ export default function Lobby({
                                 ? `${population} here now`
                                 : undefined
                         }
-                        initialProfile={profile || undefined}
+                        initialProfile={pickedProfile || profile || undefined}
+                        profileActions={
+                            pickedProfile?.guest === "self" ? (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setPickedProfile(null);
+                                        signInSheet?.open({
+                                            noShowClose: false,
+                                            fullScreenMobile: false,
+                                        });
+                                    }}
+                                >
+                                    Sign in
+                                </button>
+                            ) : undefined
+                        }
                         onClose={() => {
+                            setPickedProfile(null);
                             setLobbyInfoOpen(false);
                             if (profile) onProfileClose?.();
                         }}

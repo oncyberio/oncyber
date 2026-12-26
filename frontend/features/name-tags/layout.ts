@@ -186,3 +186,35 @@ export function emMetres(depth: number, pixelsPerUnit: number) {
     const clamped = Math.min(T.maxPx, Math.max(T.minPx, px));
     return clamped / pxPerMetre;
 }
+
+/** A tag as it sits on screen, for picking: centre and size in CSS pixels. */
+export type TagOnScreen = {
+    id: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    /** View depth, so the nearest of overlapping tags wins. */
+    depth: number;
+};
+
+/**
+ * The tag under a click or tap at `x`, `y` (CSS pixels), or null. `slop`
+ * grows every chip by that many pixels so small tags stay easy to hit with
+ * a finger. Run on pointer up only, never per frame.
+ */
+export function pickTag(
+    tags: readonly TagOnScreen[],
+    x: number,
+    y: number,
+    slop = 0
+): string | null {
+    let best: TagOnScreen | null = null;
+    for (const tag of tags) {
+        if (tag.depth <= 0) continue;
+        if (Math.abs(x - tag.x) > tag.width / 2 + slop) continue;
+        if (Math.abs(y - tag.y) > tag.height / 2 + slop) continue;
+        if (!best || tag.depth < best.depth) best = tag;
+    }
+    return best ? best.id : null;
+}

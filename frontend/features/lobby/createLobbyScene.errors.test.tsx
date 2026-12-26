@@ -269,3 +269,72 @@ describe("the screen-sized buffers", () => {
         expect(sizes).toHaveBeenLastCalledWith(390, 844, false);
     });
 });
+
+test("a click on a name tag opens that person, and only a click", async () => {
+    const pick = jest.fn(() => "self" as string | null);
+    const onPickNameTag = jest.fn();
+    const onSelectAvatar = jest.fn();
+    const render = await mount(
+        backend({
+            createNameTags: () =>
+                ({
+                    begin() {},
+                    show() {},
+                    end() {},
+                    dispose() {},
+                    count: 1,
+                    pick,
+                } as any),
+        }),
+        { onPickNameTag, onSelectAvatar }
+    );
+    await frame(2);
+    const canvas = container.querySelector("canvas");
+    Object.assign(canvas, {
+        setPointerCapture() {},
+        hasPointerCapture: () => false,
+        getBoundingClientRect: () => ({
+            left: 10,
+            top: 20,
+            width: 800,
+            height: 600,
+        }),
+    });
+    const pointer = (type: string, clientX: number, clientY: number) =>
+        canvas.dispatchEvent(
+            Object.assign(new MouseEvent(type, { clientX, clientY }), {
+                pointerId: 1,
+                pointerType: "touch",
+            })
+        );
+    const click = () => {
+        pointer("pointerdown", 110, 70);
+        pointer("pointerup", 112, 70);
+    };
+    click();
+    expect(pick).toHaveBeenLastCalledWith(
+        expect.anything(),
+        102,
+        50,
+        800,
+        600,
+        10
+    );
+    expect(onPickNameTag.mock.calls).toEqual([["self"]]);
+    expect(onSelectAvatar).not.toHaveBeenCalled();
+    // Looking around over a tag is not a click on it.
+    pointer("pointerdown", 110, 70);
+    pointer("pointermove", 160, 70);
+    pointer("pointerup", 110, 70);
+    expect(onPickNameTag).toHaveBeenCalledTimes(1);
+    // The rest of the lobby still gets a click beside the tags.
+    pick.mockReturnValue(null);
+    click();
+    expect(onPickNameTag).toHaveBeenCalledTimes(1);
+    expect(pick).toHaveBeenCalledTimes(2);
+    // Nobody is opened while the avatar picker is up.
+    pick.mockReturnValue("self");
+    await render({ avatarPreview: true });
+    click();
+    expect(onPickNameTag).toHaveBeenCalledTimes(1);
+});

@@ -1,4 +1,4 @@
-import { Object3D } from 'three'
+import { Object3D, Vector3 } from 'three'
 
 import { ATLAS_EVENTS } from '@3factory/atlas/constants'
 
@@ -16,7 +16,9 @@ import Camera from '@3camera'
 
 import Renderer from '@3renderer'
 
-import { APP_STATES, CANVAS, CURRENT_STATE, LOD_VRM_VISIBILITY } from '@3constants'
+import { APP_STATES, CANVAS, CURRENT_STATE, EDIT_MODE, IS_TOUCH, IS_VR, LOD_VRM_VISIBILITY } from '@3constants'
+
+import { claimClicks, NAME_TAG_PICKED } from '../../../events/clickClaims.js'
 
 import { DEFAULT_PLAYER_AVATAR_PICTURE } from '../constants.js'
 
@@ -73,6 +75,96 @@ export default class InstanceUserName extends Object3D {
 		this.updateEvent = this.update.bind(this)
 
 		Emitter.on(Events.DUSK_UPDATE, this.updateEvent)
+
+		// a click or tap on a tag opens that person ( see onClick )
+		this.stopClaiming = claimClicks( ( click ) => this.onClick( click ) )
+	}
+
+	rayDirection = new Vector3()
+
+	/** One id per tag: the player's session, or "self" for this visitor. */
+	tagId( player ){
+
+		if( player === Players.main ) return 'self'
+
+		return player.sessionId || player.userId || player.uuid || ''
+	}
+
+	/*
+	 * Runs once per click, never per frame: finds the tag under the pointer
+	 * from the positions the last frame drew. A tag hidden behind a wall
+	 * doesn't count, so it can't take a tap meant for an artwork, and
+	 * neither does a character of the world: nobody's profile is theirs.
+	 */
+	onClick( click ){
+
+		if( EDIT_MODE || IS_VR || click == null || click.isVR || click.multitouch ) return false
+
+		if( !this.visible || this.tags.count === 0 ) return false
+
+		// mouse look ( pointer locked ) clicks at the centre: not a pick
+		if( typeof document !== 'undefined' && document.pointerLockElement ) return false
+
+		const camera = Camera.current
+
+		const width = CANVAS?.clientWidth || 0
+
+		const height = CANVAS?.clientHeight || 0
+
+		if( camera == null || !width || !height || click.normalized == null ) return false
+
+		const x = ( click.normalized.x + 1 ) / 2 * width
+
+		const y = ( click.normalized.y + 1 ) / 2 * height
+
+		const eye = camera.getWorldPosition( this.rayDirection.clone() )
+
+		const playerOf = ( id ) => this.shown.find( ( item ) => this.tagId( item.player ) === id )?.player
+
+		const id = this.tags.pick( camera, x, y, width, height, IS_TOUCH ? 10 : 4, ( tag ) => {
+
+			if( playerOf( tag.id )?.isDummy ) return false
+
+			const direction = this.rayDirection.set( tag.x - eye.x, tag.y - eye.y, tag.z - eye.z )
+
+			const distance = direction.length()
+
+			if( distance < 1e-3 ) return true
+
+			direction.divideScalar( distance )
+
+			const hit = Camera.intersectRay?.( eye, direction )
+
+			return !hit?.position || hit.position.distanceTo( eye ) >= distance - 0.25
+		})
+
+		const player = id && playerOf( id )
+
+		if( !player ) return false
+
+		// The page's UI opens the person sidebar ( PanelProvider ).
+		window.dispatchEvent( new CustomEvent( NAME_TAG_PICKED, {
+
+			detail: {
+
+				sessionId: player.sessionId || '',
+
+				userId: player.userId || '',
+
+				self: player === Players.main,
+
+				userData: {
+
+					username: player.userData?.username || '',
+
+					walletId: player.userData?.walletId || '',
+
+					avatar: player.nameTagPhoto || player.userData?.avatar || '',
+				},
+			}
+		}))
+
+		return true
 	}
 
 	onBlockRemove( block ){
@@ -156,7 +248,7 @@ export default class InstanceUserName extends Object3D {
 
 			tags.show(
 
-				player.userData?.sessionId || "",
+				this.tagId( player ),
 
 				player.userData?.username || "",
 
@@ -187,6 +279,8 @@ export default class InstanceUserName extends Object3D {
 		this.atlas.off(ATLAS_EVENTS.REMOVE_BLOCK, this.onBlockRemoveEvent )
 
 		Emitter.off(Events.DUSK_UPDATE, this.updateEvent )
+
+		this.stopClaiming?.()
 
 		this.tags.dispose()
 	}

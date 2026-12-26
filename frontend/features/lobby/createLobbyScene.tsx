@@ -1020,6 +1020,32 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             visitor.group.position.z
                         );
                 }
+                // A click or tap on a name tag opens that person. Runs on
+                // pointer up only, from the tags the last frame drew.
+                function pickNameTag(event: PointerEvent) {
+                    if (
+                        !nameTags ||
+                        !latest.current.onPickNameTag ||
+                        !latest.current.active ||
+                        !!latest.current.travel ||
+                        arrivalLocked ||
+                        !!latest.current.groupFormation ||
+                        latest.current.avatarPreview
+                    )
+                        return false;
+                    const rect = canvas.getBoundingClientRect();
+                    const id = nameTags.pick(
+                        camera,
+                        event.clientX - rect.left,
+                        event.clientY - rect.top,
+                        rect.width,
+                        rect.height,
+                        event.pointerType === "touch" ? 10 : 4
+                    );
+                    if (!id) return false;
+                    latest.current.onPickNameTag(id);
+                    return true;
+                }
                 function pickAvatar(event: PointerEvent) {
                     if (
                         !latest.current.onSelectAvatar ||
@@ -2078,7 +2104,12 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             event.clientY - drag.startY
                         ) <= 6;
                     drag = null;
-                    if (clicked && !pickPortal(event) && !pickAvatar(event))
+                    if (
+                        clicked &&
+                        !pickNameTag(event) &&
+                        !pickPortal(event) &&
+                        !pickAvatar(event)
+                    )
                         pickWall(event);
                     if (canvas.hasPointerCapture(event.pointerId)) {
                         canvas.releasePointerCapture(event.pointerId);

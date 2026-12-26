@@ -91,3 +91,29 @@ test("a late portrait load cannot repaint a disposed atlas", () => {
     load(images[0]);
     expect(context.drawImage).not.toHaveBeenCalled();
 });
+
+test("a click finds the tag drawn under it, the nearest first", () => {
+    const camera = new THREE.PerspectiveCamera(60, 1);
+    camera.position.set(0, 2, 5);
+    camera.updateMatrixWorld();
+    tags.begin();
+    tags.show("far", "Visitor", "", 0, 2, -3);
+    tags.show("near", "Visitor", "", 0, 2, 0);
+    tags.show("aside", "Visitor", "", 2, 2, 0);
+    tags.show("behind", "Visitor", "", 0, 2, 9);
+    tags.end(camera, 800);
+    // Where the middle of `aside` lands: two metres right, five away.
+    const aside = 400 + ((2 / 5) * 400) / Math.tan(Math.PI / 6);
+    const pick = (x: number, y: number, seen?: (tag: any) => boolean) =>
+        tags.pick(camera, x, y, 800, 800, 0, seen);
+    expect(pick(400, 400)).toBe("near");
+    expect(pick(aside, 400)).toBe("aside");
+    expect(pick(400, 300)).toBeNull();
+    // One that a wall hides gives way to the next, or to what is behind.
+    expect(pick(400, 400, (tag) => tag.id !== "near")).toBe("far");
+    expect(pick(400, 400, () => false)).toBeNull();
+    // Nothing is left to click once the tags are off.
+    tags.begin();
+    tags.end(camera, 800);
+    expect(pick(400, 400)).toBeNull();
+});

@@ -454,6 +454,26 @@ export default function PanelProvider({
     //     setSelectedMode(mode === "solo" ? Mode.SOLO : Mode.MULTIPLAYER);
     // }, [mode]);
 
+    // A click or tap on a name tag over a player opens that person in the
+    // person sidebar; your own opens yours (a guest's, with Sign in).
+    useEffect(() => {
+        const onPicked = (event: Event) => {
+            const picked = (event as CustomEvent).detail;
+            if (!picked) return;
+            setSelectedUser({
+                sessionId: picked.sessionId,
+                userId: picked.userId,
+                self: !!picked.self,
+                userData: picked.userData || {},
+            } as any);
+            setCurrentTab("profile-explore");
+        };
+        // See NAME_TAG_PICKED in three/events/clickClaims.js.
+        window.addEventListener("oncyber:name-tag-picked", onPicked);
+        return () =>
+            window.removeEventListener("oncyber:name-tag-picked", onPicked);
+    }, [setCurrentTab]);
+
     useEffect(() => {
         _onConnect.current = onConnect;
 
