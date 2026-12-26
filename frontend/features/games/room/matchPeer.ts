@@ -1,3 +1,4 @@
+import type { TransportMonitor } from "../health/transportHealth";
 import { decodePacket } from "./matchWire";
 import type { MatchSeat, Signal } from "./matchSignal";
 
@@ -10,6 +11,7 @@ type Options = {
     config: () => Promise<RTCConfiguration | null>;
     failed: () => void;
     ack: (n: number) => void;
+    telemetry?: TransportMonitor;
 };
 
 // Both ends create negotiated streams with the same ids. No remote-created
@@ -75,6 +77,26 @@ export class MatchPeer {
     /** True when it wants to know how long the room takes right now. */
     tick(now: number, room: RoomLeg) {
         const late = this.ticked ? now - this.ticked - 200 : 0;
+        if (this.ticked && this.options.telemetry) {
+            this.options.telemetry.buffered(
+                Math.max(
+                    this.events?.bufferedAmount || 0,
+                    this.state?.bufferedAmount || 0
+                )
+            );
+            this.options.telemetry.peerTime(
+                this.ready()
+                    ? "ready"
+                    : this.slow
+                    ? "slow"
+                    : this.open() &&
+                      (this.events.bufferedAmount >= 16384 ||
+                          this.state.bufferedAmount >= 8192)
+                    ? "buffered"
+                    : "unavailable",
+                now - this.ticked
+            );
+        }
         this.ticked = now;
         if (this.stage === "idle" && this.caller && now >= this.retryAt) {
             this.nonce = Array.from(
@@ -105,7 +127,10 @@ export class MatchPeer {
             // waiting behind this very tick. Ask again. Three times at most,
             // so a page that is always busy still notices a dead link.
             if (late > 250 && this.held < 3) this.held++;
-            else this.misses++;
+            else {
+                this.misses++;
+                this.options.telemetry?.miss();
+            }
         }
         if (this.misses >= 10) return void this.reset();
         // Hysteresis avoids flapping. By way of the room it is this page's
@@ -182,6 +207,7 @@ export class MatchPeer {
             if (this.nonce !== nonce) return;
             if (!config) return this.reset();
             const pc = (this.pc = new RTCPeerConnection(config));
+            this.options.telemetry?.attach(pc, "match");
             pc.onconnectionstatechange = () => {
                 if (
                     this.pc === pc &&
@@ -274,6 +300,7 @@ export class MatchPeer {
                     this.jitter +=
                         (Math.abs(latency - this.rtt) - this.jitter) / 4;
                     this.rtt += (latency - this.rtt) / 4;
+                    this.options.telemetry?.peerProbe(latency, this.jitter);
                 }
                 return;
             }
@@ -312,6 +339,7 @@ export class MatchPeer {
     send(bytes: ArrayBuffer, event: boolean) {
         try {
             (event ? this.events : this.state).send(bytes);
+            this.options.telemetry?.dataChannelSent(bytes.byteLength);
             return true;
         } catch {
             this.reset();
@@ -349,6 +377,10 @@ export class MatchPeer {
         this.retryAt =
             performance.now() +
             Math.min(30000, 1000 * 2 ** Math.min(this.retries++, 5));
+        if (pc) {
+            this.options.telemetry?.detach(pc);
+            if (notify) this.options.telemetry?.peerReset();
+        }
         pc?.close();
         if (pc) this.options.failed();
     }

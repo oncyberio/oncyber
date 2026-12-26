@@ -140,6 +140,7 @@ import { attachSavedData, signedInAccount } from "./saved/savedDataBridge";
 import { createRemoteSavedStore } from "./saved/savedDataRemote";
 import { joinedParty, rememberGameParty } from "./room/gamePartyJoin";
 import { useGameHealth } from "./health/gameHealth";
+import { useTransportHealth } from "./health/useTransportHealth";
 import { useGameAvatar } from "./interface/useGameAvatar";
 import { useGameLive, type LiveMode } from "./live/useGameLive";
 import { useGameMedia } from "./media/useGameMedia";
@@ -387,6 +388,21 @@ export default function GamePage({
     });
     // What breaks and how fast it runs on real visits (gameHealth.ts): it
     // only listens, and times the first frame by the loading signal above.
+    const configuredRoute = matchConfig(
+        nodeEnv.GAME_DIRECT,
+        nodeEnv.GAME_DIRECT_GAMES,
+        game.id
+    );
+    const transportHealth = useTransportHealth(
+        isolated ? null : GAME,
+        gameFrame?.release,
+        party ? "party" : "social",
+        configuredRoute && nodeEnv.GAME_DIRECT === "direct"
+            ? "direct"
+            : configuredRoute && nodeEnv.GAME_DIRECT === "relay"
+            ? "relay"
+            : "off"
+    );
     const roomHealth = useGameHealth(
         isolated ? null : GAME,
         frame,
@@ -395,7 +411,8 @@ export default function GamePage({
             ? party
                 ? "party"
                 : "social"
-            : undefined
+            : undefined,
+        transportHealth
     );
     // Chat and voice are the page's: carried from the lobby, in this room.
     const social = useGameSocial({
@@ -937,6 +954,7 @@ export default function GamePage({
             return;
         setDisplacedVisit(null);
         let introduced = "";
+        const telemetry = transportHealth.current ?? undefined;
         const gameRoom = new GameRoom(
             {
                 userId: accountId || getGuestId(),
@@ -951,6 +969,7 @@ export default function GamePage({
             (state) => {
                 if (state.replaced) setDisplacedVisit(visitId);
                 roomHealth?.current?.connection(state.status);
+                telemetry?.connection(state.status);
                 setRoomState(state);
                 // Relaying games need their own room id to tell packets apart.
                 if (relay && state.status === "connected") {
@@ -966,7 +985,8 @@ export default function GamePage({
                 }
             },
             roomLabel,
-            game.peers
+            game.peers,
+            telemetry
         );
         if (relay)
             gameRoom.onRelay(
@@ -993,14 +1013,16 @@ export default function GamePage({
                   },
                   undefined,
                   ice,
-                  edgeClock(nodeEnv.GAME_CLOCK)
+                  edgeClock(nodeEnv.GAME_CLOCK),
+                  telemetry
               )
             : null;
         // Matchmaking works in any game room, public or a party's.
         const tables = new TablesBridge(
             (kind, data) => postGame.current(kind, data),
             undefined,
-            ice
+            ice,
+            telemetry
         );
         tables.watch(askedTables.current);
         gameRoom.onRoom = (joined, reconnecting) => {
@@ -1070,6 +1092,8 @@ export default function GamePage({
             lastSample = performance.now();
             const players = gameRoom.samplePeers();
             roomHealth?.current?.sample(players, gameRoom.state.players);
+            telemetry?.poseSample(players, gameRoom.state.players);
+            telemetry?.tick(gameRoom.state.players);
             if (playsInRoom) postGame.current("peers", { players });
             // In a party's room, the roster is who has arrived.
             if (party) {

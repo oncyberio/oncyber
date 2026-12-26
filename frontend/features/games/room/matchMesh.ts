@@ -1,3 +1,7 @@
+import type {
+    FallbackReason,
+    TransportMonitor,
+} from "../health/transportHealth";
 import type { MatchRoom } from "./gameMatch";
 import { MatchPeer, type RoomLeg } from "./matchPeer";
 import { encodePacket, type Packet, validPacket } from "./matchWire";
@@ -31,7 +35,8 @@ export class MatchMesh {
         private party: boolean,
         private config: IceConfig,
         private deliver: (from: string, data: unknown[]) => void,
-        private lost: () => void
+        private lost: () => void,
+        private telemetry?: TransportMonitor
     ) {
         this.signal = party ? "game-match-rtc" : "game-table-rtc";
         this.relay = party ? "game-match" : "game-table-data";
@@ -50,6 +55,7 @@ export class MatchMesh {
                     last = at - this.ping,
                     { rtt } = this.leg;
                 this.leg = { rtt: rtt ? (rtt * 3 + last) / 4 : last, last, at };
+                this.telemetry?.roomProbe(last);
                 this.ping = 0;
                 return;
             }
@@ -109,6 +115,7 @@ export class MatchMesh {
             if (seat.id === id || this.peers.has(seat.id)) continue;
             const peer = new MatchPeer(seat, self.session < seat.session, {
                 config: this.config,
+                telemetry: this.telemetry,
                 signal: (msg) =>
                     this.control({ ...msg, to: seat.session, scope }),
                 receive: (data) => this.receive(seat.id, data, true),
@@ -163,13 +170,24 @@ export class MatchMesh {
     // A broadcast follows one route. Sending N individual fallback messages
     // would exhaust the shared 32 pps relay allowance and omit spectators.
     send(packet: Packet) {
-        if (!this.self || !validPacket(packet.data)) return false;
+        if (!this.self) {
+            this.telemetry?.fallback("noPeer");
+            return false;
+        }
+        if (!validPacket(packet.data)) {
+            this.telemetry?.fallback("encoding");
+            return false;
+        }
         const event = packet.data[1] === 1;
-        if (event && !this.party && this.room) return false;
+        if (event && !this.party && this.room) {
+            this.telemetry?.fallback("reliableOrder");
+            return false;
+        }
         const targets = packet.to
             ? [this.peers.get(packet.to)]
             : [...this.peers.values()];
-        const fallback = () => {
+        const fallback = (reason: FallbackReason) => {
+            this.telemetry?.fallback(reason);
             if (event && this.room) {
                 this.retry();
                 for (const p of targets)
@@ -192,11 +210,19 @@ export class MatchMesh {
                       )
                     : this.pending.size >= 16))
         )
-            return fallback();
+            return fallback(
+                !packet.to && this.watchers
+                    ? "spectator"
+                    : !targets.length
+                    ? "noPeer"
+                    : !targets.every((p) => p?.ready(!this.room))
+                    ? "notReady"
+                    : "reliableOrder"
+            );
         const bytes = encodePacket(packet.data);
-        if (!bytes) return fallback();
+        if (!bytes) return fallback("encoding");
         for (const peer of targets)
-            if (!peer.send(bytes, event)) return fallback();
+            if (!peer.send(bytes, event)) return fallback("sendFailed");
         if (event)
             this.pending.set(packet.data[0], {
                 packet,
@@ -271,6 +297,7 @@ export class MatchMesh {
             const packet = this.relayQueue.shift();
             try {
                 this.room.send(this.relay, packet);
+                this.telemetry?.room("match", "Sent", packet);
             } catch {
                 /* the socket closed during handoff */
             }

@@ -1,3 +1,4 @@
+import type { TransportMonitor } from "../health/transportHealth";
 import { MatchMesh, type IceConfig } from "./matchMesh";
 /**
  * The page's half of matchmaking (docs/games/matchmaking.md): a game asks
@@ -120,7 +121,8 @@ export class TablesBridge {
         /** `table`, `table-data` and `table-limit`, to the game's frame. */
         private post: (kind: string, data: object) => void,
         private now: () => number = () => Date.now(),
-        ice?: IceConfig
+        ice?: IceConfig,
+        private telemetry?: TransportMonitor
     ) {
         if (ice)
             this.mesh = new MatchMesh(
@@ -128,7 +130,8 @@ export class TablesBridge {
                 ice,
                 (from, data) =>
                     post("table-data", { from, data, ...this.active }),
-                () => this.attach(null)
+                () => this.attach(null),
+                this.telemetry
             );
     }
 
@@ -157,6 +160,7 @@ export class TablesBridge {
             return;
         } else this.mesh?.close();
         if (!room) {
+            this.telemetry?.matchSeats(0, "table");
             this.active = null;
             for (const activity of this.watched) this.offline(activity);
             return;
@@ -176,6 +180,14 @@ export class TablesBridge {
                 Array.isArray(message.members) &&
                 (message.phase === "gathering" || message.phase === "playing")
             ) {
+                this.telemetry?.matchSeats(
+                    message.members.filter(
+                        (member) =>
+                            member?.state === "here" &&
+                            member?.seat !== "spectator"
+                    ).length,
+                    "table"
+                );
                 this.active = {
                     activity: message.activity,
                     table: message.table,
@@ -192,6 +204,7 @@ export class TablesBridge {
                 ["ended", "idle"].includes(message.phase)
             ) {
                 this.mesh?.clear();
+                this.telemetry?.matchSeats(0, "table");
                 this.active = null;
             }
             const { rtc, ...state } = message;
@@ -202,15 +215,17 @@ export class TablesBridge {
             const [from, data, table] = message;
             if (table !== undefined && table !== this.active?.table) return;
             if (typeof from === "string" && Array.isArray(data)) {
+                this.telemetry?.room("match", "Received", message);
                 if (this.mesh) this.mesh.receive(from, data);
                 else this.post("table-data", { from, data, ...this.active });
             }
         });
         room.onMessage("game-table-limit", (message) => {
-            if (this.room === room)
-                this.post("table-limit", {
-                    dropped: Number(message?.dropped) || 1,
-                });
+            if (this.room === room) {
+                const dropped = Number(message?.dropped) || 1;
+                this.telemetry?.drop("remote", dropped);
+                this.post("table-limit", { dropped });
+            }
         });
         // A new connection: the room says where each activity stands now
         // (a seat held through a drop comes back with it).
@@ -261,6 +276,7 @@ export class TablesBridge {
         }
         if (!this.ops.take(this.now())) return false;
         if (request.op === "leave") {
+            this.telemetry?.matchSeats(0, "table");
             this.active = null;
             this.mesh?.clear();
         }
@@ -281,6 +297,8 @@ export class TablesBridge {
             if (this.mesh?.send(packet)) return true;
             if (!this.room) return false;
             this.room.send("game-table-data", packet);
+            if (!this.mesh) this.telemetry?.fallback("policy");
+            this.telemetry?.room("match", "Sent", packet);
             return true;
         } catch {
             return false;
@@ -301,6 +319,7 @@ export class TablesBridge {
     }
 
     private refuse(now: number) {
+        this.telemetry?.drop("local");
         this.dropped += 1;
         if (now - this.toldAt < 1000) return;
         this.post("table-limit", { dropped: this.dropped });

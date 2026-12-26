@@ -17,7 +17,13 @@
  * as load timings, and only when an analytics key is configured. They hold
  * no account data and no game content: see docs/games/field-health.md.
  */
-import { useEffect, useRef, type RefObject } from "react";
+import {
+    useEffect,
+    useRef,
+    type RefObject,
+    type MutableRefObject,
+} from "react";
+import { type TransportMonitor, type TransportWindow } from "./transportHealth";
 import {
     observeMultiplayer,
     type MultiplayerWindow,
@@ -41,6 +47,7 @@ export type GameHealthEvent = {
     device: VisitorDevice;
 } & (
     | MultiplayerWindow
+    | TransportWindow
     | { kind: "first-frame"; ms: number }
     | { kind: "frames"; medianMs: number; p95Ms: number; frames: number }
     | {
@@ -105,6 +112,7 @@ export function createGameHealth({
     now = () => performance.now(),
     random = Math.random,
     frameSampleRate = FRAME_SAMPLE_RATE,
+    observeFrame,
 }: {
     game: string;
     device?: VisitorDevice;
@@ -112,6 +120,7 @@ export function createGameHealth({
     now?: () => number;
     random?: () => number;
     frameSampleRate?: number;
+    observeFrame?: (p95Ms: number) => void;
 }) {
     // Decided once, so a visit's frame times are all there or all absent.
     const sampled = random() < frameSampleRate;
@@ -207,17 +216,17 @@ export function createGameHealth({
                 const p95Ms = ms(data.p95Ms, 10000);
                 const frames = ms(data.count, 100000);
                 if (
-                    !sampled ||
                     medianMs === null ||
                     p95Ms === null ||
                     !frames ||
                     p95Ms < medianMs ||
                     // A window that started while the game was loading.
                     readyAt === null ||
-                    now() - readyAt < FRAME_WINDOW_MS ||
-                    frameEvents >= MAX_FRAME_EVENTS
+                    now() - readyAt < FRAME_WINDOW_MS
                 )
                     return;
+                observeFrame?.(p95Ms);
+                if (!sampled || frameEvents >= MAX_FRAME_EVENTS) return;
                 frameEvents++;
                 emit({ kind: "frames", medianMs, p95Ms, frames });
             }
@@ -267,7 +276,8 @@ export function useGameHealth(
      * id is in its release.json.
      */
     hostedRelease?: string | null,
-    roomType?: MultiplayerWindow["roomType"]
+    roomType?: MultiplayerWindow["roomType"],
+    transport?: MutableRefObject<TransportMonitor | null>
 ) {
     const forward = useRef<((data: MultiplayerWindow) => void) | null>(null);
     const observer = useRef<ReturnType<typeof observeMultiplayer> | null>(null);
@@ -277,6 +287,7 @@ export function useGameHealth(
         const local = process.env.NODE_ENV === "development";
         const health = createGameHealth({
             game,
+            observeFrame: (p95) => transport?.current?.frame(p95),
             send: (event) => {
                 if (previewHealthEnabled()) visit ??= crypto.randomUUID();
                 sendGameHealth(event, visit);

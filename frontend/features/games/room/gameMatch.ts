@@ -1,3 +1,4 @@
+import type { TransportMonitor } from "../health/transportHealth";
 import { MatchMesh, type IceConfig } from "./matchMesh";
 import { EdgeClock } from "./edgeClock";
 /**
@@ -188,14 +189,16 @@ export class MatchBridge {
         private now: () => number = () => Date.now(),
         ice?: IceConfig,
         /** A clock near each player (edgeClock.ts), when there is one. */
-        private edge?: EdgeClock
+        private edge?: EdgeClock,
+        private telemetry?: TransportMonitor
     ) {
         if (ice)
             this.mesh = new MatchMesh(
                 true,
                 ice,
                 (from, data) => post("match", { from, data }),
-                () => this.attach(null)
+                () => this.attach(null),
+                this.telemetry
             );
     }
 
@@ -246,6 +249,7 @@ export class MatchBridge {
             return;
         } else this.mesh?.close();
         if (!room) {
+            this.telemetry?.matchSeats(0);
             // The game keeps its last roster, marked offline, so it can
             // carry on alone until the page is back in the room.
             if (this.roster) {
@@ -258,6 +262,12 @@ export class MatchBridge {
             if (this.room !== room) return;
             const roster = readRoomRoster(message);
             if (!roster) return;
+            this.telemetry?.matchSeats(
+                roster.members.filter(
+                    (member) =>
+                        member.seat === "player" && member.state === "here"
+                ).length
+            );
             this.directEnabled = message.rtc === 1;
             if (message.rtc === 1)
                 this.mesh?.roster("party", roster.self, roster.members);
@@ -269,12 +279,14 @@ export class MatchBridge {
             if (this.room !== room || !Array.isArray(message)) return;
             const [from, data] = message;
             if (typeof from === "string" && Array.isArray(data)) {
+                this.telemetry?.room("match", "Received", message);
                 if (this.mesh) this.mesh.receive(from, data);
                 else this.post("match", { from, data });
             }
         });
         room.onMessage("game-physics-state", (message) => {
             if (this.room !== room || typeof message?.op !== "string") return;
+            this.telemetry?.room("physics", "Received", message);
             if (message.op === "scene")
                 this.scene = { ...message, contacts: [] };
             else if (message.op === "stop") this.scene = null;
@@ -291,10 +303,11 @@ export class MatchBridge {
             this.post("physics-state", { message });
         });
         room.onMessage("game-match-limit", (message) => {
-            if (this.room === room)
-                this.post("match-limit", {
-                    dropped: Number(message?.dropped) || 1,
-                });
+            if (this.room === room) {
+                const dropped = Number(message?.dropped) || 1;
+                this.telemetry?.drop("remote", dropped);
+                this.post("match-limit", { dropped });
+            }
         });
     }
 
@@ -326,6 +339,8 @@ export class MatchBridge {
                 return accepted;
             }
             this.room.send("game-match", packet);
+            if (!this.mesh) this.telemetry?.fallback("policy");
+            this.telemetry?.room("match", "Sent", packet);
             return true;
         } catch {
             return false;
@@ -379,6 +394,7 @@ export class MatchBridge {
         if (paced) this.physicsTokens -= 1;
         try {
             this.room.send("game-physics", packet);
+            this.telemetry?.room("physics", "Sent", packet);
             return true;
         } catch {
             return false;
@@ -386,6 +402,7 @@ export class MatchBridge {
     }
 
     private refuse(now: number) {
+        this.telemetry?.drop("local");
         this.dropped += 1;
         if (now - this.toldAt < 1000) return;
         this.post("match-limit", { dropped: this.dropped });
