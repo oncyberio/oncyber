@@ -1,6 +1,15 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import {
+    useEffect,
+    useRef,
+    useState,
+    type CSSProperties,
+    type ReactNode,
+} from "react";
 import { useIsoLayoutEffect } from "@components/hooks/useIsoLayoutEffect";
+import { useCyberTranslation } from "@components/context/I18nContext";
 import type { Player } from "@features/local-players/LocalPlayers";
+import type { PartyPerson } from "@features/party/partyLine";
+import Icon from "../components/Icon";
 import {
     avatarStill,
     initialOutfit,
@@ -8,65 +17,149 @@ import {
     partyCharacter,
     type Character,
 } from "./AvatarLooks";
-import { Lineup } from "./AvatarStyles";
+import { Lineup, Places } from "./AvatarStyles";
+import { ringTilt, type Marker, type Place } from "./partyStage";
 import type { createPartyRenderer } from "./PartyRenderer";
 
-export type PartyMember = {
+/** Someone beside the visitor: a friend in the party, or a player here. */
+export interface StageFigure {
     id: string;
     name: string;
-    vrmUrl?: string;
     avatar?: string;
-};
+    model: Character;
+    ready?: boolean;
+    playing?: boolean;
+    away?: boolean;
+}
+export interface StageSize {
+    width: number;
+    height: number;
+}
+/** What the + on the floor offers, and how many people it could bring. */
+export interface StageInvite {
+    count?: number;
+    /** The key that does the same, for the device in use. */
+    hint?: ReactNode;
+    open(): void;
+}
 
-export default function PartyFigures({
-    members,
-    local,
-    host,
-    still,
-    paused,
-}: {
-    members: readonly PartyMember[];
-    local: readonly Player[];
-    host: Character;
-    still: boolean;
-    paused: boolean;
-}) {
-    const figures = [
-        ...members.map(({ id, name, vrmUrl, avatar }) => ({
-            avatar,
-            id: "online-" + id,
-            name,
-            model: partyCharacter(id, vrmUrl),
-        })),
-        ...local.map(({ controller, name, characterId }, i) => ({
+/**
+ * Everyone beside the visitor, from the nearest to the farthest. Players on
+ * this screen come first, then friends in the order in which they joined, so
+ * the newest stands where the + was and nobody else changes places.
+ */
+export function stageFigures(
+    friends: readonly PartyPerson[],
+    local: readonly Player[],
+    host: Character
+): StageFigure[] {
+    return [
+        ...local.map(({ controller, name, characterId }, seat) => ({
             id: "local-" + controller,
             name,
-            model: localCharacter(host, i, characterId),
+            model: localCharacter(host, seat, characterId),
+            // Their controller went quiet. The seat stays theirs.
+            away: controller < 0,
         })),
+        ...friends.map(
+            ({ id, name, avatar, vrmUrl, ready, playing, away }) => ({
+                id: "online-" + id,
+                name,
+                avatar,
+                model: partyCharacter(id, vrmUrl),
+                ready,
+                playing,
+                away,
+            })
+        ),
     ];
-    const columns = figures.length;
+}
+
+const hasStill = ({ id }: Character) => id.startsWith("regulars-");
+const share = (value: number, of: number) => (value / of) * 100 + "%";
+/** In parts of the stage, so that a resized window doesn't lag behind. */
+export function placed(
+    { x, feet, body }: Pick<Place, "x" | "feet" | "body">,
+    { width, height }: StageSize
+) {
+    return {
+        left: share(x, width),
+        top: share(feet, height),
+        height: share(body, height),
+    };
+}
+
+type Standing = { figure: StageFigure; place: Place };
+
+/** People who have just left, for as long as it takes them to fade. */
+function useDeparted(standing: readonly Standing[]) {
+    const [gone, setGone] = useState<readonly Standing[]>([]);
+    const before = useRef(standing);
+    const ids = standing.map(({ figure }) => figure.id).join(" ");
+    useEffect(() => {
+        const left = before.current.filter(
+            ({ figure }) =>
+                hasStill(figure.model) &&
+                !standing.some((other) => other.figure.id === figure.id)
+        );
+        before.current = standing;
+        if (
+            !left.length ||
+            window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+        )
+            return;
+        setGone(left);
+        const timer = setTimeout(() => setGone([]), 500);
+        return () => {
+            clearTimeout(timer);
+            setGone([]);
+        };
+    }, [ids]);
+    useEffect(() => {
+        before.current = standing;
+    });
+    return gone;
+}
+
+/** The bodies: a still for everyone, and one canvas over them for those
+ * who move. PartyPlaces has the names and the buttons. */
+export default function PartyFigures({
+    figures,
+    places,
+    size,
+    marker,
+    live,
+    paused,
+}: {
+    figures: readonly StageFigure[];
+    places: readonly Place[];
+    size: StageSize;
+    marker?: Marker;
+    /** How many of them may move. The rest stand as stills. */
+    live: number;
+    paused: boolean;
+}) {
     const canvas = useRef<HTMLCanvasElement>(null);
     const renderer = useRef<ReturnType<typeof createPartyRenderer>>();
-    const current = useRef({ figures, paused });
+    const current = useRef({ figures, paused, live });
+    const moving = live > 0 && figures.length > 0;
 
     // Membership and names change independently of the 3D context. Keep the
     // existing rigs and their idle phases when a friend joins or leaves.
     useIsoLayoutEffect(() => {
-        current.current = { figures, paused };
-        renderer.current?.update(figures, paused);
+        current.current = { figures, paused, live };
+        renderer.current?.update(figures, paused, live);
     });
     useEffect(() => {
-        if (still) return;
+        if (!moving) return;
         let cancelled = false;
         void import("./PartyRenderer")
             .then(({ createPartyRenderer }) => {
                 if (cancelled) return;
                 const preview = createPartyRenderer(canvas.current);
                 renderer.current = preview;
-                preview?.update(
-                    current.current.figures,
-                    current.current.paused
-                );
+                const { figures, paused, live } = current.current;
+                preview?.update(figures, paused, live);
             })
             .catch(() => {
                 // The matching full-body portraits remain visible without WebGL.
@@ -76,31 +169,196 @@ export default function PartyFigures({
             renderer.current?.dispose();
             renderer.current = undefined;
         };
-    }, [still]);
+    }, [moving]);
 
+    // Whoever joins comes from where the + was a moment ago.
+    const plus = useRef<Marker>();
+    const known = useRef(
+        new Map<string, { from: CSSProperties; new: boolean }>()
+    ).current;
+    figures.forEach(({ id }, index) => {
+        if (known.has(id)) return;
+        const { x, feet } = plus.current ?? places[index];
+        const from = {
+            "--from-left": share(x, size.width),
+            "--from-top": share(feet, size.height),
+        } as CSSProperties;
+        known.set(id, { from, new: !!plus.current });
+    });
+    useEffect(() => {
+        plus.current = marker;
+        for (const id of [...known.keys()])
+            if (!figures.some((figure) => figure.id === id)) known.delete(id);
+    });
+    /** Whoever is nearer covers whoever is behind. */
+    const depth = ({ feet }: Place) =>
+        places.filter((other) => other.feet < feet).length;
+
+    const standing = figures.map((figure, index) => ({
+        figure,
+        place: places[index],
+    }));
+    const gone = useDeparted(standing);
     return (
-        <Lineup
-            data-compact={columns >= 3 || undefined}
-            data-crowded={columns >= 6 || undefined}
-            style={{ "--columns": columns } as CSSProperties}
-        >
-            {figures.map(({ id, name, model }) => (
-                <div key={id} data-party-id={id} data-party-model={model.id}>
-                    <div className="shadow" />
-                    <img
-                        src={avatarStill(
-                            model.id.startsWith("regulars-")
-                                ? model
-                                : initialOutfit.character
-                        )}
-                        alt=""
-                    />
-                    <bdi dir="auto" data-short={name.match(/#\d+$/)?.[0]}>
-                        {name}
-                    </bdi>
+        <Lineup aria-hidden="true">
+            {standing.map(({ figure, place }) => (
+                <div
+                    key={figure.id}
+                    className="body"
+                    data-party-id={figure.id}
+                    data-party-model={figure.model.id}
+                    data-arriving={known.get(figure.id).new || undefined}
+                    data-away={figure.away || undefined}
+                    style={{
+                        ...known.get(figure.id).from,
+                        ...placed(place, size),
+                        zIndex: depth(place),
+                    }}
+                >
+                    <Still model={figure.model} />
                 </div>
             ))}
-            <canvas ref={canvas} aria-hidden="true" />
+            {gone.map(({ figure, place }) => (
+                <div
+                    key={"left-" + figure.id}
+                    className="body"
+                    data-leaving=""
+                    style={placed(place, size)}
+                >
+                    <Still model={figure.model} />
+                </div>
+            ))}
+            {figures.length > 0 && <canvas ref={canvas} />}
         </Lineup>
+    );
+}
+
+function Still({ model }: { model: Character }) {
+    const src = avatarStill(hasStill(model) ? model : initialOutfit.character);
+    return (
+        <>
+            <div className="shadow" />
+            <img src={src} alt="" />
+            {/* The feet hardly move, so the still's mirror image on the
+                floor serves the live figure as well. */}
+            {hasStill(model) && <img className="mirror" src={src} alt="" />}
+        </>
+    );
+}
+
+/** The names over everyone's head, and what a press on each person does. */
+export function PartyPlaces({
+    figures,
+    places,
+    size,
+    marker,
+    invite,
+    select,
+}: {
+    figures: readonly StageFigure[];
+    places: readonly Place[];
+    size: StageSize;
+    marker?: Marker;
+    invite?: StageInvite;
+    select?(id: string): void;
+}) {
+    const { t } = useCyberTranslation();
+    const count = invite?.count;
+    const words = t("Invite friends");
+    const room = marker?.label.room;
+    return (
+        <Places>
+            {figures.map(({ id, name, ready, playing, away }, index) => {
+                const { hit, room, raised } = places[index];
+                const state = away
+                    ? t("Away")
+                    : playing
+                    ? t("Playing")
+                    : ready
+                    ? t("Ready")
+                    : undefined;
+                return (
+                    <button
+                        key={id}
+                        type="button"
+                        className="person"
+                        data-stage-spot=""
+                        data-console-person={id}
+                        data-away={away || undefined}
+                        data-raised={raised || undefined}
+                        aria-haspopup="dialog"
+                        aria-label={state ? `${name}, ${state}` : name}
+                        style={box(hit, size)}
+                        onClick={() => select?.(id)}
+                    >
+                        <span className="tag" style={{ maxWidth: room }}>
+                            {!away && playing ? (
+                                <Icon name="game" />
+                            ) : !away && ready ? (
+                                <Icon name="check" />
+                            ) : null}
+                            <bdi>{name}</bdi>
+                        </span>
+                    </button>
+                );
+            })}
+            {marker && invite && (
+                <button
+                    type="button"
+                    className="plus"
+                    data-stage-spot=""
+                    data-console-invite=""
+                    aria-haspopup="dialog"
+                    aria-label={
+                        count
+                            ? t("Invite friends · {count} in the lobby", {
+                                  count,
+                              })
+                            : words
+                    }
+                    style={box(marker.hit, size)}
+                    onClick={invite.open}
+                >
+                    <Ring />
+                    <span className="words" style={{ maxWidth: room }}>
+                        {room < 120 ? (
+                            <>
+                                <Icon name="invite" />
+                                {room > 60 && count ? count : undefined}
+                            </>
+                        ) : (
+                            <span>{count ? `${words} · ${count}` : words}</span>
+                        )}
+                        {room >= 190 && invite.hint}
+                    </span>
+                </button>
+            )}
+        </Places>
+    );
+}
+
+const box = (
+    { left, top, width, height }: Place["hit"],
+    size: StageSize
+): CSSProperties => ({
+    left: share(left, size.width),
+    top: share(top, size.height),
+    width: share(width, size.width),
+    height: share(height, size.height),
+});
+
+/** A ring with a + in it, lying on the floor. */
+function Ring() {
+    const tall = 100 * ringTilt;
+    const middle = tall / 2;
+    return (
+        <svg className="ring" viewBox={`0 0 100 ${tall}`} aria-hidden="true">
+            <ellipse cx="50" cy={middle} rx="48" ry={middle - 0.8} />
+            <path d={`M36 ${middle}h28`} strokeWidth={5 * ringTilt} />
+            <path
+                d={`M50 ${middle - 14 * ringTilt}v${28 * ringTilt}`}
+                strokeWidth="5"
+            />
+        </svg>
     );
 }
