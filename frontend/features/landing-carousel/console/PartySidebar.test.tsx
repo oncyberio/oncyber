@@ -323,7 +323,7 @@ test.each([
         expect(words()).not.toMatch(/invite link|Invite Sam|Leave party/);
         // People are still there to talk to, and so is a second controller.
         expect(named("Message Sam")).toBeTruthy();
-        expect(named("Add a second player")).toBeTruthy();
+        expect(named("Play locally")).toBeTruthy();
         await press("Copy lobby link");
         expect(writeText).toHaveBeenCalledWith("http://localhost/?lobby=1");
     }
@@ -475,7 +475,7 @@ test("players on this screen are set up from here, connected or not", async () =
     const controls = jest.fn();
     show(partyLine(), { controls }, { status: "offline", players: [] });
     const here = section("On this screen");
-    expect(here.textContent).toContain("Add a second player");
+    expect(here.textContent).toContain("Play locally");
     act(() => joinLocalPlayer(3, undefined));
     expect(here.textContent).toMatch(/P2Guest 2Manage/);
     pads.pop();

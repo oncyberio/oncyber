@@ -921,7 +921,9 @@ export class LobbyConnection {
             this.publishFlash();
             this.sendPosition();
             if (
-                (!this.lobbyPresent || this.groupLocation.state !== "lobby") &&
+                (this.snapshot.partyPlaySupported ||
+                    !this.lobbyPresent ||
+                    this.groupLocation.state !== "lobby") &&
                 this.snapshot.groupsSupported
             )
                 this.publishWorldPresence();
@@ -1560,7 +1562,10 @@ export class LobbyConnection {
         if (
             !wasSupported &&
             next.supported &&
-            (!this.lobbyPresent || this.groupLocation.state !== "lobby") &&
+            // A party's game counts them in until their page says otherwise.
+            (next.partyPlaySupported ||
+                !this.lobbyPresent ||
+                this.groupLocation.state !== "lobby") &&
             this.snapshot.status === "connected"
         )
             this.publishWorldPresence();
