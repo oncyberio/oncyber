@@ -1,4 +1,6 @@
+import { PAD_BUTTONS } from "../../../../games/runtime/src/devices";
 import { navigate, Navigation, samplePad, wrap } from "./navigation";
+import { shortcuts } from "./shortcuts";
 import {
     gameShelf,
     HOME_GAME_IDS,
@@ -85,6 +87,7 @@ it.each([
     [3, "/"],
     [4, "q"],
     [5, "e"],
+    [8, "p"],
     [9, "Menu"],
     [10, "t"],
     [11, "v"],
@@ -95,8 +98,16 @@ it.each([
     const released = samplePad(pad(), 1100, pressed);
     expect(samplePad(pad(i), 1200, released).key).toBe(key);
 });
-it("leaves View unbound so saving requires an explicit action in Details", () => {
-    expect(samplePad(pad(8), 100).key).toBe("");
+it("does with each button what the hint beside an action says", () => {
+    const { browse, save, ...rest } = shortcuts;
+    const names: Record<string, string> = { Enter: "Enter", Esc: "Escape" };
+    for (const { key, buttons } of Object.values(rest))
+        buttons.forEach((button, part) => {
+            const written = key.split(" / ")[part];
+            expect(
+                samplePad(pad(PAD_BUTTONS.indexOf(button as any)), 0).key
+            ).toBe(names[written] ?? written.toLowerCase());
+        });
 });
 
 it("filters stick drift and repeats directions after an initial delay", () => {

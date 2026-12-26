@@ -53,6 +53,7 @@ export function navigate(state: Navigation, target: Destination): Navigation {
 export const wrap = (index: number, length: number) =>
     length ? (index + length) % length : 0;
 
+/** What each button does, as the key that does the same (shortcuts.ts). */
 const bindings = [
     "Enter",
     "Escape",
@@ -62,7 +63,7 @@ const bindings = [
     "e",
     "",
     "",
-    "",
+    "p",
     "Menu",
     "t",
     "v",
