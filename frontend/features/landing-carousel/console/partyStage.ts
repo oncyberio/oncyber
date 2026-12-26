@@ -349,10 +349,15 @@ export function partyStage({
         // The whole ring is on the floor, and the words stand over it. It
         // lies a little nearer than the next person will stand, so that it
         // belongs to whoever is beside it and not to the wall behind.
-        // Beside the shelf only: behind it, the + keeps to the back.
-        const clear = !shelf || x + column / 2 - 170 > shelf.right;
+        // Behind the shelf it keeps to the back; beside it, its words do.
+        const lowest = !shelf
+            ? Infinity
+            : x - column / 2 > shelf.right + 4
+            ? shelf.top + 2 * flat + 6
+            : feet;
         const near = Math.max(
-            feet + (clear ? 0.42 * Math.max(0, beside.feet - feet) : 0),
+            feet,
+            Math.min(feet + 0.42 * Math.max(0, beside.feet - feet), lowest),
             floor(x) + 2 * flat
         );
         const bottom = near - 2 * flat - 10;
