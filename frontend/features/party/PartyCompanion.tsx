@@ -8,6 +8,7 @@ import { joinedParty } from "@features/games/room/gamePartyJoin";
 import { useProfilePhoto } from "@features/lobby/profilePhoto";
 import { ActionButton } from "@styles/brand";
 import { baseTokens as base } from "@styles/tokens";
+import ExperienceControlIcon from "@ui/components/ExperienceControlIcon";
 import { promptGlass } from "@ui/components/PromptGlass";
 import { lobbyAvatarScale } from "@utils/avatarSize";
 import { goToExperience, goToLobby } from "@utils/experienceNavigation";
@@ -15,6 +16,7 @@ import { guestId, guestName } from "@utils/guestIdentity";
 import { readTravelAvatar } from "@utils/travelAvatar";
 import { followPartyReturn, type PartyPlay } from "./partyLine";
 import { insideFrame, partyStore } from "./partyStore";
+import { usePartyVoice } from "./partyVoice";
 import { returnTarget } from "./partyView";
 
 /** Long enough to read where the party goes, and to stay instead. */
@@ -32,8 +34,50 @@ export default function PartyCompanion() {
     const [top, setTop] = useState(false);
     useEffect(() => setTop(!insideFrame()), []);
     const { pathname } = useRouter();
-    return top && !APART.has(pathname) ? <Companion /> : null;
+    if (!top) return null;
+    return (
+        <>
+            {!APART.has(pathname) && <Companion />}
+            <LiveMic />
+        </>
+    );
 }
+
+/** Party audio survives navigation. Keep a way to stop sending even on
+ * a page without a dock, or while a slow destination is still loading. */
+function LiveMic() {
+    const mic = usePartyVoice();
+    const { t } = useCyberTranslation();
+    if (mic?.state !== "live") return null;
+    return createPortal(
+        <Mute $shape="pill" onClick={mic.mute} data-party-mute="">
+            <ExperienceControlIcon name="mic" size={19} />
+            {t("Mute party microphone")}
+        </Mute>,
+        document.body
+    );
+}
+
+const Mute = styled(ActionButton)`
+    ${promptGlass}
+    position: fixed;
+    z-index: var(--zIndex-snackbar);
+    left: 50%;
+    bottom: calc(env(safe-area-inset-bottom) + 16px);
+    transform: translateX(-50%);
+    gap: 8px;
+    white-space: nowrap;
+    body:has(
+            :is(
+                    [data-console-mic],
+                    [data-lobby-mic],
+                    [data-dock-action="voice"]
+                ):enabled[aria-pressed="true"]
+        )
+        & {
+        display: none;
+    }
+`;
 
 function Companion() {
     const router = useRouter();

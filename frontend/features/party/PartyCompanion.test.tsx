@@ -7,6 +7,9 @@ import { returnDestination } from "./partyView";
 import { usePartyReturn, type PartyPlay } from "./partyLine";
 import PartyCompanion from "./PartyCompanion";
 
+const mockMic = jest.fn();
+jest.mock("./partyVoice", () => ({ usePartyVoice: () => mockMic() }));
+
 const mockRouter = {
     pathname: "/games/[game]",
     asPath: "/games/golf?join=room-123456789012#top",
@@ -71,12 +74,30 @@ beforeEach(() => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     jest.useFakeTimers();
     jest.clearAllMocks();
+    mockMic.mockReset();
     mockStore.call.mockReturnValue(null);
     root = createRoot(document.createElement("div"));
 });
 afterEach(() => {
     act(() => root.unmount());
     jest.useRealTimers();
+});
+
+test("a page without a dock can mute an open party mic, never enable one", () => {
+    const mute = jest.fn();
+    const toggle = jest.fn();
+    const control = () =>
+        document.querySelector<HTMLButtonElement>("[data-party-mute]");
+    host();
+    expect(control()).toBeNull();
+    mockMic.mockReturnValue({ state: "live", mute, toggle });
+    host();
+    act(() => control().click());
+    expect(mute).toHaveBeenCalledTimes(1);
+    expect(toggle).not.toHaveBeenCalled();
+    mockMic.mockReturnValue({ state: "muted", mute, toggle });
+    host();
+    expect(control()).toBeNull();
 });
 
 test("a hydrated game announces its room even while the account loading flag remains set", () => {
