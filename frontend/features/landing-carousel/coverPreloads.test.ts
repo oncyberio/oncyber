@@ -1,9 +1,11 @@
+import { existsSync } from "fs";
+import { gameScreen, HOME_GAME_IDS } from "./console/catalog";
 import {
     consoleCovers,
     firstScreenCovers,
     MOBILE_GRID_QUERY,
 } from "./coverPreloads";
-import { fallbackCover } from "./coverSources";
+import { fallbackCover, screenCover } from "./coverSources";
 
 jest.mock("@utils/destinationPreviews", () => ({
     ...jest.requireActual("@utils/destinationPreviews"),
@@ -75,15 +77,53 @@ test("console prioritizes the active wall on every device", () => {
     expect(consoleCovers(card("a"))).toEqual([{ href: "https://img.test/a" }]);
 });
 
-test("Luna preloads the published thumbnail even when the release changes", () => {
+test("the wall shows, and preloads, Studio's wide shot of a space", () => {
+    const space = {
+        ...card("a"),
+        screenImageUrl: "https://cyber.mypinata.cloud/ipfs/wide",
+    };
+    const [{ href }] = consoleCovers(space);
+    expect(href).toBe(screenCover(space));
+    expect(href).toContain("/ipfs/wide?img-width=1280");
+    // A site that can't resize might send a picture of any size.
+    const elsewhere = { ...space, screenImageUrl: "https://img.test/huge" };
+    expect(screenCover(elsewhere)).toBeUndefined();
+    expect(consoleCovers(elsewhere)).toEqual(consoleCovers(card("a")));
+});
+
+test("a game on Home shows, and preloads, the wide picture made for the screen", () => {
+    const game = {
+        ...card("game-hotfoot", [
+            "/api/games/releases/hotfoot/1234567890abcdef/thumbnail.jpg",
+        ]),
+        href: "/games/hotfoot",
+        room: "game",
+    };
+    const wide = "/console-home/screens/hotfoot.webp";
+    expect(screenCover(game)).toBe(wide);
+    const [cover] = consoleCovers(game);
+    expect(cover.href).toBe(wide);
+    expect(cover.image.srcSet).toBe(
+        `/console-home/screens/hotfoot-2048.webp 2048w, ${wide} 3456w`
+    );
+});
+
+test.each(
+    HOME_GAME_IDS.map((id) => gameScreen("/games/" + id)?.src).filter(Boolean)
+)("%s is there in both sizes", (src) => {
+    for (const file of [src, src.replace(".webp", "-2048.webp")])
+        expect(existsSync("public" + file)).toBe(true);
+});
+
+test("another game preloads its published thumbnail even when the release changes", () => {
     for (const release of ["1234567890abcdef", "fedcba0987654321"]) {
-        const thumbnail = `/api/games/releases/luna-luna-1987/${release}/thumbnail.jpg`;
-        const luna = {
-            ...card("game-luna-luna-1987", [thumbnail]),
-            href: "/games/luna-luna-1987",
+        const thumbnail = `/api/games/releases/lantern-tag/${release}/thumbnail.jpg`;
+        const game = {
+            ...card("game-lantern-tag", [thumbnail]),
+            href: "/games/lantern-tag",
             room: "game",
         };
-        const [cover] = consoleCovers(luna);
+        const [cover] = consoleCovers(game);
         expect(cover.href).toBe(thumbnail);
         expect(cover.image.sizes).toContain("100vw");
         expect(cover.image.srcSet).toContain(encodeURIComponent(thumbnail));

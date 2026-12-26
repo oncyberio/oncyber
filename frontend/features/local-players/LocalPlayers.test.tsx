@@ -373,7 +373,12 @@ test("a detected second controller is an offer until the player chooses a guest"
     render();
     await launch();
     expect(setup().textContent).toContain("Waiting");
+    // The guide owns the next step at every width, with no second button
+    // under it. The close button leaves.
     expect(setup().querySelector("[data-controller-guide]")).toBeTruthy();
+    expect(setup().querySelector(".actions").childElementCount).toBe(0);
+    expect(document.activeElement).toBe(button("PS5"));
+    expect(button("Close")).toBeTruthy();
     devices(2, 3);
     expect(setup().querySelector("[data-controller-guide]")).toBeNull();
     expect(

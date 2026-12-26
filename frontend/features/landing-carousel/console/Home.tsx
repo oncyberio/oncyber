@@ -19,7 +19,7 @@ import { useCyberTranslation } from "@components/context/I18nContext";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import { useLocalPlayers } from "@features/local-players/LocalPlayers";
 import Header from "../components/Header";
-import { coverSources, fallbackCover } from "../coverSources";
+import { coverSources, fallbackCover, screenCover } from "../coverSources";
 import type { FeedCategory, LandingCard } from "../types";
 import type { TemplateGridData } from "../components/TemplateCatalog";
 import AvatarStage from "./AvatarStage";
@@ -29,7 +29,7 @@ import Screen from "./Screen";
 import type { Panel } from "./Panels";
 import PanelBoundary from "./PanelBoundary";
 import { Footer, Tabs, Tools } from "./Chrome";
-import { gameShelf, isGame, LUNA, templateShelves } from "./catalog";
+import { gameScreen, gameShelf, isGame, templateShelves } from "./catalog";
 import {
     Destination,
     isTemplateShelf,
@@ -242,7 +242,32 @@ export default function Home({
             go(target === "create" && view === "create" ? "back" : target);
         }
     }
-    const sources = current ? coverSources(current) : [];
+    const wide = (card: LandingCard) =>
+        screenCover(card) ?? coverSources(card)[0];
+    const [cover, ...otherCovers] = current
+        ? new Set([wide(current), ...coverSources(current)])
+        : [];
+    // Games bring a cover made for a large screen. Galleries often don't.
+    const pixelated = !!current && !isGame(current);
+    // Another list takes a moment. Leave the screen as it is until then.
+    const last = useRef<{ src: string; pixelated: boolean }>();
+    if (cover) last.current = { src: cover, pixelated };
+    const shown =
+        choosing && preview
+            ? { src: preview }
+            : cover || loading
+            ? last.current
+            : undefined;
+    // One step either way, one more ahead, and the other shelf.
+    const ahead = browsing
+        ? [
+              ...[1, -1, 2].map(
+                  (step) =>
+                      list[wrap(list.indexOf(current) + step, list.length)]
+              ),
+              shelves[shelf === "Games" ? "Galleries" : "Games"][0],
+          ].flatMap((card) => (card && card !== current ? [wide(card)] : []))
+        : [];
     const ready = inTemplates
         ? !!templates && !templates.loading
         : shelf === "Games" || !loading;
@@ -443,16 +468,14 @@ export default function Home({
             {(browsing || choosing || !!jump) && (
                 <>
                     <Screen
-                        src={choosing && preview ? preview : sources[0]}
-                        screenImageUrl={
-                            choosing ? undefined : current?.screenImageUrl
-                        }
-                        fallbackSrc={sources[1]}
+                        {...shown}
+                        fallbackSrc={otherCovers[0]}
                         placeholder={fallbackCover(current?.id || "oncyber")}
-                        luna={
-                            !choosing &&
-                            current?.href === LUNA &&
-                            !!current.imageUrls.length
+                        ahead={ahead}
+                        focus={
+                            choosing
+                                ? undefined
+                                : gameScreen(current?.href)?.focus
                         }
                     />
                     <AvatarStage

@@ -427,6 +427,8 @@ export default function AccountSidebar({
 
 const Surface = styled.dialog`
     ${brandFoundation}
+    /* White focus rings, like the page it opens from. */
+    --oc-accent: var(--oc-ink);
     position: fixed;
     inset: 0;
     width: 100%;

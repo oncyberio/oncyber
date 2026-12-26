@@ -7,7 +7,7 @@ import {
 } from "@features/local-players/LocalPlayers";
 
 const controls =
-    'a[href],button:enabled,input:enabled,textarea:enabled,[role="log"][tabindex="0"]';
+    'a[href],button:enabled,input:enabled,textarea:enabled,[role="log"][tabindex="0"],[data-scrolls]';
 const account = ".account-profile,.sign-in";
 const selectedTile = '[data-tile][aria-pressed="true"]';
 
@@ -44,6 +44,7 @@ type Options = {
     paused?: boolean;
     joinPad?: number;
     requestJoin?: (index: number) => void;
+    /** On the way to the lobby: nothing here answers. */
     booting: boolean;
     editing: boolean;
     browsing: boolean;
@@ -60,13 +61,7 @@ type Options = {
 function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
     const active = document.activeElement as HTMLElement;
     if (!active || document.hidden) return;
-    if (opt.booting) {
-        if (pad)
-            root.querySelector<HTMLElement>(
-                "[data-console-boot] button"
-            )?.click();
-        return;
-    }
+    if (opt.booting) return;
     const sendKey = () =>
         active.dispatchEvent(
             new KeyboardEvent("keydown", {
@@ -120,8 +115,8 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
             opt.cycle(key === "e" ? 1 : -1);
             return true;
         }
-        if (active.matches('[role="log"]')) {
-            // Let browsers and screen readers scroll the conversation normally.
+        if (active.matches('[role="log"],[data-scrolls]')) {
+            // Let browsers and screen readers scroll long text normally.
             if (!pad) return;
             if (
                 y &&

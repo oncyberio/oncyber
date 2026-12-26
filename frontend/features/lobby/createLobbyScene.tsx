@@ -73,7 +73,7 @@ export interface LobbySceneBackend {
         group: THREE.Group;
         screen: THREE.Mesh;
         anchorAt(x: number, z: number): void;
-        setCover(src: string, fallback: string): void;
+        setCover(src: string, fallback: string, pixelated?: boolean): void;
         setVisibility(amount: number): void;
         dispose(): void;
     };
@@ -498,7 +498,11 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     ) {
                         lastCover = feature.src;
                         lastFallback = feature.fallback;
-                        wall.setCover(feature.src, feature.fallback);
+                        wall.setCover(
+                            feature.src,
+                            feature.fallback,
+                            feature.pixelated
+                        );
                     }
                     // The lobby remains walkable. Fade out before either the player
                     // or the follow camera passes through the curved wall.

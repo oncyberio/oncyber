@@ -149,7 +149,7 @@ test("Game reverses a partial leap without loading assets and honors reduced mot
     expect(load).toHaveBeenCalledTimes(1);
 });
 
-test("the startup curtain primes a pose without drawing unseen idle frames", async () => {
+test("a covered stage keeps one pose without drawing unseen idle frames", async () => {
     stage.setCovered(true);
     await stage.change(characters[0]);
     expect(mockRender).toHaveBeenCalledTimes(1);

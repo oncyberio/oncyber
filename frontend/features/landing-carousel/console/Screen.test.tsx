@@ -2,6 +2,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { drawScreen } from "./display";
+import { createCoverWall } from "./coverWall";
 import Screen from "./Screen";
 import { retryFailedThumbnail } from "../coverSources";
 
@@ -9,6 +10,7 @@ jest.mock("./display", () => ({
     ...jest.requireActual("./display"),
     drawScreen: jest.fn(() => true),
 }));
+jest.mock("./coverWall", () => ({ createCoverWall: jest.fn() }));
 
 const host = document.createElement("div");
 const environment = globalThis as any;
@@ -54,18 +56,23 @@ function finish(img: HTMLImageElement, width = 800) {
     img.dispatchEvent(new Event("load"));
     jest.advanceTimersByTime(24);
 }
-function select(id: string) {
+const wide = (id: string) => "https://cyber.mypinata.cloud/ipfs/" + id;
+function choose(id: string, ahead?: string[]) {
     act(() =>
         root.render(
             <Screen
-                src={"/tile/" + id}
-                screenImageUrl={"https://cyber.mypinata.cloud/ipfs/" + id}
+                src={wide(id)}
+                fallbackSrc={"/tile/" + id}
+                ahead={ahead?.map(wide)}
             />
         )
     );
-    const tile = requests[requests.length - 1];
-    finish(tile);
-    return tile;
+    return requests[requests.length - 1];
+}
+function select(id: string, ahead?: string[]) {
+    const cover = choose(id, ahead);
+    finish(cover);
+    return cover;
 }
 
 it("recovers a failed responsive poster on hydration without replacing a working image", () => {
@@ -87,7 +94,8 @@ it("uses the published Luna thumbnail for the poster, reflection and wall across
         "/api/games/releases/luna-luna-1987/abc123abc123abc1/thumbnail.jpg";
     window.matchMedia = jest.fn(() => ({ matches: true } as MediaQueryList));
     viewportWidth = 393;
-    act(() => root.render(<Screen src={thumbnail} luna />));
+    const focus = [0.5, 0.36] as const;
+    act(() => root.render(<Screen src={thumbnail} focus={focus} />));
     expect(
         Array.from(host.querySelectorAll(".poster img"), (img) =>
             img.getAttribute("src")
@@ -111,62 +119,96 @@ it("uses the published Luna thumbnail for the poster, reflection and wall across
     expect(drawScreen).toHaveBeenLastCalledWith(
         host.querySelector("canvas"),
         requests[0],
-        true,
-        768
+        focus,
+        768,
+        false
     );
 });
 
-it("upgrades only the settled selection and ignores late responses", () => {
-    select("a");
-    select("b");
-    expect(requests).toHaveLength(2);
+it("shows one picture per cover, and not its tile on the way", () => {
+    const first = choose("a");
+    expect(host.querySelector(".poster img").getAttribute("src")).toBe(
+        wide("a")
+    );
+    const second = select("b");
+    finish(first, 1024);
+    jest.advanceTimersByTime(2000);
+    expect(requests.map((img) => img.getAttribute("src"))).toEqual([
+        wide("a"),
+        wide("b"),
+    ]);
+    expect(drawScreen).toHaveBeenCalledTimes(1);
+    expect(drawScreen).toHaveBeenCalledWith(
+        expect.anything(),
+        second,
+        undefined,
+        768,
+        false
+    );
+});
+
+it("falls back to the tile when the wide picture is unavailable", () => {
+    const missing = choose("a");
+    missing.dispatchEvent(new Event("error"));
+    expect(requests[1].getAttribute("src")).toBe("/tile/a");
+    finish(requests[1]);
+    expect(drawScreen).toHaveBeenLastCalledWith(
+        expect.anything(),
+        requests[1],
+        undefined,
+        768,
+        false
+    );
+});
+
+it("has the covers one press away ready once the selection settles", () => {
+    select("a", ["b", "c"]);
+    expect(requests).toHaveLength(1);
+    jest.advanceTimersByTime(500);
+    expect(requests.map((img) => img.getAttribute("src"))).toEqual(
+        ["a", "b", "c"].map(wide)
+    );
+    const [, ready] = requests;
+    Object.defineProperty(ready, "complete", { value: true });
+    finish(ready, 1024);
+    expect(drawScreen).toHaveBeenCalledTimes(1);
+    choose("b", ["c", "a"]);
+    jest.advanceTimersByTime(24);
+    expect(drawScreen).toHaveBeenLastCalledWith(
+        expect.anything(),
+        ready,
+        undefined,
+        768,
+        false
+    );
+    // Nothing is asked for twice, the way back included.
     jest.advanceTimersByTime(500);
     expect(requests).toHaveLength(3);
-    const previous = requests[2];
-    expect(previous.src).toContain("/ipfs/b?img-width=1600");
-    const tile = select("c");
-    finish(previous, 1600);
-    expect(drawScreen).toHaveBeenLastCalledWith(
-        expect.anything(),
-        tile,
-        false,
-        768
-    );
-    jest.advanceTimersByTime(500);
-    const wide = requests[4];
-    finish(wide, 1600);
-    expect(drawScreen).toHaveBeenLastCalledWith(
-        expect.anything(),
-        wide,
-        false,
-        768
-    );
-    expect(host.querySelector(".poster img").getAttribute("src")).toBe(
-        "/tile/c"
-    );
 });
 
-it("loads the full-size file for a selected local gallery on a large display", () => {
-    const base = "/landing-build/gallery-previews/white-cube-gpt";
-    act(() => root.render(<Screen src={base + "-1280.webp"} />));
-    finish(requests[0], 1280);
-    jest.advanceTimersByTime(500);
-    expect(requests[1].getAttribute("src")).toBe(base + ".webp");
-});
-
-it("retains the tile on failure and skips upgrades on data saver", () => {
-    select("d");
-    jest.advanceTimersByTime(500);
-    const canvas = host.querySelector("canvas");
-    requests[1].dispatchEvent(new Event("error"));
-    expect(host.querySelector("canvas")).toBe(canvas);
+it("loads nothing ahead for a visitor who saves data", () => {
     Object.defineProperty(navigator, "connection", {
         configurable: true,
         value: { saveData: true },
     });
-    select("e");
+    select("a", ["b", "c"]);
     jest.advanceTimersByTime(500);
-    expect(requests).toHaveLength(3);
+    expect(requests).toHaveLength(1);
+});
+
+it("turns the lights down while a cover is late, never over an empty stage", () => {
+    const room = () => host.querySelector("[data-console-wall]");
+    const slow = choose("a");
+    jest.advanceTimersByTime(1000);
+    expect(room().hasAttribute("data-waiting")).toBe(false);
+    finish(slow);
+    const late = choose("b");
+    jest.advanceTimersByTime(200);
+    expect(room().hasAttribute("data-waiting")).toBe(false);
+    jest.advanceTimersByTime(200);
+    expect(room().hasAttribute("data-waiting")).toBe(true);
+    finish(late);
+    expect(room().hasAttribute("data-waiting")).toBe(false);
 });
 
 it("ignores out-of-order covers and recovers from unavailable images and canvas", () => {
@@ -182,8 +224,9 @@ it("ignores out-of-order covers and recovers from unavailable images and canvas"
     expect(drawScreen).toHaveBeenCalledWith(
         host.querySelector("canvas"),
         requests[2],
-        false,
-        768
+        undefined,
+        768,
+        false
     );
     expect(host.querySelector("canvas").width).toBe(1366);
     jest.mocked(drawScreen).mockReturnValueOnce(false);
@@ -195,4 +238,114 @@ it("ignores out-of-order covers and recovers from unavailable images and canvas"
     expect(host.querySelector("canvas")).toBeNull();
     act(() => root.render(<Screen />));
     expect(host.querySelector("img")).toBeNull();
+});
+
+describe("with a wall of its own", () => {
+    const wall = { show: jest.fn(() => true), dispose: jest.fn() };
+    beforeEach(() => {
+        environment.WebGL2RenderingContext = class {};
+        wall.show.mockReturnValue(true);
+        jest.mocked(createCoverWall).mockReturnValue(wall);
+        window.matchMedia = jest.fn(
+            () => ({ matches: false } as MediaQueryList)
+        );
+    });
+    afterEach(() => delete environment.WebGL2RenderingContext);
+
+    it("shows every cover on one wall, and leaves the frame open over it", () => {
+        select("a");
+        expect(wall.show).toHaveBeenLastCalledWith(
+            requests[0],
+            expect.objectContaining({
+                w: 1366,
+                h: 768,
+                ratio: 1,
+                pixelated: false,
+            }),
+            true
+        );
+        select("b");
+        expect(createCoverWall).toHaveBeenCalledTimes(1);
+        expect(wall.show).toHaveBeenCalledTimes(2);
+        expect(drawScreen).toHaveBeenLastCalledWith(
+            expect.anything(),
+            requests[1],
+            undefined,
+            768,
+            true
+        );
+        expect(host.querySelectorAll("[data-picture] canvas")).toHaveLength(1);
+        act(() => root.render(<></>));
+        expect(wall.dispose).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows a cover as pixels only when asked to", () => {
+        act(() => root.render(<Screen src="/gallery.jpg" pixelated />));
+        finish(requests[0]);
+        expect(wall.show).toHaveBeenLastCalledWith(
+            requests[0],
+            expect.objectContaining({ pixelated: true }),
+            true
+        );
+    });
+
+    it("fades a flat cover off the wall instead of animating behind it", () => {
+        wall.show.mockReturnValue(false);
+        select("a");
+        const flat = host.querySelector("[data-projection] canvas");
+        const animate = jest.fn();
+        flat.animate = animate;
+        HTMLCanvasElement.prototype.animate = jest.fn();
+        wall.show.mockReturnValue(true);
+        select("b");
+        expect(wall.show).toHaveBeenLastCalledWith(
+            requests.at(-1),
+            expect.anything(),
+            false
+        );
+        expect(animate).toHaveBeenCalledWith(
+            [{ opacity: 1 }, { opacity: 0 }],
+            expect.anything()
+        );
+        delete HTMLCanvasElement.prototype.animate;
+        select("c");
+        expect(wall.show).toHaveBeenLastCalledWith(
+            requests.at(-1),
+            expect.anything(),
+            true
+        );
+    });
+
+    it("asks for covers whose pixels it can read", () => {
+        select("a");
+        expect(requests[0].crossOrigin).toBe("anonymous");
+        act(() => root.render(<Screen src="/ours.jpg" />));
+        expect(requests[1].hasAttribute("crossorigin")).toBe(false);
+    });
+
+    it("paints a cover flat when its site doesn't share the pixels", () => {
+        const url = "https://example.com/cover.jpg";
+        act(() => root.render(<Screen src={url} />));
+        expect(requests[0].crossOrigin).toBe("anonymous");
+        requests[0].dispatchEvent(new Event("error"));
+        expect(requests[1].src).toBe(url);
+        expect(requests[1].hasAttribute("crossorigin")).toBe(false);
+        wall.show.mockReturnValue(false);
+        finish(requests[1]);
+        expect(drawScreen).toHaveBeenLastCalledWith(
+            expect.anything(),
+            requests[1],
+            undefined,
+            768,
+            false
+        );
+    });
+
+    it("doesn't try again in a browser without WebGL", () => {
+        jest.mocked(createCoverWall).mockReturnValue(null);
+        select("a");
+        select("b");
+        expect(createCoverWall).toHaveBeenCalledTimes(1);
+        expect(host.querySelector("[data-picture] canvas")).toBeNull();
+    });
 });

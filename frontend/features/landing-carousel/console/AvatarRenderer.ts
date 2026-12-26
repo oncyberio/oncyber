@@ -415,8 +415,8 @@ export function createAvatarRenderer(
         setCovered(value: boolean) {
             if (covered === value) return;
             covered = value;
-            // Prime a single pose on load for the reveal, then leave the
-            // GPU to the startup clip until its curtain comes down.
+            // Keep the one pose drawn on load, and spend nothing on frames
+            // nobody sees.
             if (covered) cancelAnimationFrame(frame);
             else resume();
         },

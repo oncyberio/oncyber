@@ -175,7 +175,10 @@ export const ChoiceStage = styled.section`
             font-size: clamp(14px, 2.1vw, 21px);
         }
         .intro {
-            margin-bottom: ${space.small}px;
+            margin-bottom: ${space.medium}px;
+        }
+        p {
+            margin-top: 0.5em;
         }
         .destinations {
             margin-top: 6px;
@@ -244,6 +247,7 @@ export const CreatePanel = styled.section`
     }
     .quiet {
         gap: 0.5em;
+        border-radius: ${base.radius.inset}px;
         white-space: nowrap;
         color: ${create.secondary};
         transition: color var(--oc-standard);
@@ -362,6 +366,18 @@ export const CreatePanel = styled.section`
     dialog p {
         margin-block: ${space.medium}px;
     }
+    /* In a short window the prompt scrolls, and Copy stays in view. */
+    dialog .body {
+        display: flex;
+        flex-direction: column;
+        > * {
+            flex: none;
+        }
+        > textarea {
+            flex: 0 1 auto;
+            min-height: 84px;
+        }
+    }
     textarea {
         width: 100%;
         display: block;
@@ -397,13 +413,10 @@ export const CreatePanel = styled.section`
             font-size: ${base.font.size.md}px;
             text-align: center;
         }
-        .setting,
-        &.setup > .actions {
+        .setting {
             flex-direction: column;
             align-items: flex-start;
             gap: 12px;
-        }
-        .setting {
             padding-block: ${space.medium}px;
         }
         .setting > div {
@@ -449,6 +462,23 @@ export const CreatePanel = styled.section`
             margin-top: ${space.small}px;
         }
     }
+    /* The options can be longer than a small phone. Keep Copy in reach. */
+    @media (max-width: ${create.phone}px) and (min-height: 511px) {
+        &.setup > .actions {
+            display: contents;
+            > div {
+                position: sticky;
+                bottom: 0;
+                justify-content: flex-start;
+                margin: ${space.small}px calc(-1 * var(--pad)) 0;
+                padding: 14px var(--pad) 16px;
+                background: ${create.stickyShade};
+            }
+            > .quiet {
+                margin-top: ${space.small}px;
+            }
+        }
+    }
     /* Place the brief beside its options on a landscape phone. */
     @media (max-height: 510px) and (min-width: 540px) {
         &.setup {
@@ -479,12 +509,9 @@ export const CreatePanel = styled.section`
             text-align: center;
             font-size: ${base.font.size.md}px;
         }
-        .setting,
-        &.setup > .actions {
+        .setting {
             flex-direction: row;
             align-items: center;
-        }
-        .setting {
             grid-column: 2;
             padding-block: 4px;
         }

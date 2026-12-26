@@ -124,6 +124,8 @@ export interface LobbySceneProps {
     consoleWall?: {
         src: string;
         fallback: string;
+        /** Show the cover as the pixels of a large screen. */
+        pixelated?: boolean;
         prompt: { current: HTMLElement | null };
         proximity?: boolean;
         onBrowse?: () => void;

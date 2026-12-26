@@ -78,7 +78,10 @@ export function connectUI(onState: (value: Json) => void) {
         dispose() { window.removeEventListener("message", receive); document.removeEventListener("message", receive as EventListener); },
     };
 }
-/** Keyboard, plus the touch controls and gamepad mapping the bindings declare (deviceControls.ts). */
+/**
+ * Keyboard, plus the touch controls and gamepad mapping the bindings declare (deviceControls.ts).
+ * Call what it returns to let go of them all; its `showButtons` picks which touch buttons show.
+ */
 export function bindBrowserInput(session: Pick<RuntimeSession, "phase" | "action" | "clearInput">, manifest: Pick<RuntimeOptions["manifest"], "input">) {
     const devices = bindDeviceControls(session, manifest.input);
     const keys = new Map<string, string[]>();
@@ -98,7 +101,8 @@ export function bindBrowserInput(session: Pick<RuntimeSession, "phase" | "action
     };
     const blur = () => session.clearInput();
     window.addEventListener("keydown", key); window.addEventListener("keyup", key); window.addEventListener("blur", blur);
-    return () => { devices.dispose(); window.removeEventListener("keydown", key); window.removeEventListener("keyup", key); window.removeEventListener("blur", blur); };
+    const stop = () => { devices.dispose(); window.removeEventListener("keydown", key); window.removeEventListener("keyup", key); window.removeEventListener("blur", blur); };
+    return Object.assign(stop, { showButtons: devices.showButtons });
 }
 /** Browser adapter requests WebGPU explicitly; WebGL fallback is not a portable qualification. */
 export async function createBrowserSession(factory: GameFactory, options: Omit<RuntimeOptions, "graphics" | "sendUI"> & {
@@ -142,6 +146,8 @@ export async function createBrowserSession(factory: GameFactory, options: Omit<R
     };
     if (options.visibility !== false) document.addEventListener("visibilitychange", visibility);
     return { session, device, graphics,
+        /** Which touch buttons show now, the big one first; null for all (docs/games/devices.md). */
+        showButtons: inputCleanup.showButtons,
         /** Stops the host clock, for checks that tick the session themselves. */
         hold(paused: boolean) { held = paused; last = performance.now(); },
         async validate(scenario: Scenario) {

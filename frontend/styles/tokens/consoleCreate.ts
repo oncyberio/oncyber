@@ -8,6 +8,8 @@ export const consoleCreate = {
     secondary: "#ffffffbf",
     panel: "#191a1d",
     backdrop: "#04040669",
+    /** Under an action that stays in view while the page scrolls below it. */
+    stickyShade: "linear-gradient(transparent, #0d0e11 14px)",
     space: { small: 8, medium: 16, row: 20, large: 24, panel: 32 },
     title: "clamp(42px, min(4.1vw, 7.1vh), 82px)",
     mobileTitle: "clamp(30px, 8.7vw, 48px)",

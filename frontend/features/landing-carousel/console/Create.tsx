@@ -490,15 +490,15 @@ export default function Create({
                         event.currentTarget.close();
                 }}
             >
+                <button
+                    type="button"
+                    className="plain dismiss"
+                    aria-label={t("Close preview")}
+                    onClick={() => dialog.current.close()}
+                >
+                    <Icon name="close" />
+                </button>
                 <div className="body">
-                    <button
-                        type="button"
-                        className="plain dismiss"
-                        aria-label={t("Close preview")}
-                        onClick={() => dialog.current.close()}
-                    >
-                        <Icon name="close" />
-                    </button>
                     <h3 id="brief-title">{t("Your game brief")}</h3>
                     <p>
                         {t(

@@ -94,7 +94,7 @@ test("setup shows physical buttons, hands off on connection and returns on unplu
         );
     expect(guide().textContent).toContain("Create + PS");
     choose("Xbox");
-    choose("OK");
+    choose("Next");
     expect(guide().textContent).toContain("Xbox Wireless Controller");
     expect(guide().querySelector(".power")).toBeTruthy();
     choose("I’ve paired it");

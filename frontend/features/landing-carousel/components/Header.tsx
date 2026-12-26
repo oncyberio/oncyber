@@ -40,6 +40,10 @@ const ConnectModal = dynamic(() => import("@ui/components/ConnectWallet"), {
     ssr: false,
 });
 
+/** Fetches the sheet ahead of the press, so it opens at once. */
+const warmSignIn = () =>
+    void import("@ui/components/ConnectWallet/SignInSheet");
+
 const WalletSettings = dynamic(
     () => import("@features/games/commerce/WalletSettings"),
     { ssr: false }
@@ -329,7 +333,11 @@ export default function Header({
                         <button
                             className="sign-in"
                             aria-label={t("Sign in")}
+                            aria-haspopup="dialog"
+                            aria-expanded={authOpen}
                             title={t("Sign in")}
+                            onPointerEnter={warmSignIn}
+                            onFocus={warmSignIn}
                             onClick={() => setAuthOpen(true)}
                         >
                             {consolePortrait ? (
@@ -413,6 +421,10 @@ export default function Header({
                     toggle={() => setAuthOpen(false)}
                     noShowClose={false}
                     fullScreenMobile={false}
+                    // On the console the account opens beside the page,
+                    // signed in or not.
+                    sidebar={!!consolePortrait}
+                    photo={consolePortrait}
                     skipRedirectToAccount={!!onConnected}
                     callbackAfterAuth={
                         onConnected

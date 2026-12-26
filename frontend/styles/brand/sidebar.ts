@@ -122,6 +122,20 @@ export const sidebarSurface = (side: "left" | "right") => css`
     }
 `;
 
+/**
+ * For a sidebar outside the browser's top layer, which has no backdrop:
+ * the shade sits on the surface itself. Add after `sidebarSurface`.
+ */
+export const sidebarShade = css`
+    background: ${sidebar.shade};
+    @media (prefers-reduced-motion: no-preference) {
+        animation: ${shade} var(--oc-enter) var(--oc-ease) both;
+        &[data-closing] {
+            animation: ${shadeOut} var(--oc-standard) linear both;
+        }
+    }
+`;
+
 export const sidebarScroll = css`
     min-height: 0;
     overflow-y: auto;

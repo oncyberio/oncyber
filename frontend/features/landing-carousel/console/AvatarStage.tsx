@@ -32,7 +32,6 @@ type Props = {
     hidden?: boolean;
     paused?: boolean;
     onOutfitChange?(outfit: Outfit | undefined): void;
-    booting?: boolean;
     turning?: boolean;
     onEditingChange(editing: boolean): void;
     onPortraitChange?(url: string): void;
@@ -90,7 +89,6 @@ export default function AvatarStage({
     gameFocus = false,
     paused = false,
     onOutfitChange,
-    booting = false,
     turning = false,
     onEditingChange,
     onPortraitChange,
@@ -240,10 +238,8 @@ export default function AvatarStage({
     }, [enabled]);
 
     useEffect(() => {
-        renderer?.setCovered(
-            booting || still || hidden || paused || wearingProfile
-        );
-    }, [renderer, booting, still, hidden, paused, wearingProfile]);
+        renderer?.setCovered(still || hidden || paused || wearingProfile);
+    }, [renderer, still, hidden, paused, wearingProfile]);
 
     useEffect(() => {
         renderer?.gameFocus(pose);
@@ -325,7 +321,7 @@ export default function AvatarStage({
                     local={localPlayers}
                     host={saved.character}
                     still={still}
-                    paused={paused || booting || hidden || editing || turning}
+                    paused={paused || hidden || editing || turning}
                 />
             )}
             <Figure data-console-figure={ready ? "live" : "still"}>
@@ -340,7 +336,7 @@ export default function AvatarStage({
                         key={owner + ":" + profile}
                         identity={userData}
                         hidden={!wearingProfile}
-                        covered={!wearingProfile || paused || hidden || booting}
+                        covered={!wearingProfile || paused || hidden}
                         turning={turning}
                         gameFocus={pose}
                     />

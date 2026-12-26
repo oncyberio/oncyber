@@ -30,7 +30,7 @@ async function home(query = {}) {
 beforeEach(() => mockLoad.mockReset());
 
 test("Home and lobby invites read only the three featured game releases", async () => {
-    const ids = ["luna-luna-1987", "hotfoot", "chain-net"];
+    const ids = ["luna-luna-1987", "hotfoot", "hoop3000"];
     mockLoad.mockImplementation(async (id) => ({
         game: { id, title: id, house: true, thumbnail: "/" + id + ".jpg" },
     }));
@@ -41,7 +41,7 @@ test("Home and lobby invites read only the three featured game releases", async 
         expect(games.map((card) => card.href)).toEqual(
             ids.map((id) => "/games/" + id)
         );
-        expect(games[2].imageUrls).toEqual(["/chain-net.jpg"]);
+        expect(games[2].imageUrls).toEqual(["/hoop3000.jpg"]);
     }
 });
 
@@ -50,9 +50,9 @@ test("unavailable and unlisted games stay out without hiding public releases", a
         .mockRejectedValueOnce(new Error("unavailable"))
         .mockResolvedValueOnce({ game: { id: "hotfoot", title: "Unlisted" } })
         .mockResolvedValueOnce({
-            game: { id: "chain-net", title: "Chain Net", slug: "chain-net" },
+            game: { id: "hoop3000", title: "Hoop3000", slug: "hoop3000" },
         });
-    expect((await home()).map((card) => card.title)).toEqual(["Chain Net"]);
+    expect((await home()).map((card) => card.title)).toEqual(["Hoop3000"]);
 });
 
 test("search and other discovery pages keep their own results", async () => {

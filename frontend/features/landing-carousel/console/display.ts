@@ -1,4 +1,5 @@
 // tokens-ok-file: Painted light, reflections and shadows on the cylindrical stage.
+import type { Focus } from "./catalog";
 
 export const portraitStage =
     "(max-aspect-ratio: 9/10), (max-width: 790px) and (min-height: 511px)";
@@ -17,92 +18,91 @@ export function screenSize(w: number, h: number, dpr: number) {
     return { width: Math.round(w * ratio), height: Math.round(h * ratio) };
 }
 
-// Preserve the same section of a cover at any render resolution.
+/**
+ * Where the screen is, and which part of a cover fills it. The part is the
+ * same at any render resolution, and never stretched one way: a wider window
+ * shows a shallower part. It is the middle of the cover, or, with a `focus`,
+ * the part around that point.
+ */
 export function displayGeometry(
     w: number,
     h: number,
     width: number,
     ph: number,
     mobile: boolean,
-    luna: boolean,
+    focus: Focus | undefined,
     cssHeight: number
 ) {
-    const wide = w / h > 2.05;
     const top = mobile
             ? Math.min(
                   0.3,
                   Math.max(0.194, (cssHeight < 740 ? 105 : 131) / cssHeight)
               )
-            : wide
-            ? 0.207
             : 0.164,
-        bottom = mobile ? 0.46 : wide ? 0.54 : 0.572;
+        bottom = mobile ? 0.46 : 0.572;
     const mid = (top + bottom) * 0.5,
         height = (bottom - top) * h;
+    // How far a ray to the window's side leans, for one unit forwards.
     const lens = 0.81;
-    const span = Math.atan(lens);
-    const unroll = (w * span) / lens;
+    // Towards its ends the screen comes closer, and gets taller. Spread the
+    // cover the same way across, or its sides would look wider than they are.
+    const span = Math.asinh(lens);
+    const wallAspect = (w * span) / lens / height;
     const imageAspect = width / ph;
-    const wallAspect = unroll / height;
     const texWidth = Math.min(1, wallAspect / imageAspect);
-    // Cover the unrolled wall with a single uniform scale, then project
-    // onto the cylinder. A minimum vertical crop stretches the artwork
-    // horizontally on ultrawide displays; let the crop get shallower instead.
     const vSpan = Math.min(1, imageAspect / wallAspect);
-    // Luna's published cover centers the entrance. Keep the sign above
-    // the gate in wide crops, and clear of the avatar in portrait.
-    const x0 = Math.min(
-        1 - texWidth,
-        0.5 - texWidth * (luna && mobile ? 0.42 : 0.5)
-    );
-    const y0 = luna ? Math.min(0.117, 0.49 * (1 - vSpan)) : 0.5 * (1 - vSpan);
+    const within = (from: number, span: number) =>
+        Math.max(0, Math.min(1 - span, from));
+    const [x, y] = focus ?? [0.5, 0.5];
+    // On a phone held upright the avatar covers the right of the screen. Keep
+    // the point a little left of the middle there.
+    const x0 = within(x - texWidth * (focus && mobile ? 0.42 : 0.5), texWidth);
+    const y0 = within(y - vSpan * 0.5, vSpan);
 
     return { mid, height, lens, span, x0, y0, texWidth, vSpan };
 }
 
-// A small unsharp mask for opaque game covers. Blend the original with its
-// inverted, half-size copy to isolate detail around neutral gray. Hard light
-// adds it back with less gain near black and white. Work only on the visible
-// source rows, never the whole device-resolution canvas or the avatar loop.
-function gameDetail(photo: HTMLImageElement, top: number, height: number) {
-    const w = photo.naturalWidth;
-    // Responsive images report a density-adjusted width. On phones, draw
-    // directly to avoid shrinking the image to CSS pixels before projection.
-    if (photo.srcset && w < 828) return;
-    if (w > 4096 || w * height > 1_000_000) return;
-    const small = document.createElement("canvas");
-    small.width = Math.ceil(w / 2);
-    small.height = Math.ceil(height / 2);
-    const low = small.getContext("2d", { willReadFrequently: true });
-    if (!low) return;
-    low.drawImage(photo, 0, top, w, height, 0, 0, small.width, small.height);
-    low.globalCompositeOperation = "difference";
-    low.fillStyle = "white";
-    low.fillRect(0, 0, small.width, small.height);
-
-    const source = document.createElement("canvas");
-    source.width = w;
-    source.height = height;
-    const ctx = source.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return;
-    ctx.drawImage(small, 0, 0, w, height);
-    ctx.globalAlpha = 0.5;
-    ctx.drawImage(photo, 0, -top);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = "hard-light";
-    ctx.drawImage(photo, 0, -top);
-    return source;
+/** The wall as this window shows it, for a cover painted at w by h pixels. */
+export function wallGeometry(
+    w: number,
+    h: number,
+    photo: HTMLImageElement,
+    focus: Focus | undefined,
+    cssHeight: number
+) {
+    return displayGeometry(
+        w,
+        h,
+        photo.naturalWidth,
+        photo.naturalHeight,
+        window.matchMedia(portraitStage).matches,
+        focus,
+        cssHeight
+    );
 }
 
-// Intersect the viewing rays with a cylindrical screen. Height scales with
+/** How much the screen darkens towards its ends: [across, amount] stops. */
+export const endShade = [
+    [0, 0.61],
+    [0.19, 0.23],
+    [0.52, 0],
+    [0.65, 0.02],
+    [0.83, 0.18],
+    [1, 0.67],
+];
+
+// Intersect the viewing rays with a cylindrical wall. Height scales with
 // perspective, and longitude determines the horizontal UV. Paint it just
 // when the selection or viewport changes, independent of the avatar loop.
+// With `open`, another canvas shows the picture (coverWall.ts) and this one
+// leaves an opening over it.
 
 export function drawScreen(
     canvas: HTMLCanvasElement,
     photo: HTMLImageElement,
-    luna: boolean,
-    cssHeight: number
+    focus: Focus | undefined,
+    cssHeight: number,
+    open = false
 ) {
     const w = canvas.width,
         h = canvas.height;
@@ -110,31 +110,30 @@ export function drawScreen(
         ph = photo.naturalHeight;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx || !w || !h || !width || !ph) return false;
-    const { mid, height, lens, span, x0, y0, texWidth, vSpan } =
-        displayGeometry(
-            w,
-            h,
-            width,
-            ph,
-            window.matchMedia(portraitStage).matches,
-            luna,
-            cssHeight
-        );
+    const { mid, height, lens, span, x0, y0, texWidth, vSpan } = wallGeometry(
+        w,
+        h,
+        photo,
+        focus,
+        cssHeight
+    );
+    const ray = (x: number) => ((x * 2) / w - 1) * lens;
+    const Y = (x: number) => height * 0.5 * Math.hypot(1, ray(x));
+    const U = (x: number) => Math.asinh(ray(x)) / (span * 2) + 0.5;
     const topEdge = new Path2D(),
         base = new Path2D();
-    const Y = (x) => height * 0.5 * Math.hypot(1, ((x * 2) / w - 1) * lens);
-    const U = (x) => Math.atan(((x * 2) / w - 1) * lens) / (span * 2) + 0.5;
-    const path = new Path2D();
+    const screen = new Path2D();
     for (let i = 0; i <= w + 1; i += 2) {
         const x = Math.min(w, i);
-        const dy = Y(x);
-        topEdge.lineTo(x, mid * h - dy);
-        base.lineTo(x, mid * h + dy);
-        path.lineTo(x, mid * h - dy);
+        topEdge.lineTo(x, mid * h - Y(x));
+        base.lineTo(x, mid * h + Y(x));
+        screen.lineTo(x, mid * h - Y(x));
     }
-    for (let x = w; x > 0; x -= 2) path.lineTo(x, mid * h + Y(x));
-    path.lineTo(0, mid * h + Y(0));
-    path.closePath();
+    for (let i = w; i > -2; i -= 2) {
+        const x = Math.max(0, i);
+        screen.lineTo(x, mid * h + Y(x));
+    }
+    screen.closePath();
     ctx.fillStyle = "#06080f";
     ctx.fillRect(0, 0, w, h);
     // Indirect light above the screen and a soft mirror on the dark floor.
@@ -144,18 +143,28 @@ export function drawScreen(
     const glow = bleed.getContext("2d");
     if (!glow) return false;
     glow.scale(bleed.width / w, bleed.height / h);
+    // Its columns come from a copy no larger than itself. On a wide window
+    // Chrome gives up on the last of them when each reads the whole cover.
+    const small = document.createElement("canvas");
+    small.width = Math.min(width, Math.ceil(bleed.width / texWidth));
+    small.height = Math.max(1, Math.round((small.width * ph) / width));
+    const { width: sw, height: sh } = small;
+    small.getContext("2d")?.drawImage(photo, 0, 0, sw, sh);
+    /** Where on the cover a column of the screen starts, from 0 to 1. */
+    const shown = (x: number) => x0 + U(x) * texWidth;
     for (let x = 0; x < w; x += 8) {
-        const u = U(x),
-            dy = Y(x + 4);
+        const from = shown(x) * sw;
+        const part = Math.max(1, shown(x + 8) * sw - from);
+        const dy = Y(x + 4);
         glow.save();
         glow.translate(x, mid * h + dy + 2);
         glow.scale(1, -1);
         glow.drawImage(
-            photo,
-            (x0 + u * texWidth) * width,
-            y0 * ph,
-            (U(x + 8) - u) * texWidth * width,
-            vSpan * ph,
+            small,
+            from,
+            y0 * sh,
+            part,
+            vSpan * sh,
             0,
             -dy * 1.65,
             9,
@@ -163,11 +172,11 @@ export function drawScreen(
         );
         glow.restore();
         glow.drawImage(
-            photo,
-            (x0 + u * texWidth) * width,
-            y0 * ph,
-            (U(x + 8) - u) * texWidth * width,
-            vSpan * ph,
+            small,
+            from,
+            y0 * sh,
+            part,
+            vSpan * sh,
             x,
             -h * 0.08,
             9,
@@ -189,42 +198,32 @@ export function drawScreen(
     spread.drawImage(bleed, 0, 0);
     ctx.drawImage(light, 0, 0, w, h);
     ctx.save();
-    ctx.clip(path);
-    const sy = y0 * ph,
-        sh = vSpan * ph;
-    const top = Math.floor(sy);
-    const detail =
-        luna || photo.src.endsWith("/thumbnail.jpg")
-            ? gameDetail(photo, top, Math.ceil(sy + sh) - top)
-            : undefined;
-    for (let x = 0; x < w; x++) {
-        const u = U(x),
-            dy = Y(x + 0.5);
-        ctx.drawImage(
-            detail || photo,
-            (x0 + u * texWidth) * width,
-            detail ? sy - top : sy,
-            (U(x + 1) - u) * texWidth * width,
-            sh,
-            x,
-            mid * h - dy - 1,
-            1,
-            2 * dy + 2
-        );
-    }
-    const lensFade = ctx.createLinearGradient(0, 0, w, 0);
-    for (const [k, a] of [
-        [0, 0.61],
-        [0.19, 0.23],
-        [0.52, 0],
-        [0.65, 0.02],
-        [0.83, 0.18],
-        [1, 0.67],
-    ])
-        lensFade.addColorStop(k, "rgba(2,6,15," + a + ")");
-    ctx.fillStyle = lensFade;
-    ctx.fillRect(0, 0, w, h);
+    ctx.clip(screen);
+    if (open) ctx.clearRect(0, 0, w, h);
+    else drawCover();
     ctx.restore();
+    function drawCover() {
+        ctx.fillRect(0, 0, w, h);
+        for (let x = 0; x < w; x++) {
+            const tall = 2 * Y(x + 0.5) + 2;
+            ctx.drawImage(
+                photo,
+                shown(x) * width,
+                y0 * ph,
+                (shown(x + 1) - shown(x)) * width,
+                vSpan * ph,
+                x,
+                mid * h - tall / 2,
+                1,
+                tall
+            );
+        }
+        const fade = ctx.createLinearGradient(0, 0, w, 0);
+        for (const [k, a] of endShade)
+            fade.addColorStop(k, "rgba(2,6,15," + a + ")");
+        ctx.fillStyle = fade;
+        ctx.fillRect(0, 0, w, h);
+    }
     const stroke = (
         p: Path2D,
         color: string | CanvasGradient,
@@ -241,16 +240,20 @@ export function drawScreen(
         ctx.stroke(p);
         ctx.restore();
     };
+    /** A light that changes across the window: [across, amount] stops. */
+    const across = (color: string, stops: number[][]) => {
+        const fill = ctx.createLinearGradient(0, 0, w, 0);
+        for (const [k, v] of stops) fill.addColorStop(k, `rgba(${color},${v})`);
+        return fill;
+    };
     // Recessed ceiling trim follows the wall and two short light strips on the wings.
-    const trim = ctx.createLinearGradient(0, 0, w, 0);
-    for (const [k, v] of [
+    const trim = across("222,232,255", [
         [0, 0.34],
         [0.21, 0.07],
         [0.5, 0.01],
         [0.79, 0.07],
         [1, 0.34],
-    ])
-        trim.addColorStop(k, "rgba(222,232,255," + v + ")");
+    ]);
     stroke(topEdge, "#02050c55", 0.018, 0, -0.012);
     stroke(topEdge, "#02030caa", 0.005, 0, -0.021);
     stroke(topEdge, trim, 0.0015, 0, -0.023);
@@ -260,18 +263,16 @@ export function drawScreen(
     stroke(base, "#0404118c", 0.007, 0.004, 0.014);
     stroke(base, "#e9f6ffb0", 0.0015, 0.005, 0.001);
     stroke(base, "#eaf2ff70", 0.001, 0.008, 0.009);
-    const rail = ctx.createLinearGradient(0, 0, w, 0);
-    for (const [k, v] of [
+    const rail = across("229,239,255", [
         [0, 0.22],
         [0.024, 0.95],
-        [0.154, 0.93],
-        [0.155, 0.0],
-        [0.845, 0],
-        [0.846, 0.93],
+        [0.09, 0.84],
+        [0.18, 0],
+        [0.82, 0],
+        [0.91, 0.84],
         [0.976, 0.95],
         [1, 0.22],
-    ])
-        rail.addColorStop(k, "rgba(229,239,255," + v + ")");
+    ]);
     stroke(base, rail, 0.003, 0.006, 0.005);
     // Build the rail's soft reflection with nested strokes. A canvas blur
     // here filters a full-resolution surface on every selection change.

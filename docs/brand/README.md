@@ -151,6 +151,13 @@ SendGrid. Show the inbox confirmation only after Firebase accepts the request;
 keep errors on the editable form and offer a manual retry from the inbox screen.
 Mail-app controls inherit the dialog’s Oncyber Sans font.
 
+On Home, sign in opens in the shared sidebar at the right instead (25 December
+2026, an explicit user direction: "make login happen in a sidebar instead of
+modal covering the screen. Use our sidebar shared design so it fits w the
+rest"). It is the dark panel the account sidebar uses, with the visitor's own
+picture on top and the ways to sign in as its rows; email is a step inside it.
+The light sheet stays everywhere else.
+
 Color comes primarily from the worlds. Controls use the Sign in blue `#2567ff`
 for focus and active choices. Selected cards retain the earlier cyan-to-lime
 accent (`#38efce` → `#ceef00`), restored by explicit user direction on October 12,
@@ -264,7 +271,7 @@ the lobby's per-component buttons.
 Pop-ups are dark everywhere except sign in. This is an explicit user direction:
 "Dark everywhere unless login, use same UI style as landing page ui / studio
 panels/components". The sign-in sheet keeps the light `#f6f6f6` dialog
-described under Color and material.
+described under Color and material; on Home it is a dark sidebar.
 
 | Part    | Value                                                         |
 | ------- | ------------------------------------------------------------- |

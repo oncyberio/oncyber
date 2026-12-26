@@ -14,6 +14,7 @@ import { UserContext } from "@components/context/UserContext";
 import { brandFoundation } from "@styles/brand";
 import { MoreOptionsWrapper } from "@ui/components/WalletButtons/styles";
 import { useCyberTranslation } from "@components/context/I18nContext";
+import SignInSidebar from "./SignInSidebar";
 
 export type ConnectWalletProps = React.HTMLAttributes<HTMLDivElement> &
     StyledModalProps & {
@@ -31,6 +32,10 @@ export type ConnectWalletProps = React.HTMLAttributes<HTMLDivElement> &
         /** The line under the header; the usual one when left out. */
         lead?: React.ReactNode;
         fullScreenMobile?: boolean;
+        /** Opens in the shared sidebar, beside the page instead of over it. */
+        sidebar?: boolean;
+        /** The visitor's picture on the page, shown at the top of the sidebar. */
+        photo?: string;
     };
 
 function onlyEthButton(item) {
@@ -55,6 +60,8 @@ const Modal = forwardRef(
             header,
             lead,
             fullScreenMobile = false,
+            sidebar,
+            photo,
             ...rest
         } = props;
 
@@ -99,6 +106,22 @@ const Modal = forwardRef(
         }
 
         const resetCallback = () => {};
+
+        if (sidebar)
+            return open ? (
+                <ProviderButtonsWrapper
+                    authCallback={handleAuthCallback}
+                    skipAuth={skipAuth}
+                    skipRedirectToAccount={_skipRedirectToAccount}
+                >
+                    <SignInSidebar
+                        header={header}
+                        lead={lead}
+                        photo={photo}
+                        onClose={() => toggle?.(false)}
+                    />
+                </ProviderButtonsWrapper>
+            ) : null;
 
         return customModalWrapper ? (
             <ProviderWrapper>

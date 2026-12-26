@@ -705,3 +705,28 @@ test("one shared selector enables only the trusted site, never a preview of main
     ])
         expect(flags(override)).toEqual(["", "", ""]);
 });
+
+// A browser list the compiler doesn't know makes it write ES5. Asked in a
+// plain Node process, with Next's own helpers.
+it.each(["development", "production"])(
+    "compiles %s code for browsers that have BigInt powers",
+    (environment) => {
+        const script = `
+            const { getSupportedBrowsers } = require("next/dist/build/utils");
+            const swc = require("next/dist/build/swc");
+            const targets = getSupportedBrowsers(
+                process.cwd(),
+                ${environment === "development"}
+            );
+            swc.loadBindings()
+                .then(() => swc.transform("a ** b", { env: { targets } }))
+                .then(({ code }) => process.stdout.write(code));
+        `;
+        const code = require("child_process").execFileSync(
+            process.execPath,
+            ["-e", script],
+            { cwd: __dirname, encoding: "utf8" }
+        );
+        expect(code.trim()).toBe("a ** b;");
+    }
+);
