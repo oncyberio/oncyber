@@ -250,24 +250,24 @@ export class RoomVoice {
         this.update({ state: "muted", error: DEVICE });
     };
 
+    /** A one-way operation for forwarded mute requests, even with a stale device. */
+    mute() {
+        if (this.closed || this.state !== "live") return;
+        this.stopChecking();
+        this.microphone
+            ?.getTracks()
+            .forEach((track) => (track.enabled = false));
+        this.update({
+            state: "muted",
+            error: this.blocked.size ? PLAYBACK : "",
+        });
+    }
+
     /** Microphone on, or muted when it is on. */
     toggle = async () => {
         if (this.closed || this.state === "connecting") return;
         this.resumePlayback();
-        if (
-            this.state === "live" &&
-            this.microphone?.getAudioTracks()[0]?.readyState === "live"
-        ) {
-            this.stopChecking();
-            this.microphone
-                ?.getTracks()
-                .forEach((track) => (track.enabled = false));
-            this.update({
-                state: "muted",
-                error: this.blocked.size ? PLAYBACK : "",
-            });
-            return;
-        }
+        if (this.state === "live") return this.mute();
         this.update({ state: "connecting", error: "" });
         try {
             if (!navigator.mediaDevices?.getUserMedia)

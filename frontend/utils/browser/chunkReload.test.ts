@@ -1,7 +1,9 @@
 import {
     isChunkLoadError,
     reloadForChunkError,
+    watchChunkErrors,
     withChunkReload,
+    withLocalChunkRetry,
 } from "./chunkReload";
 
 const chunkError = Object.assign(
@@ -100,4 +102,36 @@ test("a failed dynamic loader is reported, then fails as before", async () => {
     const fine = withChunkReload(() => Promise.resolve("module"), report);
     await expect(fine()).resolves.toBe("module");
     expect(report).toHaveBeenCalledTimes(1);
+});
+
+test("only the duplicate rejection of a locally retryable chunk is handled", async () => {
+    const target = new EventTarget();
+    const stop = watchChunkErrors(target as Window);
+    const reject = (reason: unknown) => {
+        const event = Object.assign(
+            new Event("unhandledrejection", { cancelable: true }),
+            { reason }
+        );
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+    };
+    const failure = new Error(chunkError.message);
+    const other = new Error("Render failed");
+    const reload = jest.fn();
+    (globalThis as any).window = { location: { reload } };
+    try {
+        for (const error of [failure, other]) {
+            const run = withLocalChunkRetry(() => Promise.reject(error));
+            await expect(run()).rejects.toBe(error);
+        }
+        expect(reject(failure)).toBe(true);
+        expect(reload).not.toHaveBeenCalled();
+        expect(reject(new Error(failure.message))).toBe(false);
+        expect(reject(other)).toBe(false);
+        expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+        stop();
+        delete (globalThis as any).window;
+    }
+    expect(reject(failure)).toBe(false);
 });

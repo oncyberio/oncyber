@@ -206,7 +206,11 @@ test("camera constants match createLobbyScene.tsx", () => {
         [CAMERA.lookHeight]
     );
     assert.deepEqual(
-        numbers(scene, /let pitch = (-[\d.]+);/, "the resting pitch"),
+        numbers(
+            scene,
+            /let pitch = props\.consoleWall \? -[\d.]+ : (-[\d.]+);/,
+            "the resting pitch outside the console wall"
+        ),
         [CAMERA.pitch]
     );
     assert.deepEqual(

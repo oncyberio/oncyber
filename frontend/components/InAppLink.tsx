@@ -62,9 +62,11 @@ const InAppLink = forwardRef<HTMLAnchorElement, Props>(function InAppLink(
         navigating.current = true;
         const sourcePath = router.asPath;
         let cancelled = false;
+        let routing = false;
         const entrance = spaceEntrance
             ? beginSpaceEntrance(anchor, spaceEntrance, () => {
                   cancelled = true;
+                  if (!routing) return;
                   void router
                       .replace(sourcePath, undefined, {
                           shallow: true,
@@ -78,14 +80,19 @@ const InAppLink = forwardRef<HTMLAnchorElement, Props>(function InAppLink(
         };
         window.addEventListener("popstate", popstate);
         void prepareNavigation()
-            .then(() =>
-                cancelled
-                    ? false
-                    : router[replace ? "replace" : "push"](href, undefined, {
-                          scroll,
-                          shallow,
-                      })
-            )
+            .then(async () => {
+                if (cancelled) return false;
+                if (entrance?.departing) {
+                    // Fetch the route during the camera move, only on activation.
+                    void router.prefetch(href).catch(() => {});
+                    if (!(await entrance.departing) || cancelled) return false;
+                }
+                routing = true;
+                return router[replace ? "replace" : "push"](href, undefined, {
+                    scroll,
+                    shallow,
+                });
+            })
             .then((completed) => {
                 // Next returns false when another navigation wins. It is not a load error.
                 if (!completed) entrance?.cancel();

@@ -58,18 +58,24 @@ export default function useLobbySocial({
     /** Explicit native destination scope; does not join the main lobby transport. */
     nativeSpace?: NativeSocialSpace;
 }) {
+    const { userId, username, avatar, token, vrmUrl, scale } = identity;
+    // Reset private messages synchronously when changing accounts without
+    // re-mounting the lobby canvas or a destination iframe.
+    const [owner, setOwner] = useState(userId);
     const [snapshot, setSnapshot] = useState(initialLobbySnapshot);
+    if (owner !== userId) {
+        setOwner(userId);
+        setSnapshot(initialLobbySnapshot());
+    }
     const [attempt, setAttempt] = useState(0);
     const connection = useRef<LobbyConnection>(null);
     const spawn = useRef<LobbyPose>(null);
     spawn.current ||= randomLobbySpawn();
     const pose = useRef<LobbyPose>(spawn.current);
-    const { userId, username, avatar, token, vrmUrl, scale } = identity;
     const locationRef = useRef(location);
-    locationRef.current = location;
     const locationKey = JSON.stringify(location);
     const presentRef = useRef(present);
-    presentRef.current = present;
+
     const flashRef = useRef<LobbyFlash | null>(null);
     const avatarRef = useRef<LobbyAvatar>({ vrmUrl: vrmUrl || "", scale });
 
@@ -122,19 +128,11 @@ export default function useLobbySocial({
         nativeSpace,
     ]);
 
-    useEffect(() => {
-        if (
-            !present ||
-            (locationRef.current && locationRef.current.state !== "lobby")
-        )
-            flashRef.current = null;
-        if (locationRef.current)
-            connection.current?.setLobbyPresence?.(
-                present,
-                locationRef.current
-            );
-        else connection.current?.setLobbyPresence?.(present);
-    }, [present, locationKey]);
+    const setGroupPreview = useCallback(
+        (groupId: string, cardId: string | null) =>
+            connection.current?.setGroupPreview(groupId, cardId),
+        []
+    );
     const groupAction = useCallback(
         (command: Omit<LobbyGroupAction, "requestId">) => {
             const client = connection.current;
@@ -150,11 +148,22 @@ export default function useLobbySocial({
         flashRef.current = next;
         return connection.current?.setFlash(next) || false;
     }, []);
-    const setLobbyPresence = useCallback((value: boolean) => {
-        presentRef.current = value;
-        if (!value) flashRef.current = null;
-        connection.current?.setLobbyPresence?.(value);
-    }, []);
+    const setLobbyPresence = useCallback(
+        (value: boolean, next?: LobbyGroupLocation) => {
+            presentRef.current = value;
+            locationRef.current = next;
+            if (!value || (next && next.state !== "lobby"))
+                flashRef.current = null;
+            if (next) connection.current?.setLobbyPresence?.(value, next);
+            else connection.current?.setLobbyPresence?.(value);
+        },
+        []
+    );
+    // A connection handed to the lobby can also change presence as the
+    // visitor travels. Keep it across snapshots until the props change.
+    useEffect(() => {
+        setLobbyPresence(present, location);
+    }, [present, locationKey, setLobbyPresence]);
     const updateAvatar = useCallback((next: LobbyAvatar) => {
         avatarRef.current = next;
         connection.current?.updateAvatar(next);
@@ -272,6 +281,7 @@ export default function useLobbySocial({
         updateAvatar,
         sendMessage,
         groupAction,
+        setGroupPreview,
         setLobbyPresence,
         setFlash,
         toggleVoice,

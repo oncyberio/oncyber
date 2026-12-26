@@ -72,6 +72,7 @@ export default function Header({
     onHome,
     onConnected,
     authRequest = 0,
+    consolePortrait,
 }: {
     menu: ReactNode;
     search: ReactNode;
@@ -85,6 +86,8 @@ export default function Header({
     ) => void | Promise<void>;
     /** Bump to open the sign-in modal from elsewhere (the / command menu). */
     authRequest?: number;
+    /** The console uses the visitor’s current 3D look as its account control. */
+    consolePortrait?: string;
 }) {
     const {
         user,
@@ -187,7 +190,9 @@ export default function Header({
                 data-game-overlay={immersive ? "header" : undefined}
                 data-game-overlay-edge={immersive ? "top" : undefined}
             >
-                <div className="browse-menu">{!immersive && menu}</div>
+                {!consolePortrait && (
+                    <div className="browse-menu">{!immersive && menu}</div>
+                )}
                 <Link
                     href="/"
                     className="brand"
@@ -201,13 +206,20 @@ export default function Header({
                             : undefined
                     }
                 >
-                    <CyberloopMark scrollLinked />
-                    <img
-                        className="wordmark"
-                        src="/brand/oncyber-wordmark-white.png"
-                        alt="Oncyber"
-                    />
+                    {consolePortrait ? (
+                        <img src="/brand/oncyber-original.svg" alt="" />
+                    ) : (
+                        <CyberloopMark scrollLinked />
+                    )}
+                    {!consolePortrait && (
+                        <img
+                            className="wordmark"
+                            src="/brand/oncyber-wordmark-white.png"
+                            alt="Oncyber"
+                        />
+                    )}
                 </Link>
+                {consolePortrait && <div className="browse-menu">{menu}</div>}
                 <div
                     className="account-actions"
                     data-paid={walletActivity?.paid || undefined}
@@ -307,7 +319,8 @@ export default function Header({
                                 </span>
                                 <ProfilePortrait
                                     className="account-avatar"
-                                    src={userData?.avatar}
+                                    src={consolePortrait || userData?.avatar}
+                                    deferFallback={!!consolePortrait}
                                 />
                             </button>
                             {walletActivity?.limit}
@@ -315,11 +328,22 @@ export default function Header({
                     ) : (
                         <button
                             className="sign-in"
+                            aria-label={t("Sign in")}
+                            title={t("Sign in")}
                             onClick={() => setAuthOpen(true)}
                         >
-                            <span>
-                                {t("Sign in")} <span aria-hidden="true">→</span>
-                            </span>
+                            {consolePortrait ? (
+                                <ProfilePortrait
+                                    className="account-avatar"
+                                    src={consolePortrait}
+                                    deferFallback
+                                />
+                            ) : (
+                                <span>
+                                    {t("Sign in")}{" "}
+                                    <span aria-hidden="true">→</span>
+                                </span>
+                            )}
                         </button>
                     )}
                     {walletActivity?.row}

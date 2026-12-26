@@ -19,9 +19,14 @@ export type ParkHeaders = Record<string, string | string[] | undefined>;
 // Both the asset API and the route require the deployment's own alias.
 export function parkDeployment(headers?: ParkHeaders) {
     const branch = process.env.VERCEL_GIT_COMMIT_REF;
-    if (branch !== "dev" && branch !== "dev-commerce") return null;
+    if (
+        branch !== "dev" &&
+        branch !== "dev-commerce" &&
+        branch !== "console-home"
+    )
+        return null;
     const commerce = branch === "dev-commerce";
-    if (commerce && process.env.LUNA_SHARED_BUILD === "0") return null;
+    if (branch !== "dev" && process.env.LUNA_SHARED_BUILD === "0") return null;
     const release = commerce ? LUNA_BIRDS_RELEASE : LUNA_DEV_RELEASE;
     const host = "oncyber-git-" + branch + "-oncyber.vercel.app";
     const origin = "https://" + host;
@@ -75,8 +80,11 @@ export function previewPark(
     // and party rooms still use Arena's supported social and party grammar.
     const { release } = build;
     const birds = release === LUNA_BIRDS_RELEASE;
-    // On dev the same build sells only while dev's address signs payments.
-    const commerce = birds || commerceOrigin(process.env) === build.origin;
+    // Console shares dev's park and rooms, never its commerce grants.
+    const commerce =
+        birds ||
+        (process.env.VERCEL_GIT_COMMIT_REF === "dev" &&
+            commerceOrigin(process.env) === build.origin);
     const branchRoom = birds ? LUNA_BIRDS_ROOM : LUNA_DEV_ROOM;
     const selected: GameFrame = {
         source: "branch",

@@ -353,3 +353,70 @@ test("group member locations are validated, copied, and disappear on membership 
     expect(connection.snapshot.groups).toEqual([]);
     expect(connection.snapshot.groupMessages).toEqual([]);
 });
+
+test("previews require a capable lobby and joined owner, separate from travel requests", () => {
+    const groupId = "group-one",
+        cardId = "game-luna-luna-1987";
+    connection.setGroupPreview(groupId, cardId);
+    expect(room.send).not.toHaveBeenCalled();
+    const state = {
+        ...snapshot(),
+        groupPreviewSupported: true,
+        gameTravelSupported: true,
+    };
+    client.receiveGroups(state);
+    connection.setGroupPreview("another-party", cardId);
+    connection.setGroupPreview(groupId, "https://example.com");
+    connection.setGroupPreview(groupId, cardId);
+    connection.setGroupPreview(groupId, null);
+    state.groups[0].ownerId = "peer";
+    client.receiveGroups(state);
+    connection.setGroupPreview(groupId, cardId);
+    expect(room.send.mock.calls).toEqual([
+        ["lobby-group-preview", { groupId, cardId }],
+        ["lobby-group-preview", { groupId, cardId: null }],
+    ]);
+    expect(client.groupRequests.size).toBe(0);
+    client.receiveGroups(snapshot());
+    expect(connection.snapshot.groupPreviewSupported).toBe(false);
+    expect(connection.snapshot.gameTravelSupported).toBe(false);
+});
+
+test("the wall follows only the current owner and leaves chat and travel untouched", () => {
+    const state = snapshot();
+    state.groups[0].ownerId = "peer";
+    const selected = { ...state.groups[0], previewCardId: "gallery_1" };
+    const receive = (entry = selected) =>
+        client.receiveGroups({
+            ...state,
+            groupPreviewSupported: true,
+            groups: [entry],
+        });
+    receive();
+    const initial = connection.snapshot;
+    const preview = {
+        groupId: "group-one",
+        ownerId: "peer",
+        cardId: "game-next",
+    };
+    client.receiveGroupPreview({ ...preview, groupId: "another" });
+    client.receiveGroupPreview({ ...preview, ownerId: "self" });
+    client.receiveGroupPreview({ ...preview, cardId: "https://example.com" });
+    expect(connection.snapshot.groups[0].previewCardId).toBe("gallery_1");
+    client.receiveGroupPreview(preview);
+    expect(connection.snapshot.groups[0].previewCardId).toBe("game-next");
+    expect(connection.snapshot.groups[0].travel).toBeUndefined();
+    expect(connection.snapshot.groupMessages).toBe(initial.groupMessages);
+    expect(connection.snapshot.groupClock).toBe(initial.groupClock);
+    expect(room.send).not.toHaveBeenCalled();
+    client.receiveGroupPreview({ ...preview, cardId: null });
+    expect(connection.snapshot.groups[0].previewCardId).toBeUndefined();
+    receive({ ...selected, previewCardId: "//bad" });
+    expect(connection.snapshot.groups[0].previewCardId).toBeUndefined();
+    client.receiveGroups({ ...state, groups: [selected] });
+    client.receiveGroupPreview(preview);
+    expect(connection.snapshot.groups[0].previewCardId).toBeUndefined();
+    client.receiveGroups({ ...state, groupPreviewSupported: true, groups: [] });
+    client.receiveGroupPreview(preview);
+    expect(connection.snapshot.groups).toEqual([]);
+});

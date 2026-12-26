@@ -29,15 +29,19 @@ export function usePadInHand(): PadFamily | null {
 export function PadGlyph({
     name,
     family,
+    exact = false,
 }: {
     name: string;
     family: PadFamily;
+    exact?: boolean;
 }) {
     return (
         <span
             className="pad-glyph"
             // Drawn by our own padGlyph; nothing of the visitor's goes in.
-            dangerouslySetInnerHTML={{ __html: padGlyph(name, family) }}
+            dangerouslySetInnerHTML={{
+                __html: padGlyph(name, family, { exact }),
+            }}
         />
     );
 }

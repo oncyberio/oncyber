@@ -110,7 +110,7 @@ import { phoneDockStyles } from "@features/content-host/phoneDock";
 import { nativePhoneControlsQuery } from "@features/content-host/experienceChrome";
 import { useMediaQuery } from "@components/hooks/useMediaQuery";
 import { WorldStars } from "@features/worlds/WorldStars";
-import { GAME_CHAT_ATTRIBUTE } from "./contract/gameInput";
+import { GAME_CHAT_ATTRIBUTE, GAME_MIC_KEY } from "./contract/gameInput";
 import GameInputLayer from "./interface/GameInputLayer";
 import { bridgeGameSafeArea } from "./contract/safeArea";
 import { useGameDeparture } from "./room/useGameDeparture";
@@ -978,7 +978,11 @@ export default function GamePage({
             );
         // A party's room also carries its roster and the match channel. The
         // roster is part of the trip: the game hears it through `party`.
-        const ice = matchConfig(nodeEnv.GAME_DIRECT);
+        const ice = matchConfig(
+            nodeEnv.GAME_DIRECT,
+            nodeEnv.GAME_DIRECT_GAMES,
+            game.id
+        );
         const match = party
             ? new MatchBridge(
                   (kind, data) => {
@@ -1331,7 +1335,7 @@ export default function GamePage({
                           : "Enable microphone",
                       icon: voiceLive ? "mic" : "mic-off",
                       active: voiceLive,
-                      shortcut: "KeyM",
+                      shortcut: GAME_MIC_KEY,
                       disabled:
                           !room ||
                           (!canCancel && (!connected || voiceConnecting)),
@@ -1534,6 +1538,21 @@ export default function GamePage({
                 color: gameChrome.color.ink,
             }}
         >
+            {roomLabel && ready && !error && (
+                <span
+                    role="status"
+                    aria-atomic="true"
+                    style={{ position: "absolute", clipPath: "inset(50%)" }}
+                >
+                    {voiceLive
+                        ? "Microphone on"
+                        : voiceConnecting
+                        ? "Connecting microphone"
+                        : roomState?.voiceState === "muted"
+                        ? "Microphone muted"
+                        : "Microphone off"}
+                </span>
+            )}
             {preview && (
                 <span
                     role="status"
@@ -1757,6 +1776,9 @@ export default function GamePage({
             />
             {!error && !replaced && (
                 <GameInputLayer
+                    muteMicrophone={
+                        roomLabel ? () => room?.muteVoice() : undefined
+                    }
                     startPauses={ready && !sharedRoom && !game.together}
                     choosingAvatar={avatarPicker.isOpen}
                     tabToChat={

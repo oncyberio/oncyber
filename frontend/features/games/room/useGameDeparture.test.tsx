@@ -4,13 +4,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { useGameDeparture } from "./useGameDeparture";
 import { partyLeavePacket } from "./gamePartyLeave";
 
-const mockPush = jest.fn();
-jest.mock("next/router", () => ({ useRouter: () => ({ push: mockPush }) }));
+const mockReplace = jest.fn();
+jest.mock("next/router", () => ({
+    useRouter: () => ({ replace: mockReplace }),
+}));
 const mockBack = jest.fn(() => false);
 jest.mock("@utils/lobbyDestinationBridge", () => ({
     requestLobbyDestinationBack: () => mockBack(),
 }));
-const push = mockPush;
+const replace = mockReplace;
 const back = mockBack;
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -89,7 +91,7 @@ function mount(inParty = true) {
 
 beforeEach(() => {
     jest.useFakeTimers();
-    push.mockClear();
+    replace.mockClear();
     back.mockReset().mockReturnValue(false);
 });
 afterEach(() => {
@@ -98,17 +100,17 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
-test("leaving tells the party, asks the game for its last frame, then goes to the lobby", async () => {
+test("leaving tells the party, asks the game for its last frame, then returns to console home", async () => {
     const { posted, relayed, fromGame, api } = mount();
     act(() => api().leave());
     expect(screen.getByText("leaving")).toBeTruthy();
     expect(relayed).toEqual([partyLeavePacket("Ada")]);
     expect(posted).toEqual([{ type: "ace:departure", reason: "self" }]);
-    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
     fromGame("departure-staging");
     fromGame("departure-ready", { view });
     await act(async () => {});
-    expect(push).toHaveBeenCalledWith("/?lobby=1");
+    expect(replace).toHaveBeenCalledWith("/");
     // Leaving twice changes nothing.
     act(() => api().leave());
     expect(posted).toHaveLength(1);
@@ -121,7 +123,7 @@ test("a contract game's answer is read in the contract's form", async () => {
     fromGame("departure-staging", {}, "oncyber:game:");
     fromGame("departure-ready", { view }, "oncyber:game:");
     await act(async () => {});
-    expect(push).toHaveBeenCalledWith("/?lobby=1");
+    expect(replace).toHaveBeenCalledWith("/");
 });
 
 test("in a lobby trip the bridge asks for the view and goes back itself", async () => {
@@ -138,7 +140,7 @@ test("in a lobby trip the bridge asks for the view and goes back itself", async 
         avatarTravelPose: "idle",
         cameraMode: "third-person",
     });
-    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
 });
 
 test("a member leaving offers the others to follow", async () => {
@@ -153,7 +155,7 @@ test("a member leaving offers the others to follow", async () => {
     expect(relayed).toEqual([partyLeavePacket("Ada")]);
     fromGame("departure-ready", { view });
     await act(async () => {});
-    expect(push).toHaveBeenCalledWith("/?lobby=1");
+    expect(replace).toHaveBeenCalledWith("/");
 });
 
 test("staying dismisses the offer, and it lapses by itself", () => {
@@ -180,5 +182,5 @@ test("messages that are not the game's are ignored", async () => {
         );
     });
     await act(async () => {});
-    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
 });

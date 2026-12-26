@@ -11,17 +11,19 @@ room credentials. Turn this off for games that assume cross-channel order.
 
 -   Run the multiplayer service with `GAME_DIRECT=1` and use a trusted HTTPS
     and WSS deployment. The old service never advertises this capability.
--   Build the parent page with `NEXT_PUBLIC_GAME_DIRECT=relay` to restrict
-    the new channels to TURN. Configure the existing
+-   Name the games in `NEXT_PUBLIC_GAME_DIRECT_GAMES`, by id and separated
+    by commas. Try a game with it before adding it: its state and events can
+    then cross. Every other game keeps the room.
+-   Build the page with `NEXT_PUBLIC_GAME_DIRECT=direct` for links straight
+    from one player to another, with no relay. Players who cannot reach each
+    other so play through the room. **Other players in the match can learn
+    your IP address**, as in voice chat, which tries the direct way first too.
+    Say so in the privacy page.
+-   Or build it with `NEXT_PUBLIC_GAME_DIRECT=relay` to restrict the channels
+    to TURN, which hides addresses from other players. Configure the existing
     `/turnCredentials` provider. Missing credentials leave gameplay on the
-    room. This policy covers match channels only. Audit voice separately.
--   For a private test of direct ICE, use `NEXT_PUBLIC_GAME_DIRECT=direct`.
-    **Other participants can learn your IP address.** After consent, set
-    `localStorage.setItem("oncyber:direct-games","1")` on the parent site and
-    reload each test client. Remove that item and reload to opt out. This
-    development switch persists for that origin. Ship a consent control and
-    revocation UX before any public rollout. A game URL cannot opt a user in.
--   Leave either environment flag unset for the original transport. Reload
+    room. Neither covers voice.
+-   Leave any of the three unset for the original transport. Reload
     clients and recycle rooms to end established channels. No storage schema
     changes. No signing secrets to distribute to clients.
 

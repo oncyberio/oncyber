@@ -22,6 +22,8 @@ type Name =
     | "check"
     | "back"
     | "forward"
+    | "sound"
+    | "muted"
     | "play"
     | "plus"
     | "portal"
@@ -174,6 +176,10 @@ const paths: Record<Name, JSX.Element> = {
     chevron: <path d="m6 9 6 6 6-6" />,
     check: <path d="m5 12 4 4L19 6" />,
     forward: <path d="M4 12h16m-6-6 6 6-6 6" />,
+    sound: (
+        <path d="M3 9v6h4l5 4V5L7 9zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14" />
+    ),
+    muted: <path d="M3 9v6h4l5 4V5L7 9zM16 9l6 6m-6 0 6-6" />,
     play: <path d="m7 4 13 8-13 8Z" />,
     back: <path d="M20 12H4m6-6-6 6 6 6" />,
 };
