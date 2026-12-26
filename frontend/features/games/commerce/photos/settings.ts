@@ -5,6 +5,12 @@ import { ORIGIN } from "../mainnet/terms";
 
 /** Set once the collection exists, so that no other one is ever started. */
 const COLLECTION: string | undefined = undefined;
+/**
+ * Whether the server may create that collection as soon as its wallet has
+ * ETH. It can't be undone, so this stays off until the owner says so. The
+ * shop stays closed meanwhile.
+ */
+const MAY_CREATE = false;
 
 export function photoSettings(env: NodeJS.ProcessEnv) {
     const secret = env.PRIVY_GAME_SESSION_KEY?.trim();
@@ -23,6 +29,7 @@ export function photoSettings(env: NodeJS.ProcessEnv) {
         secret,
         pin,
         collection: COLLECTION,
+        mayCreate: MAY_CREATE,
         tempo: ["https://rpc.tempo.xyz"],
         // The site's own address for Ethereum first. A public one stands in
         // when it doesn't answer, and carries transactions too.

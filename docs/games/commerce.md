@@ -182,15 +182,18 @@ The code is in `frontend/features/games/commerce/photos/`:
 
 ### Open the photo shop
 
-The shop needs the settings of the [signing site](#sign-on-dev-instead-of-dev-commerce),
-`PINATA_JWT_KEY`, and ETH for the network. It has no setting of its own:
+The shop is closed until its collection exists, and creating that can't be
+undone. It needs the settings of the [signing site](#sign-on-dev-instead-of-dev-commerce),
+`PINATA_JWT_KEY` and a little ETH, and no setting of its own:
 
-1. `GET /api/commerce/photos` names Oncyber's `minter`. Its key follows from
+1. Get the owner's yes, then set `MAY_CREATE` to `true` in `settings.ts` and
+   push. Without it the server never creates anything.
+2. `GET /api/commerce/photos` names Oncyber's `minter`. Its key follows from
    `PRIVY_GAME_SESSION_KEY` and never leaves the server.
-2. Send that address a little ETH. With the next visit to the park the
-   server creates the collection, which can't be undone, and opens the shop.
-   At 0.1 gwei the collection takes about 0.00015 ETH and a photo 0.00002.
-3. Put the collection's address into `COLLECTION` in `settings.ts` and push.
+3. Send that address the ETH. With the next visit to the park the server
+   creates the collection and opens the shop. At 0.1 gwei the collection
+   takes about 0.00015 ETH and a photo 0.00002.
+4. Put the collection's address into `COLLECTION` in `settings.ts` and push.
    Until then the server finds it by the minter's address.
 
 The shop closes by itself when the ETH runs low or the network gets

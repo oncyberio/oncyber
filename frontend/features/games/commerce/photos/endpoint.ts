@@ -69,6 +69,7 @@ async function open(settings: PhotoSettings) {
     };
     return photoService({
         collection: settings.collection,
+        mayCreate: settings.mayCreate,
         secret: settings.secret,
         ethereum: mainnet,
         payments: tempo.payments(chain.rpc(settings.tempo, 4217)),

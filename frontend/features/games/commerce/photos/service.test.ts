@@ -259,6 +259,7 @@ function world() {
         );
         const store = photoStore(ledger.db as any, now);
         return photoService({
+            mayCreate: true,
             secret,
             ethereum: mainnetRpc,
             payments: payments(rpc(["https://rpc.tempo.xyz"], 4217)),
@@ -381,6 +382,20 @@ afterEach(() => {
 });
 const make = (service = w.server(), who = account, to?: string) =>
     service.create(who, "png", { score: 230, cans: 19 }, Promise.resolve(to));
+
+test("no collection is started before that is allowed", async () => {
+    const service = w.server({ mayCreate: false });
+    w.chain.balance = eth / 100n;
+    expect(await service.stand()).toEqual({
+        ready: false,
+        cents: 200,
+        minter,
+        waiting: false,
+    });
+    await service.tend();
+    expect(w.chain.waiting.size).toBe(0);
+    expect(w.chain.taken).toHaveLength(0);
+});
 
 test("the collection starts by itself once there is ETH for it", async () => {
     const service = w.server();

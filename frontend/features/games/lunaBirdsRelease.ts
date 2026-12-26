@@ -9,7 +9,7 @@ export const LUNA_BIRDS_ROOM = LUNA_BIRDS_SAVES + "-" + LUNA_BIRDS_RELEASE;
  * The park's newest build, which dev serves (luna-park.bin). While dev's
  * address signs payments, this build sells there too.
  */
-export const LUNA_DEV_RELEASE = "574aa1f020c49f16";
+export const LUNA_DEV_RELEASE = "e2d249e545118818";
 export const LUNA_DEV_SAVES = PARK + "--dev";
 export const LUNA_DEV_ROOM = LUNA_DEV_SAVES + "-" + LUNA_DEV_RELEASE;
 

@@ -30,6 +30,8 @@ import type { OrderChange, OrderRow, OrderStore } from "./store";
 type Context = {
     /** Known once it exists. A new secret must never start another one. */
     collection?: string;
+    /** Whether one may be created while there is none. */
+    mayCreate: boolean;
     secret: string;
     ethereum: Ethereum;
     payments: Payments;
@@ -79,6 +81,7 @@ export function photoService({
     keep,
     about,
     collection: known,
+    mayCreate,
     now = Date.now,
     wait = (ms) => new Promise((done) => setTimeout(done, ms)),
 }: Context) {
@@ -127,7 +130,7 @@ export function photoService({
             cents: PHOTO_CENTS,
             minter: desk.minter,
             ...(to && { collection: to }),
-            waiting: to ? due.length > 0 : funded,
+            waiting: to ? due.length > 0 : mayCreate && funded,
         };
     }
     let seen: { at: number; stand: Promise<PhotoStand> } | undefined;
