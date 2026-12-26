@@ -24,7 +24,7 @@ import {
 import { TableWatch } from "../room/tableWatch";
 import AfterMatch from "./AfterMatch";
 
-/** Ids of the page's own rows in More, beside the game's. */
+/** Ids of the page's own rows, in the Oncyber menu and beside the game's in More. */
 const ROW = {
     stop: "page-stop-looking",
     rematch: "page-rematch",
@@ -51,6 +51,7 @@ export function useAfterMatch({
     inParty,
     go,
     focusGame,
+    byPad,
 }: {
     game: string;
     room: GameRoom | null;
@@ -60,6 +61,8 @@ export function useAfterMatch({
     go(href: string): void;
     /** Gives the keyboard back to the game. */
     focusGame(): void;
+    /** D-pad down leads from this game to the page's own buttons. */
+    byPad?: boolean;
 }) {
     const [watch] = useState(() => new TableWatch());
     const { search, match, playing } = useSyncExternalStore(
@@ -235,6 +238,7 @@ export function useAfterMatch({
         match || (next && !follows) ? (
             <AfterMatch
                 onLost={focusGame}
+                byPad={byPad}
                 note={note}
                 offers={offers.map((offer) => ({
                     id: offer.from,
@@ -271,8 +275,8 @@ export function useAfterMatch({
             />
         ) : null;
 
-    // Start opens More on every controller and keyboard users reach it by
-    // Tab, so what the page's lines offer is always there too.
+    // The Oncyber menu lists these too (Start, or its button), and so does
+    // More: whatever the page's lines offer is never only in them.
     const rows: (GameMenuItem & { run(): void })[] = [
         ...(search
             ? [

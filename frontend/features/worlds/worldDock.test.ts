@@ -41,6 +41,27 @@ test("the world's buttons cross as how they look, never what they do", () => {
     expect(JSON.stringify(sent)).not.toMatch(/onClick|buttonRef/);
 });
 
+test("a button's label may name the key and the pad button that press it", () => {
+    const of = (keys: unknown) =>
+        readDock(
+            JSON.parse(
+                JSON.stringify({ actions: [{ id: "x", label: "X", keys }] })
+            )
+        )[0].keys;
+    const emotes = { id: "emotes", label: "Emotes", keys: { pad: "button-y" } };
+    expect(readDock(dockMessage([emotes as any]))).toEqual([emotes]);
+    expect(of({ keyboard: "M", pad: "button-select" })).toEqual({
+        keyboard: "M",
+        pad: "button-select",
+    });
+    // Words, chords and markup are not keys.
+    expect(of({ keyboard: "Click me", pad: "<b>" })).toBeUndefined();
+    expect(of({ keyboard: "Control+W", pad: "button-y" })).toEqual({
+        pad: "button-y",
+    });
+    expect(of("M")).toBeUndefined();
+});
+
 test("the page takes only what it can draw safely", () => {
     expect(
         readDock({

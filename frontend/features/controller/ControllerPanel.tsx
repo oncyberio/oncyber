@@ -11,7 +11,7 @@ import {
     lobbyTokens as lobby,
 } from "@styles/tokens";
 import { PanelClose } from "@features/content-host/PanelClose";
-import { panelIconInk, panelSelection } from "@features/lobby/lobbyPanelStyles";
+import { panelIconInk } from "@features/lobby/lobbyPanelStyles";
 import { ExperienceIcon } from "@features/content-host/ExperienceShell";
 import {
     buttonLabel,
@@ -20,11 +20,13 @@ import {
 } from "../../../games/runtime/src/pad";
 import { rumble, rumblePattern } from "../../../games/runtime/src/rumble";
 import {
-    controllerFromMore,
     controllerGameButtons,
     controllerInvertLook,
-    controllerPanelOpen,
+    controllerPanelOrigin,
+    controllerPanelShown,
     controllerVibration,
+    oncyberMenuOpen,
+    openOncyberMenu,
     setControllerInvertLook,
     setControllerPanelOpen,
     setControllerRemapOpen,
@@ -38,12 +40,11 @@ import {
     dockMetrics,
     dockPlacement,
     dockHeading,
-    dockSwitch,
-    dockRowSize,
-    dockFocus,
+    dockRow,
 } from "@features/content-host/dockPanelStyles";
 import { useDockPlacement } from "@features/content-host/useDockPlacement";
 import Icon from "@features/landing-carousel/components/Icon";
+import { menuPlace } from "@features/oncyber-menu/menuPlace";
 import { landingGrid, padWorld, pressDock } from "./pagePad";
 import { joyConLink } from "./joyConLink";
 import { padHardware } from "./padHardware";
@@ -96,7 +97,7 @@ function legend(): PadHint[] {
 export default function ControllerPanel() {
     const open = useSyncExternalStore(
         subscribeControllerSettings,
-        controllerPanelOpen,
+        controllerPanelShown,
         no
     );
     return open ? <Panel /> : null;
@@ -141,7 +142,10 @@ function Panel() {
     useEffect(() => {
         const before = document.activeElement as HTMLElement | null;
         return () => {
-            if (before?.isConnected) before.focus({ preventScroll: true });
+            if (before?.isConnected && before !== document.body)
+                before.focus({ preventScroll: true });
+            // The menu's row that led here is gone: back to the world.
+            else if (!oncyberMenuOpen()) menuPlace()?.resume?.();
         };
     }, []);
     useEffect(() => {
@@ -167,10 +171,12 @@ function Panel() {
             ? hands.length < 2
             : !hands.includes(family === "joy-con-left" ? "left" : "right");
     const close = () => setControllerPanelOpen(false);
-    const fromMore = controllerFromMore();
+    const origin = controllerPanelOrigin();
+    const fromMore = origin === "more";
     useDockPlacement(shade, fromMore);
     const back = () => {
         if (!connected && preferences) return setPreferences(false);
+        if (origin === "menu") return openOncyberMenu("settings");
         close();
         if (fromMore) pressDock("more");
     };
@@ -215,13 +221,15 @@ function Panel() {
                 }}
             >
                 <header>
-                    {(fromMore || (!connected && preferences)) && (
+                    {(origin || (!connected && preferences)) && (
                         <button
                             type="button"
                             aria-label={
                                 !connected && preferences
                                     ? "Back to controller setup"
-                                    : "Back to More"
+                                    : fromMore
+                                    ? "Back to More"
+                                    : "Back to Settings"
                             }
                             onClick={back}
                         >
@@ -487,20 +495,7 @@ const Card = styled.section`
         color: ${lobby.color.ink};
     }
     .row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        width: 100%;
-        ${dockRowSize}
-        box-sizing: border-box;
-        margin: 0;
-        padding: 6px;
-        border: 0;
-        border-radius: ${base.radius.control}px;
-        background: transparent;
-        text-align: left;
-        ${panelSelection}
+        ${dockRow}
     }
     .row.preferences {
         margin-top: 4px;
@@ -520,14 +515,6 @@ const Card = styled.section`
         @media (prefers-reduced-motion: reduce) {
             animation: none;
         }
-    }
-    .row[role="switch"] {
-        ${dockSwitch}
-        &:focus-visible, html[data-input="gamepad"] &:focus {
-            background: ${base.color.line.faint};
-            color: inherit;
-        }
-        ${dockFocus}
     }
     .row > :last-child:not(:first-child) {
         opacity: 0.64;
@@ -554,10 +541,6 @@ const Card = styled.section`
     }
     .lead > :nth-child(2) {
         flex: 1;
-    }
-    .row:disabled {
-        opacity: 0.4;
-        cursor: default;
     }
     .connect {
         display: grid;

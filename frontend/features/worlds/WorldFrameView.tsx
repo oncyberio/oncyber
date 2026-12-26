@@ -6,6 +6,7 @@
  * page (./FramedWorld decides each answer).
  */
 import { useEffect, useRef, useState } from "react";
+import { askForMenu } from "@features/controller/pagePad";
 import { BEAT_EVERY_MS, createStallWatch } from "@features/frame/frameStall";
 import { RoomVoice } from "@features/frame/roomVoice";
 import { useGameLoading } from "@features/games/loading/GameLoadingCover";
@@ -67,6 +68,8 @@ export const KEEP_VISITOR_MS = 5000;
 /** What the page's dock does to the world in the frame. */
 export interface WorldControls {
     press(id: string): void;
+    /** Gives the world the keyboard. */
+    focus(): void;
     toggleVoice(): void;
     /** Any other message to the world. */
     send(kind: string, data: object): void;
@@ -283,6 +286,7 @@ export default function WorldFrameView({
                 post("dock-press", { id });
                 element.current?.focus();
             },
+            focus: () => element.current?.focus(),
             toggleVoice() {
                 // Not the visitor's to turn on yet: the world answers.
                 if (!voice.current?.press())
@@ -369,6 +373,7 @@ export default function WorldFrameView({
                 return handlers.current.onLink(event.data.href);
             if (kind === "pointer-lock")
                 return setFramedWorldLock(event.data.locked === true);
+            if (kind === "menu") return askForMenu();
             if (kind === "dock")
                 return handlers.current.onDock(
                     readDock(event.data),

@@ -1,6 +1,9 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { createGlobalStyle } from "styled-components";
 import { baseTokens as base } from "@styles/tokens";
+import OncyberMenu from "@features/oncyber-menu/OncyberMenu";
+import { watchMenuKey } from "@features/oncyber-menu/menuKey";
 import { activePad, onDeviceChange } from "../../../games/runtime/src/pad";
 import {
     createPadNavigator,
@@ -11,6 +14,8 @@ import ControllerPanel from "./ControllerPanel";
 import ControllerRemap from "./ControllerRemap";
 import {
     controllerPanelOpen,
+    hostOncyberMenu,
+    oncyberMenuOpen,
     restoreControllerSettings,
     setControllerPanelOpen,
     worldButton,
@@ -27,6 +32,8 @@ import {
 import { usePadConnected } from "./usePadConnected";
 import {
     backToWorld,
+    consoleInput,
+    drawsAlone,
     focusDock,
     focusedDock,
     landingGrid,
@@ -37,8 +44,10 @@ import {
     padWorld,
     pressDock,
     pressKey,
+    pressMenuRow,
     pressStart,
     shown,
+    startDown,
 } from "./pagePad";
 
 const blur = () => (document.activeElement as HTMLElement | null)?.blur?.();
@@ -123,6 +132,10 @@ export function startPagePad() {
         onButton(name) {
             if (!ownsPad()) return;
             if (name === "button-start") return pressStart();
+            if (oncyberMenuOpen()) {
+                if (pressMenuRow(name)) void rumble("select");
+                return;
+            }
             const world = padWorld();
             if (openOverlay() || world?.game) return;
             if (world) {
@@ -164,11 +177,47 @@ export function startPagePad() {
     };
 }
 
+const HOME_START = ".account-profile,.sign-in";
+/**
+ * Home reads the controller itself, and presses the visitor's account for
+ * Start. Start is the Oncyber menu everywhere, so the menu takes that press:
+ * a scripted click on the account while Start is down can only be Home's.
+ */
+function takeHomeStart(event: MouseEvent) {
+    if (
+        event.isTrusted ||
+        !consoleInput() ||
+        !(event.target as Element | null)?.closest?.(HOME_START) ||
+        !startDown()
+    )
+        return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    pressStart();
+}
+
+/**
+ * Full screen draws one element and what is inside it. A space on a phone
+ * puts only itself there, so the page's own screens go in with it.
+ */
+const fullScreen = () => {
+    const element = document.fullscreenElement;
+    return element && !element.contains(document.body) && !drawsAlone(element)
+        ? element
+        : null;
+};
+const watchFullScreen = (listener: () => void) => {
+    document.addEventListener("fullscreenchange", listener);
+    return () => document.removeEventListener("fullscreenchange", listener);
+};
+
 export default function ControllerHost() {
     const connected = usePadConnected();
     useEffect(restoreControllerSettings, []);
     // Losing the last pad should return an open panel to its pairing guide.
     useEffect(() => () => setControllerPanelOpen(false), []);
+    useEffect(hostOncyberMenu, []);
+    useEffect(() => watchMenuKey(), []);
     useEffect(() => {
         if (!connected) return;
         void padHardware.reopen();
@@ -188,6 +237,7 @@ export default function ControllerHost() {
             }
         };
         start();
+        document.addEventListener("click", takeHomeStart, true);
         const root = document.documentElement;
         const unsubscribe = onDeviceChange((device) => {
             if (device === "gamepad") root.dataset.input = "gamepad";
@@ -196,6 +246,7 @@ export default function ControllerHost() {
         return () => {
             cancelAnimationFrame(frame);
             stop?.();
+            document.removeEventListener("click", takeHomeStart, true);
             unsubscribe();
             delete root.dataset.input;
         };
@@ -209,12 +260,23 @@ export default function ControllerHost() {
     );
     const watching = connected || players.length > 0 || adding;
     useEffect(() => (watching ? watchLocalPlayers() : undefined), [watching]);
+    const inside = useSyncExternalStore(
+        watchFullScreen,
+        fullScreen,
+        () => null
+    );
+    const screens = (
+        <>
+            <LocalPlayersCard />
+            <OncyberMenu />
+            <ControllerPanel />
+            <ControllerRemap />
+        </>
+    );
     return (
         <>
             <PadFocus />
-            <LocalPlayersCard />
-            <ControllerPanel />
-            <ControllerRemap />
+            {inside ? createPortal(screens, inside) : screens}
         </>
     );
 }

@@ -4,8 +4,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { resetPadState } from "../../../games/runtime/src/pad";
 import ControllerHost from "./ControllerHost";
-import { setControllerPanelOpen } from "./controllerStore";
+import {
+    closeOncyberMenu,
+    controllerPanelOpen,
+    openOncyberMenu,
+    setControllerPanelOpen,
+    subscribeControllerSettings,
+} from "./controllerStore";
 import { claimPad } from "./pagePad";
+import useController from "@features/landing-carousel/console/useController";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -16,6 +23,11 @@ const render = (children: React.ReactNode) => {
     act(() => root.render(children));
 };
 const panel = () => document.querySelector("[data-controller-panel]");
+const menu = () => document.querySelector<HTMLElement>("[data-oncyber-menu]");
+const row = (label: string) =>
+    [...menu().querySelectorAll<HTMLElement>("button, a")].find((one) =>
+        one.textContent.startsWith(label)
+    );
 
 let frames: Map<number, FrameRequestCallback>;
 let id = 0;
@@ -25,8 +37,11 @@ const buttons = Array.from({ length: 17 }, () => ({
     value: 0,
 }));
 const playEffect = jest.fn(() => Promise.resolve());
+const PS5 = "Wireless Controller (Vendor: 054c)";
+const XBOX = "Xbox Wireless Controller (Vendor: 045e)";
 const pad = {
-    id: "Wireless Controller (Vendor: 054c)",
+    id: PS5,
+    mapping: "standard",
     index: 0,
     connected: true,
     axes: [0, 0, 0, 0],
@@ -72,6 +87,46 @@ afterEach(() => {
     delete (navigator as any).getGamepads;
     act(() => setControllerPanelOpen(false));
     resetPadState();
+    pad.id = PS5;
+});
+
+test("in full screen the menu goes where the screen is", async () => {
+    const exit = jest.fn(async () => {});
+    let element: Element | null = null;
+    Object.defineProperties(document, {
+        fullscreenElement: { configurable: true, get: () => element },
+        exitFullscreen: { configurable: true, value: exit },
+    });
+    const fill = (next: Element | null) => {
+        element = next;
+        act(() => void document.dispatchEvent(new Event("fullscreenchange")));
+    };
+    try {
+        render(<ControllerHost />);
+        const space = document.body.appendChild(document.createElement("div"));
+        // A space on a phone, alone on the screen with what is in it.
+        fill(space);
+        act(() => openOncyberMenu());
+        expect(space.contains(menu())).toBe(true);
+        expect(document.activeElement).toBe(row("Resume"));
+        act(() => closeOncyberMenu());
+        // A game's page fills the screen whole.
+        fill(document.documentElement);
+        act(() => openOncyberMenu());
+        expect(space.contains(menu())).toBe(false);
+        expect(menu()).toBeTruthy();
+        act(() => closeOncyberMenu());
+        expect(exit).not.toHaveBeenCalled();
+        // Nothing can be drawn over a frame: it gives the screen back.
+        fill(document.body.appendChild(document.createElement("iframe")));
+        act(() => openOncyberMenu());
+        expect(exit).toHaveBeenCalledTimes(1);
+    } finally {
+        act(() => closeOncyberMenu());
+        fill(null);
+        delete (document as any).fullscreenElement;
+        delete (document as any).exitFullscreen;
+    }
 });
 
 test("with no controller the page reads nothing", () => {
@@ -136,16 +191,48 @@ test("setup shows physical buttons, hands off on connection and returns on unplu
     expect(guide()).toBeTruthy();
 });
 
-test("in a world: Start opens the panel, B closes it, and moves are felt", () => {
+test.each([
+    [PS5, "Cross", "Circle"],
+    [XBOX, "A", "B"],
+])("in a world: Start opens the menu, B closes it: %s", (id, select, back) => {
+    pad.id = id;
     const leave = claimPad();
     render(<ControllerHost />);
     step();
     press(9);
+    expect(document.activeElement).toBe(row("Resume"));
     // The buttons of this page, drawn as on the controller in hand.
-    expect(panel()?.querySelector('[aria-label="Cross"]')).not.toBeNull();
+    expect(
+        row("Resume").querySelector(`[aria-label="${select}"]`)
+    ).toBeTruthy();
+    expect(menu().querySelector(`header [aria-label="${back}"]`)).toBeTruthy();
     expect(playEffect).toHaveBeenCalled();
     press(1);
+    expect(menu()).toBeNull();
+    // Start is the way out as well as in.
+    press(9);
+    expect(menu()).toBeTruthy();
+    press(9);
+    expect(menu()).toBeNull();
+    leave();
+});
+
+test("the controller's settings are in the menu, with the way back", () => {
+    const leave = claimPad();
+    render(<ControllerHost />);
+    step();
+    press(9);
+    // Its own button goes straight to a page of it.
+    press(3);
+    act(() => row("Controller").click());
+    expect(menu()).toBeNull();
+    expect(panel().textContent).toContain("Vibration");
+    press(1);
     expect(panel()).toBeNull();
+    expect(menu().dataset.state).toBe("settings");
+    press(1);
+    expect(menu().dataset.state).toBe("menu");
+    expect(document.activeElement).toBe(row("Settings"));
     leave();
 });
 
@@ -165,18 +252,20 @@ test("B returns to More when it opened the controller settings", () => {
     expect(more).toHaveBeenCalledTimes(1);
 });
 
-test("Start opens the lobby's menu where the dock has no More", () => {
-    const menu = jest.fn();
-    const leave = claimPad({ menu });
+test("the menu leads to the lobby's own where the dock has no More", () => {
+    const more = jest.fn();
+    const leave = claimPad({ menu: more });
     render(<ControllerHost />);
     step();
     press(9);
-    expect(menu).toHaveBeenCalledTimes(1);
-    expect(panel()).toBeNull();
+    expect(more).not.toHaveBeenCalled();
+    act(() => row("More").click());
+    expect(more).toHaveBeenCalledTimes(1);
+    expect(menu()).toBeNull();
     leave();
 });
 
-test("a menu opened with Start gives the world back when B closes it", () => {
+test("More, opened from the menu, gives the world back when B closes it", () => {
     const leave = claimPad();
     function Dock() {
         const [open, setOpen] = React.useState(false);
@@ -214,6 +303,8 @@ test("a menu opened with Start gives the world back when B closes it", () => {
     );
     step();
     press(9);
+    act(() => row("More").click());
+    expect(menu()).toBeNull();
     const inside = document.getElementById("inside");
     expect(inside).not.toBeNull();
     act(() => inside.focus());
@@ -227,6 +318,61 @@ test("a menu opened with Start gives the world back when B closes it", () => {
     expect(more.dataset.dockAction).toBe("more");
     leave();
 });
+
+/** Home as it is on the page: its own input loop, and its account button. */
+function Home({ account }: { account(): void }) {
+    const root = React.useRef<HTMLDivElement>(null);
+    const paused = React.useSyncExternalStore(
+        subscribeControllerSettings,
+        controllerPanelOpen
+    );
+    useController(root, {
+        paused,
+        browsing: true,
+        sound() {},
+        back() {},
+        launch() {},
+    } as any);
+    return (
+        <div
+            ref={root}
+            data-machine="home-console"
+            data-console-input={!paused || undefined}
+        >
+            <button className="account-profile" onClick={account} />
+        </div>
+    );
+}
+test.each([true, false])(
+    "Start is the menu on Home too, whoever hears it first (Home first: %s)",
+    (first) => {
+        const account = jest.fn();
+        const home = <Home account={account} />;
+        render(
+            <>
+                {first && home}
+                <ControllerHost />
+                {!first && home}
+            </>
+        );
+        step();
+        press(9);
+        expect(menu()).toBeTruthy();
+        expect(account).not.toHaveBeenCalled();
+        // Nothing is behind Home, so there is nowhere to go back to.
+        expect(row("Back to")).toBeUndefined();
+        press(1);
+        expect(menu()).toBeNull();
+        press(9);
+        press(9);
+        expect(menu()).toBeNull();
+        // The account itself still opens for a hand on the page.
+        act(() =>
+            document.querySelector<HTMLElement>(".account-profile").click()
+        );
+        expect(account).toHaveBeenCalledTimes(1);
+    }
+);
 
 test("a game keeps every button but Start", () => {
     const leave = claimPad({ game: true });

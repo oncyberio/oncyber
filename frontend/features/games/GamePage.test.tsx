@@ -82,7 +82,11 @@ jest.mock("./social/useGameSocial", () => ({
 }));
 // The space's shell and loading stars (features/content-host,
 // features/worlds) are drawn over the game; their tests are their own.
-// The shell is reduced to whether its dock stands aside.
+// The shell is reduced to whether its dock stands aside, and to what it is
+// told for the Oncyber menu (features/oncyber-menu).
+let mockMenu: React.ComponentProps<
+    typeof import("@features/content-host/ExperienceShell").default
+>["menu"];
 jest.mock("@features/content-host/ExperienceShell", () => ({
     __esModule: true,
     default: ({
@@ -90,29 +94,34 @@ jest.mock("@features/content-host/ExperienceShell", () => ({
         checkoutOpen,
         chat,
         notice,
+        menu,
     }: {
+        menu: typeof mockMenu;
         dockAway?: boolean;
         checkoutOpen?: boolean;
         chat?: { notices?: React.ReactNode };
         notice?: { message: string; actionLabel?: string; onRetry?(): void };
-    }) => (
-        <div
-            data-shell=""
-            data-checkout-open={checkoutOpen || undefined}
-            data-chat={chat ? "open" : undefined}
-            data-dock-away={dockAway ? "" : undefined}
-        >
-            {chat?.notices}
-            {notice && (
-                <div role="alert">
-                    {notice.message}
-                    <button onClick={notice.onRetry}>
-                        {notice.actionLabel}
-                    </button>
-                </div>
-            )}
-        </div>
-    ),
+    }) => {
+        mockMenu = menu;
+        return (
+            <div
+                data-shell=""
+                data-checkout-open={checkoutOpen || undefined}
+                data-chat={chat ? "open" : undefined}
+                data-dock-away={dockAway ? "" : undefined}
+            >
+                {chat?.notices}
+                {notice && (
+                    <div role="alert">
+                        {notice.message}
+                        <button onClick={notice.onRetry}>
+                            {notice.actionLabel}
+                        </button>
+                    </div>
+                )}
+            </div>
+        );
+    },
 }));
 let mockDock: Parameters<
     typeof import("./interface/useGameDockPanels").useGameDockPanels
@@ -1347,6 +1356,40 @@ test("only the greeted sandbox can register settings, and it hears each change",
     expect(mockDock.settings.items).toEqual([]);
 });
 
+test("the Oncyber menu over a game: its settings, its key, and the way back in", async () => {
+    await mount();
+    // While it loads there is only the way out, and back to it.
+    expect(mockMenu.settings).toBeUndefined();
+    expect(mockMenu.keyboard).toBe(false);
+    host.querySelector("iframe").blur();
+    act(() => mockMenu.resume());
+    expect(document.activeElement).toBe(host.querySelector("iframe"));
+
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await fromGame({
+        type: "oncyber:game:settings",
+        settings: [
+            { id: "edges", label: "Edges", kind: "toggle", value: true },
+        ],
+    });
+    await fromGame({ type: "oncyber:game:ready" });
+    await wait();
+    // This build says that O is the page's here, so the menu draws it.
+    expect(last("oncyber:game:input")).toMatchObject({ ask: true });
+    expect(mockMenu.keyboard).toBe(false);
+    await fromGame({ type: "oncyber:game:key", hands: ["KeyO"] });
+    expect(mockMenu.keyboard).toBe(true);
+    // One list of settings, wherever they are changed.
+    expect(mockMenu.settings.items).toBe(mockDock.settings.items);
+    await act(async () => mockMenu.settings.change("edges", false));
+    expect(last("oncyber:game:setting-change")).toMatchObject({
+        id: "edges",
+        value: false,
+    });
+    expect(mockDock.settings.items[0].value).toBe(false);
+    expect(mockMenu.rows).toEqual([]);
+});
+
 test("a game may retire a More row once its settings are confirmed", async () => {
     await mount();
     await fromGame({ type: "oncyber:game:hello", contract: 3 });
@@ -2115,6 +2158,8 @@ describe("find a match, and after it", () => {
         sent.filter(
             (message) => message.type === "oncyber:game:table" && message.find
         );
+    const cancel = () =>
+        host.querySelector<HTMLButtonElement>("[data-game-search] button");
     async function open(search: string) {
         window.history.replaceState(null, "", `/games/garden${search}`);
         mockMatchRoom.send.mockClear();
@@ -2132,35 +2177,42 @@ describe("find a match, and after it", () => {
     }
     afterEach(() => window.history.replaceState(null, "", "/"));
 
-    test("a visitor who came to find a match is announced to the game once it shows", async () => {
-        await open("?match=1");
-        expect(finds()).toEqual([
-            { type: "oncyber:game:table", find: { activity: "" } },
-        ]);
-        // The game's matchmaker sits them down, waiting (matchmaking.ts).
-        await fromGame({
-            type: "oncyber:game:table",
-            op: "join",
-            activity: "",
-            max: 2,
-            wait: true,
-        });
-        expect(mockMatchRoom.send).toHaveBeenLastCalledWith("game-table", {
-            op: "join",
-            activity: "",
-            max: 2,
-            wait: true,
-        });
-        await table({ phase: "gathering", open: true });
-        const pill = host.querySelector("[data-game-search]");
-        expect(pill.textContent).toContain("Looking for players · 1 of 2");
-        // The same way out is in More, for a controller.
-        expect(mockDock.menu.items[0].label).toBe("Stop looking for players");
-        act(() => pill.querySelector("button").click());
-        expect(host.querySelector("[data-game-search]")).toBeNull();
-        expect(last("oncyber:game:table").stop).toEqual({ activity: "" });
-        expect(document.activeElement).toBe(host.querySelector("iframe"));
-    });
+    test.each([
+        ["its own Cancel", () => cancel().click()],
+        ["the Oncyber menu", () => mockMenu.rows[0].run()],
+    ])(
+        "a visitor who came to find a match is announced to the game once it shows, and stops from %s",
+        async (_, stop) => {
+            await open("?match=1");
+            expect(finds()).toEqual([
+                { type: "oncyber:game:table", find: { activity: "" } },
+            ]);
+            // The game's matchmaker sits them down, waiting (matchmaking.ts).
+            await fromGame({
+                type: "oncyber:game:table",
+                op: "join",
+                activity: "",
+                max: 2,
+                wait: true,
+            });
+            expect(mockMatchRoom.send).toHaveBeenLastCalledWith("game-table", {
+                op: "join",
+                activity: "",
+                max: 2,
+                wait: true,
+            });
+            await table({ phase: "gathering", open: true });
+            const pill = host.querySelector("[data-game-search]");
+            expect(pill.textContent).toContain("Looking for players · 1 of 2");
+            // The same way out is in the menu and in More, for a controller.
+            for (const rows of [mockDock.menu.items, mockMenu.rows])
+                expect(rows[0].label).toBe("Stop looking for players");
+            act(stop);
+            expect(host.querySelector("[data-game-search]")).toBeNull();
+            expect(last("oncyber:game:table").stop).toEqual({ activity: "" });
+            expect(document.activeElement).toBe(host.querySelector("iframe"));
+        }
+    );
 
     test.each(["", "?match=1&join=trip_0123456789abcdef"])(
         "nothing is asked of a game opened with %p",

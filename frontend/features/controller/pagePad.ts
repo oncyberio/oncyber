@@ -1,8 +1,12 @@
+import { connectedPads } from "../../../games/runtime/src/pad";
 import { focusables, type Direction } from "../../../games/runtime/src/padMenu";
 import { rumble } from "../../../games/runtime/src/rumble";
 import {
-    controllerPanelOpen,
+    closeOncyberMenu,
+    controllerPanelShown,
     controllerRemapOpen,
+    oncyberMenuOpen,
+    openOncyberMenu,
     setControllerPanelOpen,
     setControllerRemapOpen,
 } from "./controllerStore";
@@ -12,7 +16,7 @@ import {
  * - A panel is open: the d-pad or left stick moves in it, A presses, B closes.
  * - In a 3D world: the sticks walk and look; the d-pad steps onto the dock.
  * - On the landing: the d-pad or stick moves between worlds, A opens one.
- * - Start opens the menu, everywhere.
+ * - Start opens the Oncyber menu, everywhere, and closes it.
  */
 
 const OVERLAYS =
@@ -31,6 +35,10 @@ export function shown(
         getComputedStyle(element).visibility !== "hidden"
     );
 }
+
+/** An element nothing of the page's can be drawn in: a frame, a canvas. */
+export const drawsAlone = (element: Element | null | undefined) =>
+    !!element?.matches("iframe,canvas,video");
 
 /**
  * Past the end of a menu that says `data-pad-wrap`, on to its other end: up
@@ -99,7 +107,7 @@ interface World {
     back?: () => boolean;
     /** A game reads the pad itself: the page keeps only Start. */
     game?: boolean;
-    /** Start, where the dock has no More of its own. */
+    /** Opens this world's own menu, where the dock has no More button. */
     menu?: () => void;
 }
 const worlds: World[] = [];
@@ -121,14 +129,22 @@ export const padWorld = (): World | undefined =>
     worlds[worlds.length - 1] ??
     (performance.now() - walkedAt < 1000 ? SPACE : undefined);
 
+/**
+ * In a world's own frame, what the page around it leaves to the world: only
+ * the page sees its panels and its dock (features/oncyber-menu/worldMenu.ts).
+ */
+let around = { walks: true, jumps: true };
+export function setPadAround(next: { walks: boolean; jumps: boolean }) {
+    around = next;
+}
 /** True when the sticks and buttons move the visitor, not a menu. */
 export function padWalks(): boolean {
     if (typeof document === "undefined") return false;
-    return ownsPad() && !openOverlay();
+    return around.walks && ownsPad() && !openOverlay();
 }
 /** True when A jumps: nothing on the page is waiting to be pressed. */
 export function padJumps(): boolean {
-    return padWalks() && !focusedDock();
+    return around.jumps && padWalks() && !focusedDock();
 }
 
 function clickFirst(selectors: string[], doc: Document) {
@@ -142,6 +158,10 @@ function clickFirst(selectors: string[], doc: Document) {
     return false;
 }
 
+/** Start (Options, Menu) is down on any controller. */
+export const startDown = () =>
+    connectedPads().some((pad) => pad.buttons[9]?.pressed);
+
 let startedAt = -Infinity;
 let byStart = false;
 /**
@@ -151,22 +171,62 @@ let byStart = false;
 export function backToWorld(doc: Document = document) {
     if (byStart && focusedDock(doc)) (doc.activeElement as HTMLElement).blur();
 }
+/** A dialog that wants its own answer first: a payment, signing in. */
+const asking = (doc: Document) =>
+    Array.from(doc.querySelectorAll('dialog[open],[aria-modal="true"]')).some(
+        shown
+    );
+/** The Oncyber menu, or out of whichever of the page's screens is up. */
+function toggleMenu(doc: Document) {
+    if (controllerRemapOpen()) return setControllerRemapOpen(false);
+    if (controllerPanelShown()) return setControllerPanelOpen(false);
+    if (oncyberMenuOpen()) return closeOncyberMenu();
+    if (!asking(doc)) openOncyberMenu();
+}
 /** Start, from the page's own reading or handed over by a game's frame. */
 export function pressStart(doc: Document = document, now = performance.now()) {
     // The page and the game's frame may both have seen the same press.
     if (now - startedAt < 300) return;
     startedAt = now;
     void rumble("select");
-    if (controllerRemapOpen()) return setControllerRemapOpen(false);
-    if (controllerPanelOpen()) return setControllerPanelOpen(false);
     byStart = !focusedDock(doc);
-    if (clickFirst(['[data-dock-action="more"]'], doc)) return;
-    const menu = padWorld()?.menu;
-    if (menu) return menu();
-    setControllerPanelOpen(true);
+    toggleMenu(doc);
 }
-/** The menu opening now was asked for with Start: the player wants a break. */
-export const byStartNow = (now = performance.now()) => now - startedAt < 500;
+/** The menu's key does on a keyboard what Start does on a controller. */
+export function pressMenuKey(doc: Document = document) {
+    byStart = false;
+    toggleMenu(doc);
+}
+/**
+ * The menu, asked for from inside a frame: Start or its key, pressed in a
+ * game or a framed world. A frame can say anything, so it may open the menu
+ * but never close it on the visitor.
+ */
+export function askForMenu(doc: Document = document, now = performance.now()) {
+    if (oncyberMenuOpen() || controllerPanelShown()) return;
+    // Start again, just as this page's own reading of it closed the menu.
+    if (now - startedAt < 300) return;
+    if (startDown()) pressStart(doc, now);
+    else pressMenuKey(doc);
+}
+/** The dock's More, where it is on the page and can be pressed. */
+const moreButton = (doc: Document) =>
+    Array.from(
+        doc.querySelectorAll<HTMLButtonElement>('[data-dock-action="more"]')
+    ).find((button) => shown(button) && !button.disabled);
+/** Whether this place has a menu of its own to lead to. */
+export const hasMore = (doc: Document = document) =>
+    !!moreButton(doc) || !!padWorld()?.menu;
+/** From the Oncyber menu to the place's own. */
+export function openMore(doc: Document = document) {
+    const button = moreButton(doc);
+    if (!button) return void padWorld()?.menu?.();
+    button.focus();
+    if (button.getAttribute("aria-expanded") !== "true") button.click();
+}
+/** Presses the open menu's row that this button is for. */
+export const pressMenuRow = (button: string, doc: Document = document) =>
+    clickFirst([`[data-oncyber-menu] [data-menu-pad="${button}"]`], doc);
 export const pressDock = (id: string, doc: Document = document) =>
     clickFirst([`[data-dock-action="${id}"]`], doc);
 

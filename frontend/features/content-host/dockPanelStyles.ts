@@ -4,6 +4,7 @@ import {
     landingTokens as landing,
     lobbyTokens as lobby,
 } from "@styles/tokens";
+import { panelSelection } from "@features/lobby/lobbyPanelStyles";
 import { nativeChatBottom } from "./experienceChrome";
 
 export const dockMetrics = {
@@ -159,6 +160,41 @@ export const dockSwitch = css`
         &[aria-checked="true"]::after {
             content: "✓";
         }
+    }
+`;
+
+/**
+ * A row to press in a panel over a world. The one in focus is filled white,
+ * so its panel says `data-pad-plain`; a switch keeps its own colours and
+ * gets a ring instead.
+ */
+export const dockRow = css`
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    ${dockRowSize}
+    box-sizing: border-box;
+    margin: 0;
+    padding: 6px;
+    border: 0;
+    border-radius: ${base.radius.control}px;
+    background: transparent;
+    text-align: left;
+    ${panelSelection}
+    &[role="switch"] {
+        ${dockSwitch}
+        &:focus-visible,
+        html[data-input="gamepad"] &:focus {
+            background: ${base.color.line.faint};
+            color: inherit;
+        }
+        ${dockFocus}
+    }
+    &:disabled {
+        opacity: 0.4;
+        cursor: default;
     }
 `;
 

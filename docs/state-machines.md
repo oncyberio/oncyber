@@ -31,6 +31,8 @@ tests and agents wait on the state instead of guessing from text and timing.
 Today: `lobby-journey` (the lobby surface), `space-connection`, `space-panel` (`none` when no panel is open),
 `purchase`, `upload`, `frame-editor`, `home-console` and `party-link` (absent without a link).
 
+`oncyber-menu` is on the page only while the menu is open.
+
 ## Index
 
 | Machine                     | Definition                                                                                                      | States                                                                                                             | Owner of side effects                                                                                                           |
@@ -54,6 +56,7 @@ Today: `lobby-journey` (the lobby surface), `space-connection`, `space-panel` (`
 | Published game record       | `frontend/features/games/publish/publishedGames.ts` (`planBegin`, `planPublish`, `planUnpublish`)               | none, unlisted, listed (set by a person at Oncyber, never by a publish), unpublished                               | `publishedGamesServer.ts` beside it, which owns Firestore and the releases folder; called by `pages/api/_v2/gamePublish/`       |
 | Starry Night house door     | `frontend/features/worldMods/worlds/thestarrynight_skydome/house/door.ts`                                       | closed, opening, open, closing (with how far it has swung)                                                         | `house/openHouse.ts` beside it, which owns the frames, measures the visitor's distance and turns the door                       |
 | World script trial          | `frontend/features/world-scripts/trial.ts`                                                                      | opening, starting, running, passed, failed (the script's fault or the world's; closed is quiet)                    | `host.ts` beside it, which owns the sandboxed frame (`version.ts`), the silence watch and the swap                              |
+| Oncyber menu                | `frontend/features/controller/controllerStore.ts` (`openOncyberMenu`)                                           | menu, party, friends, settings; closed while the Controller panel or the screen that moves buttons is up           | `frontend/features/oncyber-menu/OncyberMenu.tsx`                                                                                |
 | Controller vibration limit  | `games/runtime/src/motorState.ts`                                                                               | still, playing, resting                                                                                            | `games/runtime/src/rumble.ts`                                                                                                   |
 | Studio frame editor         | `frontend/features/studio/EditWorldMenu/AddAsset/EditAsset/EditArtwork/ArtworkFrameColor/frameEditorMachine.ts` | none, classic (the old flat border, shown as Flat), framed, dragging (a slider held, saved on release)             | `ArtworkFramePicker.tsx` beside it, which applies the save, preview and border effects                                          |
 

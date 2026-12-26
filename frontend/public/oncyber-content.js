@@ -7,9 +7,9 @@
  *                           Call it first thing; don't draw a loading screen
  *                           of your own
  *   ready()                 the world has drawn its first frame
- *   openMenu()              show Oncyber's world menu (pause the game first)
+ *   openMenu()              show the Oncyber menu (pause the game first)
  *   requestWalletAddress()  ask the visitor to share a public address
- *   onResume(listener)      the visitor closed that menu with Resume; returns
+ *   onResume(listener)      the visitor came back from that menu; returns
  *                           a function that removes the listener */
 (function () {
     "use strict";

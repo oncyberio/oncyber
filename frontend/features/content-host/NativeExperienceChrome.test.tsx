@@ -16,6 +16,14 @@ import {
 import { useWorld } from "@components/_3DExhibit-v2/hooks/useWorld";
 import { showPrompt } from "@components/Dialogs";
 import { useMediaQuery } from "@components/hooks/useMediaQuery";
+import {
+    closeOncyberMenu,
+    openOncyberMenu,
+    setControllerRemapOpen,
+    setRemappedButtons,
+} from "@features/controller/controllerStore";
+import { menuPlace } from "@features/oncyber-menu/menuPlace";
+import { resetPadState } from "../../../games/runtime/src/pad";
 
 jest.mock("@components/hooks/useMediaQuery", () => ({
     useMediaQuery: jest.fn(),
@@ -227,6 +235,79 @@ afterEach(() => {
         Object.defineProperty(navigator, "mediaDevices", mediaDevices);
     else delete (navigator as any).mediaDevices;
     jest.clearAllMocks();
+});
+
+test("the Oncyber menu over a space: its settings, who is here, and nothing left open under it", () => {
+    social.chat.admins = [];
+    social.chat.users = ["me", "ada"].map((sessionId) => ({
+        sessionId,
+        userData: { username: sessionId },
+    }));
+    social.room.sessionId = "me";
+    render();
+    expect(menuPlace()).toMatchObject({ title: "Gallery", keyboard: true });
+    expect(menuPlace().people.map(({ name }) => name)).toEqual(["ada"]);
+    const settings = menuPlace().settingsRows[0];
+    expect(settings.label).toBe("Space settings");
+    act(() => settings.run());
+    expect(panel.spacePanel).toBe("settings");
+    // The menu opened again: the panel makes way.
+    act(() => openOncyberMenu());
+    expect(panel.spacePanel).toBe("");
+    act(() => closeOncyberMenu());
+    act(() => menuPlace().openPeople());
+    expect(button("People").getAttribute("aria-expanded")).toBe("true");
+
+    // On your own there are no people to show.
+    panel.selectedMode = 1;
+    render();
+    expect(menuPlace().people).toBeUndefined();
+    expect(menuPlace().openPeople).toBeUndefined();
+});
+
+test("on a controller the dock says which button opens what, wherever the visitor moved it", () => {
+    const button = { pressed: true, value: 1 };
+    (navigator as any).getGamepads = () => [
+        {
+            id: "Xbox Wireless Controller (Vendor: 045e)",
+            index: 0,
+            mapping: "standard",
+            connected: true,
+            axes: [0, 0, 0, 0],
+            buttons: Array.from({ length: 17 }, () => button),
+        },
+    ];
+    const label = (action: string) =>
+        container
+            .querySelector(
+                `[data-experience-action="${action}"] [data-shortcut] svg`
+            )
+            ?.getAttribute("aria-label");
+    try {
+        render();
+        act(() => void window.dispatchEvent(new Event("gamepadconnected")));
+        expect([label("emotes"), label("search"), label("more")]).toEqual([
+            "Y",
+            "View",
+            undefined,
+        ]);
+        act(() => {
+            setControllerRemapOpen(true, "world");
+            setRemappedButtons({
+                "": { "button-y": "button-x", "button-x": "button-y" },
+            });
+            setControllerRemapOpen(false);
+        });
+        expect(label("emotes")).toBe("X");
+    } finally {
+        act(() => {
+            setControllerRemapOpen(true, "world");
+            setRemappedButtons({});
+            setControllerRemapOpen(false);
+        });
+        delete (navigator as any).getGamepads;
+        resetPadState();
+    }
 });
 
 test("microphone stays off until the visitor invokes the native voice action", () => {

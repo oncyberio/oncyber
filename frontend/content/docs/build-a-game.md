@@ -131,9 +131,11 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    same before republishing an older game that has no controller. See
    `docs/games/controllers.md` and `docs/games/controls-sheet.md`.
    Some buttons mean the same in every game, and the page answers them:
-   Start opens the menu and pauses (a match with people elsewhere goes on
-   under it: `pauseMode`), A confirms, B goes back, B held a second leaves.
-   Bind nothing to Start, and put no pause of your own on another button.
+   Start opens the Oncyber menu and pauses (a match with people elsewhere
+   goes on under it: `pauseMode`), A confirms, B goes back, B held a second
+   leaves. Bind nothing to Start, and put no pause of your own on another
+   button. On a keyboard O opens the same menu, unless your game binds
+   `KeyO`. See `docs/games/keys-focus.md`.
 2. **Check.** `npx oncyber check` takes 1 to 3 minutes (more with no
    GPU: set `GAMES_CHECK_TIMEOUT_S=600`), so give it a long timeout or
    run it in the background and read `.oncyber/check.json`. Each finding
@@ -318,6 +320,8 @@ experience:
     handed to your game when it starts and shared by every game;
 -   their party (1 to 8 people who travelled together) and its room;
 -   the dock: voice, chat, sound, full screen, the way back to the lobby;
+-   the Oncyber menu over every game (Start, O or its button): Resume, Back
+    to Home, the party, friends and settings;
 -   on phones, the lobby thumbpad and buttons for the actions you declare;
 -   saved data per visitor, and credits.
 
