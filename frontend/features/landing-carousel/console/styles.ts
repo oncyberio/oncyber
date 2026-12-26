@@ -202,8 +202,22 @@ export const Shell = styled.div`
         .account-menu {
             min-width: var(--portrait);
         }
-        .account-copy:not([data-balance]) {
-            display: none;
+        .home-name {
+            min-width: 0;
+            max-width: min(40vw, 16ch);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font: ${base.font.weight.medium} ${base.font.size.body}px / 1.3
+                var(--oc-font);
+            color: ${ui.detail};
+        }
+        .account-actions > .sign-in,
+        .account-profile {
+            display: flex;
+            align-items: center;
+            gap: ${base.radius.inset}px;
+            min-width: 0;
         }
         .account-profile {
             border-radius: var(--portrait);
@@ -859,6 +873,28 @@ export const Shell = styled.div`
                 background-color: ${base.color.frame};
                 box-shadow: inset 0 0 0 1px ${white};
             }
+            /* Keep the label's space so opening Party doesn't shift the
+               other tools. The key stays beside the icon while solo. */
+            &[data-quiet] {
+                color: ${ui.secondary};
+                background: none;
+                backdrop-filter: none;
+                box-shadow: none;
+                .social-label {
+                    order: 1;
+                    visibility: hidden;
+                }
+                &:hover,
+                &:focus-visible,
+                &:is([data-pad] :focus) {
+                    color: ${white};
+                    background: ${line.soft};
+                    .social-label {
+                        order: 0;
+                        visibility: visible;
+                    }
+                }
+            }
         }
         [data-console-chat] {
             z-index: 2;
@@ -886,6 +922,9 @@ export const Shell = styled.div`
             }
         }
         [data-console-party] .local-count {
+            position: absolute;
+            top: -6px;
+            left: -4px;
             display: inline-grid;
             place-items: center;
             font-size: ${base.font.size.xs}px;
@@ -1173,8 +1212,8 @@ export const Shell = styled.div`
                 width: 24px;
                 height: 24px;
             }
-            .account-copy[data-balance] {
-                display: none;
+            .home-name {
+                font-size: ${base.font.size.md}px;
             }
         }
         .interface > footer {
@@ -1211,7 +1250,7 @@ export const Shell = styled.div`
             .details {
                 width: clamp(36px, 11vw, 44px);
             }
-            .utility > a span {
+            .utility > a .about-label {
                 display: none;
             }
             .utility .plain > svg {

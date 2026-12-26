@@ -16,6 +16,8 @@ import { useProfilePhoto } from "@features/lobby/profilePhoto";
 import type { LobbyAvatarIdentity } from "@features/lobby/avatarSelection";
 import { ActionButton } from "@styles/brand";
 import Icon from "../components/Icon";
+import Hint from "./Hint";
+import { useHomeName } from "./useHomeName";
 import {
     accountOutfit,
     avatarStill,
@@ -59,6 +61,7 @@ type Props = {
     onOutfitChange?(outfit: Outfit | undefined): void;
     turning?: boolean;
     onEditingChange(editing: boolean): void;
+    onEditProfile?(): void;
     onPortraitChange?(url: string): void;
     onMessage?(message: string): void;
     onSound?(sound: "move" | "select" | "back"): void;
@@ -111,26 +114,45 @@ const noPlayers: readonly Player[] = [];
 
 /** The size of the stage itself, which a sidebar or an address bar changes. */
 function useStageSize(stage: RefObject<HTMLElement>) {
-    const [size, setSize] = useState<StageSize>();
+    const [size, setSize] = useState<StageSize & { titleTop?: number }>();
+    const shelf = useRef<HTMLElement>();
+    const observer = useRef<ResizeObserver>();
     useEffect(() => {
         const read = () => {
             const width = stage.current.clientWidth || window.innerWidth;
             const height = stage.current.clientHeight || window.innerHeight;
+            // In portrait the title is the top of the shelf. Its height
+            // depends on the game, its play modes and the safe area.
+            const titleTop = shelf.current?.offsetTop || undefined;
             setSize((old) =>
-                old?.width === width && old.height === height
+                old?.width === width &&
+                old.height === height &&
+                old.titleTop === titleTop
                     ? old
-                    : { width, height }
+                    : { width, height, titleTop }
             );
         };
         read();
-        const observer = window.ResizeObserver && new ResizeObserver(read);
-        observer?.observe(stage.current);
+        observer.current = window.ResizeObserver && new ResizeObserver(read);
+        observer.current?.observe(stage.current);
         window.addEventListener("resize", read);
         return () => {
-            observer?.disconnect();
+            observer.current?.disconnect();
+            shelf.current = undefined;
             window.removeEventListener("resize", read);
         };
     }, []);
+    // The shelf can arrive after the stage, or change with the tab.
+    useEffect(() => {
+        const next =
+            stage.current.parentElement.querySelector<HTMLElement>(
+                "[data-shelf]"
+            );
+        if (next === shelf.current) return;
+        if (shelf.current) observer.current?.unobserve(shelf.current);
+        shelf.current = next;
+        if (next) observer.current?.observe(next);
+    });
     return size;
 }
 
@@ -148,6 +170,7 @@ export default function AvatarStage({
     onOutfitChange,
     turning = false,
     onEditingChange,
+    onEditProfile,
     onPortraitChange,
     onSound,
     onMessage,
@@ -404,15 +427,24 @@ export default function AvatarStage({
             partyStage({
                 ...size,
                 people: figures.length + 1,
+                wide: [
+                    wearingProfile,
+                    ...figures.map(
+                        ({ model }) => !model.id.startsWith("regulars-")
+                    ),
+                ],
                 marker: !!invite,
                 expanded,
             }),
-        [size, figures.length, !!invite, expanded]
+        [size, figures, wearingProfile, !!invite, expanded]
     );
     const [visitor, ...others] = layout?.people ?? [];
-    // Alone, the stylesheet has the pose, from the first painted frame on.
+    // A Regular alone keeps the stylesheet's pose from the first paint.
     const together =
-        visitor && figures.length > 0 && !editing && !turning
+        visitor &&
+        (figures.length > 0 || (wearingProfile && invite)) &&
+        !editing &&
+        !turning
             ? ({
                   "--center": (visitor.x / size.width) * 100 + "%",
                   "--feet": (visitor.feet / size.height) * 100 + "%",
@@ -545,7 +577,10 @@ export default function AvatarStage({
                     outfit={outfit}
                     setOutfit={setDraft}
                     profile={wearingProfile}
-                    preview={ready ? renderer : null}
+                    // A pending model swap keeps the same dye and turn
+                    // controls. The renderer applies their values on load.
+                    preview={showModel ? renderer : null}
+                    editProfile={onEditProfile}
                     save={save}
                     cancel={() => {
                         onSound?.("back");
@@ -641,6 +676,7 @@ function Wardrobe({
     outfit,
     setOutfit,
     preview,
+    editProfile,
     save,
     cancel,
     onSound,
@@ -649,12 +685,14 @@ function Wardrobe({
     outfit: Outfit;
     setOutfit(outfit: Outfit): void;
     preview: Renderer;
+    editProfile?(): void;
     save(): void;
     cancel(): void;
     onSound?: Props["onSound"];
 }) {
     const panel = useRef<HTMLElement>(null);
     const { t } = useCyberTranslation();
+    const name = useHomeName();
     const angle = useRef(0);
     const drag = useRef<{ pointerId: number; x: number; start: number }>();
     const tintable = preview && characters.includes(outfit.character);
@@ -667,7 +705,7 @@ function Wardrobe({
         (selected || panel.current.querySelector("button")).focus({
             preventScroll: true,
         });
-    }, [preview]);
+    }, []);
 
     function rotate(direction: number) {
         angle.current += (direction * Math.PI) / 4;
@@ -681,6 +719,7 @@ function Wardrobe({
         if (
             ![
                 "escape",
+                "s",
                 "q",
                 "e",
                 "enter",
@@ -695,6 +734,10 @@ function Wardrobe({
         event.preventDefault();
         event.stopPropagation();
         if (key === "escape") return cancel();
+        if (key === "s") {
+            if (!event.repeat) save();
+            return;
+        }
         if (key === "q" || key === "e") return rotate(key === "q" ? -1 : 1);
 
         const buttons = Array.from(panel.current.querySelectorAll("button"));
@@ -752,6 +795,7 @@ function Wardrobe({
     return (
         <Editor
             role="dialog"
+            data-wardrobe=""
             aria-modal="true"
             aria-labelledby="console-outfit-title"
             ref={panel}
@@ -819,30 +863,51 @@ function Wardrobe({
                     <ActionButton
                         data-row="actions"
                         aria-label={t("Save avatar")}
+                        aria-keyshortcuts="S"
+                        data-save=""
                         $variant="white"
                         $shape="pill"
                         onClick={save}
                     >
+                        <Hint name="save" />
                         {t("Save")}
                     </ActionButton>
                     <ActionButton
                         data-row="actions"
                         $shape="pill"
                         onClick={cancel}
+                        aria-keyshortcuts="Escape"
                     >
+                        <Hint name="back" />
                         {t("Cancel")}
                     </ActionButton>
                 </div>
             </div>
+            {editProfile && (
+                <button
+                    type="button"
+                    className="edit-name"
+                    data-row="identity"
+                    aria-label={t("Edit profile") + ", " + name}
+                    aria-haspopup="dialog"
+                    title={t("Edit profile")}
+                    onClick={editProfile}
+                >
+                    <bdi>{name}</bdi>
+                    <Icon name="edit" size={16} />
+                </button>
+            )}
             {preview && (
                 <div className="turntable">
                     <ActionButton
                         data-row="turn"
                         aria-label={t("Turn left")}
+                        aria-keyshortcuts="Q"
                         $shape="pill"
                         onClick={() => rotate(-1)}
                     >
                         <Icon name="chevron" />
+                        <Hint name="sections" />
                     </ActionButton>
                     <span
                         aria-hidden="true"
@@ -873,10 +938,12 @@ function Wardrobe({
                     <ActionButton
                         data-row="turn"
                         aria-label={t("Turn right")}
+                        aria-keyshortcuts="E"
                         $shape="pill"
                         onClick={() => rotate(1)}
                     >
                         <Icon name="chevron" />
+                        <Hint name="sections" part={1} />
                     </ActionButton>
                 </div>
             )}

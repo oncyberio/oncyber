@@ -154,8 +154,8 @@ export const Stage = styled.div`
     &[data-editing="true"] {
         z-index: 6;
         pointer-events: auto;
-        --feet: 85%;
-        --body: min(87dvh, 62vw);
+        --feet: 88%;
+        --body: min(78dvh, 62vw);
         --center: 71.5%;
     }
     &::before {
@@ -172,21 +172,21 @@ export const Stage = styled.div`
     }
     @media (min-width: 791px) and (min-aspect-ratio: 9/10) and (max-aspect-ratio: 7/5) {
         &[data-editing="true"] {
-            --body: 78dvh;
-            --feet: 84%;
+            --body: 74dvh;
+            --feet: 87%;
         }
     }
     @media ${portraitStage} {
         &[data-editing="true"] {
-            --body: min(46dvh, 87vw);
+            --body: min(39dvh, 82vw);
             --center: 50%;
-            --feet: 44%;
+            --feet: 47%;
         }
     }
     @media ${smallPhone} {
         &[data-editing="true"] {
-            --body: 42dvh;
-            --feet: 43%;
+            --body: 37dvh;
+            --feet: 46%;
         }
     }
     &[data-turning="true"] {
@@ -485,17 +485,19 @@ export const Places = styled.div`
         overflow: visible;
         fill: ${base.color.line.faint};
         stroke: currentColor;
-        opacity: 0.42;
+        opacity: 0.62;
         transition: opacity ${base.motion.standard}ms,
             fill ${base.motion.standard}ms, filter ${base.motion.standard}ms;
         ellipse {
+            vector-effect: non-scaling-stroke;
             stroke-width: 1.2;
         }
     }
     .words {
         ${promptGlass}
         position: absolute;
-        right: 0;
+        left: 50%;
+        translate: -50% 0;
         top: 0;
         display: flex;
         align-items: center;
@@ -515,6 +517,17 @@ export const Places = styled.div`
         > span {
             overflow: hidden;
             text-overflow: ellipsis;
+        }
+        &[data-compact] {
+            font-size: ${base.font.size.sm}px;
+            padding-inline: 0.55em;
+        }
+        @media ${portraitStage} {
+            &:not([data-compact]) {
+                left: auto;
+                right: 0;
+                translate: none;
+            }
         }
     }
     .plus:is(:hover, :focus-visible),
@@ -758,6 +771,9 @@ export const Editor = styled.section`
         }
     }
     .outfit-actions {
+        [data-save] {
+            --hint-line: ${landing.shade};
+        }
         display: flex;
         gap: ${action.size.paddingX}px;
         margin-top: 3.1dvh;
@@ -765,6 +781,28 @@ export const Editor = styled.section`
             width: 50%;
             min-height: clamp(46px, 6dvh, 70px);
             font-size: 1em;
+        }
+    }
+    .edit-name {
+        ${nameTag}
+        left: var(--center);
+        bottom: calc(100% - var(--feet) + 0.94 * var(--body) + 0.5dvh);
+        max-width: 36vw;
+        min-height: clamp(32px, 4.4dvh, 44px);
+        padding-inline: 1em;
+        border: 0;
+        font-size: clamp(13px, 1.1vw, 17px);
+        letter-spacing: -0.018em;
+        cursor: pointer;
+        touch-action: manipulation;
+        z-index: 1;
+        bdi {
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        &:hover,
+        &:focus-visible {
+            background: ${base.color.frame};
         }
     }
     .turntable {
@@ -775,20 +813,28 @@ export const Editor = styled.section`
         display: flex;
         align-items: center;
         width: min(41vw, 75dvh);
-        height: 76%;
+        height: 70%;
         --turn-size: clamp(40px, 3.6vw, 64px);
         button {
+            position: relative;
+            overflow: visible;
             width: var(--turn-size);
             height: var(--turn-size);
             flex: none;
             padding: 0;
         }
-        svg {
+        [data-hint] {
+            position: absolute;
+            top: calc(100% + 8px);
+            left: 50%;
+            translate: -50% 0;
+        }
+        button > svg {
             transform: rotate(90deg);
             width: 44%;
             height: 44%;
         }
-        button:last-child svg {
+        button:last-child > svg {
             transform: rotate(-90deg);
         }
         span {
@@ -838,6 +884,15 @@ export const Editor = styled.section`
             margin-top: 1.5dvh;
         }
         .outfit-actions button {
+            padding-inline: 4px;
+            gap: 5px;
+        }
+        .edit-name {
+            bottom: auto;
+            top: max(1.5dvh, env(safe-area-inset-top));
+            min-height: 28px;
+        }
+        .outfit-actions button {
             min-height: 34px;
             padding-block: 0;
         }
@@ -851,9 +906,21 @@ export const Editor = styled.section`
         }
         h2 {
             position: absolute;
-            top: max(3.6dvh, env(safe-area-inset-top));
-            left: 6vw;
-            font-size: clamp(27px, 4.3dvh, 54px);
+            /* Keep the dialog title for assistive tech. The name goes above the model. */
+            clip-path: inset(50%);
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+        }
+        .edit-name {
+            bottom: auto;
+            top: max(2dvh, env(safe-area-inset-top));
+            min-height: clamp(30px, 5dvh, 44px);
+            max-width: 78vw;
+        }
+        .outfit-actions button {
+            gap: 5px;
+            padding-inline: 4px;
         }
         h3 {
             font-size: clamp(14px, 2.05dvh, 18px);

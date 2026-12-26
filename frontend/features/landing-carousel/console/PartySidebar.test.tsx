@@ -126,6 +126,46 @@ test("the first connection keeps the invitation above lobby progress and keyboar
     expect(line.create).not.toHaveBeenCalled();
 });
 
+test("a first visit alone explains Chats and offers one link, created only on press", async () => {
+    const line = partyLine();
+    const alone = { players: [lobby.players[0]] };
+    show(line, {}, alone);
+    const help = () => dialog().querySelector(".chat-help");
+    expect(help().textContent).toMatch(
+        /chat box.*create a party.*direct message/
+    );
+    expect(dialog().querySelectorAll("[data-invite-link]")).toHaveLength(1);
+    expect(dialog().querySelector("[data-invite-person]")).toBeNull();
+    expect(document.activeElement).toBe(named("Invite with a link"));
+    expect(line.create).not.toHaveBeenCalled();
+    show(line);
+    expect(help()).toBeNull();
+    expect(named("Invite Sam")).toBeTruthy();
+    show(line, {}, alone);
+    await press("Invite with a link");
+    expect(line.create).toHaveBeenCalledTimes(1);
+    await act(async () => show({ ...line, view: leading() }, {}, alone));
+    expect(help()).toBeNull();
+    expect(writeText).toHaveBeenCalledWith(invited);
+    show(line, {}, alone);
+    expect(help()).toBeNull();
+    expect(named("Invite with a link")).toBeTruthy();
+});
+
+test("offline, retry replaces an unavailable invitation and local play stays available", async () => {
+    const line = partyLine();
+    show(line, {}, { status: "offline", players: [] });
+    expect(dialog().querySelector(".chat-help")).toBeNull();
+    expect(named("Invite with a link")).toBeUndefined();
+    expect(named("Play locally")).toBeTruthy();
+    expect(dialog().querySelectorAll('[role="alert"]')).toHaveLength(1);
+    await press("Retry");
+    expect(retry).toHaveBeenCalledTimes(1);
+    show(line, {}, { players: [] });
+    expect(named("Invite with a link")).toBeTruthy();
+    expect(line.create).not.toHaveBeenCalled();
+});
+
 test("everyone has the face of the avatar that stands on the floor", () => {
     const regular = (name: string) => `/models/regulars/${name}`;
     const faces = (el: Element) =>
@@ -234,6 +274,9 @@ test("without the clipboard the link is there to copy by hand", async () => {
     const field = dialog().querySelector("input");
     expect(field.readOnly).toBe(true);
     expect(field.value).toBe(invited);
+    show(partyLine());
+    expect(dialog().querySelector("input")).toBeNull();
+    expect(named("Invite with a link")).toBeTruthy();
 });
 
 test("a party that can't start says why beside the button, and tries again", async () => {

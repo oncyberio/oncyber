@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { GetStaticProps } from "next";
 import Link from "next/link";
 import styled from "styled-components";
@@ -10,6 +10,7 @@ import CopyPromptButton, {
 } from "@features/docs/CopyPromptButton";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import Icon from "@features/landing-carousel/components/Icon";
+import { GLASSES_ICON_URL } from "@features/landing-carousel/glassesIcon";
 import { experienceControl } from "@features/content-host/experienceChrome";
 import Markdown from "@features/docs/markdown";
 import type { FaqEntry } from "@features/docs/content";
@@ -95,8 +96,66 @@ const PLACES = [
 const PUBLISH_LABEL = "Publish your game with AI";
 const CONTRIBUTE_LABEL = "Contribute with AI";
 
+function ReleaseLog({ open }: { open: boolean }) {
+    return (
+        <dl
+            id="whats-new"
+            aria-labelledby="whats-new-button"
+            className="questions releases"
+            hidden={!open}
+        >
+            <div>
+                <dt>
+                    <time dateTime="2026-12-26">26 December 2026</time>
+                </dt>
+                <dd>
+                    <p>
+                        <strong>Parties.</strong> Invite friends with a link and
+                        see who’s ready. Choose “Make leader” to let a friend
+                        lead the party.
+                    </p>
+                    <p>
+                        <strong>Compact Faces.</strong> Open the chat menu to
+                        switch between the room, your party and direct messages.
+                    </p>
+                    <p>
+                        <strong>Avatars.</strong> Pick a character and shirt
+                        color on Home. When friends join your party, their
+                        avatars stand beside yours.
+                    </p>
+                </dd>
+            </div>
+            <div>
+                <dt>
+                    <time dateTime="2026-12-25">25 December 2026</time>
+                </dt>
+                <dd>
+                    <p>
+                        <strong>Home.</strong> Browse the shelf with the left
+                        and right arrow keys. You can also sign in from the
+                        sidebar without leaving Home.
+                    </p>
+                </dd>
+            </div>
+        </dl>
+    );
+}
+
 export default function About({ lead, faq }: Props) {
     const gamesOn = gamesPreviewEnabled();
+    const [showReleases, setShowReleases] = useState(false);
+    useEffect(() => {
+        if (!showReleases) return;
+        // On a short phone the entire log can otherwise open below the fold.
+        const button = document.getElementById("whats-new-button");
+        const log = document.getElementById("whats-new");
+        if (
+            button &&
+            log &&
+            log.getBoundingClientRect().bottom > window.innerHeight
+        )
+            button.scrollIntoView({ block: "start" });
+    }, [showReleases]);
     useEffect(() => {
         amplitude_logAnalyticsEvent("visit_about");
     }, []);
@@ -147,7 +206,29 @@ export default function About({ lead, faq }: Props) {
                         <Link href="/" className="action">
                             Explore worlds
                         </Link>
+                        <button
+                            type="button"
+                            className="action updates"
+                            id="whats-new-button"
+                            aria-controls="whats-new"
+                            aria-expanded={showReleases}
+                            onClick={() => setShowReleases((open) => !open)}
+                            onKeyDown={(event) => {
+                                if (event.key === "Escape")
+                                    setShowReleases(false);
+                            }}
+                        >
+                            <img
+                                src={GLASSES_ICON_URL}
+                                width={27}
+                                height={12}
+                                alt=""
+                            />
+                            What’s New
+                            <Icon name="chevron" size={14} />
+                        </button>
                     </div>
+                    <ReleaseLog open={showReleases} />
                     <p className="sources">
                         <a
                             className="source"
@@ -390,6 +471,13 @@ const Page = styled.div`
     .action.white {
         ${whiteAction}
     }
+    .updates[aria-expanded="true"] {
+        background: var(--oc-surface);
+        border-color: currentColor;
+    }
+    .updates[aria-expanded="true"] svg {
+        transform: rotate(180deg);
+    }
     /* Under the actions, where the code is. */
     .sources {
         display: flex;
@@ -552,6 +640,24 @@ const Page = styled.div`
         font: 12px/1.5 var(--oc-mono);
         color: var(--oc-ink);
     }
+    .updates {
+        scroll-margin-top: 12dvh;
+    }
+    .releases {
+        margin-top: 20px;
+        text-align: left;
+    }
+    .releases > div {
+        grid-template-columns: auto minmax(0, 1fr);
+    }
+    .releases time {
+        font: 400 ${base.font.size.xs}px / 1.5 var(--oc-mono);
+        color: var(--oc-muted);
+    }
+    .releases strong {
+        font-weight: ${base.font.weight.medium};
+        color: var(--oc-ink);
+    }
 
     /* Find us: the account sidebar's rows. */
     .places {
@@ -633,6 +739,12 @@ const Page = styled.div`
         }
         .actions .copy-prompt {
             grid-column: 1 / -1;
+        }
+        .updates {
+            padding-inline: 8px;
+        }
+        .updates svg {
+            display: none;
         }
         .brand .wordmark {
             display: none;

@@ -49,10 +49,14 @@ function useInvitations(line: PartyLine | null, social: SocialConnection) {
     );
     const [invited, setInvited] = useState<Record<string, number>>({});
     const view = party?.view;
+    // The provider stays mounted across sidebar and chat visits. Once this
+    // visitor has been in a party, leaving it needn't teach them again.
+    const [joined, setJoined] = useState(false);
     const active = useRef(view?.id);
     active.current = view?.id;
     useEffect(() => {
-        if (!view) setInvited({});
+        if (view) setJoined(true);
+        else setInvited({});
     }, [view?.id, sessionId]);
     useEffect(() => {
         const next = Math.min(...Object.values(invited));
@@ -105,7 +109,17 @@ function useInvitations(line: PartyLine | null, social: SocialConnection) {
                     : undefined,
         };
     }
-    return { forPerson, actions, party };
+    // A local seat or an old DM can be in Chats without being invitable.
+    const newParty =
+        !!party && !view && !party.invites.length && !social.groups.length;
+    return {
+        forPerson,
+        actions,
+        party,
+        showCreate:
+            newParty && [...people.values()].some(({ online }) => online),
+        showChatHelp: newParty && !joined && !people.size,
+    };
 }
 
 /** Explicitly starting a party from Chats is different from viewing the sidebar. */

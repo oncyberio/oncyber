@@ -71,6 +71,7 @@ const account = {
 const portrait = jest.fn();
 const onOutfitChange = jest.fn();
 const message = jest.fn();
+const editProfile = jest.fn();
 
 function Home({
     turning = false,
@@ -90,6 +91,7 @@ function Home({
             gameFocus={gameFocus}
             onOutfitChange={onOutfitChange}
             onEditingChange={setEditing}
+            onEditProfile={editProfile}
             onPortraitChange={portrait}
             onMessage={message}
         />
@@ -592,6 +594,23 @@ describe("with a party", () => {
         expect(host.querySelector("[data-console-person]")).toBeNull();
     });
 
+    test("controller seats and online friends share one zoom", async () => {
+        const stage = await party([me]);
+        const guest = { controller: 1, name: "Guest 2" };
+        await party([me], { localPlayers: [guest] });
+        const body = () => parseFloat(stage.style.getPropertyValue("--body"));
+        const pair = body();
+        const player = host.querySelector('[data-party-id="local-1"]');
+        expect(player).toBeTruthy();
+        await party([me, person("alex")], { localPlayers: [guest] });
+        expect(body()).toBeLessThan(pair);
+        expect(host.querySelector('[data-party-id="local-1"]')).toBe(player);
+        await party([me, person("alex")]);
+        expect(body()).toBeCloseTo(pair);
+        await party([me]);
+        expect(stage.style.getPropertyValue("--body")).toBe("");
+    });
+
     test("each friend and the visitor answer to their own press", async () => {
         await party([me, person("alex"), person("sam")]);
         act(() =>
@@ -667,4 +686,40 @@ describe("with a party", () => {
         await party([me, person("alex")]);
         expect(createPartyRenderer).not.toHaveBeenCalled();
     });
+});
+
+test("swapping models leaves shirt choices mounted, with profile, turn and save keys available", async () => {
+    let loaded: (id: string) => void;
+    jest.mocked(createAvatarRenderer).mockImplementation((_, show) => {
+        loaded = show;
+        preview.change.mockImplementation(() => show(null));
+        return preview;
+    });
+    await mount({
+        ...account,
+        userData: { ...account.userData, username: "keyplayer" },
+    } as any);
+    click("Customize avatar");
+    const rose = button("Rose");
+    expect(rose).toBeTruthy();
+    click("Haze");
+    expect(button("Rose")).toBe(rose);
+    click("Rose");
+    act(() => loaded(characters[2].id));
+    click("Luna");
+    expect(button("Rose")).toBe(rose);
+    expect(rose.getAttribute("aria-pressed")).toBe("true");
+    click("Edit profile, keyplayer");
+    expect(editProfile).toHaveBeenCalledTimes(1);
+    expect(host.querySelectorAll('[data-hint="sections"]')).toHaveLength(2);
+    expect(
+        button("Save avatar").querySelector('[data-hint="save"]')
+    ).toBeTruthy();
+    press("q");
+    expect(preview.turn).toHaveBeenLastCalledWith(-Math.PI / 4);
+    press("e");
+    expect(preview.turn).toHaveBeenLastCalledWith(0);
+    await act(async () => press("s"));
+    expect(button("Customize avatar")).toBeTruthy();
+    expect(updateUser).toHaveBeenCalledTimes(1);
 });

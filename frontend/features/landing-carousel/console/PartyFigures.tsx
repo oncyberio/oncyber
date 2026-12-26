@@ -266,6 +266,7 @@ export function PartyPlaces({
     const count = invite?.count;
     const words = t("Invite friends");
     const room = marker?.label.room;
+    const compact = room < 120;
     return (
         <Places>
             {figures.map(({ id, name, ready, playing, away }, index) => {
@@ -320,8 +321,12 @@ export function PartyPlaces({
                     onClick={invite.open}
                 >
                     <Ring />
-                    <span className="words" style={{ maxWidth: room }}>
-                        {room < 120 ? (
+                    <span
+                        className="words"
+                        data-compact={compact || undefined}
+                        style={{ maxWidth: room }}
+                    >
+                        {compact && marker.hit.width < 86 ? (
                             <>
                                 <Icon name="invite" />
                                 {room > 60 && count ? count : undefined}

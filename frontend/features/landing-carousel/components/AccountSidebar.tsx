@@ -42,6 +42,7 @@ type Props = {
     onWallet(): void;
     photo?: string;
     initialFocus?: "first" | "last";
+    startEditing?: boolean;
     onClose(): void;
     onEditProfile(): void;
     onConnections(): void;
@@ -71,6 +72,7 @@ export default function AccountSidebar({
     onWallet,
     photo,
     initialFocus = "first",
+    startEditing = false,
     onClose,
     onEditProfile,
     onConnections,
@@ -79,8 +81,9 @@ export default function AccountSidebar({
 }: Props) {
     const dialog = useRef<HTMLDialogElement>(null);
     const pencil = useRef<HTMLButtonElement>(null);
-    const [editing, setEditing] = useState(false);
+    const [editing, setEditing] = useState(startEditing);
     const done = () => {
+        if (startEditing) return onClose();
         setEditing(false);
         pencil.current?.focus({ preventScroll: true });
     };
@@ -103,7 +106,9 @@ export default function AccountSidebar({
         const items = element.querySelectorAll<HTMLElement>(
             "[data-account-item]"
         );
-        items[initialFocus === "last" ? items.length - 1 : 0]?.focus();
+        if (startEditing)
+            element.querySelector<HTMLElement>(".close-account")?.focus();
+        else items[initialFocus === "last" ? items.length - 1 : 0]?.focus();
         return () => {
             clearTimeout(closeTimer.current);
             element.close();
@@ -185,7 +190,9 @@ export default function AccountSidebar({
         >
             <aside className="account-sidebar">
                 <header className="sidebar-header">
-                    <h2 id={`${id}-title`}>{t("Your account")}</h2>
+                    <h2 id={`${id}-title`}>
+                        {t(startEditing ? "Edit profile" : "Your account")}
+                    </h2>
                     <button
                         className="close-account"
                         aria-label={t("Close account sidebar")}

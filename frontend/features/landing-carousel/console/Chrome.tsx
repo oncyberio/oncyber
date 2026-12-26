@@ -4,6 +4,7 @@ import { useId } from "react";
 import Link from "@components/InAppLink";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { useLocalPlayers } from "@features/local-players/LocalPlayers";
+import ExperienceControlIcon from "@ui/components/ExperienceControlIcon";
 import InlineError from "@ui/components/InlineError";
 import Icon from "../components/Icon";
 import type { LandingCard } from "../types";
@@ -133,6 +134,8 @@ export function ChatButton({ open, unread, toggle, presence }: ChatProps) {
 interface PartyButtonProps {
     party: () => void;
     partyOpen: boolean;
+    /** A party can already exist while its host is waiting for friends. */
+    inParty?: boolean;
     /** Friends in the party, the visitor not among them. */
     friends?: number;
     /** Parties that ask the visitor in. */
@@ -142,12 +145,15 @@ interface PartyButtonProps {
 export function PartyButton({
     party,
     partyOpen,
+    inParty,
     friends = 0,
     invites = 0,
 }: PartyButtonProps) {
     const { t } = useCyberTranslation();
     const guests = useLocalPlayers()?.session.players.length ?? 0;
     const companions = guests + friends;
+    const label = t("Party");
+    const quiet = !partyOpen && !inParty && !companions && !invites;
     const countId = useId();
     const invitesId = useId();
     const descriptions = [companions > 0 && countId, invites > 0 && invitesId]
@@ -158,6 +164,9 @@ export function PartyButton({
             type="button"
             className="plain"
             data-console-party=""
+            data-quiet={quiet || undefined}
+            title={label}
+            aria-label={label}
             aria-expanded={partyOpen}
             aria-keyshortcuts={shortcuts.party.key}
             aria-describedby={descriptions || undefined}
@@ -165,7 +174,7 @@ export function PartyButton({
             onClick={party}
         >
             <Icon name="invite" strokeWidth="1.5" />
-            <span className="social-label">{t("Party")}</span>
+            <span className="social-label">{label}</span>
             {companions > 0 && (
                 <span
                     id={countId}
@@ -341,19 +350,10 @@ export function Footer({
                     href="/about"
                     className="plain"
                     aria-label={t("About Oncyber")}
+                    title={t("About Oncyber")}
                 >
-                    <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.7"
-                        strokeLinecap="round"
-                        aria-hidden="true"
-                    >
-                        <circle cx="12" cy="12" r="9" />
-                        <path d="M12 11v5m0-9v.2" />
-                    </svg>
-                    <span>{t("About")}</span>
+                    <ExperienceControlIcon name="info" />
+                    <span className="about-label">{t("About")}</span>
                 </Link>
             </div>
             <div className="shortcuts">

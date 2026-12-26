@@ -35,6 +35,7 @@ import { blueAction, compactActionSizing } from "@styles/brand";
 import { showError, showModal } from "@components/Dialogs";
 import { amplitude_logAnalyticsEvent } from "@utils/analytics";
 import { useCyberTranslation } from "@components/context/I18nContext";
+import { useHomeName } from "../console/useHomeName";
 
 const ConnectModal = dynamic(() => import("@ui/components/ConnectWallet"), {
     ssr: false,
@@ -76,6 +77,7 @@ export default function Header({
     onHome,
     onConnected,
     authRequest = 0,
+    profileEditor,
     consolePortrait,
 }: {
     menu: ReactNode;
@@ -90,6 +92,8 @@ export default function Header({
     ) => void | Promise<void>;
     /** Bump to open the sign-in modal from elsewhere (the / command menu). */
     authRequest?: number;
+    /** When set, the wardrobe owns this sidebar. Return to the same draft. */
+    profileEditor?: () => void;
     /** The console uses the visitor’s current 3D look as its account control. */
     consolePortrait?: string;
 }) {
@@ -125,6 +129,12 @@ export default function Header({
     const accountMenuId = useId();
     const accountButtonId = `${accountMenuId}-trigger`;
     const signedIn = !!(user?.id && authenticated && !isAnonymous);
+    const homeName = useHomeName(!!consolePortrait);
+    const homeLabel = consolePortrait && (
+        <bdi className="home-name" title={signedIn ? homeName : undefined}>
+            {homeName}
+        </bdi>
+    );
 
     const [managing, setManaging] = useState<string>();
     const preview = useAccountWallet(
@@ -149,9 +159,11 @@ export default function Header({
         ? `${t("Test")} ${preview.amount}`
         : "";
     const detail = preview?.address ?? accountDetail;
-    const accountLabel = `${accountName} — ${t("Account menu")}${
-        summary ? ", " + summary + ", " + detail : ""
-    }`;
+    const accountLabel = consolePortrait
+        ? `${homeName} — ${t("Account menu")}`
+        : `${accountName} — ${t("Account menu")}${
+              summary ? ", " + summary + ", " + detail : ""
+          }`;
     const checkout = useCheckoutProfile(
         immersive && signedIn && isSignedIn && preview?.mainnet
             ? String(user.id)
@@ -242,7 +254,9 @@ export default function Header({
                                 ref={accountButton}
                                 id={accountButtonId}
                                 className="account-profile"
-                                data-wallet={!!preview || undefined}
+                                data-wallet={
+                                    (!consolePortrait && !!preview) || undefined
+                                }
                                 aria-label={accountLabel}
                                 aria-haspopup="dialog"
                                 aria-expanded={accountOpen}
@@ -265,62 +279,65 @@ export default function Header({
                                     }
                                 }}
                             >
-                                <span
-                                    className="account-copy"
-                                    data-balance={!!summary || undefined}
-                                    data-mainnet={
-                                        (!!summary && preview?.mainnet) ||
-                                        undefined
-                                    }
-                                >
-                                    <span className="account-name">
-                                        {accountName}
-                                    </span>
-                                    <span className="account-detail">
-                                        {preview?.amount &&
-                                            walletActivity?.fee && (
+                                {homeLabel || (
+                                    <span
+                                        className="account-copy"
+                                        data-balance={!!summary || undefined}
+                                        data-mainnet={
+                                            (!!summary && preview?.mainnet) ||
+                                            undefined
+                                        }
+                                    >
+                                        <span className="account-name">
+                                            {accountName}
+                                        </span>
+                                        <span className="account-detail">
+                                            {preview?.amount &&
+                                                walletActivity?.fee && (
+                                                    <span
+                                                        className="payment-fee"
+                                                        aria-hidden="true"
+                                                    >
+                                                        {walletActivity.fee}
+                                                        <span> fee</span>
+                                                    </span>
+                                                )}
+                                            {summary && (
                                                 <span
-                                                    className="payment-fee"
-                                                    aria-hidden="true"
+                                                    key={summary}
+                                                    className="balance-amount"
                                                 >
-                                                    {walletActivity.fee}
-                                                    <span> fee</span>
+                                                    {immersive &&
+                                                        preview?.mainnet &&
+                                                        preview.amount && (
+                                                            <Icon
+                                                                name="wallet"
+                                                                size={15}
+                                                            />
+                                                        )}
+                                                    {preview?.spendable ? (
+                                                        <>
+                                                            {preview.spendable}
+                                                            <span className="wallet-availability">
+                                                                {" "}
+                                                                {t("available")}
+                                                            </span>
+                                                        </>
+                                                    ) : (
+                                                        summary
+                                                    )}
                                                 </span>
                                             )}
-                                        {summary && (
-                                            <span
-                                                key={summary}
-                                                className="balance-amount"
-                                            >
-                                                {immersive &&
-                                                    preview?.mainnet &&
-                                                    preview.amount && (
-                                                        <Icon
-                                                            name="wallet"
-                                                            size={15}
-                                                        />
-                                                    )}
-                                                {preview?.spendable ? (
-                                                    <>
-                                                        {preview.spendable}
-                                                        <span className="wallet-availability">
-                                                            {" "}
-                                                            {t("available")}
-                                                        </span>
-                                                    </>
-                                                ) : (
-                                                    summary
-                                                )}
-                                            </span>
-                                        )}
-                                        {(!summary || !preview?.mainnet) && (
-                                            <bdi>
-                                                {summary && " · "}
-                                                {detail}
-                                            </bdi>
-                                        )}
+                                            {(!summary ||
+                                                !preview?.mainnet) && (
+                                                <bdi>
+                                                    {summary && " · "}
+                                                    {detail}
+                                                </bdi>
+                                            )}
+                                        </span>
                                     </span>
-                                </span>
+                                )}
                                 <ProfilePortrait
                                     className="account-avatar"
                                     src={consolePortrait || userData?.avatar}
@@ -332,7 +349,11 @@ export default function Header({
                     ) : (
                         <button
                             className="sign-in"
-                            aria-label={t("Sign in")}
+                            aria-label={
+                                consolePortrait
+                                    ? `${homeName} — ${t("Sign in")}`
+                                    : t("Sign in")
+                            }
                             aria-haspopup="dialog"
                             aria-expanded={authOpen}
                             title={t("Sign in")}
@@ -340,6 +361,7 @@ export default function Header({
                             onFocus={warmSignIn}
                             onClick={() => setAuthOpen(true)}
                         >
+                            {homeLabel}
                             {consolePortrait ? (
                                 <ProfilePortrait
                                     className="account-avatar"
@@ -370,7 +392,7 @@ export default function Header({
                     }}
                 />
             )}
-            {signedIn && accountOpen && (
+            {signedIn && (accountOpen || profileEditor) && (
                 <AccountSidebar
                     id={accountMenuId}
                     name={accountName}
@@ -391,7 +413,8 @@ export default function Header({
                     }}
                     photo={userData?.avatar}
                     initialFocus={openingFocus.current}
-                    onClose={() => setAccountOpen(false)}
+                    startEditing={!!profileEditor}
+                    onClose={profileEditor ?? (() => setAccountOpen(false))}
                     onEditProfile={() => editProfile()}
                     onConnections={() => editProfile("connections")}
                     onFriends={() => setFriendsOpen(true)}
@@ -415,10 +438,16 @@ export default function Header({
                     onClose={() => setFriendsOpen(false)}
                 />
             )}
-            {authOpen && (
+            {(authOpen || (profileEditor && !signedIn)) && (
                 <ConnectModal
-                    open={authOpen}
-                    toggle={() => setAuthOpen(false)}
+                    open
+                    // The sidebar sends false on dismissal. After a successful
+                    // connection it sends no value: keep the request until the
+                    // account arrives and its profile form takes over.
+                    toggle={(open) => {
+                        if (!profileEditor) setAuthOpen(false);
+                        else if (open === false) profileEditor();
+                    }}
                     noShowClose={false}
                     fullScreenMobile={false}
                     // On the console the account opens beside the page,

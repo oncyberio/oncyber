@@ -99,8 +99,8 @@ beforeEach(() => {
     canvas = document.createElement("canvas");
     stage.append(canvas);
     Object.defineProperties(canvas, {
-        clientWidth: { value: 720 },
-        clientHeight: { value: 700 },
+        clientWidth: { get: () => (canvas.hidden ? 0 : 720) },
+        clientHeight: { get: () => (canvas.hidden ? 0 : 700) },
     });
     canvas.getBoundingClientRect = () => box(720, 60, 720, 700);
     made = createPartyRenderer(canvas);
@@ -142,6 +142,19 @@ test("keeps the remaining actor when a member leaves during loading and disposes
     made.dispose();
     expect(actor.dispose).toHaveBeenCalledTimes(1);
     expect(first.dataset.partyLive).toBeUndefined();
+});
+
+test("reveals the canvas before measuring the first loaded figure", async () => {
+    const { node } = person("alex", 1150, 610, 440);
+    await settle();
+    expect(canvas.hidden).toBe(true);
+    expect(canvas.clientWidth).toBe(0);
+    load.mockResolvedValueOnce(avatar());
+    made.update([{ id: "alex", model: characters[1] }], false);
+    await settle();
+    expect(canvas.hidden).toBe(false);
+    expect(node.dataset.partyLive).toBe("true");
+    expect(mockRender).toHaveBeenCalled();
 });
 
 test("draws everyone over their own element, nearer ones in front", async () => {

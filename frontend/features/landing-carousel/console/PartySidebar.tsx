@@ -26,7 +26,7 @@ import Sidebar from "@ui/components/Sidebar";
 import Icon from "../components/Icon";
 import { faceOf } from "./AvatarLooks";
 import { readyCount } from "./homeAction";
-import { InvitePerson, InviteFailure } from "./PartyInvitations";
+import { InvitePerson, InviteFailure, useChatParty } from "./PartyInvitations";
 import { InviteCards } from "./PartyCards";
 import type { SocialConnection } from "./SocialSession";
 import { contacts, directKey, groupKey, type Contact } from "./SocialThreads";
@@ -169,6 +169,8 @@ function Party({
     const faceFor = (member: PartyPerson) =>
         member.self ? face : faceOf(member);
     const welcoming = !!party && !others;
+    const showChatHelp = useChatParty()?.showChatHelp;
+    const needsConnection = status === "offline" && !!party && !view?.joinCode;
     const full = !!view && members.length >= party.limit;
     const play = view?.play?.joined === false ? view.play : undefined;
     // On an older server nobody waits for anyone, so nobody says it.
@@ -284,11 +286,22 @@ function Party({
                     {beside("ready")}
                 </div>
             )}
-            <InviteLink
-                {...{ party, actions, full }}
-                variant={follows || play ? undefined : main}
-                preferred={follows || play ? undefined : preferred}
-            />
+            {needsConnection ? (
+                <Connection social={social} />
+            ) : (
+                <InviteLink
+                    {...{ party, actions, full }}
+                    variant={follows || play ? undefined : main}
+                    preferred={follows || play ? undefined : preferred}
+                />
+            )}
+            {showChatHelp && (
+                <p className="chat-help">
+                    {t(
+                        "When friends are online, use the menu on the left of the chat box to create a party or send a direct message."
+                    )}
+                </p>
+            )}
             {others && (
                 <Section title={t("In the party")}>
                     {members.map((member) => (
@@ -315,7 +328,7 @@ function Party({
             <LocalPlayers controls={controls} person={person} />
             {/* Connection progress occupies the space where the lobby list
                 will appear. The invitation and local controls stay put. */}
-            <Connection social={social} />
+            {!needsConnection && <Connection social={social} />}
             {status === "connected" && (
                 <LobbyPeople {...{ party, people, unread, full, chat }} />
             )}
@@ -420,6 +433,14 @@ function InviteLink({
         open.current = true;
         return () => void (open.current = false);
     }, []);
+    // Leaving keeps the sidebar open. A previous link and its confirmation
+    // must disappear as soon as another invitation would start a new party.
+    useEffect(() => {
+        if (code) return;
+        setState(undefined);
+        setManual("");
+        setFailed("");
+    }, [code]);
     useEffect(() => {
         if (state !== "copied") return;
         const timer = setTimeout(() => setState(undefined), COPIED_MS);
@@ -783,7 +804,7 @@ function LobbyPeople({
                             : "No one else is here yet."
                     )}
                     detail={
-                        !query && party && !full
+                        !query && view && !full
                             ? t("Send a friend your link.")
                             : undefined
                     }
@@ -897,6 +918,12 @@ const Body = styled.div`
     }
     .connection {
         padding: 0 8px;
+    }
+    .chat-help {
+        padding: 0 8px;
+        text-align: center;
+        font-size: ${base.font.size.md}px;
+        font-weight: ${base.font.weight.regular};
     }
     .main {
         display: grid;

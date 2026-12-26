@@ -168,9 +168,14 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
 
     function layout() {
         cancelAnimationFrame(frame);
+        if (disposed || !ready) return;
+        // An empty canvas is hidden while the first model loads. Unhide it
+        // before measuring or the browser will always report zero by zero.
+        canvas.hidden = !scene.children.length;
+        if (canvas.hidden) return;
         const w = canvas.clientWidth,
             h = canvas.clientHeight;
-        if (disposed || !ready || !w || !h) return;
+        if (!w || !h) return;
         const ratio = Math.min(
             2,
             devicePixelRatio || 1,
@@ -184,7 +189,6 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
         camera.updateProjectionMatrix();
         for (const { actor, node } of seats.values())
             if (actor && node) node.dataset.partyLive = "true";
-        canvas.hidden = !scene.children.length;
         last = 0;
         still = 0;
         draw(performance.now());

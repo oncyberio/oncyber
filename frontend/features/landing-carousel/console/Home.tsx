@@ -189,6 +189,7 @@ export default function Home({
     const { t } = useCyberTranslation();
     const { muted, toggle, sound, message, notify } = useFeedback();
     const [editing, setEditing] = useState(false);
+    const [editProfile, setEditProfile] = useState(false);
     const [departing, setDeparting] = useState(false);
     const [gameFocus, setGameFocus] = useState(false);
     const [portrait, setPortrait] = useState("/models/regulars/orange.webp");
@@ -640,6 +641,7 @@ export default function Home({
                         }
                         editing={editing}
                         onEditingChange={setEditing}
+                        onEditProfile={() => setEditProfile(true)}
                         onPortraitChange={setPortrait}
                         onMessage={notify}
                         onSound={sound}
@@ -649,6 +651,9 @@ export default function Home({
             <div hidden={editing} className="interface">
                 <Header
                     consolePortrait={portrait}
+                    profileEditor={
+                        editProfile ? () => setEditProfile(false) : undefined
+                    }
                     onHome={() => go(initial)}
                     menu={<Tabs tabs={tabs} active={tab} select={switchTo} />}
                     search={<Tools search={search} />}
@@ -788,6 +793,7 @@ export default function Home({
                     }}
                     party={() => switchTo("party")}
                     partyOpen={!!social}
+                    inParty={!!party?.view}
                     friends={friends}
                     invites={
                         (party?.invites.length ?? 0) + (alerts?.trips ?? 0)

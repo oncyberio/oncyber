@@ -3,8 +3,8 @@ import { portraitStage } from "./display";
 /**
  * Where everyone stands beside the screen: the visitor in front on the right,
  * the rest of the party in a line that goes back to the left, and the + on
- * the next free place. The view moves out as people arrive and in again as
- * they leave. The screen, the games and the menus never move for it.
+ * the floor in front of them. The view moves out as people arrive and in
+ * again as they leave. The screen, the games and the menus never move for it.
  *
  * Everything here is arithmetic on the window's size, in CSS pixels of the
  * stage, so that it can be tested without a page. AvatarStage.tsx draws it.
@@ -180,11 +180,10 @@ export interface PartyStage {
 
 /** Where the feet are in a picture of a person, from its top. */
 export const feetAt = 0.9555;
-/** Air above the head, and half of a body's width, as parts of its height. */
+/** Air above the head, as a fraction of the picture height. */
 const airAbove = 0.07;
-const halfBody = 0.14;
 /** The room each person gets when there is plenty, and in a full party. */
-const loose = 0.27;
+const loose = 0.3;
 const close = 0.224;
 /** How flat a ring on the floor looks. */
 export const ringTilt = 0.3;
@@ -193,24 +192,26 @@ const labelHeight = 30;
 const touch = 44;
 /** The shelf moves up this much to show the last chat message under it. */
 const messageLine = 28;
-/** Two lines of title and the line under it end above this. */
-const titleBottom = 0.56;
 /** A name takes about this much. Narrower places use two lines in turn. */
 const nameWidth = 90;
-/** How far the view moves out at least, for each number of people. */
-const views = [1, 1, 0.93, 0.89, 0.85, 0.82, 0.79, 0.77, 0.75, 0.73, 0.72, 0.7];
 
 export function partyStage({
     width,
     height,
+    titleTop,
     people,
+    wide = [],
     marker = false,
     expanded = false,
 }: {
     width: number;
     height: number;
+    /** Top of the title in portrait, measured with the game shelf. */
+    titleTop?: number;
     /** Everyone on the stage, the visitor included. */
     people: number;
+    /** Profile and non-Regular models need a wider place in the line. */
+    wide?: readonly boolean[];
     /** Whether someone can still be invited. */
     marker?: boolean;
     /** The shelf shows as a grid, and takes the height above it as well. */
@@ -218,24 +219,41 @@ export function partyStage({
 }): PartyStage {
     const solo = soloPose(width, height);
     const { horizon, wall, shelf } = stageRoom(width, height);
+    const halfBody = wide[0] ? 0.3 : 0.14;
+    if (wide[0]) {
+        // Keep the profile camera's margin on the outside and leave a
+        // full tap target beside even a broad model's feet.
+        const left = shelf
+            ? shelf.right + Math.max(touch + 8, width * 0.055)
+            : 0;
+        solo.body = Math.min(solo.body, (width - left) / (2 * halfBody));
+        const radius = halfBody * solo.body;
+        solo.x = clamp(left + radius, solo.x, width - radius);
+    }
     /** How far to the left it may reach, and to the right: the pencil. */
     const start = !shelf
         ? 0.03 * width
         : expanded
         ? shelf.right + 0.006 * width
         : ((titleWidth + 0.5) / 100) * width;
-    const edge = width - Math.max(0.032 * width, 40);
-    const places = people + (marker ? 1 : 0);
-    const floor = (x: number) => wall(x) + 0.012 * height;
+    const edge = width - Math.max(0.045 * width, 40);
+    // On wide screens the + has a place of its own between the shelf
+    // and the visitor. In portrait it needs a column beside the party.
+    const places = people + (marker && !shelf ? 1 : 0);
+    // In a phone held sideways there may be only a few pixels of floor
+    // visible between the wall and the top of the shelf.
+    const shallow = height < 360;
+    const floor = (x: number) => wall(x) + (shallow ? 0.005 : 0.012) * height;
     // The line goes from the visitor's feet back to the floor behind the
     // shelf, and from there along the wall. On a tablet held upright the wall
     // comes further down at the left than the visitor stands alone.
     const front =
         people > 1 ? Math.max(solo.feet, floor(start) + 5) : solo.feet;
+    const title = clamp(0.5 * height, titleTop ?? Infinity, 0.55 * height);
     const far = shelf
         ? shelf.top - messageLine - 0.01 * height
-        : front - 0.03 * height;
-    const step = (shelf ? 0.02 : 0.011) * height;
+        : Math.min(front - 0.025 * height, title - 4);
+    const step = (shelf ? 0.02 : 0.006) * height;
 
     function line(body: number, right: number, spread: number) {
         const first = right - halfBody * body;
@@ -255,10 +273,15 @@ export function partyStage({
             );
             // Bodies get smaller with the distance, as the wall does.
             const size = (body * (feet - horizon)) / (front - horizon);
-            const column =
-                index < people
-                    ? spread * size
-                    : Math.max(0.9 * spread * size, touch);
+            let column = (wide[index] ? 0.56 : spread) * size;
+            if (index === 0 && shelf && marker) {
+                const room = first - shelf.right - touch - 4;
+                column = Math.min(column, Math.max(touch, 2 * room));
+            }
+            // When the final guest fills the +, keep its space so the
+            // camera doesn't zoom back in on a now larger party.
+            if (!shelf && index === places - 1)
+                column = Math.max(column, spread * body, touch);
             return { x, feet, body: size, column };
         }
         const row = [stand(first, 0)];
@@ -294,21 +317,19 @@ export function partyStage({
         return best;
     }
 
-    // Alone, the pose of the stylesheet. In a party everyone first stands
-    // closer together, and then the view moves out further.
-    const body = solo.body * views[Math.min(people, views.length - 1)];
+    // Back the camera away with each arrival, in progressively smaller
+    // steps. Fit to the actual room if a narrow window needs more space.
+    const distance = height < 440 ? 0.15 : 0.22;
+    const body = solo.body / Math.sqrt(1 + distance * (people - 1));
     const soloEdge = solo.x + halfBody * solo.body;
-    let party = line(body, soloEdge, loose);
+    let party = line(body, soloEdge, shelf ? 0.24 : loose);
     if (people > 1) {
         const right = Math.max(edge, soloEdge);
-        party = line(body, right, loose);
-        if (party.left >= start) {
-            // On a very wide window, stay near the games and not the edge.
-            const spare = party.left - (shelf?.right ?? start);
-            if (spare > 0)
-                party = line(body, Math.max(right - spare, soloEdge), loose);
-        } else {
-            party = fit(close, loose, (spread) => line(body, right, spread));
+        const preferred = Math.min(soloEdge + width * 0.015, right);
+        party = line(body, preferred, loose);
+        if (party.left < start) {
+            const room = Math.min(right, preferred + start - party.left);
+            party = fit(close, loose, (spread) => line(body, room, spread));
             if (party.left < start)
                 party = fit(0.1 * body, body, (size) =>
                     line(size, right, close)
@@ -318,7 +339,7 @@ export function partyStage({
 
     const stood = party.row.slice(0, people);
     const lines = people > 2 && stood[people - 1].column < nameWidth;
-    const plus = marker && party.row[people];
+
     return {
         zoom: party.body / solo.body,
         people: stood.map(({ x, feet, body, column }, index) => {
@@ -337,61 +358,35 @@ export function partyStage({
                 raised: lines && index % 2 === 0,
             };
         }),
-        marker: plus ? markerAt(plus, party.row[people - 1]) : undefined,
+        marker: marker ? markerAt() : undefined,
     };
 
-    function markerAt(
-        { x, feet, column }: (typeof stood)[number],
-        beside: (typeof stood)[number]
-    ): Marker {
-        // When the next place straddles the shelf, fit the ring beside it
-        // without shifting the people or cutting into their tap targets.
-        const right = x + column / 2;
-        const room = shelf ? right - shelf.right - 4 : Infinity;
-        const tucked =
-            beside.feet > feet &&
-            room < column &&
-            room >= Math.max(touch, column * 0.65);
-        if (tucked) {
-            column = room;
-            x = right - column / 2;
-        }
+    function markerAt(): Marker {
+        // Keep the ring in the foreground, even when the party stretches
+        // back along the wall. Leave the name and the entire tap target
+        // beside the shelf so neither has to retreat behind its tiles.
+        const beside = shelf ? stood[0] : stood[people - 1];
+        const reach = shelf ? shelf.right + 4 : 8;
+        const right = Math.min(
+            beside.x - beside.column / 2,
+            shelf ? reach + 0.22 * solo.body : Infinity
+        );
+        const room = right - reach;
+        const column = shelf
+            ? clamp(touch, party.body * 0.25, room)
+            : party.row[people].column;
+        const x = right - (shelf ? room : column) / 2;
         const radius = 0.44 * column;
         const flat = radius * ringTilt;
-        // Draw the ring toward the person beside it. The words can reach
-        // left over the shelf, so keep them clear even when the ring passes
-        // the corner. Leave space for the chat line in a party or when
-        // fitting the ring beside the shelf.
-        const limit = shelf
-            ? shelf.top - (tucked || people > 1 ? messageLine : 0)
-            : Infinity;
-        // A ring beside the shelf can come forward to the visitor's
-        // depth. Keep its label above the tiles, even on short screens.
-        const onSide = shelf && room >= column && people === 1;
-        const lowest =
-            room < column
-                ? feet
-                : limit +
-                  2 * flat +
-                  (onSide ? height * 0.08 : Math.min(20, 0.024 * height));
-        const near = Math.max(
-            feet,
-            Math.min(
-                feet + (onSide ? 0.96 : 0.65) * (beside.feet - feet),
-                lowest
-            ),
-            floor(x) + 2 * flat
-        );
-        const bottom = Math.min(near - 2 * flat - 10, limit - 4);
+        const near = shelf
+            ? Math.min(
+                  front + 0.045 * height + flat,
+                  0.86 * height,
+                  height - 58
+              )
+            : Math.min(front + 0.025 * height + flat, title);
+        const bottom = near - 2 * flat - (shallow ? 4 : 10);
         const top = bottom - labelHeight;
-        // Longer words go to the left, under the title where that is higher.
-        const reach = !shelf
-            ? 8
-            : expanded
-            ? shelf.right
-            : top > titleBottom * height
-            ? 0.44 * width
-            : start;
         return {
             x,
             feet: near - flat,
@@ -402,7 +397,7 @@ export function partyStage({
                 width: column,
                 height: near - top,
             },
-            label: { right, bottom, room: right - reach },
+            label: { right, bottom, room },
         };
     }
 }

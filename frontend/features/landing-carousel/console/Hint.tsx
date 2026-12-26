@@ -42,6 +42,15 @@ export default function Hint({
         >
             {controller ? (
                 <PadGlyph name={buttons[part]} family={controller} exact />
+            ) : name === "search" ? (
+                <svg className="slash" viewBox="0 0 16 16" focusable="false">
+                    <title>{key}</title>
+                    <path
+                        d="M10.5 1.5 5.5 14.5"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                    />
+                </svg>
             ) : (
                 cap ?? key.split(" / ")[part]
             )}
@@ -64,6 +73,14 @@ const Key = styled.kbd`
     letter-spacing: 0;
     color: inherit;
     text-shadow: none;
+    /* Keep the slash centred on the key regardless of font metrics. */
+    &[data-hint="search"]:not([data-device="controller"]) {
+        padding: 0;
+        .slash {
+            width: 1.1em;
+            height: 1.1em;
+        }
+    }
     /* The button as it is on the controller: light, on every background. */
     &[data-device="controller"] {
         min-width: 0;

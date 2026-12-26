@@ -1,8 +1,14 @@
 /** @jest-environment jsdom */
 import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
+import { experienceControlIconAsset } from "@ui/components/ExperienceControlIcon";
 import { Footer, Tabs, Tools } from "./Chrome";
 import { HintProvider, type HintDevice } from "./Hint";
+
+let mockGuests = 0;
+jest.mock("@features/local-players/LocalPlayers", () => ({
+    useLocalPlayers: () => ({ session: { players: Array(mockGuests) } }),
+}));
 
 jest.mock("@components/InAppLink", () => ({
     __esModule: true,
@@ -19,6 +25,7 @@ beforeAll(() => {
     document.body.appendChild(view);
 });
 beforeEach(() => {
+    mockGuests = 0;
     jest.clearAllMocks();
     root = createRoot(view);
 });
@@ -109,6 +116,18 @@ test("leads to search, the party, sound and About, and nowhere into an empty lob
     expect(view.innerHTML).not.toMatch(/Jump In|lobby=1/);
 });
 
+test("Home links to About with the same info mark as the page", () => {
+    render();
+    const link = view.querySelector<HTMLAnchorElement>(
+        'footer a[href="/about"]'
+    );
+    expect(link.getAttribute("aria-label")).toBe("About Oncyber");
+    expect(link.querySelector(".about-label").textContent).toBe("About");
+    const icon = link.querySelector<HTMLElement>(".experience-control-icon");
+    expect(icon.getAttribute("aria-hidden")).toBe("true");
+    expect(icon.style.maskImage).toContain(experienceControlIconAsset("info"));
+});
+
 test("a round button left of Party opens the chat, and is the way out of it", () => {
     const toggle = jest.fn();
     const chat = { open: false, unread: 127, toggle };
@@ -134,6 +153,36 @@ test("a round button left of Party opens the chat, and is the way out of it", ()
     expect(button.hasAttribute("aria-describedby")).toBe(false);
 });
 
+test("solo Party keeps its name, shortcut and controller hint on the same button", () => {
+    render();
+    const party = view.querySelector<HTMLButtonElement>("[data-console-party]");
+    expect(party.hasAttribute("data-quiet")).toBe(true);
+    expect(party.title).toBe("Party");
+    expect(party.getAttribute("aria-label")).toBe("Party");
+    expect(party.getAttribute("aria-keyshortcuts")).toBe("P");
+    expect(hints("[data-console-party]")).toEqual(["P"]);
+    act(() => party.click());
+    expect(footer.party).toHaveBeenCalledTimes(1);
+    render({ partyOpen: true }, { controller: "xbox" });
+    expect(view.querySelector("[data-console-party]")).toBe(party);
+    expect(party.hasAttribute("data-quiet")).toBe(false);
+    expect(hints("[data-console-party]")).toEqual(["View"]);
+});
+
+test("Party stands out for a host, friends, invitations or another local player", () => {
+    for (const props of [{ inParty: true }, { friends: 1 }, { invites: 1 }]) {
+        render(props);
+        expect(
+            view.querySelector("[data-console-party][data-quiet]")
+        ).toBeNull();
+    }
+    mockGuests = 1;
+    render();
+    const party = view.querySelector("[data-console-party]");
+    expect(party.hasAttribute("data-quiet")).toBe(false);
+    expect(described(party)).toEqual(["2 local players"]);
+});
+
 test("Party announces both how many are in and who is asking", () => {
     render({ friends: 2, invites: 1 });
     const party = view.querySelector("[data-console-party]");
@@ -141,6 +190,16 @@ test("Party announces both how many are in and who is asking", () => {
     expect(described(party)).toEqual(["3 in party", "1 invitation"]);
     render();
     expect(party.hasAttribute("aria-describedby")).toBe(false);
+});
+
+test("Search keeps a centred slash on keyboards and its own controller button", () => {
+    render({}, { keyboard: true });
+    const search = view.querySelector("header .find");
+    expect(search.getAttribute("aria-keyshortcuts")).toBe("/");
+    expect(search.querySelector(".slash title").textContent).toBe("/");
+    render({}, { controller: "xbox" });
+    expect(search.querySelector(".slash")).toBeNull();
+    expect(hints("header .find")).toEqual(["Y"]);
 });
 
 test("every main action shows its key, and the button once a controller is used", () => {

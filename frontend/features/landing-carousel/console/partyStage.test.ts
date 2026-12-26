@@ -113,9 +113,14 @@ describe.each(windows)("in a window of %i by %i", (width, height) => {
                         expect(meets(label, part)).toBe(false);
                     for (const { hit } of stage.people)
                         expect(meets(label, hit)).toBe(false);
-                    if (shelf && people > 1) {
-                        // A last chat message raises the shelf by one line.
-                        expect(plus.label.bottom).toBeLessThan(shelf.top - 28);
+                    if (shelf) {
+                        // The shelf can rise for chat without covering the
+                        // foreground invite or its label.
+                        expect(plus.hit.left).toBeGreaterThan(shelf.right);
+                        expect(label.left).toBeGreaterThan(shelf.right);
+                        expect(
+                            plus.hit.top + plus.hit.height
+                        ).toBeLessThanOrEqual(height * 0.86 + 0.01);
                     }
                     expect(plus.hit.width).toBeGreaterThanOrEqual(44);
                     expect(plus.hit.height).toBeGreaterThanOrEqual(44);
@@ -170,21 +175,60 @@ describe.each(windows)("in a window of %i by %i", (width, height) => {
         expect(views[7].zoom).toBeGreaterThan(0.4);
     });
 
-    test("the + is the next free place, left of everyone", () => {
-        const spots = parties.slice(0, -1).map((people) => {
+    test("the + stays on the floor in the foreground", () => {
+        for (const people of crowds) {
             const stage = partyStage({ width, height, people, marker: true });
-            const last = stage.people[people - 1];
-            expect(stage.marker.x).toBeLessThan(last.x);
-            expect(stage.marker.feet).toBeGreaterThan(wall(stage.marker.x));
-            // The words are whole for as long as there is room for them.
-            if (people < 3)
-                expect(stage.marker.label.room).toBeGreaterThan(120);
-            return stage.marker.x;
-        });
-        // It moves on with the line, until the line takes the whole room.
-        expect(spots[1]).toBeLessThan(spots[0]);
-        expect(spots[2]).toBeLessThan(spots[1]);
-        expect(spots[6]).toBeLessThan(spots[2] + 1);
+            const { marker, people: row } = stage;
+            expect(marker.feet).toBeGreaterThan(wall(marker.x));
+            if (shelf) {
+                expect(marker.x).toBeLessThan(row[0].x);
+                expect(marker.feet).toBeGreaterThan(
+                    row[0].feet + 0.03 * height
+                );
+            } else {
+                expect(marker.x).toBeLessThan(row[people - 1].x);
+                expect(marker.feet).toBeGreaterThan(
+                    row[0].feet - 0.01 * height
+                );
+            }
+        }
+    });
+
+    test("local controllers also pull the view back, including the last seat", () => {
+        let previous = Infinity;
+        for (const people of crowds) {
+            const view = partyStage({
+                width,
+                height,
+                people,
+                marker: people < 11,
+            });
+            expect(view.zoom).toBeLessThanOrEqual(previous + 0.0001);
+            previous = view.zoom;
+        }
+    });
+
+    test("broad avatars leave the invite and their neighbours free", () => {
+        for (const people of [1, 2, 5]) {
+            const { people: row, marker } = partyStage({
+                width,
+                height,
+                people,
+                marker: true,
+                wide: [true, false, true],
+            });
+            const [visitor, second] = row;
+            expect(visitor.x + visitor.body * 0.3).toBeLessThanOrEqual(
+                width + 0.01
+            );
+            expect(marker.hit.left + marker.hit.width).toBeLessThanOrEqual(
+                visitor.hit.left + 0.01
+            );
+            if (second)
+                expect(second.hit.left + second.hit.width).toBeLessThanOrEqual(
+                    visitor.hit.left + 0.01
+                );
+        }
     });
 
     test("the visitor alone stands as the stylesheet has it", () => {
@@ -237,15 +281,29 @@ test.each([
             marker: true,
         });
         expect(marker.feet).toBeGreaterThan(wall(marker.x) + 0.07 * height);
-        expect(marker.feet).toBeLessThan(people[0].feet);
-        expect(people[0].feet - marker.feet).toBeLessThan(0.07 * height);
+        expect(marker.feet).toBeGreaterThan(people[0].feet + 0.035 * height);
         expect(marker.hit.left).toBeGreaterThan(shelf.right);
-        expect(marker.label.bottom).toBeLessThan(shelf.top);
+        expect(marker.label.right - marker.label.room).toBeGreaterThan(
+            shelf.right
+        );
         expect(marker.hit.top + marker.hit.height).toBeCloseTo(
             marker.feet + marker.radius * ringTilt
         );
     }
 );
+
+test("a short phone leaves room for the measured game title below the invite", () => {
+    for (const people of [1, 2, 7]) {
+        const { marker } = partyStage({
+            width: 320,
+            height: 568,
+            people,
+            marker: true,
+            titleTop: 285,
+        });
+        expect(marker.hit.top + marker.hit.height).toBeLessThanOrEqual(285);
+    }
+});
 
 test("reads the media queries that the stylesheet uses", () => {
     expect(mediaMatches(portraitStage, 393, 852)).toBe(true);

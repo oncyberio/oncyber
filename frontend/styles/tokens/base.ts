@@ -55,7 +55,8 @@ export const baseTokens = {
         accentGlow: "#2567ff26",
         /** Create accent; with the lobby green and action blue it reads as RGB. */
         accentCreate: "#ff3b3b",
-        /** The blue light on the drawing of a controller. */
+        /** The pixel glasses, with the same blue as the controller light. */
+        anaglyphFrame: "#f0f0f0",
         anaglyphBlue: "#2f8bff",
         selectionStart: "#38efce",
         selectionEnd: "#ceef00",

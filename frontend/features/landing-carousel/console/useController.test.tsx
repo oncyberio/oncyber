@@ -27,12 +27,20 @@ const act$ = {
 let root: Root;
 const container = document.createElement("div");
 const byId = (id: string) => document.getElementById(id);
-function Home({ page, over }: { page?: ReactNode; over?: ReactNode }) {
+function Home({
+    page,
+    over,
+    editing = false,
+}: {
+    page?: ReactNode;
+    over?: ReactNode;
+    editing?: boolean;
+}) {
     const ref = useRef<HTMLDivElement>(null);
     useController(ref, {
         ...act$,
         booting: false,
-        editing: false,
+        editing,
         browsing: true,
     });
     return (
@@ -301,4 +309,34 @@ test("an invitation over the page leaves the page its keys", () => {
     act(() => byId("elsewhere").focus());
     key("t");
     expect(act$.chat).toHaveBeenCalledTimes(1);
+});
+
+test("controller Y saves an outfit but never activates it from an account dialog", () => {
+    const save = jest.fn();
+    const editor = (
+        <section role="dialog" aria-modal="true" data-wardrobe="">
+            <button data-save="" onClick={save}>
+                Save
+            </button>
+        </section>
+    );
+    act(() => root.render(<Home page={editor} editing />));
+    pad("button-y");
+    expect(save).toHaveBeenCalledTimes(1);
+    act(() =>
+        root.render(
+            <Home
+                page={editor}
+                editing
+                over={
+                    <dialog open>
+                        <button>Close</button>
+                    </dialog>
+                }
+            />
+        )
+    );
+    pad("button-y");
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(act$.search).not.toHaveBeenCalled();
 });

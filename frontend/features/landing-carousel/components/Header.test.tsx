@@ -3,6 +3,13 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { Simulate } from "react-dom/test-utils";
 import { UserContext } from "@components/context/UserContext";
+import I18nProvider from "@components/context/I18nContext";
+import {
+    adoptGuestId,
+    guestId,
+    guestName,
+    resetGuestIdentity,
+} from "@utils/guestIdentity";
 import { showError, showModal } from "@components/Dialogs";
 import Header from "./Header";
 import { nodeEnv } from "@env";
@@ -272,6 +279,110 @@ it("opens sign-in beside the page on the console, from the visitor's portrait", 
     });
 });
 
+describe("Home name beside the portrait", () => {
+    const home = { consolePortrait: "/me.webp" };
+    const member = { ...account, isSignedIn: true };
+    const guest = { ...account, authenticated: false, isSignedIn: false };
+    const name = () => container.querySelector<HTMLElement>(".home-name");
+    beforeEach(() => {
+        resetGuestIdentity();
+        localStorage.setItem("oncyber:guest-number", "2048");
+    });
+    afterEach(() => {
+        resetGuestIdentity();
+        localStorage.removeItem("oncyber:guest-number");
+        localStorage.removeItem("i18n");
+    });
+
+    it("keeps the lobby's number across reloads and uses the current page's guest in a frame", () => {
+        render(guest, home);
+        expect(guestName(guestId())).toBe("Guest #2048");
+        expect(name().textContent).toBe("Guest#2048");
+        expect(name().nextElementSibling.matches(".account-avatar")).toBe(true);
+        expect(name().parentElement.getAttribute("aria-label")).toContain(
+            "Sign in"
+        );
+        act(() => root.render(null));
+        resetGuestIdentity();
+        render({ ...account, isAnonymous: true }, home);
+        expect(name().textContent).toBe("Guest#2048");
+        act(() => root.render(null));
+        adoptGuestId("Anon-42-shared");
+        render(guest, home);
+        expect(name().textContent).toBe("Guest#42");
+        expect(localStorage.getItem("oncyber:guest-number")).toBe("2048");
+    });
+
+    it("translates the guest name and sign-in action in Spanish", () => {
+        localStorage.setItem("i18n", "es");
+        act(() =>
+            root.render(
+                <I18nProvider>
+                    <UserContext.Provider value={guest as any}>
+                        <Header menu={null} search={null} {...home} />
+                    </UserContext.Provider>
+                </I18nProvider>
+            )
+        );
+        expect(name().textContent).toBe("Invitado#2048");
+        expect(name().parentElement.getAttribute("aria-label")).toContain(
+            "Iniciar sesión"
+        );
+    });
+
+    it("shows just the handle, leaves long names readable by title and still opens the sidebar", () => {
+        render(member, home);
+        expect(trigger().textContent).toBe("rayan");
+        expect(trigger().getAttribute("aria-label")).toBe(
+            "rayan — Account menu"
+        );
+        expect(trigger().querySelector(".account-detail")).toBeNull();
+        const username = "a_long_handle_on_a_small_screen";
+        render({ ...member, userData: { username } }, home);
+        expect(name().title).toBe(username);
+        expect(name().nextElementSibling.matches(".account-avatar")).toBe(true);
+        open();
+        expect(items().length).toBeGreaterThan(0);
+        key(document.activeElement as HTMLElement, "Escape");
+        expect(document.activeElement).toBe(trigger());
+    });
+
+    it("drops a cached name when the session expires", () => {
+        render(member, home);
+        expect(name().textContent).toBe("rayan");
+        render({ ...member, isSignedIn: false }, home);
+        expect(name().textContent).toBe("Guest#2048");
+    });
+
+    it.each([
+        "",
+        "Anon-3581-not-a-name",
+        "regulatory_tomato",
+        "mail@example.com",
+        "0x12345678abcdef",
+        "my-linked-wallet",
+    ])("does not show a private or missing username (%s)", (username) => {
+        render(
+            {
+                ...member,
+                userData: {
+                    username,
+                    walletId: "my-linked-wallet",
+                    walletCustomName: "Private",
+                },
+            },
+            home
+        );
+        expect(trigger().textContent).toBe("Guest#2048");
+        expect(trigger().getAttribute("aria-label")).toBe(
+            "Guest#2048 — Account menu"
+        );
+        expect(trigger().innerHTML).not.toMatch(
+            /Private|mail@|0x123|linked-wallet|Anon-/
+        );
+    });
+});
+
 it("dismisses stale account navigation when the account changes", () => {
     render();
     open();
@@ -404,6 +515,25 @@ describe("commerce account controls", () => {
         act(async () => {
             await Promise.resolve();
         });
+    it("the Home trigger never shows a balance, even while wallet details are open", async () => {
+        mockRead.mockResolvedValue({ ...payer, cents: 1234 });
+        render(
+            { ...visitor, userData: account.userData },
+            { consolePortrait: "/me.webp" }
+        );
+        await settle();
+        expect(trigger().textContent).toBe("rayan");
+        open();
+        await settle();
+        expect(document.querySelector(".account-wallet").textContent).toContain(
+            "$12.34"
+        );
+        expect(trigger().textContent).toBe("rayan");
+        expect(trigger().getAttribute("aria-label")).toBe(
+            "rayan — Account menu"
+        );
+        expect(trigger().hasAttribute("data-wallet")).toBe(false);
+    });
     describe("private Tempo mainnet balance", () => {
         const originalMainnet = nodeEnv.TEMPO_MAINNET;
         const originalFetch = globalThis.fetch;
@@ -910,4 +1040,38 @@ describe("commerce account controls", () => {
         expect(trigger().textContent).not.toContain("$80.00");
         expect(trigger().textContent).not.toContain("0x1234");
     });
+});
+
+it("opens the profile form directly over the wardrobe and returns there on done", () => {
+    const close = jest.fn();
+    render(
+        { ...account, isSignedIn: true },
+        { consolePortrait: "/head.webp", profileEditor: close }
+    );
+    expect(document.querySelector("dialog[open] .inline-profile")).toBeTruthy();
+    act(() => mockModalProps.at(-1).onDone());
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(showModal).not.toHaveBeenCalled();
+});
+
+it("offers guest sign-in beside the wardrobe without navigating away", () => {
+    const close = jest.fn();
+    render(
+        { authenticated: false, isAnonymous: true },
+        { consolePortrait: "/head.webp", profileEditor: close }
+    );
+    const sheet = mockModalProps.at(-1);
+    expect(sheet).toMatchObject({ open: true, sidebar: true });
+    act(() => sheet.toggle(false));
+    expect(close).toHaveBeenCalledTimes(1);
+});
+
+it("continues to the profile after sign-in from the wardrobe", () => {
+    const close = jest.fn();
+    const props = { consolePortrait: "/head.webp", profileEditor: close };
+    render({ authenticated: false }, props);
+    act(() => mockModalProps.at(-1).toggle());
+    expect(close).not.toHaveBeenCalled();
+    render({ ...account, isSignedIn: true }, props);
+    expect(document.querySelector("dialog[open] .inline-profile")).toBeTruthy();
 });

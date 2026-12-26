@@ -101,7 +101,13 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
                 cancelable: true,
             })
         );
-    if (opt.editing) {
+    const modal = frontDialog();
+    // An account or sign-in sidebar may be over the wardrobe.
+    if (opt.editing && (!modal || modal.hasAttribute("data-wardrobe"))) {
+        if (pad && key === "/") {
+            modal?.querySelector<HTMLElement>("[data-save]")?.click();
+            return;
+        }
         if (
             pad &&
             (key.startsWith("Arrow") ||
@@ -110,7 +116,6 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
             sendKey();
         return;
     }
-    const modal = frontDialog();
     const ownDialog = modal?.hasAttribute("data-console-dialog");
     if (!pad && modal && !ownDialog) return;
     // An invitation floats beside the page and leaves the page its keys.

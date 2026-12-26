@@ -367,6 +367,64 @@ test("only eligible online peers can be invited by DM", () => {
     noInvite();
 });
 
+test("alone, Party opens the sidebar without creating a group or sending a draft", async () => {
+    render({
+        players: [me, { id: "pad", name: "Local", isLocal: true }],
+        messages: [],
+    });
+    open();
+    act(() => {
+        input().value = "Unsent";
+        Simulate.change(input());
+    });
+    const switcher = dock.querySelector<HTMLButtonElement>(".chat-switcher");
+    expect(switcher.disabled).toBe(false);
+    act(() => switcher.click());
+    const room = dock.querySelector<HTMLButtonElement>(".chat-contact");
+    const entry = dock.querySelector<HTMLButtonElement>(".chat-party-entry");
+    expect(entry.textContent).toBe("Party");
+    act(() => {
+        room.focus();
+        room.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })
+        );
+    });
+    expect(document.activeElement).toBe(entry);
+    await act(async () => entry.click());
+    expect(openSocial).toHaveBeenCalledWith("party");
+    expect(invites.create).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+    render({}, { open: false });
+    open();
+    expect(input().value).toBe("Unsent");
+});
+
+test("an away DM stays in Chats and cannot start a party by itself", async () => {
+    render({
+        players: [me],
+        messages: [{ ...line, recipientId: "me" }],
+    });
+    open("direct:sam");
+    act(() => dock.querySelector<HTMLButtonElement>(".chat-switcher").click());
+    const entry = dock.querySelector<HTMLButtonElement>(".chat-party-entry");
+    expect(entry.textContent).toBe("Party");
+    expect(dock.querySelector('[aria-label="Message Sam"]')).toBeTruthy();
+    await act(async () => entry.click());
+    expect(invites.create).not.toHaveBeenCalled();
+    expect(openSocial).toHaveBeenCalledWith("party");
+});
+
+test("an existing party is managed without creating another", async () => {
+    render({ groups: [friday], players: [me] });
+    open();
+    act(() => dock.querySelector<HTMLButtonElement>(".chat-switcher").click());
+    const entry = dock.querySelector<HTMLButtonElement>(".chat-party-entry");
+    expect(entry.textContent).toBe("Manage party");
+    await act(async () => entry.click());
+    expect(invites.create).not.toHaveBeenCalled();
+    expect(openSocial).toHaveBeenCalledWith("party");
+});
+
 test("the menu starts a party from an explicit press and opens the sidebar", async () => {
     open();
     const switcher = dock.querySelector<HTMLButtonElement>(".chat-switcher");

@@ -71,6 +71,8 @@ export interface GroupConversations {
     messages: LobbyGroupMessage[];
     request?: { id: string; nonce: number };
     onSelect: (groupId: string | null) => void;
+    /** Home can open its Party sidebar before there is anyone to invite. */
+    entryLabel?: string;
     onCreate: () => void;
     onManage: (groupId: string) => void;
     sendMessage: (groupId: string, text: string) => Promise<boolean>;
@@ -1422,14 +1424,8 @@ export default function LobbyChat({
                                     }
                                 >
                                     <Icon name="plus" size={16} />
-                                    {t(
-                                        pageParty
-                                            ? "Party"
-                                            : layout === "home" &&
-                                              groupConversations?.groups.length
-                                            ? "Manage party"
-                                            : "Create party"
-                                    )}
+                                    {groupConversations?.entryLabel ??
+                                        t(pageParty ? "Party" : "Create party")}
                                 </button>
                             )}
                             {contactStrip}

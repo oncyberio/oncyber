@@ -64,6 +64,13 @@ export default function HomeChat({
     const invitations = useChatParty();
     const { status, sessionId, messages, groups, groupMessages } = social;
     const connected = status === "connected";
+    // With nobody to invite yet, Party shows how to bring a friend. Only
+    // asking for a link or explicitly choosing Create party starts one.
+    const partyEntry = invitations?.showCreate
+        ? "Create party"
+        : invitations?.party?.view || groups.length
+        ? "Manage party"
+        : "Party";
     const input = useRef<HTMLInputElement>(null);
     const switcher = useRef<HTMLButtonElement>(null);
     // Reconnecting is the same visit: it keeps the conversation and drafts.
@@ -233,12 +240,9 @@ export default function HomeChat({
                                   groups,
                                   messages: groupMessages || [],
                                   onSelect: () => {},
+                                  entryLabel: t(partyEntry),
                                   onCreate: () => {
-                                      if (
-                                          invitations?.party &&
-                                          !invitations.party.view &&
-                                          !groups.length
-                                      )
+                                      if (invitations?.showCreate)
                                           void invitations.actions.ask(
                                               "new-party",
                                               () => invitations.actions.party()

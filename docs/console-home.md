@@ -154,9 +154,12 @@ remaining count excludes the visitor and those portraits. Alone or waiting
 for a count, the symbol stands by itself.
 
 The switcher beside the input opens Chats. Pick Everyone, an existing group
-or a direct conversation. Create party starts one and opens Party. Manage
-party opens the existing one. Drafts stay with their recipients. When closed,
-the newest preview disappears after five seconds. Direct messages stay private.
+or a direct conversation. When alone, Party opens the sidebar. Before the
+first party of the visit, a hint explains the switcher. Invite with a link
+starts the party. With someone online, Create party starts one and opens
+Party. Manage party opens the existing one. Drafts stay with their recipients.
+When closed, the newest preview disappears after five seconds. Direct messages
+stay private.
 
 ## A friend's link
 
