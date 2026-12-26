@@ -298,34 +298,104 @@ export const Modal = styled.dialog`
         }
         /* Too short to stack: the cover goes beside the text. */
         @media (max-height: 620px) and (min-width: 600px) {
-            --side: ${space.large}px;
-            width: min(840px, 94vw);
-            max-height: 90dvh;
-            .body {
-                display: grid;
-                grid-template:
-                    "cover reading" minmax(0, 1fr)
-                    "cover actions" auto / minmax(0, 1fr) minmax(0, 1fr);
-                min-height: min(320px, 90dvh);
+            &:not([data-reviews]) {
+                --side: ${space.large}px;
+                width: min(840px, 94vw);
+                max-height: 90dvh;
+                .body {
+                    display: grid;
+                    grid-template:
+                        "cover reading" minmax(0, 1fr)
+                        "cover actions" auto / minmax(0, 1fr) minmax(0, 1fr);
+                    min-height: min(320px, 90dvh);
+                }
+                .wide {
+                    grid-area: cover;
+                    height: 100%;
+                    aspect-ratio: auto;
+                }
+                .reading {
+                    grid-area: reading;
+                    align-self: center;
+                    max-height: 100%;
+                    box-sizing: border-box;
+                    padding-right: 62px;
+                }
+                .panel-actions {
+                    grid-area: actions;
+                    padding-top: ${space.medium}px;
+                }
+                h2 {
+                    font-size: 1.8em;
+                }
+            }
+        }
+        &[data-reviews] {
+            width: min(532px, 94vw);
+            .reading {
+                padding: 0;
+                scroll-padding-block: 72px 16px;
+                overflow-wrap: anywhere;
             }
             .wide {
-                grid-area: cover;
-                height: 100%;
-                aspect-ratio: auto;
+                aspect-ratio: 2.8;
+                max-height: 22dvh;
             }
-            .reading {
-                grid-area: reading;
-                align-self: center;
-                max-height: 100%;
-                box-sizing: border-box;
-                padding-right: 62px;
+            .game-copy {
+                padding: ${space.large}px var(--side) ${space.small}px;
+            }
+            /* Keep the game name and the close control together when
+               long conversations scroll past the artwork. */
+            .game-copy h2 {
+                position: sticky;
+                top: 0;
+                z-index: 1;
+                display: flex;
+                align-items: center;
+                min-height: 62px;
+                margin: -10px calc(-1 * var(--side)) 0;
+                padding: 0 64px 0 var(--side);
+                background: ${ui.panel};
+                pointer-events: none;
+            }
+            .game-copy h2 bdi {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
             }
             .panel-actions {
-                grid-area: actions;
-                padding-top: ${space.medium}px;
+                border-top: 1px solid ${line.default};
             }
-            h2 {
-                font-size: 1.8em;
+            @media (max-height: 660px) {
+                .game-copy {
+                    padding-top: ${space.medium}px;
+                }
+                .panel-actions {
+                    padding-block: ${space.medium}px;
+                }
+                .wide {
+                    max-height: 15dvh;
+                }
+            }
+            @media (max-height: 520px) {
+                max-height: 94dvh;
+                .wide {
+                    display: none;
+                }
+                .plain.dismiss {
+                    top: 6px;
+                }
+                .game-copy h2 {
+                    min-height: 48px;
+                    margin-block: -6px 0;
+                    font-size: 1.6em;
+                }
+                .game-copy > .metadata {
+                    padding-inline-end: 44px;
+                }
+            }
+            @media (max-width: ${ui.phone}px) {
+                width: 100%;
             }
         }
     }

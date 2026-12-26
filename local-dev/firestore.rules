@@ -1,12 +1,13 @@
 rules_version = '2';
 // Local emulator only (local-dev/firebase.json). The project id starts with
 // "demo-", so the emulator never reaches a real Firebase project. Signed-in
-// demo accounts have access except to the server-only commerce and pairing data.
+// demo accounts have access except to the server-only commerce, review and pairing data.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /{collection}/{document}/{rest=**} {
       function clientAccessible() {
-        return !(collection in ['gameSandboxLedger', 'gameSandboxPolicies'])
+        return !(collection in ['gameSandboxLedger', 'gameSandboxPolicies',
+                                 'gameReviews', 'gameReviewLimits'])
           && !(collection == 'caches' && document == 'local-players');
       }
       allow read: if clientAccessible();

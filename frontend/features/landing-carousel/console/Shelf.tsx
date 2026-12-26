@@ -1,9 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
+import styled from "styled-components";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import GameActivity from "@features/games/discovery/GameActivityView";
 import type { GamesActivity } from "@features/games/discovery/gameActivity";
 import { playWith } from "@features/games/discovery/playWith";
 import { gameIdOf, playOf } from "@features/games/discovery/rankGames";
+import type { RatingSummary } from "@features/games/reviews/types";
+import { baseTokens, landingTokens } from "@styles/tokens";
 import { CoverImage } from "../components/ExperienceCard";
 import { creatorLabel, FEED_CATEGORIES } from "../data";
 import Icon from "../components/Icon";
@@ -11,6 +14,7 @@ import type { FeedCategory, LandingCard } from "../types";
 import { type Shelf, templateTitle } from "./navigation";
 import { isGame } from "./catalog";
 import PlayerSeats, { type SeatedPerson } from "./PlayerSeats";
+import { StarRating } from "./StarRating";
 
 export function Meta({ card }: { card: LandingCard }) {
     const { t } = useCyberTranslation();
@@ -79,21 +83,87 @@ export function Players({
     );
 }
 
-/** For how many a game is, on its tile: one person, or several and a number. */
-function PlayersBadge({ card, id }: { card: LandingCard; id: string }) {
-    const { t } = useCyberTranslation();
-    const play = isGame(card) && playOf(card);
-    if (!play) return null;
-    const { how, many, short } = playWith(play);
-    const says = [how, many].map(({ text, values }) => t(text, values));
+const Badge = styled.span`
+    &&& {
+        /* A narrow cover can put the stars below the player count. */
+        max-width: 92%;
+        flex-wrap: wrap;
+        justify-content: center;
+        row-gap: 0.1em;
+        border-radius: 1em;
+        @media (max-width: 374px), (max-height: 660px) {
+            font-size: ${baseTokens.font.size.micro}px;
+        }
+    }
+    .player-count {
+        display: flex;
+        align-items: center;
+        gap: 0.35em;
+    }
+    && [role="img"] {
+        max-width: 100%;
+        color: ${landingTokens.console.star};
+        svg {
+            width: 1em;
+            height: 1em;
+            min-width: 0;
+        }
+    }
+    /* On a phone held sideways a second line would cover most of the art. */
+    @media (max-height: 440px) {
+        &&& {
+            padding: 0.2em 0.4em;
+            column-gap: 0.25em;
+        }
+        && .player-count {
+            gap: 0.2em;
+            svg {
+                width: 1em;
+            }
+        }
+        && [role="img"] {
+            flex: 1 1 3.4em;
+            min-width: 0;
+        }
+    }
+`;
+
+/** A game starts at five stars until players give it a score. */
+function GameBadge({
+    card,
+    id,
+    summary,
+}: {
+    card: LandingCard;
+    id: string;
+    summary?: RatingSummary;
+}) {
+    const { t, i18n } = useCyberTranslation();
+    const play = playOf(card);
+    const players = play && playWith(play);
+    const says = players
+        ? [players.how, players.many].map(({ text, values }) => t(text, values))
+        : [];
+    const rated = summary?.count > 0;
+    const value = rated ? summary.average : 5;
+    const label = rated
+        ? t("Rated {value} out of 5 stars", {
+              value: value.toLocaleString(i18n, { maximumFractionDigits: 1 }),
+          })
+        : t("Starts at 5 out of 5 stars");
     return (
         <>
-            <span className="for-how-many" aria-hidden="true">
-                <Icon name={play.max > 1 ? "people" : "user"} />
-                {t(short.text, short.values)}
-            </span>
+            <Badge className="for-how-many" aria-hidden="true">
+                {players && (
+                    <span className="player-count">
+                        <Icon name={play.max > 1 ? "people" : "user"} />
+                        {t(players.short.text, players.short.values)}
+                    </span>
+                )}
+                <StarRating value={value} label={label} />
+            </Badge>
             <span hidden id={id}>
-                {says.join(". ")}
+                {[...says, label].join(". ")}
             </span>
         </>
     );
@@ -115,6 +185,7 @@ interface Props {
     back: () => void;
     more?: () => void;
     activity?: GamesActivity | null;
+    ratings?: Record<string, RatingSummary>;
     /** Everyone who would play: the visitor, then whoever is with them. */
     people?: readonly SeatedPerson[];
     /** Opens the way to bring someone along. */
@@ -139,6 +210,7 @@ export default function CardShelf({
     back,
     more,
     activity,
+    ratings,
     people = [],
     invite,
     onHold,
@@ -405,7 +477,13 @@ export default function CardShelf({
                                 loaded.has(card.id)) && (
                                 <CoverImage card={card} onStage />
                             )}
-                            <PlayersBadge card={card} id={badges + card.id} />
+                            {isGame(card) && (
+                                <GameBadge
+                                    card={card}
+                                    id={badges + card.id}
+                                    summary={ratings?.[gameIdOf(card)]}
+                                />
+                            )}
                         </button>
                     ))}
                     {(more || retry) && (

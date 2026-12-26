@@ -9,7 +9,9 @@ import Icon from "../components/Icon";
 import { DEFAULT_FILTERS, creatorLabel, filterBrowseCards } from "../data";
 import useDiscovery from "../hooks/useDiscovery";
 import type { LandingCard } from "../types";
-import { isGame } from "./catalog";
+import { HOME_GAME_IDS, isGame } from "./catalog";
+import type { RatingSummary } from "@features/games/reviews/types";
+import { GameReviews } from "./GameReviews";
 import Hint from "./Hint";
 import { type Shelf, templateTitle } from "./navigation";
 import { Meta, Players } from "./Shelf";
@@ -23,6 +25,8 @@ import { setControllerPanelOpen } from "@features/controller/controllerStore";
 export type Panel = "search" | "details" | "controls";
 interface PanelProps {
     panel: Panel;
+    updateRating?: (game: string, summary: RatingSummary) => void;
+    signIn?: () => void;
     connected: boolean;
     family?: PadFamily;
     hints: boolean;
@@ -355,6 +359,8 @@ function Reading({ children }: { children: ReactNode }) {
         if (typeof ResizeObserver === "undefined") return;
         const observer = new ResizeObserver(measure);
         observer.observe(el);
+        // Async reviews can change the contents without resizing the scroller.
+        if (el.firstElementChild) observer.observe(el.firstElementChild);
         return () => observer.disconnect();
     }, [children]);
     return (
@@ -369,8 +375,19 @@ function Reading({ children }: { children: ReactNode }) {
     );
 }
 
+function reviewedGame(card?: LandingCard) {
+    return (
+        card &&
+        isGame(card) &&
+        HOME_GAME_IDS.find((id) => card.href === "/games/" + id)
+    );
+}
+
 function Details({
     current,
+    updateRating,
+    close,
+    signIn,
     action,
     launch,
     save,
@@ -393,31 +410,58 @@ function Details({
         }
     }
     if (!current) return <p>{t("This selection is unavailable.")}</p>;
+    const game = reviewedGame(current);
+    const cover = (
+        <div className="wide thumbnail">
+            <CoverImage card={current} />
+        </div>
+    );
+    const copyAndReviews = (
+        <div className={game ? "game-copy" : undefined}>
+            <Meta card={current} />
+            <h2>
+                <bdi>{current.title}</bdi>
+            </h2>
+            <Players card={current} activity={activity} />
+            {current.description && (
+                <p>
+                    <bdi>{current.description}</bdi>
+                </p>
+            )}
+            {manual && (
+                <label className="manual">
+                    {t("Copy this link manually")}
+                    <input
+                        readOnly
+                        value={manual}
+                        onFocus={(e) => e.currentTarget.select()}
+                    />
+                </label>
+            )}
+            {game && (
+                <GameReviews
+                    key={game}
+                    game={game}
+                    signIn={() => {
+                        close();
+                        signIn?.();
+                    }}
+                    onSummary={(summary) => updateRating?.(game, summary)}
+                />
+            )}
+        </div>
+    );
     return (
         <>
-            <div className="wide thumbnail">
-                <CoverImage card={current} />
-            </div>
+            {!game && cover}
             <Reading>
-                <Meta card={current} />
-                <h2>
-                    <bdi>{current.title}</bdi>
-                </h2>
-                <Players card={current} activity={activity} />
-                {current.description && (
-                    <p>
-                        <bdi>{current.description}</bdi>
-                    </p>
-                )}
-                {manual && (
-                    <label className="manual">
-                        {t("Copy this link manually")}
-                        <input
-                            readOnly
-                            value={manual}
-                            onFocus={(e) => e.currentTarget.select()}
-                        />
-                    </label>
+                {game ? (
+                    <div>
+                        {cover}
+                        {copyAndReviews}
+                    </div>
+                ) : (
+                    copyAndReviews
                 )}
             </Reading>
             <div className="panel-actions">
@@ -546,7 +590,11 @@ export function HomePanel(props: PanelProps) {
     useIsoLayoutEffect(() => {
         const modal = dialog.current;
         modal.showModal();
-        modal.querySelector<HTMLElement>("input,[data-primary]")?.focus();
+        modal
+            .querySelector<HTMLElement>(
+                panel === "search" ? "input" : "[data-primary]"
+            )
+            ?.focus({ preventScroll: true });
         return () => modal.close();
     }, [panel]);
     const Content = { search: Search, details: Details, controls: Controls }[
@@ -555,6 +603,10 @@ export function HomePanel(props: PanelProps) {
     return (
         <Modal
             data-console-dialog={panel}
+            data-reviews={
+                (panel === "details" && reviewedGame(props.current)) ||
+                undefined
+            }
             ref={dialog}
             aria-label={t(
                 panel === "search"

@@ -214,9 +214,14 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
         if (key === "Enter") {
             if (input && search)
                 modal.querySelector<HTMLElement>("[data-match]")?.click();
-            else if (input && ownDialog)
-                focus(modal.querySelector("form button:enabled"));
-            else if (modal.contains(active) && active.matches("button,a"))
+            else if (input && ownDialog) {
+                const form = active.closest("form");
+                focus(
+                    form
+                        ? form.querySelector('button[type="submit"]:enabled')
+                        : modal.querySelector("form button:enabled")
+                );
+            } else if (modal.contains(active) && active.matches("button,a"))
                 active.click();
             else focus(visible(modal)[0]);
         }

@@ -13,6 +13,9 @@ import { shortcuts } from "./shortcuts";
 import { reportError } from "@utils/analytics";
 
 const mockRouter = { asPath: "/", replace: jest.fn() };
+jest.mock("@components/context/UserContext", () => ({
+    UserContext: require("react").createContext({}),
+}));
 jest.mock("next/router", () => ({ useRouter: () => mockRouter }));
 jest.mock("@utils/analytics", () => ({ reportError: jest.fn() }));
 jest.mock("../components/ExperienceCard", () => ({ CoverImage: () => null }));
@@ -541,3 +544,36 @@ test.each([
         expect(props.select).toHaveBeenCalledWith(template);
     }
 );
+
+test("Home games keep Play in reach and offer guests the account flow from reviews", async () => {
+    const signIn = jest.fn();
+    const updateRating = jest.fn();
+    const current = { ...game, id: "game-hotfoot", href: "/games/hotfoot" };
+    const summary = { count: 0, average: 0, distribution: [0, 0, 0, 0, 0] };
+    request.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+            summary,
+            reviews: [],
+            own: null,
+            canWrite: false,
+        }),
+    });
+    await act(async () => {
+        root.render(
+            <HomePanel
+                {...props}
+                panel="details"
+                current={current}
+                signIn={signIn}
+                updateRating={updateRating}
+            />
+        );
+    });
+    expect(updateRating).toHaveBeenCalledWith("hotfoot", summary);
+    expect(view.querySelector(".reading [data-game-reviews]")).not.toBeNull();
+    expect(document.activeElement).toBe(view.querySelector("[data-primary]"));
+    click("Sign in to review");
+    expect(props.close).toHaveBeenCalled();
+    expect(signIn).toHaveBeenCalled();
+});

@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { gamePlay } from "@features/games/discovery/gamePlay";
 import { toLandingCards } from "../data";
@@ -48,7 +48,7 @@ afterAll(() => {
     window.ResizeObserver = original;
     view.remove();
 });
-function render(changes: Partial<typeof props> = {}) {
+function render(changes: Partial<ComponentProps<typeof CardShelf>> = {}) {
     act(() => root.render(<CardShelf {...props} {...changes} />));
 }
 const options = () => [
@@ -90,13 +90,11 @@ it("keeps filters accessible during loading and in empty categories", () => {
 });
 
 it("keeps the three-game row free of gallery tools", () => {
-    act(() =>
-        root.render(
-            <CardShelf {...props} list={cards.slice(0, 3)} shelf="Games" />
-        )
-    );
+    render({ list: cards.slice(0, 3), shelf: "Games" });
     expect(options()).toHaveLength(0);
     expect(view.querySelectorAll("[data-tile]")).toHaveLength(3);
+    // A gallery in a mixed feed still has no rating.
+    expect(view.querySelector('[data-tile] [role="img"]')).toBeNull();
 });
 
 it("says on every game's tile for how many it is", () => {
@@ -112,11 +110,7 @@ it("says on every game's tile for how many it is", () => {
         href: "/games/" + id,
         play: gamePlay(game),
     }));
-    act(() =>
-        root.render(
-            <CardShelf {...props} list={list} current={list[1]} shelf="Games" />
-        )
-    );
+    render({ list, current: list[1], shelf: "Games" });
     const tiles = [...view.querySelectorAll("[data-tile]")];
     const signs = tiles.map((el) => el.querySelector(".for-how-many"));
     expect(signs.map((el) => el.textContent)).toEqual(["Solo", "1–8", "2"]);
@@ -132,10 +126,48 @@ it("says on every game's tile for how many it is", () => {
                 .textContent
     );
     expect(heard).toEqual([
-        "Solo. 1 player",
-        "Solo or with friends. 1 to 8 players",
-        "With friends. 2 players",
+        "Solo. 1 player. Starts at 5 out of 5 stars",
+        "Solo or with friends. 1 to 8 players. Starts at 5 out of 5 stars",
+        "With friends. 2 players. Starts at 5 out of 5 stars",
     ]);
+});
+
+it("shows the real average by game slug and starts other games at five stars", () => {
+    // Covers without player metadata can still be rated.
+    const list = ["park", "ball", "race"].map((slug) => ({
+        ...cards[0],
+        id: "game-" + slug,
+        title: slug,
+        room: "game",
+        href: "/games/" + slug + "?match=1",
+    }));
+    const games = { list, current: list[1], shelf: "Games" as const };
+    render(games);
+    const tiles = [...view.querySelectorAll<HTMLButtonElement>("[data-tile]")];
+    const descriptions = () =>
+        tiles.map(
+            (tile) =>
+                document.getElementById(tile.getAttribute("aria-describedby"))
+                    .textContent
+        );
+    const start = "Starts at 5 out of 5 stars";
+    expect(descriptions()).toEqual([start, start, start]);
+    render({
+        ...games,
+        ratings: {
+            park: { count: 0, average: 0, distribution: [0, 0, 0, 0, 0] },
+            ball: { count: 2, average: 3.5, distribution: [0, 0, 1, 1, 0] },
+        },
+    });
+    expect(descriptions()).toEqual([start, "Rated 3.5 out of 5 stars", start]);
+    expect(tiles[0].querySelectorAll('path[opacity="1"]')).toHaveLength(5);
+    expect(tiles[1].querySelectorAll('path[opacity="1"]')).toHaveLength(3);
+    expect(tiles[2].querySelectorAll('path[opacity="1"]')).toHaveLength(5);
+    expect(tiles[1].getAttribute("aria-pressed")).toBe("true");
+    tiles[0].click();
+    expect(props.select).toHaveBeenCalledWith(list[0]);
+    tiles[1].click();
+    expect(props.launch).toHaveBeenCalledTimes(1);
 });
 
 it("has no players to speak of in a gallery", () => {

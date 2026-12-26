@@ -340,3 +340,27 @@ test("controller Y saves an outfit but never activates it from an account dialog
     expect(save).toHaveBeenCalledTimes(1);
     expect(act$.search).not.toHaveBeenCalled();
 });
+
+test("typing a reply leaves hotkeys alone and the controller reaches that thread’s submit button", () => {
+    const save = jest.fn();
+    show(
+        null,
+        <dialog open data-console-dialog="details">
+            <button data-save="" onClick={save} />
+            <form>
+                <button type="submit" />
+            </form>
+            <form>
+                <textarea id="reply" />
+                <button type="button" />
+                <button id="post" type="submit" />
+            </form>
+        </dialog>
+    );
+    act(() => byId("reply").focus());
+    expect(key("s").defaultPrevented).toBe(false);
+    expect(key("Enter").defaultPrevented).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+    pad("button-a");
+    expect(document.activeElement.id).toBe("post");
+});

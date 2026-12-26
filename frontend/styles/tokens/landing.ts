@@ -24,6 +24,7 @@ export const landingTokens = {
         shade: "#0003",
         edge: "#1117",
         active: "#72f6b2",
+        star: "#ffdc83",
         secondary: "#ffffffa6",
         detail: "#ffffffe8",
         bevel: "linear-gradient(150deg,#fff1,transparent 32%,#0002)",

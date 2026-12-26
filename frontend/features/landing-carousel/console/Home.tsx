@@ -18,6 +18,7 @@ import {
 } from "@utils/browser/chunkReload";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { useHomeFriends } from "./HomeFriends";
+import { useGameRatings } from "@features/games/reviews/useGameRatings";
 import { useGameActivity } from "@features/games/discovery/useGameActivity";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import {
@@ -261,6 +262,9 @@ export default function Home({
     const browsing = view === "home" || expanded;
     const activity = useGameActivity(
         browsing && shelf === "Games" && !paused && !jump
+    );
+    const { ratings, updateRating } = useGameRatings(
+        curated.length > 0 && gamesPreviewEnabled()
     );
     const [held, setHeld] = useState(false);
     const ranked = useShelfOrder(curated, {
@@ -718,6 +722,7 @@ export default function Home({
                             more={more}
                             back={back}
                             activity={activity}
+                            ratings={ratings}
                             people={people}
                             invite={
                                 line && members.length < line.limit
@@ -829,6 +834,8 @@ export default function Home({
                             activity,
                         }}
                         staffPicks={staffPicks}
+                        updateRating={updateRating}
+                        signIn={homeFriends?.signIn}
                         saved={saved.includes(current?.id)}
                         showSaved={() => go("saved")}
                         close={() => setPanel(undefined)}
