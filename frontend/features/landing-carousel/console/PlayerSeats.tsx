@@ -22,12 +22,7 @@ const ui = landingTokens.console;
 /** A phone on its side. */
 const sideways = "(max-height: 510px) and (min-width: 540px)";
 
-/**
- * The seats of a game, under its title: the visitor's face in the first one,
- * their friends' in the next, and a + in every one that is free. It says at a
- * glance whether a game is for one or for more, and a press opens the Party
- * page. A game for one has one seat and nothing to press.
- */
+/** Show the players who are here and at most one invitation. */
 export default function PlayerSeats({
     play,
     people,
@@ -46,6 +41,12 @@ export default function PlayerSeats({
     const taken = people.slice(0, seats);
     const free = seats - taken.length;
     const says = [how, many].map(({ text, values }) => t(text, values));
+    const mode =
+        seats === 1
+            ? t("Solo")
+            : play.solo
+            ? t("Solo or with friends")
+            : t("With friends");
     const content = (
         <>
             <span className="faces" aria-hidden="true">
@@ -58,19 +59,14 @@ export default function PlayerSeats({
                         />
                     </span>
                 ))}
-                {Array.from({ length: free }, (_, index) => (
-                    <span
-                        className="seat"
-                        data-free={index || "next"}
-                        key={index}
-                    >
+                {free > 0 && invite && (
+                    <span className="seat" data-free="next">
                         <Icon name="plus" />
                     </span>
-                ))}
+                )}
             </span>
             <span className="says">
-                <strong>{says[0]}</strong>
-                <span className="many">{says[1]}</span>
+                <strong>{mode}</strong>
                 <GameActivity className="players" activity={activity} />
             </span>
         </>
@@ -130,20 +126,15 @@ const Seats = styled.span`
         }
     }
     .seat[data-free] {
-        border: 1.5px solid ${base.color.line.selected};
+        border: 1.5px solid ${base.color.white};
         background: color-mix(in srgb, ${stage.dark} 62%, transparent);
-        color: ${ui.secondary};
+        color: ${base.color.white};
         transition: background-color var(--oc-standard),
             border-color var(--oc-standard), color var(--oc-standard);
         svg {
             width: 44%;
             height: 44%;
         }
-    }
-    /* Where the next friend goes. */
-    .seat[data-free="next"] {
-        border-color: ${base.color.white};
-        color: ${base.color.white};
     }
     &:is(button):is(:hover, :focus-visible) .seat[data-free="next"],
     [data-pad] &:focus .seat[data-free="next"] {

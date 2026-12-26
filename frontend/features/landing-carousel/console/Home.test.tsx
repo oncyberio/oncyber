@@ -361,7 +361,8 @@ test("a game's seats fill with the party, and a free one opens it", () => {
     expect(seats()).toBeNull();
     key("ArrowRight");
     expect(title()).toBe("Hotfoot");
-    expect([count(""), count("[data-free]")]).toEqual([4, 3]);
+    expect([count(""), count("[data-free]")]).toEqual([2, 1]);
+    expect(seats().querySelector("strong").textContent).toBe("With friends");
     expect(seats().getAttribute("aria-label")).toBe(
         "With friends or in a match. 2 or 4 players. Invite friends"
     );
@@ -369,7 +370,7 @@ test("a game's seats fill with the party, and a free one opens it", () => {
     expect(props.openSocial).toHaveBeenLastCalledWith("party");
     mockLine = leading();
     render();
-    expect([count(""), count("[data-free]")]).toEqual([4, 2]);
+    expect([count(""), count("[data-free]")]).toEqual([3, 1]);
     expect(seats().getAttribute("aria-label")).toContain("Room for 2 more");
     // Sam has no picture, so the face is that of the avatar on the floor.
     const faces = view.querySelectorAll(".hero .seat img");
@@ -379,7 +380,28 @@ test("a game's seats fill with the party, and a free one opens it", () => {
     mockLine = null;
     render();
     expect(seats()).toBeNull();
-    expect(count("[data-free]")).toBe(3);
+    expect(count("[data-free]")).toBe(0);
+});
+
+test("an eight-player game offers just one more place on Home", () => {
+    render({
+        games: [
+            game("hotfoot", "Open", {
+                min: 1,
+                max: 8,
+                solo: true,
+                matchmaking: false,
+                formats: [],
+            }),
+        ],
+    });
+    const seats = view.querySelector("[data-play-seats]");
+    expect(seats.querySelectorAll(".seat")).toHaveLength(2);
+    expect(seats.querySelectorAll("[data-free]")).toHaveLength(1);
+    expect(seats.querySelector("strong").textContent).toBe(
+        "Solo or with friends"
+    );
+    expect(seats.getAttribute("aria-label")).toContain("1 to 8 players");
 });
 
 test("every shortcut on the page does what it stands beside", () => {

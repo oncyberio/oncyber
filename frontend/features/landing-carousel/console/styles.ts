@@ -1111,10 +1111,8 @@ export const Shell = styled.div`
         .hero .players {
             font-size: clamp(12px, 3.25vw, 17px);
         }
-        /* One line under the title: who can play, and who is there or how
-           many it takes. Details has the rest. */
-        .hero:has(.says) .metadata,
-        .says:has(.players) .many {
+        /* Keep the play modes and live activity together below the title. */
+        .hero:has(.says) .metadata {
             display: none;
         }
         .crumb {
@@ -1348,8 +1346,7 @@ export const Shell = styled.div`
             -webkit-line-clamp: 1;
         }
         /* As on a phone held upright. */
-        .hero:has(.says) .metadata,
-        .says:has(.players) .many {
+        .hero:has(.says) .metadata {
             display: none;
         }
     }

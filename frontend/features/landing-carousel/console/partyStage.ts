@@ -365,13 +365,21 @@ export function partyStage({
         const limit = shelf
             ? shelf.top - (tucked || people > 1 ? messageLine : 0)
             : Infinity;
+        // A ring beside the shelf can come forward to the visitor's
+        // depth. Keep its label above the tiles, even on short screens.
+        const onSide = shelf && room >= column && people === 1;
         const lowest =
             room < column
                 ? feet
-                : limit + 2 * flat + Math.min(20, 0.024 * height);
+                : limit +
+                  2 * flat +
+                  (onSide ? height * 0.08 : Math.min(20, 0.024 * height));
         const near = Math.max(
             feet,
-            Math.min(feet + 0.65 * (beside.feet - feet), lowest),
+            Math.min(
+                feet + (onSide ? 0.96 : 0.65) * (beside.feet - feet),
+                lowest
+            ),
             floor(x) + 2 * flat
         );
         const bottom = Math.min(near - 2 * flat - 10, limit - 4);

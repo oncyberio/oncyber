@@ -154,13 +154,11 @@ number changes, and once more when the first live counts arrive and nobody has
 picked a game yet. Nothing moves under a pointer, and the game on the page
 stays on the page.
 
-Under the title, `PlayerSeats` draws a seat for everyone the game takes, up to
-eight: you, the players on this screen, your friends, and a + in each free
-one. Pressing it opens the Party page. `playWith` words it from the card's
-`play`: how it is played ("Solo or with friends", and in a party "Room for 5
-more"), for how many, and the short form on each tile. `GameActivity` beside
-it says who is in the game now. On a narrow window the words stand over the
-seats, and who is there now takes the place of the number.
+Under the title, `PlayerSeats` shows the players present and one + to open
+Party when another player can join. The label reads "Solo", "Solo or with
+friends" or "With friends". The accessible name includes the capacity from
+`playWith`. The tiles keep the short player counts. `GameActivity` shows who
+is in the game now. On narrow screens the words sit above the seats.
 
 | Who                                       | Button              | Beside it                       |
 | ----------------------------------------- | ------------------- | ------------------------------- |

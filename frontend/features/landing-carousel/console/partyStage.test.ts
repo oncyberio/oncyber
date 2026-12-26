@@ -238,6 +238,7 @@ test.each([
         });
         expect(marker.feet).toBeGreaterThan(wall(marker.x) + 0.07 * height);
         expect(marker.feet).toBeLessThan(people[0].feet);
+        expect(people[0].feet - marker.feet).toBeLessThan(0.07 * height);
         expect(marker.hit.left).toBeGreaterThan(shelf.right);
         expect(marker.label.bottom).toBeLessThan(shelf.top);
         expect(marker.hit.top + marker.hit.height).toBeCloseTo(
