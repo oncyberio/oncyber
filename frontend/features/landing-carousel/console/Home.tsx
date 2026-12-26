@@ -519,7 +519,9 @@ export default function Home({
         }
     );
     // The + on the floor, while there is a place left to fill.
-    const open = browsing && !!party && members.length < party.limit && !paused;
+    // Where the lobby has no parties the + still brings people: its panel then
+    // has the lobby's own link.
+    const open = browsing && !!line && members.length < line.limit && !paused;
     const around = useLobbyPopulation(open && invitable === undefined && !jump);
     const invite = open
         ? {
