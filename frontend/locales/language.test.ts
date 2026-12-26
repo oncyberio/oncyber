@@ -43,3 +43,17 @@ test("Spanish covers every older key and keeps every placeholder", () => {
         ]);
     }
 });
+
+test.each([
+    ["en", "Pay 2¢", "Return to payment"],
+    ["es", "Pagar 2¢", "Volver al pago"],
+    ["ja", "2¢を支払う", "支払いに戻る"],
+    ["ko", "2¢ 결제하기", "결제 화면으로 돌아가기"],
+    ["zh", "支付 2¢", "返回支付页面"],
+] as const)(
+    "priced payment and return actions in %s",
+    (language, pay, back) => {
+        expect(translate(language, "PAY_PRICE", { price: "2¢" })).toBe(pay);
+        expect(translate(language, "RETURN_TO_PAYMENT")).toBe(back);
+    }
+);

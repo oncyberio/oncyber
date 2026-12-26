@@ -334,9 +334,7 @@ test.each([false, true])(
         const action = host.querySelector<HTMLButtonElement>("[data-observe]");
         expect(action.querySelector("kbd").textContent).toBe("O");
         expect(action.getAttribute("aria-keyshortcuts")).toBe("O");
-        expect(action.textContent).toContain(
-            topUp ? "Observe onchain · $2.31" : "Observe onchain · $2.20"
-        );
+        expect(action.textContent).toContain(topUp ? "Pay $2.31" : "Pay $2.20");
         expect(action.title).not.toMatch(/OUSD|ETH|Tempo|Relay|Privy/);
         if (topUp)
             expect(action.title).toContain(
@@ -362,7 +360,7 @@ test.each([false, true])(
         access.inlineReady.mockReturnValue(true);
         advance(43000);
         const text = action.textContent;
-        expect(text).toContain("Observe onchain");
+        expect(text).toContain("Pay $");
         expect(action.getAttribute("aria-disabled")).toBe("false");
         expect(client.review).toHaveBeenCalledTimes(1);
         // The price renews itself. The last one stays up for the moment that
@@ -436,7 +434,7 @@ test("the shared Balance and Price rows allow one observation with auto-pay off"
     expect(balance.textContent).toBe("Balance$5.00");
     expect(host.querySelector(".group summary").textContent).toBe("Price$2.20");
     expect(host.querySelector("details").open).toBe(false);
-    expect(button().textContent).toBe("Observe onchain · $2.20");
+    expect(button().textContent).toBe("Pay $2.20");
     expect(toggle().checked).toBe(false);
     expect(access.addFunds).not.toHaveBeenCalled();
     expect(session.sign).not.toHaveBeenCalled();
@@ -503,15 +501,15 @@ test("changing the switch in either direction invalidates the earlier price", as
         .mockResolvedValueOnce(quote(true))
         .mockResolvedValueOnce({ ...quote(false), once: true });
     await price();
-    expect(button().textContent).toContain("Observe onchain");
+    expect(button().textContent).toContain("Pay $");
     await click(toggle());
     expect(button().disabled).toBe(true);
     await price();
-    expect(button().textContent).toBe("Pay & Set Limit");
+    expect(button().textContent).toBe("Pay $2.31");
     await click(toggle());
     expect(button().disabled).toBe(true);
     await price();
-    expect(button().textContent).toBe("Observe onchain · $2.20");
+    expect(button().textContent).toBe("Pay $2.20");
     expect(session.review.mock.calls.map((args) => args[1])).toEqual([
         "once",
         cap,
@@ -572,7 +570,7 @@ test("the slider opts into a visit limit and gets an all-in quote without signin
     );
     expect(host.textContent).toContain("15 min");
     expect(consent()).toBeNull();
-    expect(button().textContent).toBe("Pay & Set Limit");
+    expect(button().textContent).toBe("Pay $2.31");
     expect(host.querySelector("#bird-price").textContent).toBe("$2.31");
     expect(button().disabled).toBe(false);
     expect(host.textContent).not.toContain("Tempo balance");
@@ -684,7 +682,7 @@ test("an active limit prices existing ETH even when its budget impact is zero", 
     session.review.mockResolvedValue({ ...quote(false), debit: 0n, total: 0n });
     advance(1000);
     await price();
-    expect(button().textContent).toBe("Observe onchain · $2.20");
+    expect(button().textContent).toBe("Pay $2.20");
     expect(toggle()).toBeNull();
     expect(host.querySelector("details").textContent).toContain("Remove limit");
     expect(host.textContent).not.toContain("I checked");
@@ -740,7 +738,7 @@ test("an expired or replaced grant cannot be used by a previously priced button"
     session.review.mockResolvedValue(quote(false));
     advance(1000);
     await price();
-    expect(button().textContent).toContain("Observe onchain");
+    expect(button().textContent).toContain("Pay $");
     session.limit.mockReturnValue({ ...limit, remaining: 2_800_000n });
     await click(button());
     expect(button().textContent).toBe("Refresh total");
@@ -800,7 +798,7 @@ test("an earlier observation is settled first, and then this bird gets its price
     });
     await price();
     expect(session.review).toHaveBeenCalledTimes(1);
-    expect(button().textContent).toBe("Observe onchain · $2.20");
+    expect(button().textContent).toBe("Pay $2.20");
     expect(session.sign).not.toHaveBeenCalled();
 });
 

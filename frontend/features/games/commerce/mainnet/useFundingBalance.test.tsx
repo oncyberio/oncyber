@@ -65,7 +65,7 @@ test("reads on return once, pauses while hidden or busy, and cancels on dismissa
     focus();
     focus();
     expect(peekBalance).toHaveBeenCalledTimes(1);
-    render({ balance: 0n, busy: "Continue in Tempo…" });
+    render({ balance: 0n, busy: "Opening wallet…" });
     jest.advanceTimersByTime(10000);
     focus();
     expect(peekBalance).toHaveBeenCalledTimes(1);

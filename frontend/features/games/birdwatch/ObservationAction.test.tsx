@@ -105,7 +105,7 @@ test("on the keyboard the keys are drawn, also while the price renews", () => {
     wait(350);
     render({ disabled: true });
     expect(keys()).toEqual(["E", "O"]);
-    expect(observe().textContent).toBe("OObserve onchain · $0.42");
+    expect(observe().textContent).toBe("OPay $0.42");
     expect(observe().hasAttribute("aria-keyshortcuts")).toBe(false);
     mockPad = "playstation";
     render({ disabled: true });

@@ -140,10 +140,10 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
         expect(container.querySelector(".purchase .amount").textContent).toBe(
             "2¢"
         );
-        act(() => button("Continue with Google").click());
+        act(() => button("Sign in with Google").click());
         expect(mockGoogle).toHaveBeenCalledWith("google");
         mount("one");
-        expect(text()).not.toContain("Continue with Google");
+        expect(text()).not.toContain("Sign in with Google");
         expect(openWorldWallet).not.toHaveBeenCalled();
         await act(async () => button("Use browser test wallet").click());
         expect(text()).not.toContain("Spending limit");
@@ -158,7 +158,7 @@ test("one foreground E stays pending through sign-in, buys on approval, then buy
         expect(wallet.allow).not.toHaveBeenCalled();
         expect(wallet.charge).not.toHaveBeenCalled();
         await act(async () => {
-            button("Allow 10¢ and buy for 2¢").click();
+            button("Pay 2¢").click();
         });
         expect(wallet.fund).toHaveBeenCalledTimes(1);
         expect(wallet.allow).toHaveBeenCalledWith(10, expect.any(AbortSignal));
@@ -307,7 +307,7 @@ test("a signed-in address does not become the game payer or need a network switc
                 })
             );
         });
-        expect(host.textContent).toContain("Continue with Google");
+        expect(host.textContent).toContain("Sign in with Google");
         await mount(id);
         const action = (text: string) =>
             Array.from(host.querySelectorAll("button")).find(
@@ -317,7 +317,7 @@ test("a signed-in address does not become the game payer or need a network switc
         await act(async () => action("Use browser test wallet").click());
         expect(host.textContent).not.toContain("Spending limit");
         expect(host.textContent).toContain("Don’t ask again for this game");
-        await act(async () => action("Buy for 2¢").click());
+        await act(async () => action("Pay 2¢").click());
         expect(wallet.buyOnce).toHaveBeenCalledTimes(1);
         expect(host.textContent).toContain("You spent 2¢");
         expect(fund).not.toHaveBeenCalled();

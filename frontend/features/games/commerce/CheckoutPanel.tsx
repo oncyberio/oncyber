@@ -1,3 +1,4 @@
+import { useCyberTranslation } from "@components/context/I18nContext";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { nodeEnv } from "@env";
 import Icon from "@features/landing-carousel/components/Icon";
@@ -80,7 +81,7 @@ function SpendingLimit({
                     </div>
                 </>
             )}
-            <p aria-live="polite" className="remainder">
+            <p id="spending-terms" aria-live="polite" className="remainder">
                 <b>{priceLabel(cents)} now</b>, then up to{" "}
                 <strong>{priceLabel(after)}</strong> more without asking in Luna
                 Luna on this browser. Revoke anytime in Account → Wallet.
@@ -186,6 +187,7 @@ export function CheckoutPanel({
     const { wallet, progress, funds } = view;
     const item = view.product && shop.products[view.product];
     const initialLimit = item ? spendingLimits(item.cents)[0] : undefined;
+    const { t } = useCyberTranslation();
     const [limit, setLimit] = useState(initialLimit);
     const [details, setDetails] = useState(false);
     const dialog = useRef<HTMLDialogElement>(null);
@@ -382,6 +384,7 @@ export function CheckoutPanel({
                 <ActionButton
                     $variant="white"
                     disabled={!!progress || (!!wallet && !funds)}
+                    aria-describedby={granting ? "spending-terms" : undefined}
                     onClick={
                         covered
                             ? visit.resume
@@ -402,9 +405,7 @@ export function CheckoutPanel({
                         <rect x="3.5" y="8.5" width="13" height="10" rx="2.5" />
                         <path d="M6 8V5.7a4 4 0 0 1 8 0V8M10 12v3" />
                     </svg>
-                    {granting
-                        ? `Allow ${priceLabel(limit)} and buy for ${price}`
-                        : "Buy for " + price}
+                    {t("PAY_PRICE", { price })}
                 </ActionButton>
             </>
         );
@@ -413,7 +414,9 @@ export function CheckoutPanel({
     return (
         <Panel
             ref={dialog}
-            aria-label={item ? "Oncyber checkout" : "Manage wallet"}
+            aria-label={
+                item ? t("PAYMENT_FOR", { item: "Oncyber" }) : "Manage wallet"
+            }
             data-game-overlay="purchase"
             data-manage={!item || undefined}
             data-guest={guest || view.providerOpen || undefined}
@@ -595,8 +598,8 @@ export function CheckoutPanel({
                 <footer>
                     {details ? (
                         <ActionButton ref={navigation} onClick={toggleDetails}>
-                            <Icon name="back" size={16} /> Back to{" "}
-                            {item ? "checkout" : "wallet"}
+                            <Icon name="back" size={16} />{" "}
+                            {item ? t("RETURN_TO_PAYMENT") : "Back to wallet"}
                         </ActionButton>
                     ) : (
                         <>

@@ -100,7 +100,7 @@ export function WalletCard({
                         className="pending-checkout"
                         data-account-item
                         onClick={returnToCheckout}
-                        aria-label={`${t("Return to checkout")}, ${
+                        aria-label={`${t("RETURN_TO_PAYMENT")}, ${
                             pending.name
                         }, ${t("Pending")}`}
                     >

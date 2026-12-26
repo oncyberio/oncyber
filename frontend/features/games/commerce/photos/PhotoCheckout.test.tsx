@@ -33,7 +33,7 @@ jest.mock("../moments/handoff", () => ({
 let mockSignedIn: (account: string) => void;
 jest.mock("../CommerceSignIn", () => ({ onAccount }) => {
     mockSignedIn = onAccount;
-    return <button>Continue with Google</button>;
+    return <button>Sign in with Google</button>;
 });
 let mockConfirmed: () => void;
 jest.mock("next/dynamic", () => () => ({ onConfirmed }) => {

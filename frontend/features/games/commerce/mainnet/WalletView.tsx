@@ -120,7 +120,7 @@ export function walletView({
             "Tempo wallet",
             "See your balance, add funds or cash out.",
             null,
-            "Continue with Tempo",
+            "Open wallet",
             () => visit.connect(false)
         );
     if (stage === "link")

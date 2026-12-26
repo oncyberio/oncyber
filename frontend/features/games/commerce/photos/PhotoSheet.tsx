@@ -1,3 +1,4 @@
+import { useCyberTranslation } from "@components/context/I18nContext";
 import {
     useEffect,
     useLayoutEffect,
@@ -100,6 +101,7 @@ export function PhotoSheet({
     const sending = step === "paying" || step === "checking";
 
     const job = useRef<AbortController>();
+    const { t } = useCyberTranslation();
     const [adding, setAdding] = useState(false);
     const [refused, refuse] = useState<string>();
     const [deposit, setDeposit] = useState<BirdDeposit>();
@@ -199,7 +201,7 @@ export function PhotoSheet({
         : code !== undefined && !paying.includes(code)
         ? { label: "Try again", run: again }
         : {
-              label: "Pay " + photoPrice,
+              label: t("PAY_PRICE", { price: photoPrice }),
               run: () => void purchase.pay(),
               lock: true,
           };
@@ -213,7 +215,7 @@ export function PhotoSheet({
     return (
         <Sheet
             ref={dialog}
-            aria-label="Photo checkout"
+            aria-label={t("PAYMENT_FOR", { item: "Photo" })}
             data-game-overlay="purchase"
             data-product
             data-photo=""

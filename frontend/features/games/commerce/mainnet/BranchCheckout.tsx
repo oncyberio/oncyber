@@ -1,3 +1,4 @@
+import { useCyberTranslation } from "@components/context/I18nContext";
 import { useEffect, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import styled from "styled-components";
@@ -61,6 +62,7 @@ export function BranchCheckout({
     host: string;
     onBusyChange: (busy: boolean) => void;
 }) {
+    const { t } = useCyberTranslation();
     const [prompt, setPrompt] = useState<PromptState>();
     useEffect(() => {
         const game = frame.current;
@@ -139,14 +141,17 @@ export function BranchCheckout({
         <Prompt
             data-game-overlay="purchase"
             role="dialog"
-            aria-label="Luna Luna checkout"
+            aria-label={t("PAYMENT_FOR", { item: "Luna Luna" })}
             onKeyDown={(event) => {
                 if (event.key === "Escape") prompt.cancel();
             }}
         >
             <header>
                 <CheckoutBrand busy={prompt.waiting} />
-                <GameMark aria-label="Cancel checkout" onClick={prompt.cancel}>
+                <GameMark
+                    aria-label={t("CANCEL_PAYMENT")}
+                    onClick={prompt.cancel}
+                >
                     <Icon name="close" size={18} />
                 </GameMark>
             </header>
@@ -154,8 +159,8 @@ export function BranchCheckout({
                 {name} · {cents}¢
                 <p role="status">
                     {prompt.waiting
-                        ? "Finish in the checkout window."
-                        : "Allow pop-ups to open checkout."}
+                        ? t("FINISH_PAYMENT_WINDOW")
+                        : t("ALLOW_PAYMENT_WINDOW")}
                 </p>
             </div>
             <ActionButton
@@ -164,7 +169,9 @@ export function BranchCheckout({
                 autoFocus={!prompt.waiting}
                 onClick={prompt.resume}
             >
-                {prompt.waiting ? "Return to checkout" : "Continue"}
+                {prompt.waiting
+                    ? t("RETURN_TO_PAYMENT")
+                    : t("PAY_PRICE", { price: cents + "¢" })}
             </ActionButton>
         </Prompt>,
         document.body

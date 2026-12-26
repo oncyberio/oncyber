@@ -1,3 +1,4 @@
+import { useCyberTranslation } from "@components/context/I18nContext";
 import type { GetServerSideProps } from "next";
 import Head from "next/head";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -116,6 +117,7 @@ const Surface = styled.main`
 `;
 
 export default function HostedCheckout({ paused }: { paused?: boolean }) {
+    const { t } = useCyberTranslation();
     const user = useContext(UserContext);
     const account = signedInAccount(user);
     const payer = useRef<string>();
@@ -159,7 +161,9 @@ export default function HostedCheckout({ paused }: { paused?: boolean }) {
     return (
         <>
             <Head>
-                <title>Luna Luna checkout · Oncyber</title>
+                <title>
+                    {t("PAYMENT_FOR", { item: "Luna Luna" })} · Oncyber
+                </title>
                 <meta name="robots" content="noindex,nofollow" />
             </Head>
             <Surface>
@@ -167,7 +171,7 @@ export default function HostedCheckout({ paused }: { paused?: boolean }) {
                     <section>
                         <CheckoutBrand busy={!ended && !offer} />
                         {ended ? (
-                            <p>Open checkout again at the lemonade stand.</p>
+                            <p>Return to the lemonade stand to pay.</p>
                         ) : !offer ? (
                             <p>Connecting to Luna Luna…</p>
                         ) : paused ? (

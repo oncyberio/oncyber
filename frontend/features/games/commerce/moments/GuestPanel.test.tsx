@@ -60,7 +60,7 @@ test("guest sees the same print, Google and Ethereum options with no payment or 
             );
         click("MetaMask");
         expect(mockWallet).toHaveBeenCalledWith("metamask");
-        click("Continue with Google");
+        click("Sign in with Google");
         expect(mockGoogle).toHaveBeenCalledWith("google");
         expect(JSON.stringify(sessionStorage)).not.toContain("not-saved");
         expect(takePrint("signed")).toEqual({ offer, png });

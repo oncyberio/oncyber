@@ -1,3 +1,4 @@
+import { useCyberTranslation } from "@components/context/I18nContext";
 import {
     useEffect,
     useLayoutEffect,
@@ -521,6 +522,7 @@ export function ObservationPanel({
     account?: string;
     fundingProfile?: FundingProfile;
 }) {
+    const { t } = useCyberTranslation();
     const { s, finish, leave } = request;
     const [details, showDetails] = useState(false);
     const inline = !!leave && !details;
@@ -811,6 +813,7 @@ export function ObservationPanel({
         review && !expired ? estimatedTotal(review) : shortfall?.estimate;
     const price =
         estimate !== undefined ? "$" + balanceText(estimate) : undefined;
+    const pay = price ? t("PAY_PRICE", { price }) : t("PAY");
     const action = pending
         ? "Check receipt"
         : topped
@@ -818,13 +821,11 @@ export function ObservationPanel({
         : record
         ? undefined
         : draft !== undefined
-        ? "Pay & Set Limit"
+        ? pay
         : expired
         ? "Refresh total"
         : review
-        ? enabled && !limit
-            ? "Pay & Set Limit"
-            : "Observe onchain · " + price
+        ? pay
         : funds
         ? "Add funds"
         : status
@@ -907,7 +908,7 @@ export function ObservationPanel({
     return (
         <Sheet
             ref={dialog}
-            aria-label="Birdwatching checkout"
+            aria-label={t("PAYMENT_FOR", { item: "Birdwatching" })}
             data-game-overlay="purchase"
             data-product
             data-birdwatch=""

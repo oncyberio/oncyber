@@ -25,7 +25,7 @@ function Options({
                     onClick={() => void authWeb2AfterConnect?.("google")}
                 >
                     <GoogleLabel>
-                        {web2Loading ? "Signing in…" : "Continue with Google"}
+                        {web2Loading ? "Signing in…" : "Sign in with Google"}
                     </GoogleLabel>
                 </button>
             </div>

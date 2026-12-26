@@ -99,7 +99,7 @@ test("launches immediately, keeps the order alive, and returns just one verified
     expect(port.postMessage).toHaveBeenLastCalledWith(
         expect.objectContaining({ pending: true })
     );
-    click("Return to checkout");
+    click("Return to payment");
     expect(launch).toHaveBeenCalledTimes(1);
     expect(popup.focus).toHaveBeenCalledTimes(1);
     const finish = launch.mock.calls[0][1];
@@ -122,8 +122,8 @@ test("launches immediately, keeps the order alive, and returns just one verified
 test("a blocked popup waits for an explicit click and can never grant a drink on failure", () => {
     launch.mockReturnValueOnce(null);
     const port = buy();
-    expect(document.activeElement?.textContent).toBe("Continue");
-    click("Continue");
+    expect(document.activeElement?.textContent).toBe("Pay 2¢");
+    click("Pay 2¢");
     expect(launch).toHaveBeenCalledTimes(2);
     act(() => launch.mock.calls[1][1](false));
     expect(port.postMessage).toHaveBeenLastCalledWith(
@@ -136,7 +136,7 @@ test.each(["cancel", "sdk", "reload", "pagehide", "unmount"])(
     "%s aborts the popup and ignores late receipts",
     (reason) => {
         const port = buy();
-        if (reason === "cancel") click("Cancel checkout");
+        if (reason === "cancel") click("Cancel payment");
         else
             act(() => {
                 if (reason === "sdk")

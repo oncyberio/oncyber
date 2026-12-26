@@ -225,7 +225,7 @@ function Controls({ capability, offer, canvas, close, signal }: Props) {
     const action = !authenticated
         ? button(
               method === "google"
-                  ? "Continue with Google"
+                  ? "Sign in with Google"
                   : "Verify with wallet",
               () => login()
           )

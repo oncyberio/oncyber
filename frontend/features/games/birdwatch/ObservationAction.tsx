@@ -1,3 +1,4 @@
+import { useCyberTranslation } from "@components/context/I18nContext";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import styled from "styled-components";
 import { aboveDockBottom } from "@features/content-host/experienceChrome";
@@ -34,6 +35,7 @@ export function ObservationAction({
     choose(): void;
     leave(): void;
 }) {
+    const { t } = useCyberTranslation();
     const action = useRef<HTMLButtonElement>(null);
     const armed = useRef(false);
     const pad = usePadInHand();
@@ -140,7 +142,7 @@ export function ObservationAction({
                         {confirmed
                             ? "Collected"
                             : price
-                            ? "Observe onchain · $" + price
+                            ? t("PAY_PRICE", { price: "$" + price })
                             : label}
                     </span>
                 </button>

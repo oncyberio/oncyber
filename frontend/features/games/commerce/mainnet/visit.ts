@@ -650,7 +650,7 @@ export function mainnetVisit(
                     : "The network fee is too high. Please try again later.",
                 limit: "The remaining limit won’t cover the drink and fee. Pay once or choose a new limit.",
                 scope: "The spending permission didn’t match your review.",
-                stale: "Auto-pay changed. Reopen checkout to check your remaining limit.",
+                stale: "Auto-pay changed. Open the payment sheet again to check your limit.",
                 inactive:
                     "Return to Oncyber to review your limit again. No drink was purchased.",
                 declined: "Transfer cancelled.",
@@ -677,7 +677,7 @@ export function mainnetVisit(
                 !pending &&
                 error?.notSubmitted === true;
             const message = registration
-                ? "Tempo couldn’t verify this checkout. No payment was submitted."
+                ? "We couldn’t verify this payment. No payment was submitted."
                 : never === "reverted"
                 ? turnedDown
                 : (!charging || beforeSigning) &&
@@ -698,7 +698,7 @@ export function mainnetVisit(
                 : denied && embedded
                 ? "Payment cancelled."
                 : denied
-                ? "Tempo was closed or blocked. Allow pop-ups to continue."
+                ? "The wallet was closed or blocked. Allow pop-ups to pay."
                 : charging
                 ? uncertain
                 : unpaid
@@ -1048,7 +1048,7 @@ export function mainnetVisit(
         if (needsGameWallet()) preload();
         if (!api || state.restoreProblem || (!state.grant && luna?.exists())) {
             let loaded = false;
-            const label = managing ? "Loading wallet…" : "Opening checkout…";
+            const label = managing ? "Loading wallet…" : "Preparing payment…";
             await run(label, 12000, async (signal) => {
                 const provider = api || (await load());
                 store = await storage;
@@ -2287,7 +2287,7 @@ export function mainnetVisit(
                 : api &&
                   state.open &&
                   run(
-                      embedded ? "Checking balance…" : "Continue in Tempo…",
+                      embedded ? "Checking balance…" : "Opening wallet…",
                       65000,
                       async (signal) => {
                           if (allowanceReview) cancelAllowanceCheck();
@@ -2318,7 +2318,7 @@ export function mainnetVisit(
             state.owner &&
             !embedded &&
             state.deposit !== "received" &&
-            run("Continue in Tempo…", 90000, async (signal) => {
+            run("Opening wallet…", 90000, async (signal) => {
                 const result = await api.fund(state.owner, signal, value);
                 if (signal.aborted) return;
                 show({

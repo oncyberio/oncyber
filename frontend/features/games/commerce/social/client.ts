@@ -36,7 +36,7 @@ export async function callHost(
 }
 export const errors: Record<string, string> = {
     expired:
-        "This review expired or another tab opened a checkout. Review again.",
+        "This review expired or another tab opened a payment. Review again.",
     wallet: "Both players need to link a Privy game wallet today.",
     peer: "Check that you’re both signed in, in the same room and accepting gifts.",
     funds: "You need more test credits for this.",

@@ -37,15 +37,16 @@ of the view. Press **E** or tap **Watch**. At a bench, use **Space** to
 watch without changing seats. Press **E** to leave the close-up.
 
 With an active Luna Luna limit, the host shows a fee-inclusive dollar
-estimate beside **Observe onchain** when the bird lands. Pressing that
+estimate beside **Pay** when the bird lands. Pressing that
 priced button or **O** pays for the observation immediately. Looking at
 a bird is free. The price renews itself while the visitor watches. Without
-an active limit, **O** opens checkout for review. With a controller, **A**
+an active limit, **O** opens the payment sheet for review. With a controller, **A**
 observes and **B** stops watching.
 
 Once the payment has left the wallet, the visitor can walk on. The header
 says which bird is being confirmed, then shows its portrait and price under
-the profile. Coming back to that bird picks its button up where it was.
+the profile. With active auto-pay, the receipt also shows the amount left.
+Coming back to that bird picks its button up where it was.
 Another bird waits for the one before it.
 
 The park receives `bird-landings` with anonymous half-metre cells for
@@ -74,7 +75,7 @@ Practice mode works without a wallet or a live feed.
    amounts. Changing the limit refreshes the quote.
    Existing ETH is valued at the reviewed Chainlink ETH/USD rate. Checkout
    reserves the maximum Ethereum cost, even if the transaction costs less.
-3. **Pay & Set Limit** or the priced **Observe onchain** action approves one
+3. **Pay** approves one
    observation and, only if ETH is short,
    the quoted [Privy swap](https://docs.privy.io/wallets/actions/swap/overview)
    from Tempo OUSD to ETH at the same wallet. These are separate transactions.
@@ -211,14 +212,14 @@ change to the contract run `node compile.mjs` in the same folder.
 ## Visit the Luna Luna pilot
 
 1. Walk up to a lemonade stand. Press **E · Open a bottle · 2¢** or tap
-   the same control. Guests and signed-in visitors can use checkout.
+   the same control. Guests and signed-in visitors can pay.
    Signing in to Oncyber does not start a Tempo session.
 2. When [Privy is configured](#optional-providers-on-dev-commerce),
-   signed-in players select **Continue** to open their game wallet.
+   signed-in players select **Open wallet** to open their game wallet.
    [Single sign-on](#oncyber-single-sign-on) uses the existing Oncyber
-   session. Checkout never asks for a separate Privy login. Only after
-   verifying the account can checkout create a wallet. With a low
-   balance, checkout opens **Add funds**.
+   session. You won’t need a separate Privy login. Only after
+   verifying the account can Oncyber create a wallet. With a low
+   balance, Oncyber opens **Add funds**.
    Tap **+** by the balance and enter an amount from $0.05 to $15.
    **From** shows the suggested wallet and currency. **Advanced** shows
    the destination, transfer details and **Receive by address**.
@@ -247,7 +248,7 @@ change to the contract run `node compile.mjs` in the same folder.
    before approving.
 3. Guests and visitors with a restored direct allowance use direct Tempo.
    The preview also uses direct Tempo when the operator explicitly disables
-   game wallets. Missing credentials block embedded checkout. There’s no
+   game wallets. Missing credentials block embedded payments. There’s no
    wallet switcher or automatic fallback. **Add funds**
    asks Tempo to confirm the account. Choose the suggested 10¢, a preset
    or a custom amount and select **Deposit OUSD**. Tempo shows supported
@@ -267,7 +268,7 @@ change to the contract run `node compile.mjs` in the same folder.
    A small amount may fall below the route minimum. You may receive less
    OUSD than the amount of USDC you send. Return to the game to check
    your balance. Only on-chain OUSD counts toward your available funds.
-4. Choose **Back to checkout**. Expand **Price** to review the shop
+4. Choose **Back**. Expand **Price** to review the shop
    address. **Pay 2¢** pays for one drink. A game wallet signs only that
    purchase, with up to 0.5¢ in network fees. With a direct Tempo account
    and auto-pay off, Tempo confirms the payment and sponsors the network
@@ -276,7 +277,7 @@ change to the contract run `node compile.mjs` in the same folder.
    by default. The slider starts at 7.5¢ and runs from 5¢ to $15.
    Drag for small steps near the left end and larger steps near the
    right. Tap the amount to enter a dollar limit in $0.005 steps.
-   **Pay & Set Limit** pays for one drink and authorizes eligible
+   **Pay 2¢** pays for one drink and authorizes eligible
    purchases up to the selected total. Moving the slider or editing
    the amount grants no permission. Existing limits stay unchanged.
 
@@ -284,6 +285,7 @@ change to the contract run `node compile.mjs` in the same folder.
    signed-in Luna Luna game wallet it also includes paid observations
    and any required swaps. The bolt beside the wallet balance shows the
    remaining limit in dollars to two decimals. Tap it to manage auto-pay.
+   The receipt shows the same amount while auto-pay is active.
    The host checks the exact amount on each order.
    A repeat after the 2.6-second sip stays in the game. It may briefly
    wait for the previous browser activation to expire before signing.
@@ -351,7 +353,7 @@ change to the contract run `node compile.mjs` in the same folder.
    describes what can be spent while payments are paused. The wallet's
    on-chain balance is unknown in that case. Select **Manage wallet** to open
    wallet controls directly, or select **Wallet** on the payment receipt.
-   Direct accounts use **Continue with Tempo**. The game has no wallet
+   Direct accounts use **Open wallet**. The game has no wallet
    permissions.
 2. Choose **Cash out**. In a browser with an injected Ethereum wallet,
    select an account you control that can receive OUSD on Tempo. Sign the
@@ -475,7 +477,7 @@ Leave the visitor app’s `PRIVY_APP_ID` and `PRIVY_APP_SECRET` unchanged.
 
 5. In a clean browser, sign in to Oncyber and open
    the [Luna Luna preview](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987?privyTest=1).
-   Press **E** at the stand, then **Continue**. Expect a balance or
+   Press **E** at the stand, then **Open wallet**. Expect a balance or
    **Add funds** without another login. Reopen the wallet with the same
    account to verify its address. Stop here for a test without spending.
    **Pay 2¢** spends real OUSD and network fees may apply.
@@ -490,7 +492,7 @@ local development frame or branch build of the game cannot take payments.
 -   On the selected signing site, checkout stays in the sidebar.
 -   On other Oncyber branch previews, press **E** at the stand to open
     the same review in a window on the selected site. If the browser
-    blocks the window, choose **Continue**. Sign in to Oncyber there
+    blocks the window, choose **Pay 2¢**. Sign in to Oncyber there
     if needed. Check the paying account and the 2¢ charge. This uses
     real funds. Closing the window never retries a purchase.
 -   The checkout gets its own account from the trusted site's cookies.

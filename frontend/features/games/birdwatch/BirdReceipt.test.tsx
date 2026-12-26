@@ -216,7 +216,7 @@ const find = (text: string) =>
 async function press() {
     // The price has to have been up for a moment.
     await flush(400);
-    const button = find("Observe onchain");
+    const button = find("Pay $");
     const key = Object.keys(button).find((k) => k.startsWith("__reactProps"));
     await act(async () =>
         (button as any)[key].onClick({ isTrusted: true, detail: 1 })
@@ -314,7 +314,7 @@ test("one press converts and observes, also for somebody who has walked on", asy
 test("news waits behind a sheet until it has closed", async () => {
     const { open, send, sent, session, header } = await visit();
     const { finish } = await open();
-    await act(async () => find("Observe onchain").click());
+    await act(async () => find("Pay $").click());
     await send(mint("pending"));
     session.check.mockResolvedValue(mint("confirmed"));
     await sent(mint("pending"));
@@ -401,7 +401,7 @@ test("the bird that is being paid for keeps its control, and another waits its t
         7_000_000n,
         expect.any(AbortSignal)
     );
-    expect(find("Observe onchain · $2.20")).toBeTruthy();
+    expect(find("Pay $2.20")).toBeTruthy();
     expect(session.sign).toHaveBeenCalledTimes(1);
 });
 

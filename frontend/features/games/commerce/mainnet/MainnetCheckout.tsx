@@ -1,3 +1,4 @@
+import { useCyberTranslation } from "@components/context/I18nContext";
 import {
     useEffect,
     useLayoutEffect,
@@ -173,6 +174,7 @@ export function CheckoutSheet({
     payer,
     fundingProfile,
 }: SheetProps) {
+    const { t } = useCyberTranslation();
     const [allow, setAllow] = useState(false);
     const [cap, setCap] = useState((MIN_CAP + CAP) / 2n);
     const [draft, setDraft] = useState<string>();
@@ -500,18 +502,12 @@ export function CheckoutSheet({
             ? { label: "Check again", run: visit.checkAgain }
             : { label: "I reviewed my activity", run: visit.dismissUnconfirmed }
         : buyer && openGameWallet
-        ? { label: "Continue", run: () => visit.chooseEmbedded() }
+        ? { label: "Open wallet", run: () => visit.chooseEmbedded() }
         : buyer && lowBalance
         ? { label: "Add funds", run: addFunds }
         : buyer
         ? {
-              label: autoPay
-                  ? "Pay & Set Limit"
-                  : view.parkBudget &&
-                    grant &&
-                    grant.remaining < PRICE + MAX_DRINK_FEE
-                  ? "Pay " + cents(PRICE) + " once"
-                  : "Pay " + cents(PRICE),
+              label: t("PAY_PRICE", { price: cents(PRICE) }),
               run: () =>
                   autoPay ? visit.confirm(true, cap) : visit.confirm(false),
           }
@@ -543,7 +539,7 @@ export function CheckoutSheet({
                 funding
                     ? "Add funds"
                     : buying
-                    ? "Luna Luna checkout"
+                    ? t("PAYMENT_FOR", { item: "Luna Luna" })
                     : gameWallet
                     ? "Wallet"
                     : "Tempo wallet"

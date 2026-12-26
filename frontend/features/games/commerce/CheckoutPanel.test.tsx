@@ -98,7 +98,7 @@ test("the price, selected limit and wallet approval stay distinct as the player 
         expect(selected()).toBe("10¢");
         expect(host.querySelector(".purchase .amount").textContent).toBe("2¢");
         expect(host.querySelector(".remainder strong").textContent).toBe("8¢");
-        expect(confirm().textContent).toBe("Allow 10¢ and buy for 2¢");
+        expect(confirm().textContent).toBe("Pay 2¢");
         const slider = host.querySelector<HTMLInputElement>(
             'input[type=range][aria-label="Spending limit"]'
         );
@@ -120,9 +120,7 @@ test("the price, selected limit and wallet approval stay distinct as the player 
                 "2¢"
             );
             expect(confirm().textContent).toBe(
-                dollars > 10
-                    ? "Fund my wallet"
-                    : "Allow $" + dollars.toFixed(2) + " and buy for 2¢"
+                dollars > 10 ? "Fund my wallet" : "Pay 2¢"
             );
         }
         expect(approve).not.toHaveBeenCalled();
@@ -139,12 +137,15 @@ test("the price, selected limit and wallet approval stay distinct as the player 
         expect(host.textContent).toContain(shop.recipient);
         expect(host.textContent).toContain("0x" + "3".repeat(40));
         expect(host.textContent).not.toContain("Allow 2¢");
-        expect(confirm().textContent).toContain("Back to checkout");
+        expect(confirm().textContent).toContain("Return to payment");
         act(() => confirm().click());
         expect(document.activeElement).toBe(details());
         expect(selected()).toBe("10¢");
-        expect(host.querySelector("footer").textContent).toContain("Allow 10¢");
-        expect(confirm().textContent).toBe("Allow 10¢ and buy for 2¢");
+        expect(confirm().getAttribute("aria-describedby")).toBe(
+            "spending-terms"
+        );
+        expect(host.querySelector(".limit small").textContent).toContain("10¢");
+        expect(confirm().textContent).toBe("Pay 2¢");
         expect(approve).not.toHaveBeenCalled();
         act(() => confirm().click());
         expect(approve).toHaveBeenCalledWith(10);

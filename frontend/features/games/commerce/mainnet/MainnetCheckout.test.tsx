@@ -461,10 +461,10 @@ test("opting into the limit changes the review without approving it", () => {
     const initial = button(pay);
     expect(initial.getAttribute("aria-describedby")).toBe("drink-terms");
     act(() => checkbox().click());
-    expect(button("Pay & Set Limit")).toBe(initial);
+    expect(button(pay)).toBe(initial);
     expect(initial.disabled).toBe(true);
     expect(document.getElementById("drink-price").textContent).toBe("2¢");
-    expect(initial.textContent).toBe("Pay & Set Limit");
+    expect(initial.textContent).toBe(pay);
     expect(initial.getAttribute("aria-describedby")).toBe(
         "drink-price lemonade-cap drink-terms"
     );
@@ -479,7 +479,7 @@ test("opting into the limit changes the review without approving it", () => {
         allowanceCheck: "standard",
         allowanceCap: 55000n,
     });
-    expect(button("Pay & Set Limit")).toBe(initial);
+    expect(button(pay)).toBe(initial);
     act(() => initial.click());
     expect(visit.confirm).toHaveBeenCalledWith(true, 55000n);
 });
@@ -513,7 +513,7 @@ test("the player can stop a stalled deposit without submitting again", () => {
     const { visit } = checkout({
         funding: true,
         owner: "0x" + "12".repeat(20),
-        busy: "Continue in Tempo…",
+        busy: "Opening wallet…",
     });
     expect(button("Deposit OUSD")).toBeUndefined();
     expect(button(pay)).toBeUndefined();
@@ -571,7 +571,7 @@ test.each([false, true])(
         expect(button(pay)).toBeUndefined();
         expect(checkbox()).toBeNull();
         expect(visit.chooseEmbedded).not.toHaveBeenCalled();
-        act(() => button("Continue").click());
+        act(() => button("Open wallet").click());
         expect(visit.chooseEmbedded).toHaveBeenCalledWith();
         act(() => button("Add funds").click());
         expect(visit.chooseEmbedded).toHaveBeenCalledWith(true);
@@ -620,7 +620,7 @@ test("an existing direct allowance retains its funding and revoke controls", () 
     };
     const { visit, render } = checkout(view);
     expect(checkbox().checked).toBe(true);
-    expect(button("Continue")).toBeUndefined();
+    expect(button("Open wallet")).toBeUndefined();
     act(() => button("Remove allowance").click());
     expect(visit.revoke).toHaveBeenCalledTimes(1);
     act(() => button("Add funds").click());
@@ -762,13 +762,13 @@ test("the visit limit is off by default and only applies after review and Pay", 
     expect(slider().getAttribute("aria-valuetext")).toContain("7.5¢");
     expect(visit.checkAllowance).toHaveBeenCalledTimes(1);
     expect(visit.confirm).not.toHaveBeenCalled();
-    const action = button("Pay & Set Limit");
+    const action = button(pay);
     expect(action.disabled).toBe(true);
     render({ ...eligible, allowanceCheck: "standard", allowanceCap: 75000n });
     expect(action.disabled).toBe(false);
     selectLimit("10");
     expect(action.disabled).toBe(true);
-    expect(button("Pay & Set Limit")).toBe(action);
+    expect(button(pay)).toBe(action);
     expect(slider().getAttribute("aria-valuetext")).toContain("4 drinks");
     expect(visit.checkAllowance).toHaveBeenLastCalledWith(100000n);
     act(() => action.click());
@@ -792,7 +792,7 @@ test("the $15 maximum is reviewed as one limit and never triggers a top-up", () 
         "$15 total, covers 600 drinks with fees"
     );
     expect(visit.checkAllowance).toHaveBeenLastCalledWith(MAX_CAP);
-    const action = button("Pay & Set Limit");
+    const action = button(pay);
     render({ ...eligible, allowanceCap: 100000n, allowanceCheck: "standard" });
     expect(action.disabled).toBe(true);
     render({ ...eligible, allowanceCap: MAX_CAP, allowanceCheck: "standard" });
@@ -820,7 +820,7 @@ test("custom dollar entry supports half cents and cannot approve a stale or inva
         '[aria-label="Custom auto-pay limit in dollars"]'
     );
     expect(input.value).toBe("0.075");
-    expect(button("Pay & Set Limit").disabled).toBe(true);
+    expect(button(pay).disabled).toBe(true);
     for (const invalid of [
         "",
         "0.04",
@@ -839,9 +839,9 @@ test("custom dollar entry supports half cents and cannot approve a stale or inva
     act(() => button("Done").click());
     expect(visit.checkAllowance).toHaveBeenLastCalledWith(14995000n);
     expect(slider().getAttribute("aria-valuetext")).toContain("$14.995");
-    expect(button("Pay & Set Limit").disabled).toBe(true);
+    expect(button(pay).disabled).toBe(true);
     render({ ...eligible, allowanceCap: 14995000n, allowanceCheck: "review" });
-    expect(button("Pay & Set Limit").disabled).toBe(false);
+    expect(button(pay).disabled).toBe(false);
     act(() => button("Edit $14.995 limit").click());
     act(() => button("Cancel").click());
     expect(visit.checkAllowance).toHaveBeenCalledTimes(3);
@@ -877,11 +877,11 @@ describe("Luna auto-pay draft while choosing a funding source", () => {
         expect(slider().getAttribute("aria-valuetext")).toMatch(/^\$15 /);
         expect(visit.checkAllowance).toHaveBeenCalledTimes(1);
         expect(visit.checkAllowance).toHaveBeenCalledWith(MAX_CAP);
-        expect(button("Pay & Set Limit").disabled).toBe(true);
+        expect(button(pay).disabled).toBe(true);
         expect(visit.confirm).not.toHaveBeenCalled();
         expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
         render({ ...luna, allowanceCap: MAX_CAP, allowanceCheck: "review" });
-        act(() => button("Pay & Set Limit").click());
+        act(() => button(pay).click());
         expect(visit.confirm).toHaveBeenCalledWith(true, MAX_CAP);
         render({ ...luna, message: "Payment cancelled" });
         expect(checkbox().checked).toBe(false);
@@ -901,7 +901,7 @@ describe("Luna auto-pay draft while choosing a funding source", () => {
         render(luna);
         expect(checkbox().checked).toBe(true);
         expect(entry().value).toBe("7.25");
-        expect(button("Pay & Set Limit").disabled).toBe(true);
+        expect(button(pay).disabled).toBe(true);
         expect(visit.checkAllowance).not.toHaveBeenCalled();
         expect(visit.confirm).not.toHaveBeenCalled();
     });
@@ -1003,7 +1003,7 @@ test("Relay funding follows the verified payer, never grants access, and waits f
         expect(button(pay)).toBeDefined();
         act(() => checkbox().click());
         expect(slider().getAttribute("aria-valuetext")).toMatch(/^\$15 /);
-        expect(button("Pay & Set Limit").disabled).toBe(true);
+        expect(button(pay).disabled).toBe(true);
         expect(visit.confirm).not.toHaveBeenCalled();
         expect(visit.addEmbeddedFunds).not.toHaveBeenCalled();
         expect(visit.fund).not.toHaveBeenCalled();
@@ -1068,12 +1068,12 @@ test("a blocked limit can be edited or turned off without paying", () => {
         allowanceCap: 75000n,
         message: "Check limit",
     });
-    expect(button("Pay & Set Limit").disabled).toBe(true);
+    expect(button(pay).disabled).toBe(true);
     selectLimit("0");
     expect(slider().getAttribute("aria-valuetext")).toContain("2 drinks");
     render({ ...eligible, allowanceCheck: "review", allowanceCap: 50000n });
     expect(host.textContent).toContain("Review the full 5¢ limit");
-    expect(button("Pay & Set Limit").disabled).toBe(false);
+    expect(button(pay).disabled).toBe(false);
     act(() => checkbox().click());
     expect(visit.cancelAllowanceCheck).toHaveBeenCalledTimes(2);
     expect(slider().disabled).toBe(true);
@@ -1107,7 +1107,7 @@ test("a rejected first payment cannot restart the limit check or erase its error
     const { visit, render } = checkout(eligible);
     act(() => checkbox().click());
     render({ ...eligible, allowanceCap: 75000n, allowanceCheck: "standard" });
-    act(() => button("Pay & Set Limit").click());
+    act(() => button(pay).click());
     render({
         ...eligible,
         busy: "Confirm payment…",
@@ -1125,7 +1125,7 @@ test("a rejected first payment cannot restart the limit check or erase its error
     expect(button(pay).disabled).toBe(false);
     act(() => checkbox().click());
     expect(visit.checkAllowance).toHaveBeenCalledTimes(2);
-    expect(button("Pay & Set Limit").disabled).toBe(true);
+    expect(button(pay).disabled).toBe(true);
     act(() => window.dispatchEvent(new Event("pagehide")));
     expect(checkbox().checked).toBe(false);
 });
@@ -1156,7 +1156,7 @@ test("the pay button stays put and inert through approval, verification and succ
     const toggle = checkbox();
     act(() => toggle.click());
     render({ allowanceCheck: "standard", allowanceCap: 75000n });
-    expect(button("Pay & Set Limit")).toBe(action);
+    expect(button(pay)).toBe(action);
     act(() => action.click());
     render({ busy: "Confirm in Tempo…" });
     expect(button("Confirm in Tempo…")).toBe(action);
@@ -1576,7 +1576,7 @@ test("a failed wallet connection offers a retry without offering receipt recover
 test("direct Tempo users choose when to connect", () => {
     const { visit } = checkout({ buying: false });
     expect(visit.connect).not.toHaveBeenCalled();
-    act(() => button("Continue with Tempo").click());
+    act(() => button("Open wallet").click());
     expect(visit.connect).toHaveBeenCalledWith(false);
     expect(visit.chooseEmbedded).not.toHaveBeenCalled();
 });
@@ -1614,7 +1614,7 @@ test("the profile preview only supplies a display amount before wallet verificat
         const initial = { account: "player", embeddedAvailable: true };
         const { visit, render } = checkout(initial);
         expect(button("Add funds").textContent).toBe("Balance$4.08");
-        expect(button("Continue")).toBeDefined();
+        expect(button("Open wallet")).toBeDefined();
         expect(checkbox()).toBeNull();
         expect(visit.confirm).not.toHaveBeenCalled();
         account.mockReturnValue({
@@ -2091,10 +2091,10 @@ test("somebody signed in earlier confirms inside the sheet and never pays from t
     await act(async () => {});
     expect(host.textContent).toContain("You stay signed in");
     expect(host.textContent).not.toContain("Sign out");
-    expect(button("Continue")).toBeUndefined();
+    expect(button("Open wallet")).toBeUndefined();
     await act(async () => button("Confirm").click());
     expect(confirmed).toHaveBeenCalledTimes(1);
     expect(visit.confirm).not.toHaveBeenCalled();
     render({ account: "player", embeddedAvailable: true });
-    expect(button("Continue")).toBeDefined();
+    expect(button("Open wallet")).toBeDefined();
 });
