@@ -146,6 +146,36 @@ test("the arrows walk along everyone on the floor as they stand, and on to the g
     expect(act$.launch).not.toHaveBeenCalled();
 });
 
+test("up from the games are the seats of the one on show, then the tabs", () => {
+    show(
+        <>
+            <header>
+                <nav>
+                    <button id="tab" aria-pressed="true" />
+                </nav>
+            </header>
+            <button id="seats" data-play-seats="" />
+            <button id="tile" data-tile="" aria-pressed="true" />
+            <a id="launch" data-launch="" href="#launch" />
+        </>
+    );
+    const at = () => document.activeElement.id;
+    act(() => byId("tile").focus());
+    pad("dpad-up");
+    expect(at()).toBe("seats");
+    pad("dpad-up");
+    expect(at()).toBe("tab");
+    pad("dpad-down");
+    expect(at()).toBe("seats");
+    key("ArrowDown");
+    expect(at()).toBe("tile");
+    const pressed = jest.fn();
+    byId("seats").addEventListener("click", pressed);
+    act(() => byId("seats").focus());
+    pad("button-a");
+    expect(pressed).toHaveBeenCalledTimes(1);
+});
+
 test("a controller presses whoever is focused on the floor", () => {
     const pressed = jest.fn();
     show(<button id="sam" data-stage-spot="" onClick={pressed} />);

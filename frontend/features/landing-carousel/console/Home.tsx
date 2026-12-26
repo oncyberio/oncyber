@@ -31,7 +31,12 @@ import type { FeedCategory, LandingCard } from "../types";
 import type { TemplateGridData } from "../components/TemplateCatalog";
 import AvatarStage from "./AvatarStage";
 import { createBriefCamera } from "./briefCamera";
-import type { Outfit } from "./AvatarLooks";
+import {
+    faceOf,
+    initialOutfit,
+    localCharacter,
+    type Outfit,
+} from "./AvatarLooks";
 import Screen from "./Screen";
 import type { Panel } from "./Panels";
 import PanelBoundary from "./PanelBoundary";
@@ -54,6 +59,7 @@ import CardShelf from "./Shelf";
 import { useShelfOrder } from "./shelfOrder";
 import { Shell } from "./styles";
 import type { HomeChatState } from "./HomeChat";
+import type { SeatedPerson } from "./PlayerSeats";
 import type { SocialAlerts, SocialMode } from "./SocialSession";
 import type { JumpPhase } from "./useJump";
 import { usePartyActions } from "./usePartyActions";
@@ -208,6 +214,25 @@ export default function Home({
     const party = line?.supported ? line : null;
     const members = party?.view?.members ?? nobody;
     const friends = members.filter((person) => !person.self).length;
+    /** Whoever would play now, as they sit in a game's seats. */
+    const people = useMemo<SeatedPerson[]>(() => {
+        const host = (outfit ?? initialOutfit).character;
+        return [
+            { id: "me", name: t("You"), portrait },
+            ...localPlayers.map(({ controller, name, characterId }, seat) => ({
+                id: "local-" + controller,
+                name,
+                portrait: localCharacter(host, seat, characterId).image,
+            })),
+            ...members
+                .filter((person) => !person.self)
+                .map((person) => ({
+                    id: person.id,
+                    name: person.name,
+                    portrait: faceOf(person),
+                })),
+        ];
+    }, [t, portrait, outfit, localPlayers, members]);
     const { ask, waiting, failure, forget } = usePartyActions(party);
     const curated = useMemo(() => gameShelf(cards, games), [cards, games]);
     const galleries = useMemo(
@@ -684,6 +709,12 @@ export default function Home({
                             more={more}
                             back={back}
                             activity={activity}
+                            people={people}
+                            invite={
+                                line && members.length < line.limit
+                                    ? () => openSocial("party")
+                                    : undefined
+                            }
                             onHold={setHeld}
                         />
                     ) : (

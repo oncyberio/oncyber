@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { gamePlay } from "@features/games/discovery/gamePlay";
 import { toLandingCards } from "../data";
 import CardShelf from "./Shelf";
 
@@ -96,4 +97,52 @@ it("keeps the three-game row free of gallery tools", () => {
     );
     expect(options()).toHaveLength(0);
     expect(view.querySelectorAll("[data-tile]")).toHaveLength(3);
+});
+
+it("says on every game's tile for how many it is", () => {
+    const list = [
+        { id: "solo", players: { min: 1, max: 1 } },
+        { id: "party", players: { min: 1, max: 8 } },
+        { id: "duel", players: { min: 2, max: 2 }, partySizes: [2] },
+    ].map(({ id, ...game }) => ({
+        ...cards[0],
+        id,
+        title: id,
+        room: "game",
+        href: "/games/" + id,
+        play: gamePlay(game),
+    }));
+    act(() =>
+        root.render(
+            <CardShelf {...props} list={list} current={list[1]} shelf="Games" />
+        )
+    );
+    const tiles = [...view.querySelectorAll("[data-tile]")];
+    const signs = tiles.map((el) => el.querySelector(".for-how-many"));
+    expect(signs.map((el) => el.textContent)).toEqual(["Solo", "1–8", "2"]);
+    // Heard as a sentence, after the game's own name.
+    expect(tiles.map((el) => el.getAttribute("aria-label"))).toEqual([
+        "solo",
+        "party",
+        "duel",
+    ]);
+    const heard = tiles.map(
+        (el) =>
+            document.getElementById(el.getAttribute("aria-describedby"))
+                .textContent
+    );
+    expect(heard).toEqual([
+        "Solo. 1 player",
+        "Solo or with friends. 1 to 8 players",
+        "With friends. 2 players",
+    ]);
+});
+
+it("has no players to speak of in a gallery", () => {
+    render();
+    expect(view.querySelector(".for-how-many")).toBeNull();
+    expect(view.querySelector(".seat")).toBeNull();
+    expect(
+        view.querySelector("[data-tile]").hasAttribute("aria-describedby")
+    ).toBe(false);
 });
