@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { CHAIN, ORIGIN, OUSD, PRICE, RECIPIENT } from "./terms";
+import { CHAIN, ORIGIN, OUSD, PHOTO_PRICE, PRICE, RECIPIENT } from "./terms";
 
 const client = require("../../../../public/tempo-client.json");
 
@@ -239,6 +239,26 @@ describe("verified OUSD fees", () => {
             throw Error("unavailable");
         });
         expect(await api.verify(payment, memo, signal, onFee)).toBe(true);
+    });
+    test("a photo's payment counts at the photo's price only", async () => {
+        const api = openTempo();
+        const verify = (units?: bigint) =>
+            api.verify(payment, memo, signal, onFee, undefined, units);
+        expect(await verify(PHOTO_PRICE)).toBe(false);
+        waitForTransactionReceipt.mockResolvedValue({
+            ...receipt,
+            logs: [
+                {
+                    ...transfer(owner, RECIPIENT, PHOTO_PRICE, memo),
+                    logIndex: 2,
+                },
+                fee,
+            ],
+        });
+        expect(await verify()).toBe(false);
+        expect(onFee).not.toHaveBeenCalled();
+        expect(await verify(PHOTO_PRICE)).toBe(true);
+        expect(onFee.mock.calls).toEqual([[1147n]]);
     });
     describe("a receipt that came back with the payment", () => {
         beforeEach(() => getChainId.mockClear());

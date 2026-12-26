@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    type ReactNode,
+} from "react";
 import Icon from "@features/landing-carousel/components/Icon";
 import { PadOr } from "@features/controller/PadGlyph";
 import { ActionButton } from "../interface/gameControls";
@@ -31,7 +38,7 @@ function fundingError(code: unknown) {
         case "source-funds":
             return "Choose a payment method with enough funds.";
         case "inactive":
-            return "Return to the bird and check your balance.";
+            return "Come back to this page and check your balance.";
         case "wallet-review":
             return "Select the wallet again to continue.";
         case "cancelled":
@@ -50,6 +57,7 @@ export function BirdFundingSheet({
     account,
     profile,
     item,
+    brand,
     back,
     close,
 }: {
@@ -57,6 +65,8 @@ export function BirdFundingSheet({
     account?: string;
     profile?: FundingProfile;
     item?: PendingCheckout;
+    /** Who sells what it is for, at the top. */
+    brand?: ReactNode;
     back: (preserveDraft: boolean, received?: bigint) => void;
     close: () => void;
 }) {
@@ -200,7 +210,7 @@ export function BirdFundingSheet({
         >
             <aside>
                 <header>
-                    <span data-checkout-brand>Birds.app</span>
+                    {brand ?? <span data-checkout-brand>Birds.app</span>}
                     {!busy && <CheckoutProfile account={account} item={item} />}
                     <button
                         type="button"

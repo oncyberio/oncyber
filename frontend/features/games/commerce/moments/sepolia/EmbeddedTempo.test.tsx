@@ -62,7 +62,10 @@ jest.mock("../../../birdwatch/privySwap", () => ({
 }));
 jest.mock("./embeddedPayment", () => ({
     embeddedTerms: (_owner, request) => ({
-        memo: typeof request === "string" ? request : request.memo,
+        memo:
+            typeof request === "string"
+                ? request
+                : request.photo ?? request.memo,
         expires: Math.floor(Date.now() / 1000) + 25,
     }),
     sendEmbedded: jest.fn(),
@@ -1170,6 +1173,37 @@ test("losing permission during signing stops the send before broadcast", async (
     ).rejects.toThrow("expired");
     expect(mockSign).toHaveBeenCalledTimes(1);
     expect(submitted).not.toHaveBeenCalled();
+});
+
+test("a photo is paid for once, with the person asked like for a drink", async () => {
+    const payer = await start();
+    const sent = jest.fn();
+    let allowed = true;
+    const allow = () => allowed;
+    // Without a way to note it down, or to stop it, nothing is paid.
+    await expect(
+        payer.photo(memo, lifetime.signal, undefined, allow)
+    ).rejects.toThrow("invalid");
+    await expect(
+        payer.photo(memo, lifetime.signal, sent, undefined)
+    ).rejects.toThrow("invalid");
+    expect(mockSign).not.toHaveBeenCalled();
+
+    mockPost.mockClear();
+    await payer.photo(memo, lifetime.signal, sent, allow);
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(mockPost.mock.calls[0][1].body).action).toBe("verify");
+    expect(mockSign).toHaveBeenCalledTimes(1);
+    expect((sendEmbedded as jest.Mock).mock.calls[0][3]).toBe(sent);
+    await expect(
+        payer.photo(memo, lifetime.signal, sent, allow)
+    ).rejects.toThrow("expired");
+
+    allowed = false;
+    await expect(
+        payer.photo("0x" + "cd".repeat(32), lifetime.signal, sent, allow)
+    ).rejects.toThrow("expired");
+    expect(mockSign).toHaveBeenCalledTimes(1);
 });
 
 describe("Ethereum observations", () => {

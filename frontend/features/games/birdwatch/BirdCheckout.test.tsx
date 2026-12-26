@@ -194,7 +194,11 @@ test("the park borrows the existing wallet only on review and releases the visit
     };
     const balance = jest.fn(async () => 0n);
     const review = {
-        connect: jest.fn(async () => ({ wallet, balance })),
+        connect: jest.fn(async () => ({
+            wallet,
+            balance,
+            photoPaid: jest.fn(),
+        })),
         funds: { current: jest.fn(), start: jest.fn(), remove: jest.fn() },
         persistent: false,
         paused: () => false,

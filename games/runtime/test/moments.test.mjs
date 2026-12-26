@@ -25,12 +25,18 @@ function fixture(onOffer) {
         source = parent,
         origin = location.origin,
         mode,
-        printedCard
+        printedCard,
+        cents
     ) =>
         listener?.({
             source,
             origin,
-            data: { type: "oncyber:game:moments-ready", mode, printedCard },
+            data: {
+                type: "oncyber:game:moments-ready",
+                mode,
+                printedCard,
+                cents,
+            },
         });
     return { sdk, hello };
 }
@@ -65,6 +71,47 @@ test("only a supporting parent can request the finished print", () => {
     assert.equal(sdk.acceptsPrint, true);
     hello(undefined, undefined, "off");
     assert.equal(sdk.acceptsPrint, false);
+    sdk.dispose();
+});
+
+test("a page that sells says the price, and the game shows it", () => {
+    const { sdk, hello } = fixture(assert.fail);
+    const sell = (cents) =>
+        hello(undefined, undefined, "ethereum", true, cents);
+    hello({}, undefined, "ethereum", true, 200);
+    assert.equal(sdk.available, false);
+    for (const [cents, price] of [
+        [200, "$2"],
+        [250, "$2.50"],
+        [1_205, "$12.05"],
+        [50, "50¢"],
+    ]) {
+        sell(cents);
+        assert.equal(sdk.available && sdk.canMint && sdk.acceptsPrint, true);
+        assert.equal(sdk.price, price);
+    }
+    // Nothing is offered for sale without a price.
+    for (const cents of [undefined, 0, -1, 0.5, "200", NaN, Infinity]) {
+        sell(cents);
+        assert.equal(sdk.available || sdk.canMint, false);
+        assert.equal(sdk.price, undefined);
+    }
+    // A trial has none.
+    hello(undefined, undefined, "sepolia", true, 200);
+    assert.equal(sdk.canMint, true);
+    assert.equal(sdk.price, undefined);
+    sell(200);
+    sdk.dispose();
+    assert.equal(sdk.price, undefined);
+});
+
+test("one that they bought comes back as collected", async () => {
+    const { sdk, hello } = fixture((_, __, [port]) => {
+        port.postMessage("collected");
+        port.close();
+    });
+    hello(undefined, undefined, "ethereum", true, 200);
+    assert.equal(await sdk.open(offer, assert.fail), "collected");
     sdk.dispose();
 });
 

@@ -26,8 +26,8 @@ into fixed Birds URLs. For example, bird 44 in sanctuary 2 is
 Reduced motion and data saver use the still. A local portrait of the same
 bird is available if the media fails. The frontend build runs
 `pnpm -C frontend check:checkout-images` to check the park products,
-observation templates and 100 portraits. The shooting booth uses the
-player's actual postcard preview.
+observation templates and 100 portraits. The shooting gallery uses the
+player's own photo.
 
 ## Birdwatching on the signing site
 
@@ -155,6 +155,58 @@ app secret permissions. If approved, use a separate sensitive
 The server uses it only for quotes, after wallet verification. Without
 it the quote uses the usual app credentials and fails closed if denied.
 Never put the secret in a public variable, a game, or shared previews.
+
+## Photos from the shooting gallery
+
+A round at Luna Luna's shooting gallery ends with a photo of the player.
+**Mint** opens the same sheet as the drinks, with the photo, its price and
+one button. The visitor pays $2.00 from their Oncyber balance and Oncyber
+mints the photo on Ethereum into their wallet: the Ethereum address they
+sign in with, or the one linked to the account, otherwise their Oncyber
+wallet. They need no ETH and confirm nothing twice. The payment counts as
+soon as Tempo has it, and the photo follows about a minute later. A visitor
+who walks on reads it in the header.
+
+The code is in `frontend/features/games/commerce/photos/`:
+
+-   `LunaPhotos.sol` is the collection, "Luna Luna Photos" (`LUNA87`), an
+    ERC-721 with one photo per order. Its owner,
+    [`0x76DB02500F7631d57BC2DcDCa9d4cf782b99E119`](https://etherscan.io/address/0x76DB02500F7631d57BC2DcDCa9d4cf782b99E119),
+    decides which wallets may mint. Nobody can change or take back a photo.
+-   `service.ts` takes an order from the payment to the photo. It reads both
+    chains at each step, so any step can be repeated and nothing happens
+    twice: a payment carries its order's number, and the collection refuses
+    an order it already has.
+-   `endpoint.ts` is `/api/commerce/photos`. It allows 20 photos a day for an
+    account and 500 for everybody. A `GET` says whether the shop is open.
+
+### Open the photo shop
+
+The shop is closed until its collection exists, and creating that can't be
+undone. It needs the settings of the [signing site](#sign-on-dev-instead-of-dev-commerce),
+`PINATA_JWT_KEY` and a little ETH, and no setting of its own:
+
+1. Get the owner's yes, then set `MAY_CREATE` to `true` in `settings.ts` and
+   push. Without it the server never creates anything.
+2. `GET /api/commerce/photos` names Oncyber's `minter`. Its key follows from
+   `PRIVY_GAME_SESSION_KEY` and never leaves the server.
+3. Send that address the ETH. With the next visit to the park the server
+   creates the collection and opens the shop. At 0.1 gwei the collection
+   takes about 0.00015 ETH and a photo 0.00002.
+4. Put the collection's address into `COLLECTION` in `settings.ts` and push.
+   Until then the server finds it by the minter's address. With creation
+   disabled and no configured collection, discovery alone cannot open sales.
+
+The shop closes by itself when the ETH runs low or the network gets
+expensive, and opens again afterwards. A photo somebody paid for is minted
+as soon as it can be. `LUNA_PHOTOS=off` closes the shop by hand.
+
+A new `PRIVY_GAME_SESSION_KEY`, such as production's own, is another minter.
+The collection's owner has to allow it with `setMinter(address, true)`
+before it can mint, and can stop the old one with `false`.
+
+`contract.test.mjs` checks the collection in an in-memory Ethereum. After a
+change to the contract run `node compile.mjs` in the same folder.
 
 ## Visit the Luna Luna pilot
 
@@ -536,9 +588,8 @@ addresses stay the same.
     node frontend/scripts/luna-postcard/setup-game-jwt.mjs --install-session-key --dev
     ```
 
-    For postcards, also give it `PRIVY_APP_ID`, `PRIVY_APP_SECRET` and any
-    `MOMENTS_*` values `dev-commerce` has. Without them `dev` offers the
-    labeled simulator. Copy `PRIVY_TEMPO_SWAP_SECRET` and
+    [Photos](#photos-from-the-shooting-gallery) need nothing more. Until
+    their shop opens `dev` offers the labeled simulator. Copy `PRIVY_TEMPO_SWAP_SECRET` and
     `GAME_TEMPO_SCREEN_KEY` if they are in use.
 
 3. Set the shared `PRIVY_GAME_SIGNING_ORIGIN` to dev's origin and redeploy
