@@ -32,18 +32,18 @@ interface Props {
 const FEATURES = [
     {
         icon: "explore",
-        title: "Visit spaces",
-        text: "Walk around a gallery or a world, read about each work on show, and step through portals into other spaces.",
+        title: "Visit 3D worlds",
+        text: "Walk around a gallery or a world, read about each work on show, and step through portals into other worlds.",
     },
     {
         icon: "people",
         title: "Meet in the lobby",
-        text: "The shared world everyone arrives in. See who is around and travel into spaces together.",
+        text: "The shared world everyone arrives in. See who is around and travel into worlds together.",
     },
     {
         icon: "mic",
         title: "Chat and talk",
-        text: "Text chat and voice with the people around you, in the lobby and inside spaces.",
+        text: "Text chat and voice with the people around you, in the lobby and inside worlds.",
     },
     {
         icon: "avatar",
@@ -131,7 +131,7 @@ export default function About({ lead, faq }: Props) {
                         className="mark"
                     />
                     <p className="eyebrow">about</p>
-                    <h1>A place on the web to make and visit 3D spaces.</h1>
+                    <h1>A place on the web to make and visit 3D worlds.</h1>
                     <p className="lead">{lead}</p>
                     <div className="actions">
                         {/* The first button is the one most visitors
@@ -198,7 +198,7 @@ export default function About({ lead, faq }: Props) {
                                 your coding agent and paste this prompt. It asks
                                 who can play and on which devices, then helps
                                 you test and publish a link. You can also add a
-                                game to a space you already have.
+                                game to a world you already have.
                             </p>
                             <CopyPromptButton
                                 agents={["claude", "codex", "cursor"]}
