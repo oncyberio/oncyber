@@ -60,7 +60,11 @@ import {
 import type { GameEntry } from "./catalog";
 import { useGameCredits } from "./interface/GameCreditsPanel";
 import { readGameMenu, type GameMenuItem } from "./contract/gameMenu";
-import { readGameSettings, type GameSetting } from "./contract/gameSettings";
+import {
+    readGameSettings,
+    type GameSetting,
+    type GameSettingValue,
+} from "./contract/gameSettings";
 import { isGamePhoto, photoRequest } from "./interface/gamePhoto";
 import { useGameDockPanels } from "./interface/useGameDockPanels";
 import {
@@ -110,7 +114,11 @@ import { phoneDockStyles } from "@features/content-host/phoneDock";
 import { nativePhoneControlsQuery } from "@features/content-host/experienceChrome";
 import { useMediaQuery } from "@components/hooks/useMediaQuery";
 import { WorldStars } from "@features/worlds/WorldStars";
-import { GAME_CHAT_ATTRIBUTE, GAME_MIC_KEY } from "./contract/gameInput";
+import {
+    GAME_CHAT_ATTRIBUTE,
+    GAME_MENU_KEY,
+    GAME_MIC_KEY,
+} from "./contract/gameInput";
 import GameInputLayer from "./interface/GameInputLayer";
 import { bridgeGameSafeArea } from "./contract/safeArea";
 import { useGameDeparture } from "./room/useGameDeparture";
@@ -269,6 +277,8 @@ export default function GamePage({
     const [menuItems, setMenuItems] = useState<GameMenuItem[]>([]);
     // What the game lets a visitor set, shown under Settings in More.
     const [gameSettings, setGameSettings] = useState<GameSetting[]>([]);
+    // The page's shortcuts this game hands over: only those get a label.
+    const [hands, setHands] = useState<readonly string[]>([]);
     const [ready, setReady] = useState(false);
     const [movement, setMovement] = useState<MovementMode | null>(null);
     const [error, setError] = useState("");
@@ -380,6 +390,7 @@ export default function GamePage({
         inParty: !!party,
         go: (href) => goToExperience(href, (to) => router.push(to)),
         focusGame: () => frame.current?.focus(),
+        byPad: hands.includes("dpad-down"),
     });
     // Match results: validated, recorded and shown by the page.
     const results = useGameResults({
@@ -1258,6 +1269,18 @@ export default function GamePage({
         hostedRelease &&
         (GAME !== PARK || (shared && shared.includes("commerce"))) &&
         previewSite(location.origin);
+    const changeSetting = (id: string, value: GameSettingValue) => {
+        // Show it at once; the game applies it and may answer with its own
+        // list.
+        setGameSettings((list) =>
+            list.map((setting) =>
+                setting.id === id
+                    ? ({ ...setting, value } as GameSetting)
+                    : setting
+            )
+        );
+        postGame.current("setting-change", { id, value });
+    };
     const dockPanels = useGameDockPanels({
         users: roomLabel
             ? {
@@ -1325,21 +1348,7 @@ export default function GamePage({
                 }
             },
         },
-        settings: {
-            items: gameSettings,
-            change: (id, value) => {
-                // Show it at once; the game applies it and may answer
-                // with its own list.
-                setGameSettings((list) =>
-                    list.map((setting) =>
-                        setting.id === id
-                            ? ({ ...setting, value } as GameSetting)
-                            : setting
-                    )
-                );
-                postGame.current("setting-change", { id, value });
-            },
-        },
+        settings: { items: gameSettings, change: changeSetting },
         onCredits: credits.show,
         chat:
             ready && !error && roomLabel && !phone
@@ -1400,6 +1409,7 @@ export default function GamePage({
             label: muted ? "Turn sound on" : "Turn sound off",
             icon: muted ? "volume-x" : "volume-2",
             active: !muted,
+            keys: { keyboard: "M" },
             onClick: () => {
                 toggleSound();
                 backToGame();
@@ -1734,6 +1744,29 @@ export default function GamePage({
                         title={gameName}
                         onExit={() => leave.current()}
                         onBack={() => leave.current()}
+                        menu={{
+                            keyboard: hands.includes(GAME_MENU_KEY),
+                            resume: backToGame,
+                            ...(ready && !error
+                                ? {
+                                      // The page's own lines of the moment.
+                                      // The game's are in More, a row away.
+                                      rows: matches.rows.map((row) => ({
+                                          ...row,
+                                          run: () =>
+                                              void matches.select(row.id),
+                                      })),
+                                      settings: {
+                                          items: gameSettings,
+                                          change: changeSetting,
+                                      },
+                                      people: roomLabel
+                                          ? roomState?.contacts
+                                          : undefined,
+                                      openPeople: dockPanels.openPeople,
+                                  }
+                                : {}),
+                        }}
                         status={
                             error
                                 ? "Could not load"
@@ -1808,6 +1841,7 @@ export default function GamePage({
                         roomLabel ? () => room?.muteVoice() : undefined
                     }
                     menuPauses={ready && !sharedRoom && !game.together}
+                    onHands={setHands}
                     choosingAvatar={avatarPicker.isOpen}
                     tabToChat={
                         GAME === PARK &&

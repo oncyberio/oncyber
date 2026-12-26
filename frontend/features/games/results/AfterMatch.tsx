@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import styled from "styled-components";
+import Shortcut from "@features/controller/Shortcut";
 import { lobbyTokens as lobby } from "@styles/tokens";
 import { GameControl, moveMenuFocus } from "../interface/gameControls";
 
@@ -22,6 +23,7 @@ export default function AfterMatch({
     stay,
     next,
     onLost,
+    byPad,
 }: {
     /** What is being waited for, or what went wrong. */
     note: string;
@@ -32,6 +34,8 @@ export default function AfterMatch({
     next: (Action & { title: string }) | null;
     /** The focus was here, and what held it is gone. */
     onLost(): void;
+    /** A controller's d-pad down leads here from this game. */
+    byPad?: boolean;
 }) {
     const row = useRef<HTMLDivElement>(null);
     // A button can go while it holds the focus (the rematch starts). The
@@ -56,6 +60,10 @@ export default function AfterMatch({
             lost.current();
         };
     }, []);
+    // With nothing to press here, d-pad down leads to the dock.
+    const pressable =
+        (offers.length > 0 && !joining) ||
+        [rematch, stay, next].some((action) => action && !action.disabled);
     return (
         // `experience-dock` is how the page's controller code knows a row
         // of the page's own buttons (features/controller/pagePad.ts).
@@ -98,6 +106,12 @@ export default function AfterMatch({
                     {note}
                 </Note>
             )}
+            {byPad && pressable && (
+                <Way>
+                    <Shortcut pad="dpad-down" />
+                    <Shortcut pad="menu-select" />
+                </Way>
+            )}
             {rematch && (
                 <GameControl
                     aria-pressed={rematch.pressed}
@@ -131,8 +145,21 @@ const Row = styled.div`
     flex-wrap: wrap;
     gap: 8px;
     margin-top: 12px;
+    align-items: center;
     > button {
         flex: 1 1 auto;
+    }
+`;
+
+/* On a controller, the button that leads down here from the game. Here, the
+   one that presses: both in one place, so nothing moves. */
+const Way = styled.span`
+    display: inline-flex;
+    color: ${lobby.color.meta};
+    &:empty,
+    ${Row}:not(:focus-within) & > :last-child,
+    ${Row}:focus-within & > :first-child {
+        display: none;
     }
 `;
 

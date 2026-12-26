@@ -19,6 +19,7 @@ jest.mock("../discovery/useGameActivity", () => ({
     useGameActivity: () => null,
 }));
 
+import { resetPadState } from "../../../../games/runtime/src/pad";
 import { stayPacket } from "../room/stayTogether";
 import { useAfterMatch } from "./useAfterMatch";
 import { useGameResults } from "./useGameResults";
@@ -51,7 +52,7 @@ const result = {
     winner: 0,
 };
 
-function mount({ inParty = false } = {}) {
+function mount({ inParty = false, byPad = false } = {}) {
     const went: string[] = [];
     const asked: any[] = [];
     const direct: [string, any][] = [];
@@ -68,6 +69,7 @@ function mount({ inParty = false } = {}) {
             inParty,
             go: (href) => went.push(href),
             focusGame,
+            byPad,
         });
         const { card } = useGameResults({
             game: "hoops",
@@ -432,4 +434,63 @@ it("keeps every action in More, for a controller", async () => {
     ]);
     act(() => void page.after.select("page-rematch"));
     expect(page.asked.at(-1)).toEqual({ op: "rematch", table: "t1" });
+});
+
+describe("on a controller", () => {
+    const caps = () =>
+        Array.from(page.host.querySelectorAll<HTMLElement>("[data-shortcut]"));
+    const name = (cap: HTMLElement) =>
+        cap.querySelector("svg").getAttribute("aria-label");
+    const hold = (id: string) => {
+        const button = { pressed: true, value: 1 };
+        (navigator as any).getGamepads = () => [
+            {
+                id,
+                index: 0,
+                mapping: "standard",
+                connected: true,
+                axes: [0, 0, 0, 0],
+                buttons: Array.from({ length: 17 }, () => button),
+            },
+        ];
+        act(() => void window.dispatchEvent(new Event("gamepadconnected")));
+    };
+    beforeEach(resetPadState);
+    afterEach(() => {
+        delete (navigator as any).getGamepads;
+        resetPadState();
+    });
+
+    it.each([
+        ["Xbox Wireless Controller (Vendor: 045e)", "A"],
+        ["DualSense Wireless Controller (Vendor: 054c)", "Cross"],
+    ])("shows the way to its buttons: %s", async (id, face) => {
+        page = mount({ byPad: true });
+        await page.finish();
+        expect(caps()).toEqual([]);
+        hold(id);
+        // The way down here; once the focus is here, what presses. (jsdom
+        // has no `:focus-within`, so the change itself can't be seen.)
+        expect(caps().map(name)).toEqual(["D-pad down", face]);
+        const seen = caps().filter(
+            (cap) => getComputedStyle(cap).display !== "none"
+        );
+        expect(seen.map(name)).toEqual(["D-pad down"]);
+    });
+
+    it("shows none with nothing to press, or where the game keeps the d-pad", async () => {
+        mockGames = [game("hoops", "Hoops")];
+        page = mount({ byPad: true });
+        await page.finish();
+        hold("Xbox Wireless Controller (Vendor: 045e)");
+        expect(caps()).toHaveLength(2);
+        page.rematch([], { closed: "gone", players: [] });
+        expect(page.button("Rematch").disabled).toBe(true);
+        expect(caps()).toEqual([]);
+        page.unmount();
+        page = mount();
+        await page.finish();
+        expect(page.button("Rematch").disabled).toBe(false);
+        expect(caps()).toEqual([]);
+    });
 });

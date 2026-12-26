@@ -3,11 +3,7 @@ import { createGlobalStyle } from "styled-components";
 import { baseTokens as base } from "@styles/tokens";
 import OncyberMenu from "@features/oncyber-menu/OncyberMenu";
 import { watchMenuKey } from "@features/oncyber-menu/menuKey";
-import {
-    activePad,
-    connectedPads,
-    onDeviceChange,
-} from "../../../games/runtime/src/pad";
+import { activePad, onDeviceChange } from "../../../games/runtime/src/pad";
 import {
     createPadNavigator,
     focusables,
@@ -49,6 +45,7 @@ import {
     pressMenuRow,
     pressStart,
     shown,
+    startDown,
 } from "./pagePad";
 
 const blur = () => (document.activeElement as HTMLElement | null)?.blur?.();
@@ -189,7 +186,7 @@ function takeHomeStart(event: MouseEvent) {
         event.isTrusted ||
         !consoleInput() ||
         !(event.target as Element | null)?.closest?.(HOME_START) ||
-        !connectedPads().some((pad) => pad.buttons[9]?.pressed)
+        !startDown()
     )
         return;
     event.preventDefault();

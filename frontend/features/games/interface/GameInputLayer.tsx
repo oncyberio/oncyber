@@ -18,9 +18,9 @@ import { hapticsEnabled, rumble } from "../../../../games/runtime/src/rumble";
 import { readPadEffects } from "../../../../games/runtime/src/padEffects";
 import type { PadMotion } from "../../../../games/runtime/src/padMotion";
 import {
+    askForMenu,
     focusDock,
     focusedDock,
-    pressStart,
 } from "@features/controller/pagePad";
 import {
     clearGameButtons,
@@ -28,11 +28,11 @@ import {
     controllerPanelShown,
     controllerRemapOpen,
     offerGameButtons,
-    oncyberMenuOpen,
     setControllerRemapOpen,
     setGameButtons,
     subscribeControllerSettings,
 } from "@features/controller/controllerStore";
+import { useOncyberMenuOpen } from "@features/oncyber-menu/menuPlace";
 import { joyConLink } from "@features/controller/joyConLink";
 import { padHardware } from "@features/controller/padHardware";
 import { gamePauseHeld, holdGamePause } from "../contract/gamePause";
@@ -49,9 +49,12 @@ export default function GameInputLayer({
     tabToChat,
     panelOpen,
     menuPauses,
+    onHands,
 }: {
     /** The Oncyber menu pauses the game too; never in a place others share. */
     menuPauses?: boolean;
+    /** Which shortcuts of the page's this game hands over (`gameInput.ts`). */
+    onHands?: (shortcuts: readonly string[]) => void;
     choosingAvatar?: boolean;
     tabToChat?: boolean;
     panelOpen?: boolean;
@@ -68,6 +71,8 @@ export default function GameInputLayer({
     mic.current = muteMicrophone;
     const sendRef = useRef(send);
     sendRef.current = send;
+    const hands = useRef(onHands);
+    hands.current = onHands;
     const allowTab = useRef(false);
     allowTab.current = !!tabToChat && !choosingAvatar && !panelOpen;
     const host = useMemo(
@@ -86,6 +91,7 @@ export default function GameInputLayer({
                         frame.current?.focus();
                 },
                 intent: (next) => intent.current(next),
+                hands: (shortcuts) => hands.current?.(shortcuts),
             }),
         [game]
     );
@@ -95,11 +101,7 @@ export default function GameInputLayer({
         return () => host.release("avatar");
     }, [host, choosingAvatar]);
 
-    const oncyberMenu = useSyncExternalStore(
-        subscribeControllerSettings,
-        oncyberMenuOpen,
-        () => false
-    );
+    const oncyberMenu = useOncyberMenuOpen();
     const menuUp = oncyberMenu || !!panelOpen;
     useEffect(() => {
         if (!menuUp) return;
@@ -148,7 +150,7 @@ export default function GameInputLayer({
         if (next === "mute") {
             toggleSound();
         } else if (next === "menu") {
-            pressStart();
+            askForMenu();
         } else if (next === "dock") {
             if (panelOpen || choosingAvatar) return;
             // What to do after a match, while it is up; the dock otherwise.
@@ -264,6 +266,8 @@ export default function GameInputLayer({
                 tellHaptics();
                 // Its offer came before this page was listening.
                 if (!controllerGameButtons()) tellLayout(true);
+                // None, until this build says so. An older one never will.
+                hands.current?.([]);
                 host.sync();
             }
         };

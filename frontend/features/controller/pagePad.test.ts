@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import { resetPadState } from "../../../games/runtime/src/pad";
 import { moveFocus } from "../../../games/runtime/src/padMenu";
 import {
     closeOncyberMenu,
@@ -11,6 +12,7 @@ import {
     setControllerPanelOpen,
 } from "./controllerStore";
 import {
+    askForMenu,
     claimPad,
     focusedDock,
     hasMore,
@@ -24,6 +26,7 @@ import {
     padWorld,
     pressMenuKey,
     pressStart,
+    setPadAround,
     wrapFocus,
 } from "./pagePad";
 
@@ -86,6 +89,59 @@ test("Start opens the Oncyber menu once, and leaves whichever screen is up", () 
     expect(oncyberMenuOpen()).toBe(true);
     pressMenuKey();
     expect(oncyberMenuOpen()).toBe(false);
+});
+
+test("a frame may open the menu, and never close it", () => {
+    const pulse = jest.fn(async () => {});
+    const start = { pressed: false, value: 0 };
+    const pad = {
+        id: "Pad",
+        index: 0,
+        mapping: "standard",
+        connected: true,
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 17 }, (_, i) =>
+            i === 9 ? start : { pressed: false, value: 0 }
+        ),
+        vibrationActuator: { playEffect: pulse },
+    };
+    (navigator as any).getGamepads = () => [pad];
+    try {
+        // The menu's key, pressed in a game: a controller on the table
+        // stays still.
+        askForMenu(document, 10_000);
+        expect(oncyberMenuOpen()).toBe(true);
+        expect(pulse).not.toHaveBeenCalled();
+        askForMenu(document, 20_000);
+        expect(oncyberMenuOpen()).toBe(true);
+        closeOncyberMenu();
+        setControllerPanelOpen(true, "menu");
+        askForMenu(document, 30_000);
+        expect(controllerPanelShown()).toBe(true);
+        setControllerPanelOpen(false);
+
+        // Start closes the menu here, and the frame saw the same press.
+        openOncyberMenu();
+        start.pressed = true;
+        pressStart(document, 40_000);
+        expect(pulse).toHaveBeenCalledTimes(1);
+        askForMenu(document, 40_020);
+        expect(oncyberMenuOpen()).toBe(false);
+        askForMenu(document, 50_000);
+        expect(oncyberMenuOpen()).toBe(true);
+    } finally {
+        delete (navigator as any).getGamepads;
+        resetPadState();
+    }
+});
+
+test("in a frame, the page around it says when the controller is its own", () => {
+    setPadAround({ walks: true, jumps: false });
+    expect([padWalks(), padJumps()]).toEqual([true, false]);
+    setPadAround({ walks: false, jumps: true });
+    expect([padWalks(), padJumps()]).toEqual([false, false]);
+    setPadAround({ walks: true, jumps: true });
+    expect([padWalks(), padJumps()]).toEqual([true, true]);
 });
 
 test("one of the page's screens at a time", () => {

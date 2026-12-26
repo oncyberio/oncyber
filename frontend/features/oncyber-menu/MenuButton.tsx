@@ -1,15 +1,13 @@
 import React, { useSyncExternalStore } from "react";
 import {
     oncyberMenuHosted,
-    oncyberMenuOpen,
     openOncyberMenu,
     subscribeControllerSettings,
 } from "@features/controller/controllerStore";
 import { PadGlyph, usePadInHand } from "@features/controller/PadGlyph";
 import Shortcut from "@features/controller/Shortcut";
 import { MENU_KEY_LABEL } from "./menuKey";
-
-const no = () => false;
+import { useOncyberMenuOpen } from "./menuPlace";
 
 /**
  * Opens the Oncyber menu with a mouse or a finger, beside the way back. On a
@@ -21,16 +19,12 @@ export default function MenuButton({
     /** The menu's key reaches the page from this place. */
     keyboard?: boolean;
 }) {
-    const open = useSyncExternalStore(
-        subscribeControllerSettings,
-        oncyberMenuOpen,
-        no
-    );
+    const open = useOncyberMenuOpen();
     // A page without the menu has no button for it (pages/gl).
     const hosted = useSyncExternalStore(
         subscribeControllerSettings,
         oncyberMenuHosted,
-        no
+        () => false
     );
     const family = usePadInHand();
     if (!hosted) return null;

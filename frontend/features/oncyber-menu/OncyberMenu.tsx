@@ -267,6 +267,18 @@ function Menu({
         closeOncyberMenu();
         then();
     };
+    // It belongs to the place it was opened over. That can change under it:
+    // the browser's Back, or a party's leader taking everyone along.
+    useEffect(() => {
+        const opened = window.location.pathname;
+        const moving = (url: string) => {
+            if (new URL(url, window.location.href).pathname === opened) return;
+            onward.current = true;
+            closeOncyberMenu();
+        };
+        Router.events.on("routeChangeStart", moving);
+        return () => Router.events.off("routeChangeStart", moving);
+    }, []);
     useEffect(() => {
         const before = document.activeElement as HTMLElement | null;
         document.exitPointerLock?.();

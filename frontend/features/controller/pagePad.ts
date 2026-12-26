@@ -1,3 +1,4 @@
+import { connectedPads } from "../../../games/runtime/src/pad";
 import { focusables, type Direction } from "../../../games/runtime/src/padMenu";
 import { rumble } from "../../../games/runtime/src/rumble";
 import {
@@ -124,14 +125,22 @@ export const padWorld = (): World | undefined =>
     worlds[worlds.length - 1] ??
     (performance.now() - walkedAt < 1000 ? SPACE : undefined);
 
+/**
+ * In a world's own frame, what the page around it leaves to the world: only
+ * the page sees its panels and its dock (features/oncyber-menu/worldMenu.ts).
+ */
+let around = { walks: true, jumps: true };
+export function setPadAround(next: { walks: boolean; jumps: boolean }) {
+    around = next;
+}
 /** True when the sticks and buttons move the visitor, not a menu. */
 export function padWalks(): boolean {
     if (typeof document === "undefined") return false;
-    return ownsPad() && !openOverlay();
+    return around.walks && ownsPad() && !openOverlay();
 }
 /** True when A jumps: nothing on the page is waiting to be pressed. */
 export function padJumps(): boolean {
-    return padWalks() && !focusedDock();
+    return around.jumps && padWalks() && !focusedDock();
 }
 
 function clickFirst(selectors: string[], doc: Document) {
@@ -144,6 +153,10 @@ function clickFirst(selectors: string[], doc: Document) {
             }
     return false;
 }
+
+/** Start (Options, Menu) is down on any controller. */
+export const startDown = () =>
+    connectedPads().some((pad) => pad.buttons[9]?.pressed);
 
 let startedAt = -Infinity;
 let byStart = false;
@@ -179,6 +192,18 @@ export function pressStart(doc: Document = document, now = performance.now()) {
 export function pressMenuKey(doc: Document = document) {
     byStart = false;
     toggleMenu(doc);
+}
+/**
+ * The menu, asked for from inside a frame: Start or its key, pressed in a
+ * game or a framed world. A frame can say anything, so it may open the menu
+ * but never close it on the visitor.
+ */
+export function askForMenu(doc: Document = document, now = performance.now()) {
+    if (oncyberMenuOpen() || controllerPanelShown()) return;
+    // Start again, just as this page's own reading of it closed the menu.
+    if (now - startedAt < 300) return;
+    if (startDown()) pressStart(doc, now);
+    else pressMenuKey(doc);
 }
 /** The dock's More, where it is on the page and can be pressed. */
 const moreButton = (doc: Document) =>

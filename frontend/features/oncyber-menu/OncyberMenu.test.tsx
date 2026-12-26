@@ -20,9 +20,16 @@ let mockLine: PartyLine | null = null;
 jest.mock("@features/party/partyLine", () => ({
     usePartyLine: () => mockLine,
 }));
+const mockRoute = new Set<(url: string) => void>();
 jest.mock("next/router", () => ({
     __esModule: true,
-    default: { push: jest.fn() },
+    default: {
+        push: jest.fn(),
+        events: {
+            on: (_: string, listener: any) => mockRoute.add(listener),
+            off: (_: string, listener: any) => mockRoute.delete(listener),
+        },
+    },
 }));
 jest.mock("@utils/experienceNavigation", () => ({ goToExperience: jest.fn() }));
 let mockTrip = false;
@@ -246,6 +253,21 @@ describe("opening and closing", () => {
             );
         });
         expect(menu()).toBeNull();
+    });
+
+    test("it closes as the page under it changes, and not for a new address of the same one", async () => {
+        show();
+        frame().focus();
+        await open("party");
+        const go = (url: string) =>
+            act(async () => mockRoute.forEach((listener) => listener(url)));
+        await go("/?room=two");
+        expect(menu()).toBeTruthy();
+        await go("/games/kites");
+        expect(menu()).toBeNull();
+        // The page it was over has nothing left to give the keyboard to.
+        expect(place.resume).not.toHaveBeenCalled();
+        expect(mockRoute.size).toBe(0);
     });
 
     test("it lets go of a captured mouse", async () => {

@@ -20,8 +20,9 @@ export function searchText(search: TableSearch, now: number): string {
 
 /**
  * The page's one line while a visitor waits for a match and goes on
- * playing: how the search stands, and the way out of it. On a controller
- * the same way out is in More (Start), so the pad stays the game's.
+ * playing: how the search stands, and the way out of it. Every key and
+ * button is the game's meanwhile, so Cancel shows none: the same way out is
+ * a row of the Oncyber menu (Start, or its key).
  */
 export default function SearchPill({
     search,

@@ -3,6 +3,10 @@ import type {
     GameSetting,
     GameSettingValue,
 } from "@features/games/contract/gameSettings";
+import {
+    oncyberMenuOpen,
+    subscribeControllerSettings,
+} from "@features/controller/controllerStore";
 import { shown } from "@features/controller/pagePad";
 
 /** One line of a menu: what it says, and what it does. */
@@ -86,6 +90,14 @@ export function useMenuPlace(place: MenuPlace | null) {
     }, [here]);
     useEffect(tell);
 }
+
+/** The menu is up: a page's own panels make way for it. */
+export const useOncyberMenuOpen = () =>
+    useSyncExternalStore(
+        subscribeControllerSettings,
+        oncyberMenuOpen,
+        () => false
+    );
 
 const HOME = '[data-machine="home-console"]';
 const LOBBY_BACK = ".lobby-place .back-button";
