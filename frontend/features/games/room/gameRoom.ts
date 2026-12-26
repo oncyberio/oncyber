@@ -1,3 +1,4 @@
+import type { TransportMonitor } from "../health/transportHealth";
 import type { Room } from "colyseus.js";
 import { requestSeat, takeSeat } from "@utils/arena/join";
 import { RoomVoice, type VoiceState } from "../../frame/roomVoice";
@@ -210,7 +211,8 @@ export class GameRoom implements SocialRoom {
         private onChange: (state: GameRoomState) => void,
         private label: string,
         /** Others sent to the game at most, nearest first. */
-        private peerLimit = PAGE_PEERS
+        private peerLimit = PAGE_PEERS,
+        private telemetry?: TransportMonitor
     ) {}
 
     private update(next: Partial<GameRoomState>) {
@@ -220,6 +222,7 @@ export class GameRoom implements SocialRoom {
 
     private voiceIn(room: Room) {
         const voice: RoomVoice = new RoomVoice(room, {
+            transportObserver: this.telemetry,
             // Where the game placed this player, else their room pose.
             volume: (id) => {
                 const plan = voice.plan;
@@ -357,8 +360,10 @@ export class GameRoom implements SocialRoom {
                     this.relayHandler &&
                     typeof message?.from === "string" &&
                     message.from !== room.sessionId
-                )
+                ) {
+                    this.telemetry?.room("legacy", "Received", message);
                     this.relayHandler(message.from, message.data);
+                }
             });
             room.onMessage("chat-peer", (message: any) => {
                 if (room !== this.room) return;
@@ -577,6 +582,7 @@ export class GameRoom implements SocialRoom {
         this.relayAt = now;
         try {
             this.room.send("chat-channel", data);
+            this.telemetry?.room("legacy", "Sent", data);
             return true;
         } catch {
             return false;
