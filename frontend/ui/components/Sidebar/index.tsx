@@ -197,9 +197,10 @@ const Surface = styled.dialog<{ $side: "left" | "right"; $shade: boolean }>`
         flex: 1;
         min-width: 0;
         margin: 0;
-        font-size: 18px;
+        font-size: 16px;
         font-weight: ${base.font.weight.medium};
-        line-height: 1.4;
+        line-height: 1.5;
+        letter-spacing: normal;
     }
     header small {
         color: var(--oc-muted);
