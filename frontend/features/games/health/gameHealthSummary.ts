@@ -76,6 +76,10 @@ const KINDS = [
     "multiplayer",
     ...USAGE_KINDS,
 ];
+const isUsage = (
+    event: GameHealthEvent
+): event is Extract<GameHealthEvent, UsageEvent> =>
+    USAGE_KINDS.includes(event.kind);
 const GAME_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const COUNT_FIELDS = ["intervals", "lateIntervals", "drops", "recoveries"];
 const TIMING_FIELDS = ["variationP95Ms", "recoveryMaxMs"];
@@ -103,7 +107,7 @@ export function readGameHealthEvent(value: any): GameHealthEvent | null {
     };
     if (USAGE_KINDS.includes(value.kind)) {
         const usage = readUsageEvent(value);
-        return usage && { ...visit, ...usage };
+        return usage && ({ ...visit, ...usage } as GameHealthEvent);
     }
     if (value.kind === "multiplayer") {
         // A recovery can fall in a later window than its drop. Never
@@ -217,8 +221,8 @@ export function summarizeGameHealth(
         let loadFailures = 0;
         const used: UsageEvent[] = [];
         for (const event of list) {
-            if (USAGE_KINDS.includes(event.kind)) {
-                used.push(event as UsageEvent);
+            if (isUsage(event)) {
+                used.push(event);
                 continue;
             }
             if (event.kind === "first-frame") {

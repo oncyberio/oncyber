@@ -233,7 +233,7 @@ it("keeps table events on the room while connected", async () => {
     const room = fakeRoom();
     const mesh = new MatchMesh(false, ice, jest.fn(), jest.fn());
     mesh.attach(room);
-    mesh.roster("table", "a", [self, other]);
+    mesh.roster("table", "a", [self, other], "direct");
     await room.connect("game-table-rtc");
     expect(mesh.send(state)).toBe(true);
     expect(mesh.send(event(2))).toBe(false);
