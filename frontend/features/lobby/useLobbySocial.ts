@@ -9,6 +9,7 @@ import type {
 } from "../../../multiplayer/protocol/lobby-groups";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TravelDestination } from "@features/social/travelAll";
+import { partyStore } from "@features/party/partyStore";
 import { randomLobbySpawn } from "./lobbySpawn";
 import {
     initialLobbySnapshot,
@@ -58,20 +59,35 @@ export default function useLobbySocial({
     /** Explicit native destination scope; does not join the main lobby transport. */
     nativeSpace?: NativeSocialSpace;
 }) {
+    const { userId, username, avatar, token, vrmUrl, scale } = identity;
+    // Reset private messages synchronously when changing accounts without
+    // re-mounting the lobby canvas or a destination iframe.
+    const [owner, setOwner] = useState(userId);
     const [snapshot, setSnapshot] = useState(initialLobbySnapshot);
+    if (owner !== userId) {
+        setOwner(userId);
+        setSnapshot(initialLobbySnapshot());
+    }
     const [attempt, setAttempt] = useState(0);
     const connection = useRef<LobbyConnection>(null);
     const spawn = useRef<LobbyPose>(null);
     spawn.current ||= randomLobbySpawn();
     const pose = useRef<LobbyPose>(spawn.current);
-    const { userId, username, avatar, token, vrmUrl, scale } = identity;
     const locationRef = useRef(location);
-    locationRef.current = location;
     const locationKey = JSON.stringify(location);
     const presentRef = useRef(present);
-    presentRef.current = present;
+
     const flashRef = useRef<LobbyFlash | null>(null);
     const avatarRef = useRef<LobbyAvatar>({ vrmUrl: vrmUrl || "", scale });
+    // Only an unmount hands the connection to the party. A retry or an
+    // identity change on this page deliberately replaces it.
+    const mounted = useRef(false);
+    useEffect(() => {
+        mounted.current = true;
+        return () => {
+            mounted.current = false;
+        };
+    }, []);
 
     useEffect(() => {
         if (!enabled) {
@@ -80,19 +96,27 @@ export default function useLobbySocial({
         }
         let active = true;
         const id = userId || getGuestId();
-        const client = new LobbyConnection(
-            {
-                userId: id,
-                username: lobbyDisplayName(id, username),
-                avatar,
-                token,
-                ...avatarRef.current,
-            },
-            (next) => {
-                if (active) setSnapshot(next);
-            },
-            { endpointConfig, nativeSpace }
-        );
+        // The page's one connection to the lobby is also its party's. A
+        // connection of its own to another place has nothing to do with it.
+        const party = nativeSpace || endpointConfig ? null : partyStore();
+        const resumed = party?.resume(id, setSnapshot);
+        const client =
+            resumed ??
+            new LobbyConnection(
+                {
+                    userId: id,
+                    username: lobbyDisplayName(id, username),
+                    avatar,
+                    token,
+                    ...avatarRef.current,
+                },
+                (next) => {
+                    if (party) party.receive(client, next);
+                    else if (active) setSnapshot(next);
+                },
+                { endpointConfig, nativeSpace, seat: party?.claim(id) }
+            );
+        if (!resumed) party?.hold(client, setSnapshot);
         connection.current = client;
         if (locationRef.current)
             client.setLobbyPresence?.(presentRef.current, locationRef.current);
@@ -104,11 +128,14 @@ export default function useLobbySocial({
                 ? flashRef.current
                 : null
         );
-        setSnapshot(initialLobbySnapshot());
-        void client.connect();
+        setSnapshot(client.snapshot);
+        if (!resumed) void client.connect();
         return () => {
             active = false;
-            if (connection.current === client) connection.current = null;
+            if (connection.current !== client) return;
+            connection.current = null;
+            if (!mounted.current && party?.handOff(client)) return;
+            party?.release(client);
             void client.close();
         };
     }, [
@@ -122,22 +149,16 @@ export default function useLobbySocial({
         nativeSpace,
     ]);
 
-    useEffect(() => {
-        if (
-            !present ||
-            (locationRef.current && locationRef.current.state !== "lobby")
-        )
-            flashRef.current = null;
-        if (locationRef.current)
-            connection.current?.setLobbyPresence?.(
-                present,
-                locationRef.current
-            );
-        else connection.current?.setLobbyPresence?.(present);
-    }, [present, locationKey]);
+    const setGroupPreview = useCallback(
+        (groupId: string, cardId: string | null) =>
+            connection.current?.setGroupPreview(groupId, cardId),
+        []
+    );
     const groupAction = useCallback(
         (command: Omit<LobbyGroupAction, "requestId">) => {
             const client = connection.current;
+            if (command.action === "leave")
+                partyStore().leaving(command.groupId);
             return client
                 ? client.groupAction(command)
                 : Promise.reject(new Error("Reconnect to use parties."));
@@ -150,11 +171,22 @@ export default function useLobbySocial({
         flashRef.current = next;
         return connection.current?.setFlash(next) || false;
     }, []);
-    const setLobbyPresence = useCallback((value: boolean) => {
-        presentRef.current = value;
-        if (!value) flashRef.current = null;
-        connection.current?.setLobbyPresence?.(value);
-    }, []);
+    const setLobbyPresence = useCallback(
+        (value: boolean, next?: LobbyGroupLocation) => {
+            presentRef.current = value;
+            locationRef.current = next;
+            if (!value || (next && next.state !== "lobby"))
+                flashRef.current = null;
+            if (next) connection.current?.setLobbyPresence?.(value, next);
+            else connection.current?.setLobbyPresence?.(value);
+        },
+        []
+    );
+    // A connection handed to the lobby can also change presence as the
+    // visitor travels. Keep it across snapshots until the props change.
+    useEffect(() => {
+        setLobbyPresence(present, location);
+    }, [present, locationKey, setLobbyPresence]);
     const updateAvatar = useCallback((next: LobbyAvatar) => {
         avatarRef.current = next;
         connection.current?.updateAvatar(next);
@@ -227,6 +259,7 @@ export default function useLobbySocial({
         flashRef.current = null;
         const client = connection.current;
         connection.current = null;
+        if (client) partyStore().release(client);
         await client?.close();
     }, []);
     const sampleParticipants = useCallback(
@@ -272,6 +305,7 @@ export default function useLobbySocial({
         updateAvatar,
         sendMessage,
         groupAction,
+        setGroupPreview,
         setLobbyPresence,
         setFlash,
         toggleVoice,

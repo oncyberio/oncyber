@@ -1,12 +1,17 @@
 import { gameTrip } from "../contract/gameContract";
 import {
     joinedParty,
+    travellingParty,
     partyJoinHref,
     rememberGameParty,
     rememberedGameParties,
 } from "./gamePartyJoin";
 import { partyRoomLabel } from "./gameParty";
 
+import {
+    person,
+    partyOf,
+} from "@features/landing-carousel/console/party.fixture";
 const PARTY = "trip_0123456789abcdef";
 const memory = () => {
     const values = new Map<string, string>();
@@ -71,4 +76,35 @@ describe("party join links", () => {
         expect(rememberedGameParties(store)).toEqual([]);
         expect(rememberedGameParties(null)).toEqual([]);
     });
+});
+
+test("the exact party trip carries expected opponents before the game room connects", () => {
+    const invite = joinedParty("?join=" + PARTY);
+    const party = partyOf(
+        [person("me"), person("ben"), person("mia", { away: true })],
+        {
+            play: {
+                id: PARTY,
+                players: 0,
+                joined: false,
+                destination: {
+                    id: "hotfoot",
+                    title: "Joga3000",
+                    href: "/games/hotfoot",
+                },
+                href: partyJoinHref("hotfoot", PARTY),
+            },
+        }
+    );
+    const start = travellingParty(invite, party, "hotfoot");
+    expect(start).toMatchObject({
+        id: PARTY,
+        size: 2,
+        members: [{ id: "ben", name: "Ben" }],
+    });
+    expect(start.late).toBeUndefined();
+    expect(travellingParty(invite, party, "hoop3000")).toBe(invite);
+    expect(travellingParty(invite, null, "hotfoot")).toBe(invite);
+    party.play.id = "anotherTrip";
+    expect(travellingParty(invite, party, "hotfoot")).toBe(invite);
 });

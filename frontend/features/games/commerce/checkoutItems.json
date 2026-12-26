@@ -1,0 +1,335 @@
+{
+    "products": {
+        "lemonade": {
+            "name": "Cold lemonade",
+            "cents": 2,
+            "giftable": true,
+            "image": "game-media/lemonade.webp"
+        },
+        "ticket": {
+            "name": "Golden ticket",
+            "cents": 25,
+            "giftable": true,
+            "persistent": true,
+            "image": "game-media/ticket.webp"
+        },
+        "souvenir": {
+            "name": "Luna Luna souvenir",
+            "cents": 5,
+            "collectible": true,
+            "image": "game-media/souvenir.webp"
+        },
+        "fireworks": {
+            "name": "Park fireworks",
+            "cents": 5,
+            "goalCents": 50,
+            "image": "game-media/fireworks.webp"
+        }
+    },
+    "observation": {
+        "image": "https://birdsspaces.nyc3.cdn.digitaloceanspaces.com/sanctuaries/{sanctuary}/birds/{bird}/idle-01.webp",
+        "animation_url": "https://birdsspaces.nyc3.cdn.digitaloceanspaces.com/sanctuaries/{sanctuary}/birds/{bird}/idle-01.mp4"
+    },
+    "birds": {
+        "1": {
+            "image": "game-media/birds/1.webp"
+        },
+        "2": {
+            "image": "game-media/birds/2.webp"
+        },
+        "3": {
+            "image": "game-media/birds/3.webp"
+        },
+        "4": {
+            "image": "game-media/birds/4.webp"
+        },
+        "5": {
+            "image": "game-media/birds/5.webp"
+        },
+        "6": {
+            "image": "game-media/birds/6.webp"
+        },
+        "7": {
+            "image": "game-media/birds/7.webp"
+        },
+        "8": {
+            "image": "game-media/birds/8.webp"
+        },
+        "9": {
+            "image": "game-media/birds/9.webp"
+        },
+        "10": {
+            "image": "game-media/birds/10.webp"
+        },
+        "11": {
+            "image": "game-media/birds/11.webp"
+        },
+        "12": {
+            "image": "game-media/birds/12.webp"
+        },
+        "13": {
+            "image": "game-media/birds/13.webp"
+        },
+        "14": {
+            "image": "game-media/birds/14.webp"
+        },
+        "15": {
+            "image": "game-media/birds/15.webp"
+        },
+        "16": {
+            "image": "game-media/birds/16.webp"
+        },
+        "17": {
+            "image": "game-media/birds/17.webp"
+        },
+        "18": {
+            "image": "game-media/birds/18.webp"
+        },
+        "19": {
+            "image": "game-media/birds/19.webp"
+        },
+        "20": {
+            "image": "game-media/birds/20.webp"
+        },
+        "21": {
+            "image": "game-media/birds/21.webp"
+        },
+        "22": {
+            "image": "game-media/birds/22.webp"
+        },
+        "23": {
+            "image": "game-media/birds/23.webp"
+        },
+        "24": {
+            "image": "game-media/birds/24.webp"
+        },
+        "25": {
+            "image": "game-media/birds/25.webp"
+        },
+        "26": {
+            "image": "game-media/birds/26.webp"
+        },
+        "27": {
+            "image": "game-media/birds/27.webp"
+        },
+        "28": {
+            "image": "game-media/birds/28.webp"
+        },
+        "29": {
+            "image": "game-media/birds/29.webp"
+        },
+        "30": {
+            "image": "game-media/birds/30.webp"
+        },
+        "31": {
+            "image": "game-media/birds/31.webp"
+        },
+        "32": {
+            "image": "game-media/birds/32.webp"
+        },
+        "33": {
+            "image": "game-media/birds/33.webp"
+        },
+        "34": {
+            "image": "game-media/birds/34.webp"
+        },
+        "35": {
+            "image": "game-media/birds/35.webp"
+        },
+        "36": {
+            "image": "game-media/birds/36.webp"
+        },
+        "37": {
+            "image": "game-media/birds/37.webp"
+        },
+        "38": {
+            "image": "game-media/birds/38.webp"
+        },
+        "39": {
+            "image": "game-media/birds/39.webp"
+        },
+        "40": {
+            "image": "game-media/birds/40.webp"
+        },
+        "41": {
+            "image": "game-media/birds/41.webp"
+        },
+        "42": {
+            "image": "game-media/birds/42.webp"
+        },
+        "43": {
+            "image": "game-media/birds/43.webp"
+        },
+        "44": {
+            "image": "game-media/birds/44.webp"
+        },
+        "45": {
+            "image": "game-media/birds/45.webp"
+        },
+        "46": {
+            "image": "game-media/birds/46.webp"
+        },
+        "47": {
+            "image": "game-media/birds/47.webp"
+        },
+        "48": {
+            "image": "game-media/birds/48.webp"
+        },
+        "49": {
+            "image": "game-media/birds/49.webp"
+        },
+        "50": {
+            "image": "game-media/birds/50.webp"
+        },
+        "51": {
+            "image": "game-media/birds/51.webp"
+        },
+        "52": {
+            "image": "game-media/birds/52.webp"
+        },
+        "53": {
+            "image": "game-media/birds/53.webp"
+        },
+        "54": {
+            "image": "game-media/birds/54.webp"
+        },
+        "55": {
+            "image": "game-media/birds/55.webp"
+        },
+        "56": {
+            "image": "game-media/birds/56.webp"
+        },
+        "57": {
+            "image": "game-media/birds/57.webp"
+        },
+        "58": {
+            "image": "game-media/birds/58.webp"
+        },
+        "59": {
+            "image": "game-media/birds/59.webp"
+        },
+        "60": {
+            "image": "game-media/birds/60.webp"
+        },
+        "61": {
+            "image": "game-media/birds/61.webp"
+        },
+        "62": {
+            "image": "game-media/birds/62.webp"
+        },
+        "63": {
+            "image": "game-media/birds/63.webp"
+        },
+        "64": {
+            "image": "game-media/birds/64.webp"
+        },
+        "65": {
+            "image": "game-media/birds/65.webp"
+        },
+        "66": {
+            "image": "game-media/birds/66.webp"
+        },
+        "67": {
+            "image": "game-media/birds/67.webp"
+        },
+        "68": {
+            "image": "game-media/birds/68.webp"
+        },
+        "69": {
+            "image": "game-media/birds/69.webp"
+        },
+        "70": {
+            "image": "game-media/birds/70.webp"
+        },
+        "71": {
+            "image": "game-media/birds/71.webp"
+        },
+        "72": {
+            "image": "game-media/birds/72.webp"
+        },
+        "73": {
+            "image": "game-media/birds/73.webp"
+        },
+        "74": {
+            "image": "game-media/birds/74.webp"
+        },
+        "75": {
+            "image": "game-media/birds/75.webp"
+        },
+        "76": {
+            "image": "game-media/birds/76.webp"
+        },
+        "77": {
+            "image": "game-media/birds/77.webp"
+        },
+        "78": {
+            "image": "game-media/birds/78.webp"
+        },
+        "79": {
+            "image": "game-media/birds/79.webp"
+        },
+        "80": {
+            "image": "game-media/birds/80.webp"
+        },
+        "81": {
+            "image": "game-media/birds/81.webp"
+        },
+        "82": {
+            "image": "game-media/birds/82.webp"
+        },
+        "83": {
+            "image": "game-media/birds/83.webp"
+        },
+        "84": {
+            "image": "game-media/birds/84.webp"
+        },
+        "85": {
+            "image": "game-media/birds/85.webp"
+        },
+        "86": {
+            "image": "game-media/birds/86.webp"
+        },
+        "87": {
+            "image": "game-media/birds/87.webp"
+        },
+        "88": {
+            "image": "game-media/birds/88.webp"
+        },
+        "89": {
+            "image": "game-media/birds/89.webp"
+        },
+        "90": {
+            "image": "game-media/birds/90.webp"
+        },
+        "91": {
+            "image": "game-media/birds/91.webp"
+        },
+        "92": {
+            "image": "game-media/birds/92.webp"
+        },
+        "93": {
+            "image": "game-media/birds/93.webp"
+        },
+        "94": {
+            "image": "game-media/birds/94.webp"
+        },
+        "95": {
+            "image": "game-media/birds/95.webp"
+        },
+        "96": {
+            "image": "game-media/birds/96.webp"
+        },
+        "97": {
+            "image": "game-media/birds/97.webp"
+        },
+        "98": {
+            "image": "game-media/birds/98.webp"
+        },
+        "99": {
+            "image": "game-media/birds/99.webp"
+        },
+        "100": {
+            "image": "game-media/birds/100.webp"
+        }
+    }
+}

@@ -1,10 +1,10 @@
-// The starter game `oncyber new` writes: Lantern Tag (games/lantern-tag in
-// the repository, a small contract game that uses every kit and passes
-// every check), renamed, with a brief that says it is the starter's and
-// notes in the source where a creator changes the world, the rules and the
-// party's match. The template has one source: Lantern Tag itself. Only the
-// few files a game outside the repository needs differently are kept here,
-// in starter/.
+// The starter `oncyber new` writes: Empty Space (games/empty-space in the
+// repository), renamed. A grid floor under a black sky where people walk
+// around as their avatars and see each other, which passes every check as
+// it is. The template has one source, that folder. Only the few files a
+// game outside the repository needs differently are kept here, in starter/,
+// and starter/experience/ holds what `--experience` lays over the template:
+// a furnished place, a rooftop at sunset.
 import {
     cpSync,
     existsSync,
@@ -24,8 +24,8 @@ export const STARTER_ID = /^[a-z][a-z0-9-]{2,31}$/;
  * (auth.mjs `projectSite`): Oncyber itself.
  */
 export const STARTER_SITE = "oncyber";
-const TEMPLATE_ID = "lantern-tag";
-const TEMPLATE_NAME = "Lantern Tag";
+const TEMPLATE_ID = "empty-space";
+const TEMPLATE_NAME = "Empty Space";
 
 /** Not copied: installed and generated files, and what starter/ replaces. */
 const SKIP = new Set([
@@ -44,92 +44,6 @@ const SKIP = new Set([
     ".gitignore",
 ]);
 const TEXT = /\.(js|mjs|ts|json|html|css|md)$/;
-
-/** Where a creator starts changing things, said at the top of each file. */
-const NOTES = {
-    "src/world.js": [
-        "STARTER: the world. Everything a visitor sees is built in this file from",
-        "code. Change the look here: the ground, the walls, the light, the sky.",
-        "Where things stand (the posts, the yard's size) comes from src/round.js.",
-    ],
-    "src/round.js": [
-        "STARTER: the rules. One round, as plain data and pure functions: what is",
-        "in play, how a point is scored, when the round ends and who won. Change",
-        "the game here first, and keep test/round.test.js passing (npm test).",
-    ],
-    "src/match.js": [
-        "STARTER: the party's match. Who runs a round when several people play,",
-        "how the others follow it, and what a late or dropped member gets. Keep",
-        'game.json "party" and BRIEF.md saying what this file does.',
-    ],
-    "src/game.js": [
-        "STARTER: the game the page runs: screens, input, drawing, leaving. It",
-        "joins the world (src/world.js), the rules (src/round.js), the party's",
-        "match (src/match.js) and the interface (src/ui.js). The lifecycle it",
-        "implements is in the contract page: `npx oncyber docs contract`.",
-    ],
-    "src/ui.css": [
-        "STARTER: the interface's look. This one was drawn for the starter, a",
-        "yard of lanterns at night: night blue, lantern gold, a lamp. Your game",
-        "is another game. Draw its look from its own world: the palette just",
-        "below, the typeface (--font, and the import in src/host.js), the shape",
-        "of every button and card, the motion. The check warns (UI_STARTER)",
-        "while this is still the starter's: `npx oncyber docs interface`.",
-    ],
-    "src/ui.js": [
-        "STARTER: the interface's parts and how they move: the title, the menu,",
-        "the HUD, the round-over card. The game calls it with values (ui.score,",
-        "ui.time, ui.screen). Send actions back through callbacks.",
-        "Change the icon and words in ui.html and the look in ui.css. Choose",
-        "what flies, pops and counts. The helpers are @oncyber/game-ui/juice:",
-        "`npx oncyber docs interface`.",
-    ],
-};
-
-/**
- * `oncyber new <id> --experience`: a place to be together, not a game. The
- * same template with starter/experience/ laid over it: a rooftop at sunset
- * (format "world", a party that shares one place, no rounds, results or
- * saved data, a model loaded through the models kit). The files of the
- * template's rounds and match are left out.
- */
-const EXPERIENCE_DROP = new Set([
-    "src/round.js",
-    "src/match.js",
-    "test/round.test.js",
-    "test/match.test.js",
-    "public/licenses/Fredoka-OFL-1.1.txt",
-]);
-const EXPERIENCE_NOTES = {
-    "src/world.js": [
-        "STARTER: the place. Everything a visitor sees is built in this file from",
-        "code, and the one model (public/models/sculpture.glb) is loaded in",
-        "src/game.js through the models kit. Change the place here: the ground,",
-        "the edges, the light, the sky. keepOnRoof() is where visitors may walk.",
-    ],
-    "src/game.js": [
-        "STARTER: the experience the page runs: arrival, walking, everyone's",
-        "avatars, the sun (from the wall clock, so a party sees the same sky",
-        "without sending anything), leaving. There are no rounds: game.json says",
-        '"format": "world". The lifecycle: `npx oncyber docs contract`.',
-    ],
-    "src/ui.css": [
-        "STARTER: the interface's look, drawn for the starter's rooftop at",
-        "sunset: dusk plum, sun gold, Cinzel. Your place is another place. Draw",
-        "its look from its own world: `npx oncyber docs interface`.",
-    ],
-    "src/ui.js": [
-        "STARTER: the interface: a title card for direct visits and a small sign",
-        "on the roof. Edit ui.html and ui.css. Send actions back to the",
-        "game through callbacks. `npx oncyber docs interface`.",
-    ],
-};
-
-/** A note as a comment in its file's own language. */
-const noted = (path, lines) =>
-    path.endsWith(".css")
-        ? `/* ${lines.join("\n   ")} */\n\n`
-        : lines.map((line) => `// ${line}\n`).join("") + "//\n";
 
 const BRIEF_NOTE = (name) =>
     `> **Starter brief.** This describes ${name} as \`oncyber new\` created it: the\n` +
@@ -191,15 +105,15 @@ export function starterProblem({ id, name }) {
 }
 
 /**
- * Write the starter game into `target`.
+ * Write the starter into `target`.
  *
  * @param {{ target: string, id: string, name?: string, template?: string,
  *   overlay?: string, pkg?: string, site?: string, experience?: boolean }} options
- *   `template` is Lantern Tag's folder, `overlay` the files kept in
+ *   `template` is Empty Space's folder, `overlay` the files kept in
  *   starter/, `pkg` the dependency the game's package.json names for this
  *   package (its version range when installed, a `file:` path from a
  *   checkout), `site` the site its commands talk to (a name auth.mjs
- *   knows, or an origin).
+ *   knows, or an origin), `experience` lays the furnished place over it.
  * @returns {{ target: string, files: string[] }}
  */
 export function createStarter({
@@ -235,18 +149,8 @@ export function createStarter({
 
     const layer = join(overlay, "experience");
     const layered = new Set(experience ? walk(layer) : []);
-    const notes = experience ? EXPERIENCE_NOTES : NOTES;
     const source = (path) => (layered.has(path) ? layer : template);
-    const paths = experience
-        ? [
-              ...new Set([
-                  ...walk(template).filter(
-                      (path) => !EXPERIENCE_DROP.has(path)
-                  ),
-                  ...layered,
-              ]),
-          ]
-        : walk(template);
+    const paths = [...new Set([...walk(template), ...layered])];
 
     for (const path of paths) {
         const from = source(path);
@@ -258,16 +162,8 @@ export function createStarter({
         }
         let text = readFileSync(join(from, path), "utf8");
         text = from === layer ? fill(text, { id, name }) : rename(text);
-        if (notes[path]) text = noted(path, notes[path]) + text;
         if (path === "BRIEF.md")
             text = text.replace(/^(# .*\n)/, `$1\n${BRIEF_NOTE(name)}`);
-        if (path === "game.json") {
-            const manifest = JSON.parse(text);
-            // The site sets a published game's rooms itself.
-            const { crowdLabel } = manifest.page ?? {};
-            manifest.page = crowdLabel ? { crowdLabel } : {};
-            text = JSON.stringify(manifest, null, 4) + "\n";
-        }
         write(path, text);
     }
 
@@ -288,9 +184,7 @@ export function createStarter({
                 scripts: {
                     dev: "vite --host 127.0.0.1",
                     build: "vite build",
-                    ...(experience
-                        ? {}
-                        : { test: "node --test test/*.test.js" }),
+                    test: "node --test test/*.test.js",
                     check: "oncyber check",
                 },
                 dependencies: from.dependencies,

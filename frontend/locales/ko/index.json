@@ -1,4 +1,11 @@
 {
+    "PAY": "결제하기",
+    "PAY_PRICE": "{price} 결제하기",
+    "PAYMENT_FOR": "{item} 결제",
+    "RETURN_TO_PAYMENT": "결제 화면으로 돌아가기",
+    "CANCEL_PAYMENT": "결제 취소",
+    "FINISH_PAYMENT_WINDOW": "결제 창에서 결제를 완료하세요.",
+    "ALLOW_PAYMENT_WINDOW": "결제하려면 팝업을 허용하세요.",
     "SETTINGS": "설정",
     "GRAPHICS_QUALITY": "그래픽 품질",
     "LOW_QUALITY_TITLE": "저품질",

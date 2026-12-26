@@ -11,12 +11,20 @@ import {
     type TravelDestination,
 } from "@features/social/travelAll";
 import type { LobbyDestination } from "@features/lobby/sceneTypes";
-import { ExperienceIcon } from "@features/content-host/ExperienceShell";
 import type { ExperienceShellAction } from "@features/content-host/ExperienceShell";
 import {
     DockMoreAction,
+    DockMoreClose,
+    DockMoreBody,
+    DockMoreCard,
+    DockMoreGroup,
     DockMorePanel,
+    DockMoreTop,
+    useMoreFocus,
 } from "@features/content-host/DockMorePanel";
+import AdminControlsPanel, {
+    ADMIN_CONTROLS,
+} from "@features/content-host/AdminControlsPanel";
 import NativeVisitorPanel from "@features/content-host/NativeVisitorPanel";
 import { goToExperience } from "@utils/experienceNavigation";
 import {
@@ -26,14 +34,19 @@ import {
 } from "@features/social/TravelChoice";
 import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
 import type { GameRoomState } from "../room/gameRoom";
-import { moveMenuFocus } from "./gameControls";
 import type { GameMenuItem } from "../contract/gameMenu";
 import type { GameSetting, GameSettingValue } from "../contract/gameSettings";
+import { useOncyberMenuOpen } from "@features/oncyber-menu/menuPlace";
 import GameSettingsList from "./GameSettingsList";
-import { isGamePhoto } from "./gamePhoto";
 import { gamePickId } from "./staffPickCards";
 
-export type GameDockPanel = "search" | "more" | "people" | "settings" | null;
+export type GameDockPanel =
+    | "search"
+    | "more"
+    | "admin"
+    | "people"
+    | "settings"
+    | null;
 
 /** Who is in the game's room, for the People panel. */
 export type GameRoster = Pick<GameRoomState, "contacts" | "status"> & {
@@ -42,6 +55,7 @@ export type GameRoster = Pick<GameRoomState, "contacts" | "status"> & {
     /** Who the visitor hears, once the room plans voice. */
     hearing?: VoiceHearing | null;
     goTo?(id: string): void;
+    sendGift?(id: string): void;
     /**
      * Given to a moderator only: the tools a space's moderator has. False
      * from a tool means the room did not take it.
@@ -59,6 +73,12 @@ export type GameRoster = Pick<GameRoomState, "contacts" | "status"> & {
  * (NativeExperienceChrome): the same search panel, and a More menu with
  * what fits a game. GameInputLayer holds controls while either is open.
  */
+// Cards stand together, before the rows, whatever order they came in.
+const picturesFirst = (items: GameMenuItem[]) => [
+    ...items.filter(({ image }) => image),
+    ...items.filter(({ image }) => !image),
+];
+
 export function useGameDockPanels({
     users,
     chat,
@@ -83,7 +103,7 @@ export function useGameDockPanels({
         items: GameSetting[];
         change(id: string, value: GameSettingValue): void;
     };
-    onCredits?(): void;
+    onCredits?(onBack?: () => void): void;
     /** Gives the game its focus back after a panel closes. */
     onClosed?(): void;
 }) {
@@ -96,13 +116,17 @@ export function useGameDockPanels({
     const moreButton = useRef<HTMLButtonElement>(null);
     const searchPanel = useRef<HTMLDivElement>(null);
     const peoplePanel = useRef<HTMLDivElement>(null);
-    const settingsPanel = useRef<HTMLDivElement>(null);
+    const utilityPanel = useRef<HTMLDivElement>(null);
     const hasSettings = !!settings?.items.length;
     // The game took its settings back (a new round, a reload inside it).
     useEffect(() => {
         if (!hasSettings)
             setPanel((open) => (open === "settings" ? null : open));
     }, [hasSettings]);
+    const menuOpen = useOncyberMenuOpen();
+    useEffect(() => {
+        if (menuOpen) setPanel(null);
+    }, [menuOpen]);
     // Search, opened by a moderator to choose where everyone goes.
     const [forEveryone, setForEveryone] = useState(false);
     const moderation = users?.moderation || null;
@@ -111,12 +135,22 @@ export function useGameDockPanels({
     }, [panel, moderation]);
     const selection = useRef<string | null>(null);
     const morePanel = useRef<HTMLElement>(null);
+    const focusOnReturn = useMoreFocus(panel === "more", "game-more-options");
+    const backToMore = (name: string) => {
+        focusOnReturn(name);
+        setPanel("more");
+    };
     const [fullscreen, setFullscreen] = useState(false);
     const canFullscreen =
         typeof document !== "undefined" &&
         typeof document.documentElement?.requestFullscreen === "function";
 
-    const staffPick = useStaffPick(panel === "more" ? gameId : undefined);
+    const staffPick = useStaffPick(
+        panel === "more" || panel === "admin" ? gameId : undefined
+    );
+    useEffect(() => {
+        if (panel === "admin" && !staffPick.curator) setPanel("more");
+    }, [panel, staffPick.curator]);
 
     // Send the action after More closes and returns focus.
     useEffect(() => {
@@ -138,8 +172,8 @@ export function useGameDockPanels({
                 ? searchPanel
                 : panel === "people"
                 ? peoplePanel
-                : panel === "settings"
-                ? settingsPanel
+                : panel === "settings" || panel === "admin"
+                ? utilityPanel
                 : morePanel;
         const button = panel === "search" ? searchButton : moreButton;
         const dismiss = (event: PointerEvent) => {
@@ -153,9 +187,12 @@ export function useGameDockPanels({
     }, [panel]);
     useEffect(() => {
         if (panel !== "more") return;
-        morePanel.current
-            ?.querySelector<HTMLButtonElement>(".more-actions button:enabled")
-            ?.focus({ preventScroll: true });
+        if (!morePanel.current?.contains(document.activeElement))
+            morePanel.current
+                ?.querySelector<HTMLButtonElement>(
+                    ".more-panel-body button:enabled"
+                )
+                ?.focus({ preventScroll: true });
         const onKey = (event: KeyboardEvent) => {
             if (event.key !== "Escape") return;
             event.preventDefault();
@@ -291,6 +328,7 @@ export function useGameDockPanels({
                 <div ref={peoplePanel} style={{ display: "contents" }}>
                     <LobbyPeoplePanel
                         place="world"
+                        onBack={() => backToMore("People")}
                         players={people}
                         population={
                             users.status === "connected"
@@ -306,14 +344,23 @@ export function useGameDockPanels({
                         }
                         talking={users.talking}
                         hearing={users.hearing}
+                        onSendGift={
+                            users.sendGift &&
+                            ((id) => {
+                                close("people");
+                                users.sendGift(id);
+                            })
+                        }
                         onGoTo={
-                            users.goTo && ((id) => {
+                            users.goTo &&
+                            ((id) => {
                                 close("people");
                                 users.goTo(id);
                             })
                         }
                         onSummonAll={
-                            moderation?.summonAll && (() => {
+                            moderation?.summonAll &&
+                            (() => {
                                 close("people");
                                 moderation.summonAll();
                             })
@@ -339,13 +386,13 @@ export function useGameDockPanels({
                 </div>
             )}
             {panel === "settings" && settings && hasSettings && (
-                <div ref={settingsPanel} style={{ display: "contents" }}>
+                <div ref={utilityPanel} style={{ display: "contents" }}>
                     <NativeVisitorPanel
                         title="Settings"
                         returnFocusRef={moreButton}
                         // The hook's own press-away closes it, with More's.
                         closeOnClickAway={false}
-                        onBack={() => setPanel("more")}
+                        onBack={() => backToMore("Settings")}
                         onClose={() => close("settings")}
                     >
                         <GameSettingsList
@@ -355,39 +402,104 @@ export function useGameDockPanels({
                     </NativeVisitorPanel>
                 </div>
             )}
+            {panel === "admin" && staffPick.curator && (
+                <div ref={utilityPanel} style={{ display: "contents" }}>
+                    <AdminControlsPanel
+                        returnFocusRef={moreButton}
+                        onBack={() => backToMore(ADMIN_CONTROLS)}
+                        onClose={() => close("admin")}
+                        actions={[
+                            {
+                                icon: "star",
+                                label: staffPick.busy
+                                    ? "Saving…"
+                                    : staffPick.picked
+                                    ? "Remove from staff picks"
+                                    : "Add to staff picks",
+                                disabled: staffPick.busy,
+                                onClick: staffPick.toggle,
+                            },
+                        ]}
+                    />
+                </div>
+            )}
             {panel === "more" && (
-                <GameMorePanel
+                <DockMorePanel
                     id="game-more-options"
                     aria-label="More options"
                     ref={morePanel}
                     onWheel={(event) => event.stopPropagation()}
                     onTouchMove={(event) => event.stopPropagation()}
                 >
-                    <div className="experience-panel-heading">
-                        <h2>More</h2>
-                        <button
-                            aria-label="Close options"
-                            onClick={() => close("more")}
-                        >
-                            <ExperienceIcon name="x" size={16} />
-                        </button>
-                    </div>
-                    <div className="more-panel-body" onKeyDown={moveMenuFocus}>
-                        <div className="more-actions">
-                            {hasSettings && (
+                    <DockMoreClose onClose={() => close("more")} />
+                    <DockMoreBody>
+                        <DockMoreTop
+                            close={() => close("more")}
+                            items={[
+                                ...(hasSettings
+                                    ? [
+                                          {
+                                              label: "Settings",
+                                              art: "gear" as const,
+                                              onClick: () =>
+                                                  setPanel("settings"),
+                                          },
+                                      ]
+                                    : []),
+                                ...(users
+                                    ? [
+                                          {
+                                              art: "people" as const,
+                                              label:
+                                                  users.status === "connected"
+                                                      ? `People · ${
+                                                            users.contacts
+                                                                .length + 1
+                                                        }`
+                                                      : "People",
+                                              onClick: () => setPanel("people"),
+                                          },
+                                      ]
+                                    : []),
+                            ]}
+                        />
+                        {!!menu?.items.length && (
+                            <DockMoreGroup name="In this game" tone="main">
+                                {picturesFirst(menu.items).map(
+                                    ({ id, label, note, image }) => {
+                                        const onClick = () => {
+                                            selection.current = id;
+                                            close("more");
+                                        };
+                                        return image ? (
+                                            <DockMoreCard
+                                                key={id}
+                                                label={label}
+                                                note={note}
+                                                image={image}
+                                                onClick={onClick}
+                                            />
+                                        ) : (
+                                            <DockMoreAction
+                                                key={id}
+                                                label={label}
+                                                onClick={onClick}
+                                            />
+                                        );
+                                    }
+                                )}
+                            </DockMoreGroup>
+                        )}
+                        {staffPick.curator && (
+                            <DockMoreGroup>
                                 <DockMoreAction
-                                    icon="settings"
-                                    label="Settings"
-                                    onClick={() => setPanel("settings")}
+                                    icon="shield"
+                                    label={ADMIN_CONTROLS}
+                                    onClick={() => setPanel("admin")}
                                 />
-                            )}
-                            {users && (
-                                <DockMoreAction
-                                    icon="users"
-                                    label="Users list"
-                                    onClick={() => setPanel("people")}
-                                />
-                            )}
+                            </DockMoreGroup>
+                        )}
+                        <DockMoreGroup tone="quiet">
                             {canFullscreen && (
                                 <DockMoreAction
                                     icon={fullscreen ? "minimize" : "maximize"}
@@ -409,7 +521,7 @@ export function useGameDockPanels({
                                 />
                             )}
                             <DockMoreAction
-                                icon="link"
+                                icon={copied ? "check" : "link"}
                                 label={copied ? "Link copied" : "Copy link"}
                                 onClick={() => {
                                     void navigator.clipboard
@@ -426,33 +538,15 @@ export function useGameDockPanels({
                             />
                             {onCredits && (
                                 <DockMoreAction
-                                    icon="book-open"
+                                    icon="info"
                                     label="Credits"
                                     onClick={() => {
                                         setPanel(null);
-                                        onCredits();
+                                        onCredits(() => backToMore("Credits"));
                                     }}
                                 />
                             )}
-                        </div>
-                        {staffPick.curator && (
-                            <div className="more-actions">
-                                <DockMoreAction
-                                    icon="star"
-                                    label={
-                                        staffPick.busy
-                                            ? "Saving…"
-                                            : staffPick.picked
-                                            ? "Remove from staff picks"
-                                            : "Add to staff picks"
-                                    }
-                                    disabled={staffPick.busy}
-                                    onClick={staffPick.toggle}
-                                />
-                            </div>
-                        )}
-                        {chat && (
-                            <div className="more-actions">
+                            {chat && (
                                 <DockMoreAction
                                     icon="message-circle"
                                     label={
@@ -463,39 +557,21 @@ export function useGameDockPanels({
                                         close("more");
                                     }}
                                 />
-                            </div>
-                        )}
-                        {!!menu?.items.length && (
-                            <div
-                                className="more-actions"
-                                role="group"
-                                aria-label="In this game"
-                            >
-                                <h3>In this game</h3>
-                                {menu.items.map(({ id, label }) => (
-                                    <DockMoreAction
-                                        key={id}
-                                        icon={
-                                            isGamePhoto({ id, label })
-                                                ? "camera"
-                                                : "chevron-right"
-                                        }
-                                        label={label}
-                                        onClick={() => {
-                                            selection.current = id;
-                                            close("more");
-                                        }}
-                                    />
-                                ))}
-                            </div>
-                        )}
-                    </div>
-                </GameMorePanel>
+                            )}
+                        </DockMoreGroup>
+                    </DockMoreBody>
+                </DockMorePanel>
             )}
         </>
     );
 
-    return { panel, actions, node };
+    return {
+        panel,
+        actions,
+        node,
+        /** From the Oncyber menu, straight to who is here. */
+        openPeople: users ? () => setPanel("people") : undefined,
+    };
 }
 
 /**
@@ -561,15 +637,5 @@ const SearchPosition = styled.div`
     &:not([data-active]) {
         visibility: hidden;
         transition: visibility 0s 240ms;
-    }
-`;
-
-const GameMorePanel = styled(DockMorePanel)`
-    z-index: 7;
-    pointer-events: auto;
-    .more-actions > button > span {
-        min-width: 0;
-        overflow-wrap: anywhere;
-        unicode-bidi: isolate;
     }
 `;

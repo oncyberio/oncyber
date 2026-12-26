@@ -186,6 +186,162 @@ test(
     }
 );
 
+// A game that draws the other player and answers the page's `speech` the
+// way `answer` (the body of its listener) says.
+function speechGame(t, answer, selfInFrame = true, speech = "lines") {
+    const dir = mkdtempSync(join(tmpdir(), "avatar-speech-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(
+        join(dir, "index.html"),
+        `<!doctype html><script>
+        const send = (kind, fields) => parent.postMessage({ type: "oncyber:game:" + kind, ...fields }, "*");
+        addEventListener("message", ({ data }) => {
+            if (data.type === "oncyber:game:identity") send("ready");
+            if (data.type === "oncyber:inspect") parent.postMessage({
+                type: "oncyber:inspect-result", nonce: data.nonce,
+                inspect: { avatarOthersDrawn: 1, avatarOthersVrm: 1, avatarSelfInFrame: ${selfInFrame} }
+            }, "*");
+            if (data.type === "oncyber:game:speech") { const ids = data.ids; ${answer} }
+        });
+        send("hello");
+    </script>`
+    );
+    const why = "This fixture only answers the chat line question.";
+    return avatarStage({
+        id: "speech",
+        source: dir,
+        out: dir,
+        chromium,
+        manifest: {
+            avatars: {
+                ...(speech && { speech }),
+                arrival: "none",
+                arrivalWhy: why,
+                motion: "own",
+                motionWhy: why,
+            },
+        },
+    });
+}
+const PLACES = `ids.map((id, i) => ({ id, x: 0.4 + 0.2 * i, y: 0.3, scale: 100 }))`;
+
+test(
+    "browser: a game that says where both name tags are, and stops when the lines go, passes",
+    { skip },
+    async (t) => {
+        const report = await speechGame(
+            t,
+            `send("speech-at", { at: ${PLACES} });`
+        );
+        assert.deepEqual(report.findings, []);
+        assert.deepEqual(report.facts.speech.asked, ["check-1", "check-2"]);
+        assert.deepEqual(report.facts.speech.wanted, ["check-2", "check-1"]);
+        assert.deepEqual(
+            report.facts.speech.at.map((point) => point.id),
+            ["check-1", "check-2"]
+        );
+        assert.equal(report.facts.speech.cleared, true);
+    }
+);
+
+test(
+    "browser: a game that never answers whose chat line is on screen fails",
+    { skip },
+    async (t) => {
+        const report = await speechGame(t, "");
+        assert.equal(report.status, "failed");
+        assert.deepEqual(
+            report.findings.map((finding) => finding.code),
+            ["AVATAR_SPEECH"]
+        );
+        assert.match(report.findings[0].message, /never said where/);
+        assert.equal(report.facts.speech.at, null);
+    }
+);
+
+test(
+    "browser: the visitor's own line needs a place while their body is in the frame, and only then",
+    { skip },
+    async (t) => {
+        const others = `send("speech-at", { at: ${PLACES}.filter((p) => p.id !== "check-1") });`;
+        const third = await speechGame(t, others);
+        assert.deepEqual(
+            third.findings.map((finding) => finding.code),
+            ["AVATAR_SPEECH"]
+        );
+        assert.match(third.findings[0].message, /visitor's own chat line/);
+        // In first person there is no body to stand over.
+        const first = await speechGame(t, others, false);
+        assert.deepEqual(first.findings, []);
+        assert.deepEqual(first.facts.speech.wanted, ["check-2"]);
+    }
+);
+
+test(
+    "browser: a game that keeps its places after the lines went fails",
+    { skip },
+    async (t) => {
+        const report = await speechGame(
+            t,
+            `if (ids.length) send("speech-at", { at: ${PLACES} });`
+        );
+        assert.deepEqual(
+            report.findings.map((finding) => finding.code),
+            ["AVATAR_SPEECH"]
+        );
+        assert.match(report.findings[0].message, /never said so/);
+        assert.equal(report.facts.speech.cleared, false);
+    }
+);
+
+test(
+    "browser: a game that says why no line stands over its avatars is not asked",
+    { skip },
+    async (t) => {
+        const dir = mkdtempSync(join(tmpdir(), "avatar-speech-"));
+        t.after(() => rmSync(dir, { recursive: true, force: true }));
+        writeFileSync(
+            join(dir, "index.html"),
+            `<!doctype html><script>
+            const send = (kind, fields) => parent.postMessage({ type: "oncyber:game:" + kind, ...fields }, "*");
+            addEventListener("message", ({ data }) => {
+                if (data.type === "oncyber:game:identity") send("ready");
+                if (data.type === "oncyber:inspect") parent.postMessage({
+                    type: "oncyber:inspect-result", nonce: data.nonce,
+                    inspect: { avatarOthersDrawn: 1, avatarOthersVrm: 1, avatarSelfInFrame: true }
+                }, "*");
+            });
+            send("hello");
+        </script>`
+        );
+        const why = "This fixture only answers the chat line question.";
+        const speechWhy =
+            "Everyone here is a lantern in the dark; a line of text would give them away.";
+        const report = await avatarStage({
+            id: "speech",
+            source: dir,
+            out: dir,
+            chromium,
+            manifest: {
+                avatars: {
+                    arrival: "none",
+                    arrivalWhy: why,
+                    motion: "own",
+                    motionWhy: why,
+                    speech: "none",
+                    speechWhy,
+                },
+            },
+        });
+        assert.deepEqual(report.findings, []);
+        assert.equal(report.facts.speech, undefined);
+        assert.deepEqual(
+            report.skipped.find((entry) => entry.check === "speech"),
+            { check: "speech", why: speechWhy }
+        );
+    }
+);
+
 test("the picker leaves the soundtrack, clock and walking view alone", () => {
     const before = {
         audioSuspended: false,
@@ -203,3 +359,14 @@ test("the picker leaves the soundtrack, clock and walking view alone", () => {
     ])
         assert.equal(pickerProblems(before, { ...before, ...patch }).length, 1);
 });
+
+test(
+    "browser: an older manifest gets a warning for missing chat positions",
+    { skip },
+    async (t) => {
+        const report = await speechGame(t, "", true, null);
+        assert.equal(report.status, "passed");
+        assert.deepEqual(report.findings, []);
+        assert.equal(report.warnings[0].code, "AVATAR_SPEECH");
+    }
+);

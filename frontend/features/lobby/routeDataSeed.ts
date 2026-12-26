@@ -119,6 +119,16 @@ async function middlewareOnly(entry: Promise<RouteData>) {
     }
 }
 
+function sameGameQuery(a: URL, b: URL) {
+    const query = (url: URL) => {
+        const params = new URLSearchParams(url.search);
+        params.delete("game");
+        params.sort();
+        return params.toString();
+    };
+    return query(a) === query(b);
+}
+
 /**
  * Call after Router.prefetch(href) resolved: replaces its middleware-only
  * answer for this page with the seeded one, under the router's own key.
@@ -134,6 +144,10 @@ export async function offerRouteData(dataUrl: string) {
         return (
             candidate?.origin === url.origin &&
             candidate.pathname === url.pathname &&
+            // A party link, solo and matchmaking can name the same game.
+            // Seed only the selected visit, ignoring Next's route parameter.
+            (!url.pathname.includes("/games/") ||
+                sameGameQuery(candidate, url)) &&
             offered.get(key) !== sdc[key]
         );
     });

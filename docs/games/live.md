@@ -27,6 +27,13 @@ as its owner and run `npx oncyber live --once --note "<what changed>"`: each
 saved version is swapped into that page without reloading, and the page
 shows the note and the changed files to whoever is watching.
 
+Opening a preview normally picks up a draft pushed in the last five minutes
+and listens for new pushes. Older drafts stay saved. To resume one, open
+`<site>/games/<id>?live` as its owner. Once a draft loads, the page keeps
+it active and checkout stays disabled until a fresh visit to the published
+game. The [Luna Luna wallet test](commerce.md#oncyber-single-sign-on)
+always skips live editing.
+
 A swap makes a new instance of the game and hands it the old one's state:
 `suspend()` saves it, `restore(saved, how)` takes it. `how.handed` is true
 when another version saved the state (a swap, or a rollback) and false
@@ -67,7 +74,7 @@ developer's own and seen by nobody else:
     waiting for a draft", "Draft 4 arriving", "Draft 4 is live (86 ms)" or
     "Draft 4 was rolled back: the last good one runs".
 -   **A card** opens from the chip when a draft lands, with the note,
-    "Changed: src/world.js, src/round.js", and the error of a draft that
+    "Changed: src/world.js, src/rules.js", and the error of a draft that
     did not run. It folds away by itself, after 8 seconds for a draft that
     runs and 20 for one that failed, so nothing stays over the game.
     Pressing the chip opens it again, and then it stays until pressed.
@@ -77,8 +84,8 @@ landing never moves the HUD it may be about, and the game under the card
 still takes every press.
 
 The note is `--note`, or else the subject of the last commit when it is
-new since the previous draft. Write it for the person watching ("lanterns
-fade twice as fast"), not as a commit message. Notes are cut at 280
+new since the previous draft. Write it for the person watching ("the tower
+is twice as tall"), not as a commit message. Notes are cut at 280
 characters, the file list at 30 files.
 
 The command waits for the page's answer and prints it: the draft runs, or
@@ -154,7 +161,7 @@ does): then a draft restyles it too ([interface.md](interface.md)).
    true. After a pause `how.handed` is false: the same instance still
    holds everything, and there is nothing to rebuild. A game that ignores
    a handed state sends its developer back to the start card on every
-   draft. See `restore` in `games/lantern-tag/src/game.js`.
+   draft. See `restore` in `games/empty-space/src/game.js`.
 
 ### A swap
 

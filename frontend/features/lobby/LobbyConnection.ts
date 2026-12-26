@@ -2,7 +2,12 @@ import {
     readLobbyFlash,
     LobbyFlash,
 } from "../../../multiplayer/protocol/lobby-flash.js";
+import { PartyVoice } from "@features/party/partyVoice";
 import { readGroupLocation } from "../../../multiplayer/protocol/group-location";
+import {
+    isLobbyTravelLive,
+    readLobbyGroupPreview,
+} from "../../../multiplayer/protocol/lobby-groups";
 import type {
     LobbyGroup,
     LobbyGroupInvitation,
@@ -22,6 +27,9 @@ import { LOBBY_GUEST_PORTRAIT } from "./lobbyIdentity";
 import { Client, Room } from "colyseus.js";
 import { ARENA_HTTP_URL, ARENA_WS_URL } from "@utils/arena/constants";
 import { selectLobbyEndpoint, invalidateLobbyEndpoint } from "./lobbyEndpoints";
+import { nodeEnv } from "@env";
+import { LobbyMesh } from "./LobbyMesh";
+import { lobbyMeshPolicy } from "./lobbyMeshPolicy";
 import { LobbyMotionStore } from "./LobbyMotionStore";
 import { PatchClock } from "./patchClock";
 import { WorldLobbyTransport, WorldLobbyTicket } from "./WorldLobbyTransport";
@@ -189,7 +197,9 @@ export type LobbyAdminAction =
 export type LobbyVoiceState = "off" | "connecting" | "muted" | "live";
 export type LobbySnapshot = {
     status: "connecting" | "connected" | "offline";
-    /** Set once reconnection has ended for good; the UI words it accordingly. */
+    /** Automatic recovery spans both the wait and the following join. */
+    retrying: boolean;
+    /** Set when the server has ended this session. */
     stopped: LobbyStopReason | null;
     error: string;
     sessionId: string;
@@ -208,6 +218,11 @@ export type LobbySnapshot = {
     invitations: LobbyGroupInvitation[];
     groupMessages: LobbyGroupMessage[];
     groupsSupported: boolean;
+    groupPreviewSupported: boolean;
+    gameTravelSupported: boolean;
+    /** Parties last through page changes: ready, leader, playing together. */
+    partyPlaySupported: boolean;
+    partyVoiceSupported?: boolean;
     /** Older deployments and legacy CyberRoom keep Flash local. */
     flashSupported: boolean;
     groupClock: { serverNow: number; receivedAt: number } | null;
@@ -221,6 +236,7 @@ export type LobbySnapshot = {
 
 export const initialLobbySnapshot = (): LobbySnapshot => ({
     status: "connecting",
+    retrying: false,
     stopped: null,
     error: "",
     sessionId: "",
@@ -235,6 +251,9 @@ export const initialLobbySnapshot = (): LobbySnapshot => ({
     invitations: [],
     groupMessages: [],
     groupsSupported: false,
+    groupPreviewSupported: false,
+    gameTravelSupported: false,
+    partyPlaySupported: false,
     flashSupported: false,
     groupClock: null,
     groupPosition: null,
@@ -290,6 +309,7 @@ export class LobbyConnection {
     private room: Room<any> | null = null;
     private world: WorldLobbyTransport | null = null;
     private chat: ColyseusChatProvider | null = null;
+    private partyCall?: PartyVoice;
     private voice: WebRTCClient | null = null;
     private signaling: LobbyVoiceSignaling | null = null;
     private microphone: MediaStream | null = null;
@@ -322,6 +342,8 @@ export class LobbyConnection {
     private sentFlash: string | null = null;
     private flashOrigin: { x: number; y: number; z: number } | null = null;
     private groupLocation: LobbyGroupLocation = { state: "lobby" };
+    /** The party game this page is in (LobbyGroupPlay.id). */
+    private playId?: string;
     private groupRepositionPending = false;
     private groupRequests = new Map<
         string,
@@ -343,6 +365,7 @@ export class LobbyConnection {
     private networkAoiLimit = 128;
     private players = new Map<string, LobbyPlayer>();
     private motion = new LobbyMotionStore();
+    private mesh?: LobbyMesh;
     private prediction = new LobbyPrediction();
     private legacyTick = 0;
     /** Legacy schema patches carry no time; snap their arrivals to the room's tick grid. */
@@ -356,6 +379,7 @@ export class LobbyConnection {
     /** Peers we send to but never play (our stage listeners). */
     private speakOnly = new Set<string>();
     private stageSpeakers = new Set<string>();
+    private voiceGeneration = 0;
     private microphonePermissionRevision = 0;
     private adminRequests = new Map<
         string,
@@ -375,8 +399,14 @@ export class LobbyConnection {
         private options: {
             endpointConfig?: string;
             nativeSpace?: NativeSocialSpace;
+            /**
+             * The seat a visitor held on the page they came from (`seat`):
+             * the server takes them for the same person, party and all.
+             */
+            seat?: string;
         } = {}
     ) {
+        this.lastWorldToken = options.seat || null;
         if (
             options.nativeSpace !== undefined &&
             !Object.prototype.hasOwnProperty.call(
@@ -407,6 +437,14 @@ export class LobbyConnection {
             });
         }
     }
+    /** Names this visitor's seat to the next connection, on this page or the next. */
+    get seat() {
+        return this.lastWorldToken;
+    }
+    /** The browser brought this page back after another one held the seat. */
+    resumeFrom(seat: string) {
+        if (!this.closed) this.lastWorldToken = seat;
+    }
     private get roomKey() {
         return this.options.nativeSpace
             ? NATIVE_SOCIAL_ROOMS[this.options.nativeSpace]
@@ -434,19 +472,27 @@ export class LobbyConnection {
         if (document.hidden) this.pauseRetries();
         else this.resume();
     };
+    private get canRetry() {
+        return !this.stopped && this.retryCount < MAX_RETRIES;
+    }
+    // Publish the final reason in the same snapshot as the failed attempt,
+    // so the UI never offers a manual retry between automatic attempts.
+    private offline(message: string) {
+        return {
+            status: "offline" as const,
+            stopped: this.stopped,
+            retrying: this.canRetry,
+            error: this.canRetry
+                ? message
+                : this.stopped === "replaced"
+                ? LOBBY_REPLACED
+                : this.stopped === "removed"
+                ? LOBBY_REMOVED
+                : LOBBY_SOLO,
+        };
+    }
     private scheduleRetry() {
-        if (this.closed) return;
-        if (this.stopped || this.retryCount >= MAX_RETRIES) {
-            // Each way of stopping keeps its own explanation.
-            const error =
-                this.stopped === "replaced"
-                    ? LOBBY_REPLACED
-                    : this.stopped === "removed"
-                    ? LOBBY_REMOVED
-                    : LOBBY_SOLO;
-            if (this.snapshot.error !== error) this.update({ error });
-            return;
-        }
+        if (this.closed || !this.canRetry) return;
         if (this.connecting || this.retryTimer || !this.available()) return;
         const delay =
             Math.min(30000, 500 * 2 ** this.retryCount) *
@@ -455,7 +501,7 @@ export class LobbyConnection {
             this.retryTimer = null;
             if (this.closed || !this.available()) return;
             this.retryCount++;
-            this.update({ status: "connecting", error: "" });
+            this.update({ status: "connecting", retrying: true, error: "" });
             void this.connect();
         }, delay);
     }
@@ -685,6 +731,9 @@ export class LobbyConnection {
                 room.onMessage("lobby-groups", (message) => {
                     if (current()) this.receiveGroups(message);
                 }),
+                room.onMessage("lobby-group-preview", (message) => {
+                    if (current()) this.receiveGroupPreview(message);
+                }),
                 room.onMessage("lobby-group-result", (message) => {
                     if (current()) this.receiveGroupResult(message);
                 }),
@@ -746,6 +795,54 @@ export class LobbyConnection {
                                 Number.isSafeInteger(message.epoch)
                             )
                                 this.worldEpoch = message.epoch;
+                            if (
+                                this.world &&
+                                this.inputMode &&
+                                message.mesh === "motion-v1"
+                            ) {
+                                const policy = lobbyMeshPolicy(
+                                    nodeEnv.LOBBY_MESH,
+                                    endpoint.httpUrl
+                                );
+                                if (policy) {
+                                    const mesh = (this.mesh = new LobbyMesh(
+                                        this.world,
+                                        {
+                                            ice: policy.ice,
+                                            limit: () =>
+                                                this.lobbyPresent &&
+                                                !this.snapshot.groupPosition
+                                                    ?.held &&
+                                                !this.groupRepositionPending
+                                                    ? policy.limit()
+                                                    : 0,
+                                            visible: (id) =>
+                                                this.players.has(id),
+                                            serverRtt: () =>
+                                                this.motion.diagnostics().rttMs,
+                                        }
+                                    ));
+                                    this.motion.preview = mesh.read;
+                                    document.addEventListener(
+                                        "visibilitychange",
+                                        mesh.renew
+                                    );
+                                    window.addEventListener(
+                                        "storage",
+                                        mesh.renew
+                                    );
+                                    this.unbinds.push(() => {
+                                        document.removeEventListener(
+                                            "visibilitychange",
+                                            mesh.renew
+                                        );
+                                        window.removeEventListener(
+                                            "storage",
+                                            mesh.renew
+                                        );
+                                    });
+                                }
+                            }
                             this.receiveNetworkConfig(message);
                             this.population = Math.max(1, this.population);
                             if (typeof message.roomId === "string")
@@ -832,13 +929,16 @@ export class LobbyConnection {
             this.connectionPhase = "connected";
             this.update({
                 status: "connected",
+                retrying: false,
                 sessionId: room.sessionId,
                 error: "",
             });
             this.publishFlash();
             this.sendPosition();
             if (
-                (!this.lobbyPresent || this.groupLocation.state !== "lobby") &&
+                (this.snapshot.partyPlaySupported ||
+                    !this.lobbyPresent ||
+                    this.groupLocation.state !== "lobby") &&
                 this.snapshot.groupsSupported
             )
                 this.publishWorldPresence();
@@ -847,8 +947,9 @@ export class LobbyConnection {
                 controller.abort();
                 invalidateLobbyEndpoint();
                 this.update({
-                    status: "offline",
-                    error: "You’re exploring solo. Reconnecting to everyone…",
+                    ...this.offline(
+                        "You’re exploring solo. Reconnecting to everyone…"
+                    ),
                     players: [],
                     population: 0,
                     sessionId: "",
@@ -878,14 +979,7 @@ export class LobbyConnection {
         this.connectedAt = 0;
         if (stop) this.stopped = stop;
         this.update({
-            status: "offline",
-            stopped: this.stopped,
-            error:
-                stop === "replaced"
-                    ? LOBBY_REPLACED
-                    : stop === "removed"
-                    ? LOBBY_REMOVED
-                    : LOBBY_LOST,
+            ...this.offline(LOBBY_LOST),
             players: [],
             population: 0,
             sessionId: "",
@@ -894,6 +988,10 @@ export class LobbyConnection {
             invitations: [],
             groupMessages: [],
             groupsSupported: false,
+            groupPreviewSupported: false,
+            gameTravelSupported: false,
+            partyPlaySupported: false,
+            partyVoiceSupported: false,
             groupClock: null,
             groupPosition: null,
             groupError: "",
@@ -988,6 +1086,7 @@ export class LobbyConnection {
             if (!present.has(id)) {
                 this.players.delete(id);
                 this.motion.remove(id);
+                this.mesh?.remove(id);
                 changed = true;
             }
         this.population = this.players.size;
@@ -1048,6 +1147,7 @@ export class LobbyConnection {
                 this.players.delete(id)
             ) {
                 this.motion.remove(id);
+                this.mesh?.remove(id);
                 changed = true;
             }
         for (const data of message.enter.slice(0, 256)) {
@@ -1181,6 +1281,7 @@ export class LobbyConnection {
             )
         );
         for (const [id, pose] of accepted) {
+            this.mesh?.confirm(id, pose);
             const player = this.players.get(id);
             if (player) Object.assign(player, pose);
         }
@@ -1428,6 +1529,7 @@ export class LobbyConnection {
             this.protocol !== "legacy" ? this.networkAoiLimit : undefined,
         transport: this.world?.transport || "websocket",
         ...this.world?.diagnostics(),
+        mesh: this.mesh?.diagnostics(),
         status: this.snapshot.status,
         visiblePlayers: this.players.size,
         population: this.population,
@@ -1456,6 +1558,13 @@ export class LobbyConnection {
             invitations: next.invitations,
             groupMessages: next.groups.flatMap((group) => group.messages),
             groupsSupported: next.supported,
+            groupPreviewSupported:
+                next.supported && next.groupPreviewSupported === true,
+            gameTravelSupported:
+                next.supported && next.gameTravelSupported === true,
+            partyVoiceSupported: next.supported && next.partyVoice === true,
+            partyPlaySupported:
+                next.supported && next.partyPlaySupported === true,
             groupClock: {
                 serverNow: next.serverNow,
                 receivedAt: performance.now(),
@@ -1464,10 +1573,95 @@ export class LobbyConnection {
         if (
             !wasSupported &&
             next.supported &&
-            (!this.lobbyPresent || this.groupLocation.state !== "lobby") &&
+            // A party's game counts them in until their page says otherwise.
+            (next.partyPlaySupported ||
+                !this.lobbyPresent ||
+                this.groupLocation.state !== "lobby") &&
             this.snapshot.status === "connected"
         )
             this.publishWorldPresence();
+    };
+    /** A private party call survives presence changes. A public stage mic
+     * never follows the listener into that call. */
+    setPartyVoice(id?: string) {
+        const { sessionId, groups, partyVoiceSupported, status, stage } =
+            this.snapshot;
+        const group =
+            !this.closed &&
+            this.room &&
+            partyVoiceSupported &&
+            status === "connected" &&
+            id
+                ? groups.find(
+                      (group) =>
+                          group.id === id &&
+                          group.members.some(
+                              (person) => person.id === sessionId
+                          )
+                  )
+                : undefined;
+        if (this.partyCall && this.partyCall.groupId !== group?.id) {
+            this.partyCall.close();
+            this.partyCall = undefined;
+        }
+        if (!group) return;
+        if (!this.partyCall) {
+            this.partyCall = new PartyVoice(this.room, id);
+            ++this.microphonePermissionRevision;
+            if (this.snapshot.voiceState === "live") void this.toggleVoice();
+        }
+        this.partyCall.update(
+            group.members
+                .filter((person) => !group.awayIds?.includes(person.id))
+                .map((person) => person.id),
+            !!stage?.muted
+        );
+    }
+    private receiveGroupPreview = (value: any) => {
+        const { groups, groupPreviewSupported, sessionId } = this.snapshot;
+        const preview = readLobbyGroupPreview(value);
+        if (!groupPreviewSupported || !preview) return;
+        const group = groups.find((entry) => entry.id === preview.groupId);
+        if (
+            !group ||
+            group.ownerId !== value.ownerId ||
+            group.ownerId === sessionId ||
+            (group.travel && isLobbyTravelLive(group.travel.status)) ||
+            (group.previewCardId ?? null) === preview.cardId
+        )
+            return;
+        // This decoration never advances a trip or touches chat and its unread state.
+        const next = { ...group, previewCardId: preview.cardId ?? undefined };
+        this.update({
+            groups: groups.map((item) => (item === group ? next : item)),
+        });
+    };
+    setGroupPreview = (groupId: string, cardId: string | null) => {
+        const { status, groups, groupPreviewSupported, sessionId } =
+            this.snapshot;
+        if (
+            this.closed ||
+            !this.room ||
+            status !== "connected" ||
+            !groupPreviewSupported
+        )
+            return;
+        const group = groups.find((entry) => entry.id === groupId);
+        const preview = readLobbyGroupPreview({ groupId, cardId });
+        if (
+            !preview ||
+            !group ||
+            group.ownerId !== sessionId ||
+            group.members.length < 2 ||
+            (group.travel && isLobbyTravelLive(group.travel.status)) ||
+            this.groupLocation.state !== "lobby"
+        )
+            return;
+        try {
+            this.room.send("lobby-group-preview", preview);
+        } catch {
+            // A closing room clears previews on the server. Never retry on another socket.
+        }
     };
     private receiveGroupResult = (value: any) => {
         if (
@@ -1505,6 +1699,7 @@ export class LobbyConnection {
         if (this.moveTimer) clearTimeout(this.moveTimer);
         this.moveTimer = null;
         this.update({ groupPosition: next });
+        this.mesh?.renew();
     };
     groupAction = (
         command: Omit<LobbyGroupAction, "requestId">
@@ -1552,6 +1747,9 @@ export class LobbyConnection {
             action: "active-world",
             active: !this.lobbyPresent,
             location: this.groupLocation,
+            ...(!this.lobbyPresent && this.playId
+                ? { playId: this.playId }
+                : {}),
         }).catch((error) => {
             if (!this.closed) this.update({ groupError: error.message });
         });
@@ -1615,8 +1813,12 @@ export class LobbyConnection {
             return;
         if (!present || next.state !== "lobby") this.setFlash(null);
         this.lobbyPresent = present;
+        this.mesh?.renew();
         this.groupLocation = next;
         if (!present) {
+            // Chat can resume on the same socket before voice setup or a
+            // microphone prompt finishes. Retire both with this visit.
+            ++this.voiceGeneration;
             if (this.moveTimer) clearTimeout(this.moveTimer);
             this.moveTimer = null;
             this.microphone?.getTracks().forEach((track) => track.stop());
@@ -1633,6 +1835,13 @@ export class LobbyConnection {
             ...(!present ? { voiceState: "off" as const } : {}),
         });
         this.publishWorldPresence();
+    };
+
+    /** Says which of the party's games this page is, or that it is none. */
+    setPlay = (id?: string) => {
+        if (this.playId === id) return;
+        this.playId = id;
+        if (!this.lobbyPresent) this.publishWorldPresence();
     };
 
     private receiveDirectMessage = (
@@ -1761,6 +1970,7 @@ export class LobbyConnection {
             animation: state.animation,
             floor: state.floor,
         };
+        this.mesh?.publish(state, display.movementInput.yaw);
         this.updatePosition(this.prediction.pose);
         return display;
     };
@@ -1939,6 +2149,7 @@ export class LobbyConnection {
             return;
         }
         const generation = this.generation;
+        const voiceGeneration = this.voiceGeneration;
         const permissionRevision = this.microphonePermissionRevision;
         const canPublish = () =>
             permissionRevision === this.microphonePermissionRevision &&
@@ -1947,6 +2158,7 @@ export class LobbyConnection {
             !this.closed &&
             this.lobbyPresent &&
             generation === this.generation &&
+            voiceGeneration === this.voiceGeneration &&
             !!this.room;
         this.update({ voiceState: "connecting", voiceError: "" });
         try {
@@ -2088,6 +2300,8 @@ export class LobbyConnection {
     };
 
     private releaseRoom = async () => {
+        this.partyCall?.close();
+        this.partyCall = undefined;
         for (const request of this.groupRequests.values()) {
             clearTimeout(request.timer);
             request.reject(new Error("The lobby connection changed."));
@@ -2104,6 +2318,9 @@ export class LobbyConnection {
         this.update({ flashSupported: false });
         this.inputMode = false;
         this.worldEpoch = null;
+        this.motion.preview = undefined;
+        this.mesh?.close();
+        this.mesh = undefined;
         this.unbinds.forEach((unbind) => {
             try {
                 unbind?.();

@@ -1,5 +1,4 @@
 import { UserContext } from "@components/context/UserContext";
-import { updateUser } from "@utils/saveToDb";
 import { useRouter } from "next/router";
 
 import { useContext, useEffect } from "react";
@@ -75,6 +74,7 @@ class RecommendationStack {
         localStorage.setItem("recommend", JSON.stringify(this.stack));
 
         if (userId) {
+            const { updateUser } = await import("@utils/saveToDb");
             await updateUser("", { visitedSpaces: this.stack }, userId);
 
             dispatch({

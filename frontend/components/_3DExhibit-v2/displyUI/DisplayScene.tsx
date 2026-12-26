@@ -18,6 +18,8 @@ import World from "@3gl/api";
 
 import Events from "@3events";
 
+import { offerClick, pressClaimed } from "../three/events/clickClaims";
+
 import {
     APP_STATES,
     CANVAS,
@@ -494,7 +496,7 @@ function Exhibit3DDisplay_Child(props) {
         }
     }, []);
 
-    const handleMouseDown = useEventCallback(() => {
+    const handleMouseDown = useEventCallback((press?: MouseEvent) => {
         //
         if (worldMode === "edit") return;
 
@@ -510,6 +512,8 @@ function Exhibit3DDisplay_Child(props) {
             CURRENT_STATE !== APP_STATES.EXPOSITION &&
             !isElevatorLabelHovered
         ) {
+            // A click on a name tag opens that person: the mouse stays free.
+            if (pressClaimed(press, CANVAS)) return;
             return enterPointerLock();
         }
 
@@ -739,8 +743,14 @@ function Exhibit3DDisplay_Child(props) {
     const handleCssMouseDown = useEventCallback((e) => {
         //
         if (e.target === CSS_CANVAS) {
-            handleMouseDown();
+            handleMouseDown(e);
         }
+    }, []);
+
+    // The canvas hears no click while this layer lies over it, and a name
+    // tag drawn there still opens its person.
+    const handleCssClick = useEventCallback((e) => {
+        if (e.target === CSS_CANVAS) offerClick(e, CANVAS);
     }, []);
 
     const handleFlyMode = async () => {
@@ -782,14 +792,22 @@ function Exhibit3DDisplay_Child(props) {
         if (!isCSSInteracting || !CSS_CANVAS) return;
         const overlay = CSS_CANVAS;
         overlay.addEventListener("mousedown", handleCssMouseDown);
+        overlay.addEventListener("click", handleCssClick);
         const cleanupHover = IS_DESKTOP
             ? bindArtworkHover(overlay, CANVAS)
             : () => {};
         return () => {
             overlay.removeEventListener("mousedown", handleCssMouseDown);
+            overlay.removeEventListener("click", handleCssClick);
             cleanupHover();
         };
-    }, [isCSSInteracting, CSS_CANVAS, CANVAS, handleCssMouseDown]);
+    }, [
+        isCSSInteracting,
+        CSS_CANVAS,
+        CANVAS,
+        handleCssMouseDown,
+        handleCssClick,
+    ]);
 
     const enterInteractiveMode = () => {
         //

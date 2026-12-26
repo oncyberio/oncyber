@@ -12,7 +12,40 @@ const {
     GAME_BUILDS_DIR,
     GAME_BUILDS_PATH,
     gameNetworkHeaders,
+    releaseContentSecurityPolicy,
 } = require("./features/games/publish/networkPolicy");
+const postcard = require("./features/games/commerce/moments/preview.json");
+const postcardDir = path.join(__dirname, GAME_BUILDS_DIR, postcard.folder);
+const postcardPath = GAME_BUILDS_PATH + "/" + postcard.folder;
+// Both the browser and the server enforce this exact deployment origin.
+const {
+    commerceOrigin,
+    postcardOrigin,
+    tempoCheckoutHost,
+    tempoOrigin,
+    tempoEmbeddedEnabled,
+} = require("./features/games/commerce/mainnet/serverConfig");
+const commerceHost = !!commerceOrigin(process.env);
+const trustedTempoOrigin = tempoOrigin(process.env);
+const tempoMainnet = !!trustedTempoOrigin;
+const tempoEmbedded = tempoEmbeddedEnabled(process.env);
+// Follow the registry by default. Only a deliberate rollback prepares
+// the retired postcard overlay, which targets one pre-SDK release.
+const sharedPark = commerceHost && process.env.LUNA_SHARED_BUILD !== "0";
+const commercePostcard =
+    commerceHost && !sharedPark &&
+    fs.existsSync(path.join(postcardDir, "index.html"));
+// The optional wallet build is isolated from the ordinary commerce pilot.
+// These are public feature flags. No provider credentials enter Next's env map.
+const previewNetwork =
+    process.env.VERCEL === "1" &&
+    process.env.VERCEL_GIT_REPO_OWNER === "oncyberio" &&
+    process.env.VERCEL_GIT_REPO_SLUG === "oncyber"
+        ? require("./features/games/commerce/moments/sepolia/pilot.json").network
+        : undefined;
+const sepoliaPilot = !!postcardOrigin(process.env) &&
+    (commercePostcard || (sharedPark && previewNetwork)) &&
+    (process.env.MOMENTS_NETWORK ?? previewNetwork) === "sepolia";
 const { PAGE_REDIRECTS } = require("./utils/reservedLinks");
 
 // Firebase config is env-only (see env.ts). Fail production builds early
@@ -96,6 +129,7 @@ const STATIC_REVALIDATED_SOURCES = [
     "/fonts/:path*",
     "/lobby/:path*",
     "/models/:path*",
+    "/console-home/:path*",
     "/envmaps/:path*",
     "/textures/:path*",
 ];
@@ -119,9 +153,14 @@ const ARENA_PREVIEW_BRANCHES = [
     ...GAMES_BRANCHES,
     "dev",
     "dev-commerce",
+    "console-home",
     // The multiplayer lag work; remove when the branch merges.
     "claude/project-thread-w2jhut",
 ];
+
+const onDevSite =
+    process.env.VERCEL_ENV === "preview" &&
+    process.env.VERCEL_GIT_COMMIT_REF === "dev";
 
 /** @type {import('next').NextConfig} */
 // The world host must be another site, not another name under this one.
@@ -134,7 +173,9 @@ if (worldOrigin && looksSameSite(siteOrigin(), worldOrigin))
     );
 
 const nextConfig = {
-    outputFileTracingIncludes: { "/api/luna-park/*": ["./luna-park.bin"] },
+    outputFileTracingIncludes: {
+        "/api/luna-park/*": ["./luna-park.bin", "./luna-birds.bin"],
+    },
     // Lets a dev server run beside a production build (NEXT_DIST_DIR=.next-dev).
     distDir: process.env.NEXT_DIST_DIR || ".next",
     poweredByHeader: false,
@@ -159,6 +200,39 @@ const nextConfig = {
         NEXT_PUBLIC_LOAD_STAGES:
             process.env.NEXT_PUBLIC_LOAD_STAGES ||
             (process.env.VERCEL_ENV === "preview" ? "1" : ""),
+        // The test ledger and real Luna Luna checkout are separate.
+        NEXT_PUBLIC_SOCIAL_COMMERCE:
+            process.env.GAME_SOCIAL_COMMERCE === "sandbox" &&
+            ((commerceHost && previewNetwork && !process.env.VERCEL_GIT_PULL_REQUEST_ID) ||
+                (!process.env.VERCEL_ENV && process.env.NODE_ENV === "development" &&
+                    process.env.FIRESTORE_EMULATOR_HOST))
+                ? "sandbox"
+                : "",
+        // No live onramp. The sandbox must be enabled for the *same*
+        // chain and token in the existing Privy app before opting in.
+        NEXT_PUBLIC_GAME_PRIVY:
+            sepoliaPilot &&
+            previewNetwork &&
+            commerceHost &&
+            process.env.PRIVY_GAME_WALLET === "moderato"
+                ? process.env.PRIVY_GAME_ONRAMP === "moderato-alphausd-sandbox"
+                    ? "moderato-sandbox"
+                    : "moderato"
+                : "",
+        NEXT_PUBLIC_MOMENT_TRIAL: sepoliaPilot ? "sepolia" : "",
+        NEXT_PUBLIC_GAME_POSTCARD: commercePostcard ? "1" : "",
+        NEXT_PUBLIC_GAME_CHECKOUT_HOST: tempoCheckoutHost(process.env) || "",
+        NEXT_PUBLIC_GAME_TEMPO_ORIGIN: trustedTempoOrigin || "",
+        NEXT_PUBLIC_GAME_TEMPO_EMBEDDED: tempoEmbedded ? "1" : "",
+        NEXT_PUBLIC_GAME_TEMPO_SCREEN:
+            tempoMainnet && process.env.GAME_TEMPO_SCREEN_KEY ? "1" : "",
+        NEXT_PUBLIC_GAME_COMMERCE:
+            tempoMainnet
+                ? "mainnet"
+                : !process.env.VERCEL_ENV && process.env.NODE_ENV === "development" &&
+                  process.env.NEXT_PUBLIC_GAME_COMMERCE === "moderato"
+                ? "moderato"
+                : "",
         // A games preview plays on the arena in Paris (Fly app
         // oncyber-arena), which runs this branch's multiplayer code (party
         // match channel, server physics, fast patches for small game
@@ -170,6 +244,20 @@ const nextConfig = {
             ARENA_PREVIEW_BRANCHES.includes(process.env.VERCEL_GIT_COMMIT_REF)
                 ? "https://oncyber-arena.fly.dev"
                 : ""),
+        // The dev site's own lobby server (multiplayer/fly.world.dev.toml),
+        // where parties can be tried without touching the main site's.
+        NEXT_PUBLIC_LOBBY_REGIONS:
+            process.env.NEXT_PUBLIC_LOBBY_REGIONS ||
+            (onDevSite
+                ? '[{"id":"dev","httpUrl":"https://oncyber-lobby-dev.fly.dev","protocol":2}]'
+                : ""),
+        // Direct match links, tried on the dev site with Joga3000 (its id is
+        // still hotfoot) before anywhere else (docs/games/direct.md).
+        NEXT_PUBLIC_GAME_DIRECT:
+            process.env.NEXT_PUBLIC_GAME_DIRECT || (onDevSite ? "direct" : ""),
+        NEXT_PUBLIC_GAME_DIRECT_GAMES:
+            process.env.NEXT_PUBLIC_GAME_DIRECT_GAMES ||
+            (onDevSite ? "hotfoot" : ""),
         // Café Terrace leads the staff picks on previews; production
         // only once NEXT_PUBLIC_FEATURED_WORLDS=1 is set there.
         NEXT_PUBLIC_FEATURED_WORLDS:
@@ -178,6 +266,16 @@ const nextConfig = {
         // Games are launched: on everywhere. GAMES_PREVIEW=0 in the
         // environment hides them again (pages, builds, publishing).
         NEXT_PUBLIC_GAMES_PREVIEW: process.env.GAMES_PREVIEW === "0" ? "" : "1",
+        // Use the local editor as soon as the builder branch lands. Only
+        // console-home links across previews while the two are separate.
+        NEXT_PUBLIC_GAME_MAKER_HREF: fs.existsSync(
+            path.join(__dirname, "pages/create/world.tsx")
+        )
+            ? "/create/world"
+            : process.env.VERCEL_ENV === "preview" &&
+              process.env.VERCEL_GIT_COMMIT_REF === "console-home"
+            ? "https://oncyber-git-feat-cloud-world-builder-oncyber.vercel.app/create/world"
+            : "",
         NEXT_PUBLIC_AWE_PLAYER_ORIGIN:
             process.env.NEXT_PUBLIC_AWE_PLAYER_ORIGIN ||
             (process.env.VERCEL_ENV === "preview" &&
@@ -190,6 +288,8 @@ const nextConfig = {
         // The lobby imports shared TS from ../multiplayer (protocol, identity,
         // crowd room). Without this, Next only compiles TS inside frontend/.
         externalDir: true,
+        // A cold build with both wallet SDKs can exhaust an 8 GB worker.
+        ...(tempoEmbedded && { webpackMemoryOptimizations: true }),
     },
     // Generate browser source maps only when we're going to upload them to
     // PostHog (POSTHOG_CLI_API_KEY set in the production Vercel env). Keeps
@@ -217,7 +317,36 @@ const nextConfig = {
 
     //     scope: "/",
     // },
-    webpack: (config, { isServer, dev }) => {
+    webpack: (config, { isServer, dev, webpack }) => {
+        // Next's TypeScript paths plugin runs before resolve.alias. Intercept
+        // the unconfigured entry points before either resolver sees them.
+        if (!sepoliaPilot && webpack) {
+            config.plugins.push(
+                new webpack.NormalModuleReplacementPlugin(
+                    /^@features\/games\/commerce\/moments\/(live|sepolia\/endpoint)$/,
+                    path.join(
+                        __dirname,
+                        "features/games/commerce/moments/disabled.ts"
+                    )
+                )
+            );
+        }
+        if (!tempoEmbedded && webpack) {
+            config.plugins.push(
+                new webpack.NormalModuleReplacementPlugin(
+                    /^@features\/games\/commerce\/moments\/sepolia\/(EmbeddedTempo|embeddedEndpoint)$/,
+                    path.join(__dirname, "features/games/commerce/mainnet/embedded.ts")
+                )
+            );
+        }
+        if (!tempoMainnet && webpack) {
+            config.plugins.push(
+                new webpack.NormalModuleReplacementPlugin(
+                    /^@features\/games\/commerce\/mainnet\/sdk$/,
+                    path.join(__dirname, "features/games/commerce/mainnet/disabled.ts")
+                )
+            );
+        }
         // utils/net/publicFetch is server-only; shared modules guard its use
         // with `typeof window`, so the browser bundle only needs stubs.
         if (!isServer) {
@@ -296,7 +425,7 @@ const nextConfig = {
             const TerserPlugin = require("terser-webpack-plugin");
             config.optimization.minimizer = [
                 new TerserPlugin({
-                    parallel: true,
+                    parallel: tempoEmbedded ? 1 : true,
                     terserOptions: {
                         ecma: 2020,
                         compress: { passes: 1 },
@@ -399,13 +528,32 @@ const nextConfig = {
         // public static files with no credentials.
         headers.push({
             source: `${GAME_BUILDS_PATH}/:id/:path*`,
-            headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
+            headers: [
+                { key: "Access-Control-Allow-Origin", value: "*" },
+                { key: "Timing-Allow-Origin", value: "*" },
+            ],
         });
         // A game reaches its own files and the hosts it declared, nothing
         // else (features/games/publish/networkPolicy.js, docs/games/trust.md).
         headers.push(
             ...gameNetworkHeaders(path.join(__dirname, GAME_BUILDS_DIR), fs)
         );
+
+        // Keep the release sandbox even on direct navigation to the preview.
+        if (commercePostcard) {
+            const manifest = JSON.parse(
+                fs.readFileSync(path.join(postcardDir, "network.json"), "utf8")
+            );
+            headers.push({
+                source: postcardPath + "/:path*",
+                headers: [
+                    {
+                        key: "Content-Security-Policy",
+                        value: releaseContentSecurityPolicy(manifest),
+                    },
+                ],
+            });
+        }
 
         // Browser caching for static files under public/ (Next already serves
         // /_next/static, where the engine and three.js chunks live, as
@@ -568,6 +716,19 @@ const nextConfig = {
                 source: "/templates",
                 destination: "/marketplace",
             },
+            // The commerce preview files are static and win before these rewrites.
+            // The remainder stay on the immutable game release.
+            ...(commercePostcard
+                ? [
+                      {
+                          source: postcardPath + "/:asset*",
+                          destination:
+                              "/api/games/releases/luna-luna-1987/" +
+                              postcard.base +
+                              "/:asset*",
+                      },
+                  ]
+                : []),
             ...profileRewrites,
             ...sitemapRewrites,
             ...docsRewrites,

@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useMediaQuery } from "@components/hooks/useMediaQuery";
+import { nativePhoneControlsQuery } from "@features/content-host/experienceChrome";
 import LobbyChat, { ConversationSocial } from "@features/lobby/LobbyChat";
 import { NativeChatBox as Container } from "./NativeChatBox";
 import SpaceVoiceRequests from "@features/content-host/SpaceVoiceRequests";
@@ -23,6 +25,7 @@ export default function Chat({
     const containerRef = useRef<HTMLDivElement>(null);
     const [open, setOpen] = useState(false);
     const wasMobileOpen = useRef(false);
+    const phone = useMediaQuery(nativePhoneControlsQuery);
     const self = room.sessionId;
     const hidden = !!isFlyMode?.current && !isFlyModeChatDisplayed;
     const players = useMemo(
@@ -65,6 +68,7 @@ export default function Chat({
     );
     const social: ConversationSocial = {
         sessionId: self,
+        liveCount: room.numOfUsers,
         status: chat.active ? "connected" : "offline",
         players,
         messages,
@@ -132,10 +136,15 @@ export default function Chat({
             data-game-overlay="chat"
             data-game-overlay-edge="bottom"
             // Only the composer is chrome; the lines above it float.
-            data-game-overlay-box=".chat-composer"
+            data-game-overlay-box={
+                open ? ".chat-composer" : "[data-chat-toggle]"
+            }
             data-phone-chat-open={chat.isMobileChatOpen || undefined}
             $hidden={hidden}
-            onFocusCapture={() => chat.setIsTyping(true)}
+            onFocusCapture={(event) => {
+                if (!(event.target as Element).closest("[data-chat-toggle]"))
+                    chat.setIsTyping(true);
+            }}
             onBlurCapture={(event) => {
                 if (!event.currentTarget.contains(event.relatedTarget as Node))
                     chat.setIsTyping(false);
@@ -146,6 +155,7 @@ export default function Chat({
             <LobbyChat
                 social={social}
                 roomLabel="Room"
+                dockToggle={phone}
                 spaceLabel="room"
                 maxMessageLength={200}
                 disabledReason={

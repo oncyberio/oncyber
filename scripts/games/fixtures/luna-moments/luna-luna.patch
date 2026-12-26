@@ -1,0 +1,808 @@
+--- a/src/canGame.ts
++++ b/src/canGame.ts
+@@ -69,9 +69,9 @@
+     const popup = add('span', dialog, 'bonus');
+     const exit = add('button', dialog, 'leave', '×');
+     exit.setAttribute('aria-label', 'Leave the stand');
+-    const leave = () => reading ? poster.close() : dialog.close();
++    const leave = () => print ? drop() : reading ? poster.close() : dialog.close();
+     dialog.oncancel = (e) => {
+-        if (reading) { e.preventDefault(); leave(); }
++        if (reading || print) { e.preventDefault(); leave(); }
+     };
+     exit.onclick = leave;
+     const board = add('div', dialog, 'digits');
+@@ -98,6 +98,95 @@
+     }
+     const back = action('back', 'E', 'Back');
+     const replay = action('replay', 'R', 'Play again');
++    const souvenir = action('souvenir', 'N', 'Collect');
++    souvenir.hidden = true;
++    let moments: {
++        readonly available: boolean;
++        readonly canPrint: boolean;
++        readonly canMint: boolean;
++        print(score: number, cans: number): Promise<HTMLCanvasElement>;
++        open(score: number, cans: number, card: HTMLCanvasElement): Promise<string>;
++        cancel(): void;
++    } | undefined;
++    let print: HTMLCanvasElement | undefined;
++    function updateOffer() {
++        souvenir.hidden = !print || !moments?.available || poster.status.dropping;
++        if (souvenir.hidden || previewing) return;
++        const label = moments?.canMint ? 'Mint' : 'Collect';
++        if (souvenir.lastChild!.textContent !== label) souvenir.lastChild!.textContent = label;
++    }
++    let previewing = false, again = false, shutter = 0;
++    function cancelMoment() {
++        if (shutter) cancelAnimationFrame(shutter);
++        shutter = 0;
++        moments?.cancel();
++        if (print) {
++            poster.stop();
++            print.width = print.height = 0;
++            print = undefined;
++        }
++        dialog.classList.remove('printing', 'holding');
++        dialog.setAttribute('aria-label', 'Schießbude · Can gallery');
++        back.lastChild!.textContent = 'Back';
++        previewing = again = false;
++        souvenir.hidden = true;
++    }
++    function drop(replay = false) {
++        if (!print || poster.status.dropping) return;
++        again = replay;
++        poster.close();
++    }
++    function givePrint(turn: CanRound) {
++        if (!moments?.canPrint || !turn.shots) return;
++        dialog.classList.add('printing');
++        shutter = requestAnimationFrame(async () => {
++            shutter = 0;
++            if (turn !== round || !dialog.open || watching || !moments) return;
++            try {
++                const image = await moments.print(turn.score, turn.cans);
++                if (turn !== round || !dialog.open || watching) {
++                    image.width = image.height = 0;
++                    return;
++                }
++                stage.reset();
++                poster.open(false, stage.stand, image);
++                print = image;
++                back.lastChild!.textContent = 'Drop';
++                updateOffer();
++                souvenir.disabled = false;
++                dialog.setAttribute('aria-label', 'Holding your Moment · ' + turn.score + ' points · ' + turn.cans + ' cans');
++                dialog.classList.add('holding');
++                idle = 0;
++            } catch {
++                // A missing frame leaves the existing replay and score ticket intact.
++                if (turn === round && dialog.open) stats.textContent = 'Photo unavailable · ' + turn.cans + ' cans';
++            } finally {
++                if (turn === round) dialog.classList.remove('printing');
++            }
++        });
++    }
++    souvenir.onclick = async () => {
++        if (!print || !poster.held || previewing || !moments?.available || !dialog.open) return;
++        const turn = round;
++        idle = 0;
++        previewing = souvenir.disabled = true;
++        try {
++            const result = await moments.open(turn.score, turn.cans, print);
++            if (turn === round && dialog.open && result !== 'closed')
++                stats.textContent = 'Collection unavailable';
++        } finally {
++            if (turn === round) {
++                idle = 0;
++                previewing = souvenir.disabled = false;
++            }
++        }
++    };
++    dialog.addEventListener('keydown', e => {
++        if (e.code !== 'KeyN' || souvenir.hidden || e.isComposing ||
++            e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
++        e.preventDefault();
++        if (!e.repeat) souvenir.click();
++    });
+     back.onclick = leave;
+     ticket.setAttribute('aria-live', 'polite');
+     const record = canRecord(store);
+@@ -111,6 +200,7 @@
+     let oldFov = 0,
+         oldZoom = 1;
+     function reset() {
++        cancelMoment();
+         idle = 0;
+         round = new CanRound();
+         cursor = undefined;
+@@ -126,7 +216,7 @@
+         canvas.focus({ preventScroll: true });
+         hud();
+     }
+-    replay.onclick = reset;
++    replay.onclick = () => print ? drop(true) : reset();
+     function launch(x: number, y: number) {
+         if (round.fire(x, y)) {
+             stage.flash(x, y);
+@@ -144,8 +234,9 @@
+             return leave();
+         if (watching) return;
+         if (round.finished) {
++            if (code === 'Space' && focus === souvenir) return souvenir.click();
+             const space = code === 'Space' && performance.now() > readyAt;
+-            if (ended && (code === 'KeyR' || space)) reset();
++            if (ended && (code === 'KeyR' || space)) print ? drop(true) : reset();
+             return;
+         }
+         if (code === 'Space' && focus === recenter) return recenter.click();
+@@ -306,6 +397,8 @@
+         stats.textContent =
+             round.cans + (round.cans === 1 ? ' can' : ' cans') + '  ·  ' +
+             round.cleared + (round.cleared === 1 ? ' rack cleared' : ' racks cleared');
++        souvenir.lastChild!.textContent = 'Collect';
++        givePrint(round);
+         ticket.hidden = false;
+         // A completed turn must never take focus from another frame or chat.
+         if (document.hasFocus()) replay.focus({ preventScroll: true });
+@@ -313,6 +406,7 @@
+         void scores.submit(round.score);
+     }
+     function tick(dt: number) {
++        if (print) updateOffer();
+         if (
+             !dialog.open ||
+             document.hidden ||
+@@ -337,9 +431,20 @@
+             stage.reset();
+             stage = lanes[local.slot];
+             stage.reset();
++            if (print) poster.move(stage.stand);
+             clearDrag();
+             pointer = undefined;
+             recenter.hidden = true;
++        }
++        if (previewing) return;
++        if (print) {
++            if ((idle += dt) > 45) drop();
++            if (poster.advance(dt)) {
++                poster.frame();
++                if (again) reset();
++                else dialog.close();
++            }
++            return;
+         }
+         if (!round.shots || ended) {
+             idle += dt;
+@@ -379,12 +484,13 @@
+         hud();
+     }
+     function prepare() {
+-        if (reading) return poster.frame();
++        if (reading || print) return poster.frame();
+         if (watching) return stage.spectate();
+         stage.frame();
+         stage.rack(round, pointer ?? cursor);
+     }
+     function stop() {
++        cancelMoment();
+         clearDrag();
+         recenter.hidden = true;
+         if (!watching) {
+@@ -409,6 +515,7 @@
+         dialog,
+         place,
+         get spot() { return stage.stand; },
++        setMoments(provider: typeof moments) { moments = provider; },
+         axis: site,
+         nearest,
+         occupied,
+@@ -418,6 +525,7 @@
+             poster.refresh();
+         },
+         get reading() { return reading; },
++        get holding() { return !!print; },
+         get readProgress() { return reading ? poster.progress : 0; },
+         paper:poster,
+         observe(slot: number, avatar: Parameters<typeof stage.watch>[1], dt: number) {
+@@ -459,14 +567,14 @@
+         packet() {
+             const { x, y } = stage.aimed;
+             return dialog.open && !watching
+-                ? place.pose(round, x, y)
++                ? place.pose(round, x, y, !!print)
+                 : undefined;
+         },
+         key,
+         pan,
+         get enclosed() {
+             // Only shorten depth while the back of the stall fills the frame.
+-            return stage.view.centered && camera.aspect >= 0.46 && camera.aspect <= 1.93;
++            return !print && stage.view.centered && camera.aspect >= 0.46 && camera.aspect <= 1.93;
+         },
+         tick,
+         prepare,
+@@ -489,10 +597,11 @@
+         beforeDraw(
+             player: T.Object3D,
+             human: Parameters<typeof stage.pose>[1],
+-            painted?: T.Object3D
++            painted?: T.Object3D,
++            portrait = false
+         ) {
+-            if (reading) poster.pose(human, painted, true);
+-            else stage.pose(player, human, painted, true);
++            if (reading || print) poster.pose(human, painted, true);
++            else stage.pose(player, human, painted, portrait ? 'portrait' : 'first');
+         },
+         portable(dt: number) {
+             if (reading) poster.portable(dt,volume);
+@@ -514,6 +623,7 @@
+             return stage.stand;
+         },
+         dispose() {
++            cancelMoment();
+             poster.dispose();
+             stages.dispose();
+             dialog.remove();
+--- a/src/canPlace.ts
++++ b/src/canPlace.ts
+@@ -24,6 +24,7 @@
+     x: number;
+     y: number;
+     pulse: number;
++    holding?: boolean;
+ };
+ const step = 2 ** 29;
+ const clamp = (n: number, max: number) =>
+@@ -57,7 +58,7 @@
+         this.local!.slot = slot;
+         return true;
+     }
+-    pose(round: CanRound, x: number, y: number): Pose | undefined {
++    pose(round: CanRound, x: number, y: number, holding = false): Pose | undefined {
+         if (!this.local || this.local.slot < 0) return;
+         let mask = 0,
+             light = 0;
+@@ -65,7 +66,9 @@
+             if (t.up) mask |= 1 << i;
+             if (t.gold) light = i;
+         });
+-        const offset = clamp(
++        // Offset was clamped to 0..14. Reserve 15 for holding a print
++        // without surrendering the lane or sending any personal media.
++        const offset = holding ? 15 : clamp(
+             (round.targets[0].x - round.targets[0].home) * 8 + 7,
+             14
+         );
+@@ -93,6 +96,7 @@
+             rack: 1 + ((bits >> 10) & 3),
+             mask: bits & 127,
+             light: (bits >> 7) & 7,
++            ...(((bits >> 12) & 15) === 15 ? {holding:true} : {}),
+             offset: (((bits >> 12) & 15) - 7) / 8,
+             x: ((bits >> 16) & 15) / 2.8 - 2.6,
+             y: ((bits >> 20) & 7) / 2,
+--- a/src/canPose.ts
++++ b/src/canPose.ts
+@@ -56,6 +56,43 @@
+         swing.setFromUnitVectors(b.sub(a).normalize(), goal);
+         turn(node);
+     }
++    // One still frame. Anchor the wrist to the moving trouser seam, then
++    // solve the elbow out and back without stretching the avatar's bones.
++    function pocket(
++        arm: T.Object3D,
++        elbow: T.Object3D,
++        hand: T.Object3D,
++        thigh: T.Object3D
++    ) {
++        const start = arm.getWorldPosition(new T.Vector3());
++        const bend = elbow.getWorldPosition(new T.Vector3());
++        const upper = start.distanceTo(bend);
++        const lower = hand.getWorldPosition(a).distanceTo(bend);
++        if (Math.min(upper, lower) < 0.001) return false;
++        const axis = thigh.getWorldPosition(new T.Vector3()).sub(start).addScaledVector(
++            goal.set(0.112, 0.108, 0.032).applyQuaternion(world), upper + lower
++        );
++        if (axis.lengthSq() < 1e-8) return false;
++        const reach = T.MathUtils.clamp(
++            axis.length(), Math.abs(upper - lower) + 0.0001, upper + lower - 0.0001
++        );
++        axis.normalize();
++        const along = (reach * reach + upper * upper - lower * lower) / (2 * reach);
++        const out = goal.set(1, 0, -0.74).applyQuaternion(world);
++        out.addScaledVector(axis, -out.dot(axis));
++        if (out.lengthSq() < 1e-8) return false;
++        out.setLength(Math.sqrt(Math.max(0, upper * upper - along * along)));
++        out.addScaledVector(axis, along);
++        swing.setFromUnitVectors(bend.sub(start).normalize(), out.normalize());
++        turn(arm);
++        elbow.getWorldPosition(b);
++        hand.getWorldPosition(a);
++        swing.setFromUnitVectors(
++            a.sub(b).normalize(), axis.multiplyScalar(reach).add(start).sub(b).normalize()
++        );
++        turn(elbow);
++        return true;
++    }
+     const aim = new T.Vector3(),
+         shoulder = new T.Vector3(),
+         forward = new T.Vector3();
+@@ -76,7 +113,8 @@
+         target: T.Vector3,
+         kick: number,
+         prop: T.Group,
+-        firstPerson = false
++        firstPerson = false,
++        portrait = false
+     ) {
+         restore();
+         const bone = (name: string, fallback: string) =>
+@@ -98,10 +136,22 @@
+             turn(spine);
+         }
+         if (left && elbow) {
+-            direct(left, elbow, -0.3, -0.84, -0.45);
+-            direct(elbow, hand, 0.43, -0.48, 0.82);
++            if (portrait) {
++                const thigh = human?.getRawBoneNode('leftUpperLeg');
++                if (!hand || !thigh || !pocket(left, elbow, hand, thigh)) {
++                    // Rigid painted guests have a mitten fixed to the forearm.
++                    direct(left, elbow, -0.42, -0.8, -0.34);
++                    direct(elbow, hand, 0.64, -0.8, 0.67);
++                }
++            } else {
++                direct(left, elbow, -0.3, -0.84, -0.45);
++                direct(elbow, hand, 0.43, -0.48, 0.82);
++            }
+             const knuckle = human?.getRawBoneNode('leftMiddleProximal');
+-            if (hand && knuckle) direct(hand, knuckle, 0.25, -0.94, 0.21);
++            if (hand && knuckle) {
++                if (portrait) direct(hand, knuckle, 0.47, -0.91, -0.29);
++                else direct(hand, knuckle, 0.25, -0.94, 0.21);
++            }
+         }
+         upper.getWorldPosition(shoulder);
+         aim.subVectors(target, shoulder).normalize();
+--- a/src/canStage.ts
++++ b/src/canStage.ts
+@@ -445,17 +445,21 @@
+         player: T.Object3D,
+         human: Parameters<typeof actor.pose>[1],
+         painted?: T.Object3D,
+-        firstPerson = false
++        view: 'first' | 'portrait' | 'spectator' = 'spectator'
+     ) {
++        const portrait = view === 'portrait';
+         const k =
+             pulseTime < 0.2
+                 ? Math.sin(Math.PI * Math.sqrt(pulseTime / 0.2)) *
+                   (1 - pulseTime / 0.2)
+                 : 0;
++        // Pose the print independently of where the cursor finished.
+         target
+-            .set(X(aimX), Y(aimY), rear + 0.06)
++            .set(X(portrait ? 0 : aimX), Y(portrait ? 1.16 : aimY), rear + 0.06)
+             .applyMatrix4(root.matrixWorld);
+-        prop.visible = actor.pose(player, human, painted, target, k, prop, firstPerson);
++        prop.visible = actor.pose(
++            player, human, painted, target, portrait ? 0 : k, prop, view === 'first', portrait
++        );
+         cork.visible = prop.visible && pulseTime < flight;
+         if (cork.visible) {
+             prop.localToWorld(from.set(0, 0.09, 0.28));
+@@ -476,6 +480,14 @@
+         } | undefined,
+         dt: number
+     ) {
++        if (guest?.holding) {
++            if (remoteId) reset();
++            if (avatar) {
++                avatar.root.position.copy(stand);
++                avatar.root.rotation.set(0, g.yaw + Math.PI, 0);
++            }
++            return;
++        }
+         if (!guest) {
+             if (remoteId) reset();
+             return;
+@@ -580,7 +592,7 @@
+             portable.root.position.copy(stand);
+             portable.root.rotation.y = angle + Math.PI;
+             portable.update(dt, { speed: 0 });
+-            pose(portable.root, undefined, portable.root, true);
++            pose(portable.root, undefined, portable.root, 'first');
+         },
+         dispose() {
+             actor.restore();
+--- a/src/galleryPoster.ts
++++ b/src/galleryPoster.ts
+@@ -26,6 +26,20 @@
+     geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
+     const face = new T.MeshBasicMaterial({ map: paper.texture, vertexColors: true });
+     const back = new T.MeshBasicMaterial({ side: T.BackSide, color: 0xe8d8b7, vertexColors: true });
++    // Keep the wall, the reader's private print and every spectator
++    // independent. Only the pose (never the photo) crosses the network.
++    const blank = new T.MeshBasicMaterial({ color: 0xfff0d4, vertexColors: true });
++    const print = new T.MeshBasicMaterial({ vertexColors: true });
++    function stock(actor: ReturnType<typeof reader>, material: T.MeshBasicMaterial) {
++        (actor.page.children[0] as T.Mesh).material = material;
++        if (material === face) actor.page.scale.setScalar(1);
++        else actor.page.scale.set(0.272 / sheetWidth, 0.272 / sheetHeight, 1);
++    }
++    function clearPrint() {
++        print.map?.dispose();
++        print.map = null;
++        stock(self, face);
++    }
+     function copy() {
+         const actor = reader();
+         actor.page.name = 'Schießbude · score sheet';
+@@ -84,6 +98,7 @@
+     let portable: ReturnType<typeof portableVisitor>;
+     function stop() {
+         self.page.visible = false;
++        clearPrint();
+         self.restore();
+         portable?.root.removeFromParent();
+         camera.position.copy(origin);
+@@ -92,9 +107,16 @@
+     return {
+         refresh,
+         stop,
+-        open(reduced: boolean, at: Point) {
++        open(reduced: boolean, at: Point, image?: HTMLCanvasElement) {
+             visitor = at;
+-            dialog.setAttribute('aria-describedby', label.id);
++            if (image) {
++                clearPrint();
++                print.map = new T.CanvasTexture(image);
++                print.map.colorSpace = T.SRGBColorSpace;
++                print.map.anisotropy = 2;
++                print.needsUpdate = true;
++                stock(self, print);
++            } else dialog.setAttribute('aria-describedby', label.id);
+             instant = reduced || motion.matches;
+             origin.copy(camera.position);
+             facing.copy(camera.quaternion);
+@@ -102,8 +124,9 @@
+             zoom = camera.zoom;
+             self.begin(instant);
+             self.arrange(at, parkFloor);
+-            void scores.refresh();
+-        },
++            if (!image) void scores.refresh();
++        },
++        move(at: Point) { visitor = at; },
+         get progress() {
+             return self.progress;
+         },
+@@ -124,7 +147,9 @@
+             const t = T.MathUtils.smootherstep(self.progress, 0, 0.88);
+             camera.position.lerpVectors(origin, self.eye, t);
+             camera.quaternion.slerpQuaternions(facing, self.look, t);
+-            const span = Math.max(0.432, 0.302 / camera.aspect);
++            const span = print.map
++                ? Math.max(0.438, 0.37 / camera.aspect)
++                : Math.max(0.432, 0.302 / camera.aspect);
+             const fit = T.MathUtils.radToDeg(2 * Math.atan(span / (2 * 0.54)));
+             camera.fov = T.MathUtils.lerp(fov, fit, t);
+             camera.zoom = T.MathUtils.lerp(zoom, 1, t);
+@@ -140,16 +165,18 @@
+             portable.update(dt, { speed: 0 });
+             self.pose(undefined, portable.root, true);
+         },
+-        receive(list: Peer[], localId: string) {
++        receive(list: Peer[], localId: string, prints?: ReadonlyMap<string, {holding?:boolean}>) {
+             for (const item of others.values()) item.present = false;
+             for (const p of list) {
+                 if (p.id === localId) continue;
+                 let item = others.get(p.id);
+-                if (isReader(p)) {
++                const holding = prints?.get(p.id)?.holding;
++                if (holding || isReader(p)) {
+                     if (!item) {
+                         item = { actor: copy(), present: true };
+                         others.set(p.id, item);
+                     }
++                    stock(item.actor, holding ? blank : face);
+                     if (!item.actor.held) item.actor.begin(motion.matches);
+                 } else if (item) {
+                     if (
+@@ -201,6 +228,9 @@
+                 if (m instanceof T.Mesh) m.geometry.dispose();
+             });
+             portable?.dispose();
++            clearPrint();
++            print.dispose();
++            blank.dispose();
+             paper.dispose();
+             geometry.dispose();
+             face.dispose();
+--- a/src/galleryReader.ts
++++ b/src/galleryReader.ts
+@@ -71,7 +71,7 @@
+     }
+
+     const lookTurn = new T.Quaternion();
+-    const old = Array.from({ length: 6 }, () => ({
++    const old = Array.from({ length: 11 }, () => ({
+         joint: null as T.Object3D | null,
+         q: new T.Quaternion(),
+     }));
+@@ -135,14 +135,24 @@
+             }
+         }
+         if (!k) return;
+-        const upper = joint('rightUpperArm', 'R shoulder'),
+-            lower = joint('rightLowerArm', 'R elbow');
++        grasp(human, painted, k, 1);
++        if (page.scale.x !== 1) grasp(human, painted, k, -1);
++    }
++    function grasp(human: Human | undefined, painted: T.Object3D | undefined, k: number, side: 1 | -1) {
++        const name = side === 1 ? 'right' : 'left';
++        const arm = side === 1 ? 'R' : 'L';
++        const upper = human ? human.getRawBoneNode(name + 'UpperArm') : painted?.getObjectByName(arm + ' shoulder');
++        const lower = human ? human.getRawBoneNode(name + 'LowerArm') : painted?.getObjectByName(arm + ' elbow');
+         if (!upper || !lower) return;
+-        const wrist = human?.getRawBoneNode('rightHand');
+-        const finger = human?.getRawBoneNode('rightMiddleProximal');
++        const wrist = human?.getRawBoneNode(name + 'Hand');
++        const finger = human?.getRawBoneNode(name + 'MiddleProximal');
+         const q = falling ? orientation : page.quaternion;
+         const anchor = falling ? start : page.position;
+-        grip.set(sheetWidth / 2 + (human ? 0.023 : 0.027), -0.137, 0.007)
++        // Overlap the cream border with the fingers. Leave the original
++        // leaderboard grip unchanged when the page is at its normal scale.
++        const photo = page.scale.x !== 1;
++        const margin = photo ? (human ? 0.006 : 0.02) : (human ? 0.023 : 0.027);
++        grip.set(side * (sheetWidth * page.scale.x / 2 + margin), -0.137 * page.scale.y, photo ? 0.004 : 0.007)
+             .applyQuaternion(q)
+             .add(anchor);
+         upper.getWorldPosition(shoulder);
+@@ -156,14 +166,14 @@
+         wristTarget.copy(grip);
+         if (wrist && finger) {
+             const length = b.distanceTo(finger.getWorldPosition(a));
+-            wristTarget.addScaledVector(a.set(0.49, -0.77, 0.41).applyQuaternion(q), length);
++            wristTarget.addScaledVector(a.set(side * 0.49, -0.77, 0.41).applyQuaternion(q), length);
+         }
+         dir.subVectors(wristTarget, shoulder);
+         const r = T.MathUtils.clamp(dir.length(), Math.abs(u - v) + 1e-5, u + v);
+         if (r < 0.001) return;
+         dir.normalize();
+         const along = (u * u - v * v + r * r) / (2 * r);
+-        fold.set(0.3, -1, 0).applyQuaternion(axis);
++        fold.set(side * 0.3, -1, 0).applyQuaternion(axis);
+         fold.addScaledVector(dir, -fold.dot(dir)).normalize();
+         elbowGoal
+             .copy(shoulder)
+@@ -173,9 +183,9 @@
+         aim(lower, wrist, wristTarget, k);
+         if (wrist && finger) {
+             aim(wrist, finger, grip, k);
+-            const tip = human.getRawBoneNode('rightMiddleIntermediate');
++            const tip = human.getRawBoneNode(name + 'MiddleIntermediate');
+             if (tip) {
+-                turn.setFromAxisAngle(up, 0.65);
++                turn.setFromAxisAngle(up, side * 0.65);
+                 swing(wrist, k);
+                 aim(wrist, finger, grip, k);
+             }
+--- a/src/park.ts
++++ b/src/park.ts
+@@ -1827,10 +1827,10 @@
+         position();
+         draw(time, dt);
+     }
+-    function draw(time: number, dt: number, player?: T.Object3D) {
++    function draw(time: number, dt: number, player?: T.Object3D, portrait = false) {
+         // Only the player looks straight into the enclosed rack. Keep the
+         // full park for spectators and aspect ratios that see past the roof.
+-        if (!cans.dialog.open || cans.watching || !cans.enclosed)
++        if (portrait || !cans.dialog.open || cans.watching || !cans.enclosed)
+             return drawWorld(time, dt, player);
+         const far = camera.far;
+         try {
+@@ -2183,13 +2183,13 @@
+                 if (code === 'KeyP') stats.toggle();
+                 changed = true;
+             },
+-            draw(dt: number, player?: T.Object3D) {
++            draw(dt: number, player?: T.Object3D, portrait = false) {
+                 const time = performance.now();
+                 // The embedded camera uses Oncyber's resolution policy at resize.
+                 // A slow draw must not shrink the display a second time.
+                 lastDraw = time;
+                 stats.begin();
+-                draw(time, dt, player);
++                draw(time, dt, player, portrait);
+             },
+             dispose() {
+                 storyLine.remove();
+--- a/src/style.css
++++ b/src/style.css
+@@ -1279,6 +1279,35 @@
+     border-radius: 4px;
+ }
+ #dosenwurf button:is(:hover,:focus-visible) { background: #be3420; outline-offset: -4px; }
++#dosenwurf .ticket .souvenir[hidden] { display: none; }
++#dosenwurf.printing .ticket,
++#dosenwurf.holding > :not(.ticket),
++#dosenwurf.holding .ticket > :not(.actions) { display: none; }
++#dosenwurf.holding .ticket {
++    top: auto;
++    bottom: calc(var(--bottom,env(safe-area-inset-bottom,0px)) + 10px);
++    padding: 0;
++    color: inherit;
++    background: transparent;
++    box-shadow: none;
++    transform: translateX(-50%);
++}
++#dosenwurf.holding .actions { margin: 0; gap: 6px; }
++#dosenwurf.holding .ticket button {
++    min-height: 44px;
++    padding: 6px clamp(9px, 2.4cqw, 18px);
++    font-size: clamp(14px, 3.6cqw, 17px);
++    white-space: nowrap;
++    background: rgba(25,19,15,.9);
++    border: 1px solid #ffe4ad68;
++    border-radius: 24px;
++}
++#dosenwurf.holding .ticket .souvenir { background: #155044; }
++#dosenwurf.holding .ticket button:is(:hover,:focus-visible) { background: #97401d; }
++@media(max-height:480px) and (min-aspect-ratio: 13/10) {
++    #dosenwurf.holding .ticket { left: auto; right: 10px; transform: none; }
++    #dosenwurf.holding .actions { flex-direction: column; }
++}
+ #dosenwurf .ticket .back { background: #35242a; }
+ #dosenwurf .ticket .back:is(:hover,:focus-visible) { background: #514045; }
+ #dosenwurf.spectating > :not(.leave) { display:none; }
+--- a/oncyber/src/game.js
++++ b/oncyber/src/game.js
+@@ -4,6 +4,8 @@
+ import { GalleryScores } from '../../src/galleryScores.ts';
+ import { spots as gallerySpots } from '../../src/canPlace.ts';
+ import { copyFrame } from './park-photo.js';
++import { connectMoments, printTicket } from '@oncyber/game-runtime/moments';
++import { galleryPhoto } from './gallery-moment.js';
+ import { lobbyPills } from './namePills.js';
+ import { parkTour } from '../../src/parkTour.ts';
+ import { createPip } from './pip.js';
+@@ -80,6 +82,8 @@
+
+ export default function createGame(context) {
+     const { signal, services, graphics } = context;
++    const moments = connectMoments();
++    signal.addEventListener('abort', () => moments.dispose(), { once: true });
+     const { link, config } = bridge;
+     const tour = parkTour(link);
+     let pip;
+@@ -394,7 +398,7 @@
+         }
+         // The balloon arena reuses the sip codes for its own packets.
+         drinks.receive(arena || inMeadow ? [] : list, park, kit.others);
+-        park?.gallery.paper.receive(arena || inMeadow || inWaltz ? [] : list,self);
++        park?.gallery.paper.receive(arena || inMeadow || inWaltz ? [] : list,self,park.gallery.place.others);
+         // Set the on-foot anchor once, before the seat and meadow adapters
+         // borrow and restore it. Use the lobby's clearance for both players.
+         for (const { avatar, tag } of kit.others.values()) {
+@@ -630,7 +634,7 @@
+         const distance = Math.hypot(dx, dz);
+         const reset = changed || dt === 0 || distance > Math.max(2, dt * 12);
+         const speed = reset || park.inSeat ? 0 : Math.min(8, distance / dt);
+-        if (park.gallery.reading) rotation = park.gallery.axis.angle;
++        if (park.gallery.reading || park.gallery.holding) rotation = park.gallery.axis.angle;
+         else if (park.canGame && !park.gallery.watching) rotation = park.canGame.angle;
+         else if (room) rotation = room.yaw;
+         else if (arenaChanged) rotation = park.rooms.returnYaw;
+@@ -845,7 +849,6 @@
+                     figure,
+                 });
+             drinks.draw(kit.others, elapsed);
+-            park.gallery.paper.draw(kit.others, elapsed);
+             if (park.canGame && (!park.gallery.watching || park.gallery.reading) && hasBody())
+                 park.canGame.beforeDraw(player, kit.self.vrm?.humanoid, figure?.root);
+             // The other rack remains live when this visitor is playing.
+@@ -853,6 +856,7 @@
+                 const guest = park.gallery.place.bySlot.get(slot);
+                 park.gallery.observe(slot, guest && kit.others.get(guest.id)?.avatar, elapsed);
+             }
++            park.gallery.paper.draw(kit.others, elapsed);
+             if (hasBody() && park.drink.active)
+                 drinkView.beforeDraw({
+                     drink: park.drink,
+@@ -1320,6 +1324,31 @@
+         signal.throwIfAborted();
+         park.position();
+         pose(0);
++        park.gallery.setMoments({
++            get canPrint() { return hasBody() && !!window.createImageBitmap; },
++            get available() { return moments.available; },
++            get canMint() { return moments.canMint; },
++            cancel: () => moments.cancel(),
++            async print(score, cans) {
++                const image = await galleryPhoto({
++                    park, camera, canvas: renderer.domElement, peers: kit.others,
++                    pose: () => park.canGame.beforeDraw(player, kit.self.vrm?.humanoid, figure?.root, true),
++                    redraw() { dirty = true; draw(); },
++                });
++                try {
++                    const card = document.createElement('canvas');
++                    printTicket(card, image, score, cans);
++                    return card;
++                } finally {
++                    image.close();
++                }
++            },
++            open(score, cans, card) {
++                // No pixels leave this frame until the visitor asks to collect.
++                return moments.open({ kind: 'gallery', score, cans },
++                    () => createImageBitmap(card, 32, 32, 1000, 800));
++            },
++        });
+         booted = true;
+         draw();
+         document.body.classList.add('loaded');
+@@ -1753,6 +1782,7 @@
+         dirty = true;
+     }
+     function dispose() {
++        moments.dispose();
+         document.body.classList.remove('host-input-paused');
+         clearTimeout(leaving.timer);
+         cancelAnimationFrame(upgradeFrame);
+--- /dev/null
++++ b/oncyber/src/gallery-moment.js
+@@ -0,0 +1,50 @@
++// One photograph on demand. The ordinary game never keeps a second
++// renderer, a render target, a bitmap, or a second camera running.
++export function frameGallery(camera, spot, aspect) {
++    // The west-side booth faces across the entrance. Keep the sign
++    // above the visitor and clear the counter from both lanes.
++    camera.position.set(spot.x - 2.0524, 1.58, spot.z - 0.1765);
++    camera.lookAt(spot.x - 0.3864, 1.14, spot.z + 1.0351);
++    camera.near = 1.018;
++    camera.zoom = 1;
++    camera.aspect = aspect;
++    camera.fov = 360 / Math.PI * Math.atan(0.709 * Math.max(1, 1.25 / aspect));
++    camera.updateProjectionMatrix();
++    camera.updateMatrixWorld(true);
++}
++
++export async function galleryPhoto({ park, camera, canvas, peers, pose, redraw }) {
++    const game = park.canGame;
++    if (!game || game.watching || !game.state.finished || !game.state.shots ||
++        !game.place.local || game.place.local.slot < 0 || !canvas.width || !canvas.height)
++        throw new Error('No finished local turn');
++    const copy = document.createElement('canvas');
++    copy.width = 1000;
++    copy.height = 800;
++    const ctx = copy.getContext('2d', {alpha: false});
++    if (!ctx) throw new Error('Image unavailable');
++    const original = camera.clone(false);
++    const hidden = [];
++    try {
++        for (const { avatar } of peers.values()) {
++            if (avatar?.root.visible) {
++                hidden.push(avatar.root);
++                avatar.root.visible = false;
++            }
++        }
++        const { width, height } = canvas;
++        frameGallery(camera, game.spot, width / height);
++        pose();
++        if (!game.posed) throw new Error('Waiting for avatar');
++        park.draw(0, undefined, true);
++        const w = Math.min(width, height * 1.25), h = w / 1.25;
++        ctx.drawImage(canvas, (width - w) / 2, (height - h) / 2, w, h, 0, 0, 1000, 800);
++    } finally {
++        game.restore();
++        camera.copy(original, false);
++        camera.updateMatrixWorld(true);
++        for (const root of hidden) root.visible = true;
++        redraw();
++    }
++    return createImageBitmap(copy);
++}

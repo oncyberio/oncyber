@@ -6,6 +6,8 @@
  * is audio-browser.ts. See docs/games/sound.md.
  */
 
+import { createHissMeter, type HissMeter } from "./hiss.ts";
+
 /** What the page sends: `<id>:audio`. Every field is optional. */
 export interface AudioMessage {
     volume?: number;
@@ -16,6 +18,11 @@ export interface AudioMessage {
     gesture?: boolean;
     /** Answer with `<id>:audio-state`. */
     probe?: boolean;
+    /**
+     * Play a plain tone into the output, or stop it: the check's own, so a
+     * game that is quiet just then can be muted and lowered too.
+     */
+    tone?: boolean;
 }
 
 /** Facts for `inspect()`, asserted by the sound stage of `games:check`. */
@@ -24,6 +31,8 @@ export interface AudioFacts {
     audioState: string;
     /** Sound has reached the SDK's node. */
     audioRouted: boolean;
+    /** Something of the game's is connected to it, heard or not. */
+    audioWired: boolean;
     /** Sounds that went around it: connections straight to a destination, media elements. */
     audioBypass: number;
     audioMuted: boolean;
@@ -35,6 +44,11 @@ export interface AudioFacts {
     /** Peak of what the game sends in, and of what leaves for the speakers. */
     audioInput: number;
     audioLevel: number;
+    /**
+     * A hiss that never stops under the game: how loud, in decibels under
+     * full scale. Null when there is none, or before two dozen probes.
+     */
+    audioHiss: number | null;
 }
 
 /** How far the game drops while someone speaks. */
@@ -52,14 +66,23 @@ interface Node {
 }
 interface Analyser extends Node {
     fftSize: number;
+    smoothingTimeConstant?: number;
     getFloatTimeDomainData(samples: Float32Array): void;
+    getFloatFrequencyData?(decibels: Float32Array): void;
+}
+interface Tone extends Node {
+    frequency: { value: number };
+    start(): void;
+    stop(): void;
 }
 export interface AudioContextLike {
     state: string;
     currentTime: number;
+    sampleRate?: number;
     destination: unknown;
     createGain(): Node & { gain: Param };
     createAnalyser?(): Analyser;
+    createOscillator?(): Tone;
     resume(): Promise<void>;
     suspend(): Promise<void>;
     close(): Promise<void>;
@@ -92,6 +115,8 @@ export interface GameAudio<Context = AudioContextLike, Output = unknown> {
     inspect(): AudioFacts;
     /** Counted in `audioBypass`; the browser side reports them. */
     reportBypass(): void;
+    /** The game connected something to `output` (`audioWired`). */
+    reportWired(): void;
     dispose(): void;
 }
 
@@ -110,6 +135,7 @@ export function createGameAudio<Context extends AudioContextLike>(
         suspended = false,
         wanted = false,
         routed = false,
+        wired = false,
         bypass = 0,
         disposed = false;
     const listeners = new Set<() => void>();
@@ -123,6 +149,7 @@ export function createGameAudio<Context extends AudioContextLike>(
         control.connect(context.destination);
         if (tapIn && tapOut) {
             tapIn.fftSize = tapOut.fftSize = 2048;
+            tapIn.smoothingTimeConstant = 0;
             output.connect(tapIn);
             control.connect(tapOut);
         }
@@ -135,6 +162,53 @@ export function createGameAudio<Context extends AudioContextLike>(
         for (let i = 0; i < samples.length; i++)
             max = Math.max(max, Math.abs(samples[i]));
         return Math.round(max * 10000) / 10000;
+    };
+    // Looked for only while a check asks: a long window next to the short one.
+    let hiss: HissMeter | null = null;
+    let tapLong: Analyser | null = null;
+    let looks: [Float32Array, Float32Array] | null = null;
+    const listen = () => {
+        if (!context || !output || context.state !== "running") return;
+        if (!tapIn?.getFloatFrequencyData || !context.sampleRate) return;
+        if (!hiss || !tapLong || !looks) {
+            tapLong = context.createAnalyser?.() ?? null;
+            if (!tapLong) return;
+            tapLong.fftSize = 16384;
+            tapLong.smoothingTimeConstant = 0;
+            output.connect(tapLong);
+            looks = [new Float32Array(1024), new Float32Array(8192)];
+            hiss = createHissMeter({
+                rate: context.sampleRate,
+                short: 2048,
+                long: 16384,
+            });
+            return;
+        }
+        tapIn.getFloatFrequencyData(looks[0]);
+        tapLong.getFloatFrequencyData?.(looks[1]);
+        hiss.look(...looks);
+    };
+    let tone: { note: Tone; level: Node } | null = null;
+    const setTone = (on: boolean) => {
+        if (on === Boolean(tone) || !context?.createOscillator || !output)
+            return;
+        if (!on) {
+            tone?.note.stop();
+            tone?.level.disconnect();
+            tone = null;
+            return;
+        }
+        const note = context.createOscillator();
+        const level = context.createGain();
+        note.frequency.value = 440;
+        level.gain.value = 0.05;
+        note.connect(level);
+        // Not the game's doing (`audioWired`).
+        const was = wired;
+        level.connect(output);
+        wired = was;
+        note.start();
+        tone = { note, level };
     };
     const target = () =>
         muted || suspended ? 0 : volume * (speaking || talking ? DUCK_GAIN : 1);
@@ -197,6 +271,8 @@ export function createGameAudio<Context extends AudioContextLike>(
                 changed();
             }
             if (m.gesture === true) void this.unlock();
+            if (typeof m.tone === "boolean") setTone(m.tone);
+            if (m.probe === true) listen();
             return m.probe === true;
         },
         async unlock() {
@@ -253,10 +329,11 @@ export function createGameAudio<Context extends AudioContextLike>(
         },
         inspect() {
             const audioInput = peak(tapIn);
-            if (audioInput > 0) routed = true;
+            if (audioInput > 0 && !tone) routed = true;
             return {
                 audioState: context?.state ?? "none",
                 audioRouted: routed,
+                audioWired: wired || routed,
                 audioBypass: bypass,
                 audioMuted: muted,
                 audioVolume: volume,
@@ -267,16 +344,21 @@ export function createGameAudio<Context extends AudioContextLike>(
                     : 0,
                 audioInput,
                 audioLevel: peak(tapOut),
+                audioHiss: hiss?.level() ?? null,
             };
         },
         reportBypass() {
             bypass++;
         },
+        reportWired() {
+            wired = true;
+        },
         dispose() {
             if (disposed) return;
             disposed = true;
             listeners.clear();
-            for (const node of [output, control, tapIn, tapOut])
+            setTone(false);
+            for (const node of [output, control, tapIn, tapOut, tapLong])
                 try {
                     node?.disconnect();
                 } catch {

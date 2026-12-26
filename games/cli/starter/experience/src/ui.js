@@ -1,5 +1,7 @@
-// The game supplies the name, clock values and button callbacks. Keeping
-// layout and styles with this module lets a live draft replace all three.
+// The interface: a title card for direct visits and a small sign on the
+// roof. The game supplies the name, the clock's values and what the buttons
+// do. The parts are in ui.html and the look in ui.css, imported here so that
+// a live draft brings all three (docs/games/interface.md).
 import {
     enter,
     installSprings,

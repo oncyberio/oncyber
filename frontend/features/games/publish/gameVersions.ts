@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { NpcDefinition } from "../townsfolk/npcCast";
 import type { HostFeature } from "./gameRelease";
 import {
     PUBLISH_ID,
@@ -6,6 +7,7 @@ import {
     RELEASE_ID,
     PublishRefused,
     requirePublishCheck,
+    directNpcCast,
     type PublishedGame,
     type PublishedRelease,
     type PublishBegin,
@@ -77,6 +79,8 @@ export type Revision = {
     ancestors: number[];
     wasLive?: boolean;
     hostFeatures?: HostFeature[];
+    npcs?: NpcDefinition[];
+    products?: PublishedGame["products"];
 };
 export type Book = {
     live: number;
@@ -103,6 +107,7 @@ export function snapshot(game: PublishedGame, parts: string[] = []): Snapshot {
     };
 }
 export function bookOf(game: PublishedGame): Book {
+    const npcs = directNpcCast(game)?.npcs;
     return (
         game.versions ?? {
             live: 1,
@@ -120,6 +125,8 @@ export function bookOf(game: PublishedGame): Book {
                     source: false,
                     ancestors: [],
                     wasLive: true,
+                    ...(npcs ? { npcs } : {}),
+                    ...(game.products ? { products: game.products } : {}),
                 },
             ],
         }
@@ -164,7 +171,8 @@ export function stagedGame(
     built: PublishedGame,
     input: Stage,
     now: Date,
-    features: HostFeature[] = []
+    features: HostFeature[] = [],
+    npcs: NpcDefinition[] = []
 ) {
     checkBranch(game, input);
     const book = bookOf(game);
@@ -184,6 +192,8 @@ export function stagedGame(
         number,
         ancestors,
         hostFeatures: features,
+        ...(built.products ? { products: built.products } : {}),
+        ...(npcs.length ? { npcs } : {}),
         release: built.current,
         created: now.toISOString(),
         message: input.message,
@@ -217,8 +227,10 @@ export function stagedGame(
         if (assets.size <= PUBLISH_KEEP_RELEASES) break;
         if (!retained.has(key)) assets.delete(key);
     }
+    // The direct cast and products now belong exclusively to revision 1.
+    const { npcCast, products, ...existing } = game;
     const record: PublishedGame = {
-        ...game,
+        ...existing,
         releases: [...assets.values()],
         versions: {
             live: book.live,

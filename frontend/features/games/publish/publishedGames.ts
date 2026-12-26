@@ -29,6 +29,12 @@ import {
     type SavedDeclarations,
 } from "../saved/savedData";
 import { isSiteAdmin } from "@utils/siteAdmins";
+import {
+    parseStorefront,
+    readStorefront,
+    type StorefrontFiles,
+} from "../../../../games/runtime/src/storefront";
+import { PARK, parseNpcs, type NpcDefinition } from "../townsfolk/npcCast";
 
 /** Limits of one release and of one account (docs/games/publishing.md). */
 export const PUBLISH_MAX_BYTES = 30 * 1024 * 1024;
@@ -146,7 +152,6 @@ export const HOUSE_IDS: readonly string[] = [
     "crane-valley",
     "face-lab",
     "garden",
-    "lantern-tag",
     "loop-rally",
     "padel",
     "party-plaza",
@@ -422,6 +427,7 @@ export const publishEntrySchema = z
         devices: z.array(z.enum(DEVICES)).min(1).max(DEVICES.length),
         tags: z.array(z.string().regex(TAG)).min(1).max(6),
         crowdLabel: plain(0, 40).default(""),
+        matchmaking: z.unknown().optional(),
         // The house part: read field by field, never refused (`readHouse`).
         room: z.unknown().optional(),
         relay: z.unknown().optional(),
@@ -443,6 +449,7 @@ export const publishEntrySchema = z
             devices: DEVICES.filter((device) => entry.devices.includes(device)),
             tags: unique(entry.tags),
             crowdLabel: entry.crowdLabel,
+            ...(entry.matchmaking === true ? { matchmaking: true } : {}),
             ...(house ? { house } : {}),
         };
     });
@@ -458,7 +465,7 @@ const GAMEPAD_REQUIRED =
 
 export const publishBeginSchema = z.object({
     id: z.string().regex(PUBLISH_ID),
-    // Only the relevant declarations are kept (saves, shared play and SDK features).
+    // Keep only saves, shared play, SDK features and the revision's NPCs.
     manifest: z
         .record(z.string(), z.unknown())
         .refine(
@@ -509,6 +516,8 @@ export interface PublishedEntry {
     devices: GameDevice[];
     tags: string[];
     crowdLabel: string;
+    /** It seats strangers together. Absent from records made before this. */
+    matchmaking?: boolean;
     /**
      * What the entry asks for beyond a listing: a room of its own, media,
      * where the controls sit. Kept only for a game of the site's own
@@ -564,6 +573,9 @@ export function requirePublishCheck(
 
 export interface PublishedGame {
     versions?: import("./gameVersions").Book;
+    /** Direct publishes only. Once versioned, each row owns its own cast. */
+    npcCast?: { revision: string; npcs: NpcDefinition[] };
+    products?: GameFrame["products"];
     id: string;
     owner: string;
     status: PublishedStatus;
@@ -661,6 +673,31 @@ export function publishedSaved(
     return Object.keys(declared).length ? { ...declared } : null;
 }
 
+export function checkedNpcs(id: string, value: unknown): NpcDefinition[] {
+    const npcs = parseNpcs(value);
+    if (!npcs) throw new PublishRefused("Invalid npcs in game.json.");
+    if (npcs.length && id === PARK)
+        throw new PublishRefused("This game uses the park's own cast.");
+    return npcs;
+}
+
+// Editing only game.json can change the cast without changing any build file.
+function makeNpcCast(release: string, npcs: NpcDefinition[] | null) {
+    if (!npcs?.length) return;
+    const revision = createHash("sha256")
+        .update(JSON.stringify([release, npcs]))
+        .digest("hex")
+        .slice(0, 32);
+    return { revision, npcs };
+}
+
+/** Recheck a direct cast both for visits and for migration to revision 1. */
+export function directNpcCast(game: PublishedGame) {
+    if (game.versions || !game.npcCast || game.id === PARK) return;
+    const cast = makeNpcCast(game.current, parseNpcs(game.npcCast.npcs));
+    if (cast?.revision === game.npcCast.revision) return cast;
+}
+
 /**
  * The moves of a record (docs/state-machines.md):
  *
@@ -679,6 +716,28 @@ function assertOwner(record: PublishedGame | null, owner: string, id: string) {
         refuse(`${id} is another account's game; choose another id.`);
 }
 
+// The dev site doubles as the playtest environment for house games.
+// The authenticated owner and deployment decide the allowance. Neither
+// the manifest nor a client-supplied house flag grants extra releases.
+function assertReleaseAvailable(
+    record: PublishedGame | null,
+    owner: string,
+    publisher: Publisher
+) {
+    const playtest =
+        process.env.VERCEL_ENV === "preview" &&
+        process.env.VERCEL_GIT_COMMIT_REF === "dev" &&
+        record?.owner === owner &&
+        houseOwner(owner);
+    const max = playtest
+        ? PUBLISH_MAX_UPLOADS_PER_DAY
+        : PUBLISH_MAX_RELEASES_PER_DAY;
+    if (publisher.releases >= max)
+        refuse(
+            `An account publishes at most ${max} releases a day; try again tomorrow.`
+        );
+}
+
 /** Before an upload starts: may this account publish to this id today? */
 export function planBegin(options: {
     record: PublishedGame | null;
@@ -693,13 +752,18 @@ export function planBegin(options: {
     assertMayTake(owner, id);
     if (!record && publisher.games.length >= PUBLISH_MAX_GAMES)
         refuse(`An account holds at most ${PUBLISH_MAX_GAMES} games.`);
-    if (publisher.releases >= PUBLISH_MAX_RELEASES_PER_DAY)
-        refuse(
-            `An account publishes at most ${PUBLISH_MAX_RELEASES_PER_DAY} releases a day; try again tomorrow.`
-        );
+    assertReleaseAvailable(record, owner, publisher);
     if (publisher.uploads >= PUBLISH_MAX_UPLOADS_PER_DAY)
         refuse("Too many uploads started today; try again tomorrow.");
     return { ...publisher, uploads: publisher.uploads + 1 };
+}
+
+export function publishedProducts(commerce: unknown, files: StorefrontFiles) {
+    if (commerce === undefined) return;
+    const { shop, problem } = parseStorefront(commerce, { files });
+    if (!shop) throw new PublishRefused(problem.message);
+    // Neither a new upload nor the game frame may redirect the creator payout.
+    return shop.products;
 }
 
 /**
@@ -727,6 +791,9 @@ export function planPublish(options: {
     release: PublishedRelease;
     /** The `saved` block of the release's game.json, as it was sent. */
     saved?: unknown;
+    /** The cast for a direct publish. Staged casts belong to the new row. */
+    npcs?: unknown;
+    products?: GameFrame["products"];
     /** The release is one place for everyone (`sharedPlace`). */
     together?: boolean;
     now: Date;
@@ -742,6 +809,7 @@ export function planPublish(options: {
     // What this release saves replaces what the last one did: a key it no
     // longer declares is refused from now on, and its values are left alone.
     const saved = publishedSaved(options.saved, house);
+    const npcCast = makeNpcCast(release.release, checkedNpcs(id, options.npcs));
     const problem = publishIdProblem(id);
     if (problem) refuse(problem);
     assertOwner(record, owner, id);
@@ -752,10 +820,7 @@ export function planPublish(options: {
         (stored) => stored.release === release.release
     );
     // Moving back to a release already listed stores nothing new.
-    if (!listed && publisher.releases >= PUBLISH_MAX_RELEASES_PER_DAY)
-        refuse(
-            `An account publishes at most ${PUBLISH_MAX_RELEASES_PER_DAY} releases a day; try again tomorrow.`
-        );
+    if (!listed) assertReleaseAvailable(record, owner, publisher);
     const at = now.toISOString();
     const releases = [
         ...(record?.releases ?? []).filter(
@@ -784,6 +849,8 @@ export function planPublish(options: {
             entry,
             current: release.release,
             releases,
+            ...(npcCast ? { npcCast } : {}),
+            ...(options.products ? { products: options.products } : {}),
             ...(saved ? { saved } : {}),
             // Like `saved`, what the current release says.
             ...(options.together ? { together: true } : {}),
@@ -922,6 +989,7 @@ export function registeredGameEntry(record: PublishedGame): GameEntry {
             max: Number(entry.players?.max) || 1,
         },
         partySizes: Array.isArray(entry.partySizes) ? entry.partySizes : [],
+        ...(entry.matchmaking === true ? { matchmaking: true } : {}),
         devices: DEVICES.filter((device) => entry.devices?.includes(device)),
         tags: Array.isArray(entry.tags) ? entry.tags : [],
         room: house.room ?? null,
@@ -943,12 +1011,43 @@ export function registeredGameEntry(record: PublishedGame): GameEntry {
 
 /** The frame of a registered game: its current release, from this site's route. */
 export function registeredGameFrame(record: PublishedGame): GameFrame {
-    const live = record.versions?.rows.find(
-        (row) =>
-            row.number === record.versions.live &&
-            row.release === record.current
-    );
+    const { versions } = record;
+    const live =
+        Array.isArray(versions?.rows) && Number.isSafeInteger(versions.live)
+            ? versions.rows.find(
+                  (row) =>
+                      row?.number === versions.live &&
+                      row.release === record.current
+              )
+            : undefined;
+    let npcCast: GameFrame["npcCast"];
+    if (
+        (live?.npcs || record.npcCast) &&
+        record.id !== PARK &&
+        servedRelease(record, record.current)
+    ) {
+        if (!versions) npcCast = directNpcCast(record);
+        else if (live?.wasLive === true && live.number > 0) {
+            const npcs = parseNpcs(live.npcs);
+            // Creating the first draft leaves the direct release live.
+            // Keep its existing chat identity through that change and rollback.
+            if (npcs?.length)
+                npcCast =
+                    live.number === 1
+                        ? makeNpcCast(record.current, npcs)
+                        : { revision: live.number, npcs };
+        }
+    }
+    const rawProducts = versions
+        ? live?.wasLive === true && live.number > 0 && live.products
+        : record.products;
+    const products =
+        rawProducts && servedRelease(record, record.current)
+            ? readStorefront({ products: rawProducts })?.products
+            : undefined;
     return {
+        ...(npcCast ? { npcCast } : {}),
+        ...(products ? { products } : {}),
         ...(live?.hostFeatures?.length
             ? { hostFeatures: live.hostFeatures }
             : {}),

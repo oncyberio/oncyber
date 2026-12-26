@@ -3,10 +3,12 @@
 // `pnpm games:check`), and the catalog the site reads is generated from it
 // (`pnpm games:catalog`, scripts/games/catalog.mjs). Rules for authors:
 // docs/games/listing.md.
+import { parseStorefront } from "../../games/runtime/src/storefront.ts";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
+import npcRules from "../../frontend/features/games/townsfolk/npcRules.js";
 import { STARTER_ID } from "./layout.mjs";
 
 /** The devices a game can claim (games/runtime/src/devices.ts). */
@@ -84,6 +86,8 @@ export function partySizesOf(manifest) {
 export function checkListing(manifest, { build = null, sizes = null } = {}) {
     const findings = [];
     const add = (code, message) => findings.push({ code, message });
+    const npcError = npcRules.npcProblem(manifest?.npcs);
+    if (npcError) add("NPC_CAST", npcError);
     const listing = manifest?.listing;
     if (!record(listing)) {
         add(
@@ -244,6 +248,11 @@ export function checkListing(manifest, { build = null, sizes = null } = {}) {
                 "LISTING_PLAYERS",
                 `listing.players.min is ${players.min}, but no party of ${players.min} is offered and there is no shared room to find players in`
             );
+        if (manifest.party?.matchmaking === true && players.max < 2)
+            add(
+                "LISTING_PLAYERS",
+                "party.matchmaking says strangers can meet in a match, but listing.players.max is 1"
+            );
     }
 
     // Devices are declared once, at the top of game.json, where the device
@@ -295,7 +304,7 @@ export function checkListing(manifest, { build = null, sizes = null } = {}) {
 }
 
 /** The catalog entry the site reads, from a manifest that passed. */
-export function catalogEntry(id, manifest) {
+export function catalogEntry(id, manifest, files) {
     const { findings, listing } = checkListing(manifest);
     if (!listing)
         throw new Error(
@@ -318,6 +327,18 @@ export function catalogEntry(id, manifest) {
         relay: page.relay === true,
         crowdLabel: text(page.crowdLabel),
     };
+    if (manifest.commerce !== undefined) {
+        const { shop: commerce, problem } = parseStorefront(manifest.commerce, {
+            files,
+        });
+        if (problem)
+            throw new Error(
+                `games/${id}/game.json: invalid commerce declaration: ${problem.message}`
+            );
+        entry.commerce = commerce;
+    }
+    // Strangers can find a match here (docs/games/matchmaking.md).
+    if (manifest.party?.matchmaking === true) entry.matchmaking = true;
     if (page.socialRoom) entry.socialRoom = text(page.socialRoom);
     // How many others in the room the page tells the game about (nearest
     // first). Left out: the page's default (32).

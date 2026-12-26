@@ -266,12 +266,14 @@ A game is not added to this repository. Make it in a folder of its own
 (`npx oncyber new <id>`), where done is `npx oncyber check` passing, and
 ship it with `npx oncyber publish`: it is then a draft under its owner's
 "My games" until it is listed ([docs/games/publishing.md](docs/games/publishing.md)).
-The repository keeps one starter, `games/lantern-tag`, which the site does
-not serve; `pnpm games:new <id>` and `pnpm games:check <id>` work on a copy
+The repository keeps one starter, `games/empty-space`, which the site does
+not serve: a grid floor under a black sky where people walk around and see
+each other. `pnpm games:new <id>` and `pnpm games:check <id>` work on a copy
 of it in a checkout, for changes to the SDK itself, and builds are
-git-ignored. When the SDK gains or changes a helper, update `games/llms.txt` in
-the same change; `pnpm games:test` fails when it names something that isn't
-there.
+git-ignored. Rounds, scores and a winner are an example to add to it
+([docs/games/rounds.md](docs/games/rounds.md)). When the SDK gains or
+changes a helper, update `games/llms.txt` in the same change;
+`pnpm games:test` fails when it names something that isn't there.
 
 Keep games built against the portable SDK 0.3.0 contract working. Add new
 checks as warnings or require them only for features a game opts into.

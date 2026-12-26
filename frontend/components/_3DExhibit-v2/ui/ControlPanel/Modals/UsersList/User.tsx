@@ -1,10 +1,8 @@
 import { shownName } from "@utils/guestIdentity";
 import { useCyberTranslation } from "@components/context/I18nContext";
-import { UserContext } from "@components/context/UserContext";
 
 import { useOnClickOutside } from "@components/hooks/useClickOutside";
 import { useEventCallback } from "@components/hooks/useEventCallback";
-import { useStateRef } from "@components/hooks/useStateRef";
 
 import { CHAT_TYPES } from "@components/_3DExhibit-v2/context/hooks/useChat";
 import { AdminVoiceCommand } from "@components/_3DExhibit-v2/context/hooks/useVoice";
@@ -13,13 +11,10 @@ import { useMultiplayer } from "@components/_3DExhibit-v2/context/MultiplayerPro
 
 import { useWorld } from "@components/_3DExhibit-v2/hooks/useWorld";
 
-import {
-    GET_USERS_INFO,
-    GET_USER_INFO,
-    TELEPORT_TO_USER,
-} from "@components/_3DExhibit-v2/three/factory/multiplayer/constants";
+import { GET_USER_INFO } from "@components/_3DExhibit-v2/three/factory/multiplayer/constants";
 
-import Avatar from "@ui/components/Avatar";
+import PersonPortrait from "@features/lobby/PersonPortrait";
+import { dockFocus, dockMetrics } from "@features/content-host/dockPanelStyles";
 
 import IconImg from "@ui/components/IconImg";
 
@@ -27,7 +22,7 @@ import Spinner from "@ui/components/Spinner";
 import { delay } from "@utils/js";
 import { EventCallbacks, Events } from "@utils/voiceChat/types";
 
-import { useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import styled, { css } from "styled-components";
 
@@ -45,13 +40,11 @@ export default function User({
     addModalTogglerRef,
     sceneContainer,
 }) {
-    const { user: _user } = useContext(UserContext);
-
-    const { chat, voice, room, MultiplayerService } = useMultiplayer();
+    const { chat, voice, room } = useMultiplayer();
 
     const { voiceUsers, admin_setUserVoice, voiceService } = voice;
 
-    const { isMod, sessionId } = room;
+    const { isMod } = room;
 
     const { pushMessage } = chat;
 
@@ -101,41 +94,6 @@ export default function User({
         };
         //
     }, [user?.sessionId, voiceService]);
-
-    /*
-    async function handleRange(range) {
-        world.current.handleCommand({
-            type: SET_VOICE_RANGE,
-            payload: {
-                range,
-            },
-        });
-
-        const result =
-            await MultiplayerService.current.roomService.voiceChat.updateVoiceRange(
-                currentExhibit.id,
-                range,
-                token
-            );
-
-        if (result.success === true) {
-            pushMessage(
-                "Voice range updated! sending update to all users",
-                CHAT_TYPES.INFO.label
-            );
-
-            MultiplayerService.current.roomService.room.send("voice-range", [
-                range,
-                token,
-            ]);
-        } else {
-            pushMessage(
-                result.error || "Unexpected error",
-                CHAT_TYPES.ALERT.label
-            );
-        }
-    }
-    */
 
     function handleOpenProfile() {
         // we don't open anon profiles
@@ -196,6 +154,7 @@ export default function User({
                     style={{
                         width: "16px",
                         height: "16px",
+                        margin: "10px",
                     }}
                 />
             );
@@ -204,130 +163,115 @@ export default function User({
         return element;
     };
 
-    function handleTeleport() {
-        const response = world.current.handleCommand({
-            type: TELEPORT_TO_USER,
-            payload: {
-                username,
-
-                sessionId,
-            },
-        }) as any;
-
-        if (!response.success) {
-            pushMessage(response.message, CHAT_TYPES.ALERT.label);
-        } else {
-            setCurrentTab("");
-
-            pushMessage(t`SUCCESSFULLY_TELEPORTED`, CHAT_TYPES.INFO.label);
-        }
-    }
-
+    const name = shownName(username || userId);
+    const canOpenProfile =
+        user?.userData?.username !== user?.userData?.walletId;
     return (
         <UserWrapper>
-            <div className="profile" onClick={() => handleOpenProfile()}>
+            <button
+                type="button"
+                className="profile"
+                disabled={!canOpenProfile}
+                onClick={handleOpenProfile}
+            >
                 <AvatarWrapper ref={avatarRef}>
-                    <Avatar
-                        size="small"
-                        style={{ border: "none" }}
-                        src={avatarSrc}
+                    <PersonPortrait
+                        name={name}
+                        avatar={avatarSrc}
+                        size={dockMetrics.portrait}
                     />
                 </AvatarWrapper>
-
-                <p className="title">{shownName(username || userId)}</p>
-            </div>
+                <span className="title">{name}</span>
+            </button>
 
             {(room.sessionId !== user.sessionId || isMod) && (
                 <div>
-                    {isMod && voiceUser && room.sessionId !== user.sessionId && (
-                        <AudioWrapper>
-                            <div>
-                                <div className="audio-icons">
-                                    {isPlaying &&
-                                        withLoadingState(
-                                            AdminVoiceCommand.STOP_SHARED_STREAM,
-                                            <div
-                                                className="audio-icon"
-                                                title={t`STOP_USER_SHARED_AUDIO_STREAM`}
-                                                onClick={() => {
-                                                    //
-                                                    if (!isPlaying) return;
-
-                                                    handleMute(
-                                                        AdminVoiceCommand.STOP_SHARED_STREAM
-                                                    );
-                                                }}
-                                            >
-                                                <IconImg
-                                                    size={16}
-                                                    title={t`STOP_USER_SHARED_AUDIO_STREAM`}
-                                                    name={"broadcasting"}
-                                                    mode="light"
-                                                    className="audio-icon"
-                                                />
-                                            </div>
-                                        )}
-
-                                    {withLoadingState(
-                                        AdminVoiceCommand.MUTE_MIC,
-                                        <div
-                                            className={`audio-icon ${
-                                                isUsingMic ? "" : "disabled"
-                                            }`}
-                                            title={
-                                                isUsingMic
-                                                    ? t`MUTE_USER_MIC`
-                                                    : ""
+                    {isMod &&
+                        voiceUser &&
+                        room.sessionId !== user.sessionId && (
+                            <AudioWrapper>
+                                {isPlaying &&
+                                    withLoadingState(
+                                        AdminVoiceCommand.STOP_SHARED_STREAM,
+                                        <button
+                                            type="button"
+                                            disabled={!!loading}
+                                            title={t`STOP_USER_SHARED_AUDIO_STREAM`}
+                                            aria-label={
+                                                t`STOP_USER_SHARED_AUDIO_STREAM` +
+                                                " · " +
+                                                name
                                             }
-                                            onClick={() => {
-                                                if (!isUsingMic) return;
-
+                                            onClick={() =>
                                                 handleMute(
-                                                    AdminVoiceCommand.MUTE_MIC
-                                                );
-                                            }}
+                                                    AdminVoiceCommand.STOP_SHARED_STREAM
+                                                )
+                                            }
                                         >
                                             <IconImg
-                                                size={16}
-                                                name={
-                                                    isUsingMic
-                                                        ? "mic"
-                                                        : "mic-off"
-                                                }
+                                                size={17}
+                                                name="broadcasting"
                                                 mode="light"
                                             />
-                                        </div>
+                                        </button>
                                     )}
-
-                                    {withLoadingState(
-                                        AdminVoiceCommand.REVOKE_AUDIO_PERMISSION,
-                                        <div
-                                            className={`audio-icon`}
-                                            title={t`REVOKE_USER_AUDIO_PERMISSION`}
-                                            onClick={() => {
-                                                //
-                                                handleMute(
-                                                    AdminVoiceCommand.REVOKE_AUDIO_PERMISSION
-                                                );
-                                            }}
-                                        >
-                                            <IconImg
-                                                size={16}
-                                                name="user-x"
-                                                mode="light"
-                                            />
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        </AudioWrapper>
-                    )}
+                                {withLoadingState(
+                                    AdminVoiceCommand.MUTE_MIC,
+                                    <button
+                                        type="button"
+                                        disabled={!isUsingMic || !!loading}
+                                        title={t`MUTE_USER_MIC`}
+                                        aria-label={
+                                            t`MUTE_USER_MIC` + " · " + name
+                                        }
+                                        onClick={() =>
+                                            handleMute(
+                                                AdminVoiceCommand.MUTE_MIC
+                                            )
+                                        }
+                                    >
+                                        <IconImg
+                                            size={17}
+                                            name={
+                                                isUsingMic ? "mic" : "mic-off"
+                                            }
+                                            mode="light"
+                                        />
+                                    </button>
+                                )}
+                                {withLoadingState(
+                                    AdminVoiceCommand.REVOKE_AUDIO_PERMISSION,
+                                    <button
+                                        type="button"
+                                        disabled={!!loading}
+                                        title={t`REVOKE_USER_AUDIO_PERMISSION`}
+                                        aria-label={
+                                            t`REVOKE_USER_AUDIO_PERMISSION` +
+                                            " · " +
+                                            name
+                                        }
+                                        onClick={() =>
+                                            handleMute(
+                                                AdminVoiceCommand.REVOKE_AUDIO_PERMISSION
+                                            )
+                                        }
+                                    >
+                                        <IconImg
+                                            size={17}
+                                            name="user-x"
+                                            mode="light"
+                                        />
+                                    </button>
+                                )}
+                            </AudioWrapper>
+                        )}
 
                     <div style={{ position: "relative" }} ref={dropTargetRef}>
                         <button
                             type="button"
                             className="person-more"
-                            aria-label={`Manage ${shownName(username || userId)}`}
+                            aria-label={`Manage ${name}`}
+                            aria-haspopup="menu"
                             aria-expanded={isDropdownShowing}
                             onClick={() =>
                                 setDropdownShowing((state) => !state)
@@ -364,8 +308,8 @@ export const personMore = css`
     display: grid;
     place-items: center;
     flex: none;
-    width: 28px;
-    height: 28px;
+    width: 36px;
+    height: 36px;
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -380,20 +324,15 @@ export const personMore = css`
         background: ${base.color.line.faint};
         color: ${lobby.color.ink};
     }
-    &:focus-visible {
-        outline: 2px solid var(--oc-accent, #2567ff);
-        outline-offset: 2px;
-    }
+    ${dockFocus}
 `;
 
-/* One row of the lobby's People panel: a 26 px photo, a 13 px name and
-   quiet controls on the right. */
 const UserWrapper = styled.div`
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    min-height: 40px;
+    min-height: 46px;
     padding: 4px 2px;
     box-sizing: border-box;
 
@@ -409,9 +348,22 @@ const UserWrapper = styled.div`
     }
 
     .profile {
+        display: flex;
+        align-items: center;
+        min-width: 0;
         flex: 1;
         gap: 10px;
+        background: transparent;
+        padding: 0;
+        border: 0;
+        border-radius: ${base.radius.control}px;
+        color: inherit;
         cursor: pointer;
+        &:disabled {
+            cursor: default;
+            opacity: 1;
+        }
+        ${dockFocus}
     }
 
     .title {
@@ -420,7 +372,7 @@ const UserWrapper = styled.div`
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        font-size: 13px;
+        font-size: ${base.font.size.body}px;
         font-weight: 400;
     }
 
@@ -437,16 +389,8 @@ const AvatarWrapper = styled.div`
     outline-offset: 1px;
     background: ${base.color.line.faint};
 
-    .ds-avatar {
-        width: 26px !important;
-        height: 26px !important;
-        min-width: 26px !important;
-        min-height: 26px !important;
-    }
-
-    /* The lobby's live colour rings whoever is speaking. */
     &.speaking {
-        outline-color: #2cf8d5;
+        outline-color: ${lobby.color.micOn};
     }
 `;
 
@@ -454,31 +398,16 @@ const AudioWrapper = styled.div`
     display: flex;
     align-items: center;
 
-    & .audio-icons {
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-        gap: 2px;
-
-        & > .audio-icon {
-            display: grid;
-            place-items: center;
-            width: 28px;
-            height: 28px;
-            border-radius: 8px;
-            cursor: pointer;
-            opacity: 0.8;
-        }
-
-        & > .audio-icon:hover {
-            background: ${base.color.line.faint};
+    button {
+        ${personMore}
+        opacity: 0.8;
+        &:hover {
             opacity: 1;
         }
-
-        & > .audio-icon.disabled {
+        &:disabled {
             cursor: default;
             opacity: 0.45;
-            background: none;
+            background: transparent;
         }
     }
 `;

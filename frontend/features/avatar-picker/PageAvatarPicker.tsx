@@ -12,6 +12,7 @@ import {
     type TravelAvatar,
 } from "@utils/travelAvatar";
 import { GUEST_AVATAR_ID } from "@utils/defaultAvatar";
+import { dressedUrl } from "./regularShirts";
 import { settingsWithAvatar } from "./pageAvatar";
 
 /**
@@ -80,7 +81,11 @@ export default function PageAvatarPicker({
             error={owned.error}
             onSelect={(item) => {
                 if (item.id === chosen) return;
-                const avatar = { id: item.id, name: item.name, url: item.url };
+                const avatar = {
+                    id: item.id,
+                    name: item.name,
+                    url: dressedUrl(item, userData?.settings?.vrmShirt),
+                };
                 setChosen(item.id);
                 rememberTravelAvatar(userData, avatar);
                 const settings = settingsWithAvatar(userData?.settings, avatar);

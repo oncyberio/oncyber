@@ -267,6 +267,40 @@ test("a suspended game that never had a gesture stays locked on restore", async 
     assert.equal(context.state, "suspended");
 });
 
+test("a tone of the check's own is not the game's sound", async () => {
+    const context = fakeContext();
+    context.level = 0;
+    const notes = [];
+    context.createOscillator = () => {
+        const note = {
+            frequency: { value: 0 },
+            connect: (to) => context.links.push([note, to]),
+            disconnect() {},
+            start: () => notes.push("on"),
+            stop: () => notes.push("off"),
+        };
+        return note;
+    };
+    const audio = createGameAudio(context);
+    await audio.unlock();
+    audio.receive({ tone: true });
+    audio.receive({ tone: true });
+    context.level = 0.05;
+    const facts = audio.inspect();
+    assert.equal(facts.audioInput, 0.05);
+    assert.deepEqual([facts.audioRouted, facts.audioWired], [false, false]);
+    audio.receive({ tone: false });
+    assert.deepEqual(notes, ["on", "off"]);
+    // Something of the game's own connected to the output, quiet or not.
+    context.level = 0;
+    audio.reportWired();
+    assert.deepEqual(
+        [audio.inspect().audioRouted, audio.inspect().audioWired],
+        [false, true]
+    );
+    assert.equal(audio.inspect().audioHiss, null);
+});
+
 test("without Web Audio every call is a no-op", async () => {
     const audio = createGameAudio(null);
     assert.equal(audio.output, null);

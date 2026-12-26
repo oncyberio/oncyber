@@ -41,6 +41,12 @@ the listing reads them; writing them in the listing is a finding:
     `party.formats` other than the solo one (`party.solo`). A game whose
     party gets nothing a lone visitor doesn't has none.
 
+-   **Whether strangers can find a match** is `party.matchmaking`
+    ([matchmaking.md](matchmaking.md#say-so-in-gamejson)); it needs
+    `players.max` of 2 or more. With the party sizes and `players` it decides
+    which visitors a game is offered to first and what its button says
+    ([discovery.md](discovery.md)).
+
 Page settings sit beside the listing in `page`, all optional: `room` (the
 shared room everyone playing joins), `socialRoom` (for a game with no `room`:
 the room its visitors share for chat and voice only,
@@ -56,7 +62,7 @@ controls sit) and `slug` (below). Every game runs on the shared page
 single dashes.
 
 ```json
-"page": { "slug": "lantern-tag" }
+"page": { "slug": "sky-run" }
 ```
 
 `pnpm games:catalog` carries it into the catalog and into

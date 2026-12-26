@@ -1,8 +1,12 @@
 /** @jest-environment jsdom */
 import React, { act, useState } from "react";
+import {
+    hostOncyberMenu,
+    oncyberMenuPage,
+} from "@features/controller/controllerStore";
 import { createRoot } from "react-dom/client";
 import { Simulate } from "react-dom/test-utils";
-import LobbyChat, { FEED_LENGTH } from "./LobbyChat";
+import LobbyChat, { CHARACTER_AWAY_MS, FEED_LENGTH } from "./LobbyChat";
 import { LOBBY_GUEST_PORTRAIT } from "./lobbyIdentity";
 
 let container: HTMLDivElement;
@@ -10,7 +14,8 @@ let root: ReturnType<typeof createRoot>;
 let social: any;
 let hidden: boolean;
 let setOpen: (open: boolean) => void;
-let directRequest: { id: string; nonce: number } | undefined;
+let directRequest: { id: string | null; nonce: number } | undefined;
+const onReading = jest.fn();
 const inputRef = React.createRef<HTMLInputElement>();
 const buttonRef = React.createRef<HTMLButtonElement>();
 
@@ -26,6 +31,7 @@ function Chat() {
             buttonRef={buttonRef}
             hidden={hidden}
             directRequest={directRequest}
+            onReading={onReading}
         />
     );
 }
@@ -348,6 +354,45 @@ test("visible chat follows new messages without flagging them unread", () => {
     receive("public", "alice");
     expect(log.scrollTop).toBe(400);
     expect(container.querySelector(".chat-unread-dot")).toBeNull();
+});
+
+test("a log of another size stays at its newest line, unless older ones are read", () => {
+    const observed = new Map<Element, () => void>();
+    const original = window.ResizeObserver;
+    window.ResizeObserver = class {
+        targets: Element[] = [];
+        constructor(private resized: () => void) {}
+        observe(target: Element) {
+            this.targets.push(target);
+            observed.set(target, this.resized);
+        }
+        unobserve() {}
+        disconnect() {
+            this.targets.forEach((target) => observed.delete(target));
+        }
+    } as unknown as typeof ResizeObserver;
+    try {
+        render();
+        openConversation();
+        const log = container.querySelector<HTMLElement>('[role="log"]');
+        const wrap = (scrollHeight: number) =>
+            Object.defineProperties(log, {
+                scrollHeight: { configurable: true, value: scrollHeight },
+                clientHeight: { configurable: true, value: 200 },
+            });
+        wrap(400);
+        act(() => observed.get(log)());
+        expect(log.scrollTop).toBe(400);
+        act(() => {
+            log.scrollTop = 40;
+            log.dispatchEvent(new Event("scroll", { bubbles: true }));
+        });
+        wrap(500);
+        act(() => observed.get(log)?.());
+        expect(log.scrollTop).toBe(40);
+    } finally {
+        window.ResizeObserver = original;
+    }
 });
 
 test("reading older messages preserves position and unread until scrolling to the bottom", () => {
@@ -1431,6 +1476,35 @@ test("a direct request opens that person's conversation, once per nonce", () => 
     expect(selector().getAttribute("aria-label")).toContain("Alice");
 });
 
+test("a request opens the room, and the messages of someone who has left", () => {
+    render();
+    receive("d1", "bob", "self", "On my way");
+    social.players = social.players.filter((player) => player.id !== "bob");
+    directRequest = { id: "bob", nonce: 1 };
+    render();
+    const log = container.querySelector(".chat-log");
+    expect(log.textContent).toContain("On my way");
+    expect(log.textContent).toContain("Bob is no longer nearby");
+    directRequest = { id: null, nonce: 2 };
+    render();
+    expect(selector().getAttribute("aria-label")).toContain("Global");
+    expect(input().getAttribute("aria-label")).toBe("Message the lobby");
+});
+
+test("tells which conversation is on show, and when none is", () => {
+    render();
+    expect(onReading).toHaveBeenLastCalledWith(undefined);
+    act(() => setOpen(true));
+    expect(onReading).toHaveBeenLastCalledWith("global");
+    openPicker();
+    expect(onReading).toHaveBeenLastCalledWith(undefined);
+    openConversation("Alice");
+    expect(onReading).toHaveBeenLastCalledWith("alice");
+    hidden = true;
+    render();
+    expect(onReading).toHaveBeenLastCalledWith(undefined);
+});
+
 test("with the log closed, a notice sits above the input, never below it", () => {
     render();
     openConversation("Alice");
@@ -1443,4 +1517,195 @@ test("with the log closed, a notice sits above the input, never below it", () =>
     expect(
         notice.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
+});
+
+describe("a character of the place, talked to where it stands", () => {
+    const lotte = { id: "townsfolk:luna-gate", name: "Lotte", localOnly: true };
+    let request = 0;
+    const meet = (character = lotte) => {
+        social.players = [
+            ...social.players.filter((person: any) => !person.localOnly),
+            character,
+        ];
+        directRequest = { id: character.id, nonce: ++request };
+        render();
+    };
+    const walkAway = () => {
+        social.players = social.players.filter(
+            (person: any) => !person.localOnly
+        );
+        render();
+    };
+    const wait = (ms: number) => act(() => jest.advanceTimersByTime(ms));
+    const notice = () =>
+        container.querySelector(".chat-system, .send-error")?.textContent;
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    test("out of reach, the chat says so and then goes back to the room's", () => {
+        render();
+        meet();
+        expect(selector().getAttribute("aria-label")).toContain("Lotte");
+        receive("lotte-1", lotte.id, "self", "Moin! First time here?");
+        walkAway();
+        expect(notice()).toBe("Lotte is no longer nearby.");
+        wait(CHARACTER_AWAY_MS - 1);
+        // A new room roster during the notice must not restart the delay.
+        social.players = [...social.players];
+        render();
+        expect(selector().getAttribute("aria-label")).toContain("Lotte");
+        wait(1);
+        expect(selector().getAttribute("aria-label")).toContain("Global");
+        expect(notice()).toBeUndefined();
+        expect(input().getAttribute("aria-label")).toBe("Message the lobby");
+        // What was said stays readable from the list.
+        openPicker();
+        expect(button("Message Lotte").textContent).toContain("Away");
+        expect(button("Message Lotte").textContent).toContain(
+            "Moin! First time here?"
+        );
+    });
+
+    test("it goes back to the person the visitor was talking to before", () => {
+        render();
+        openConversation("Alice");
+        meet();
+        walkAway();
+        wait(CHARACTER_AWAY_MS);
+        expect(selector().getAttribute("aria-label")).toContain("Alice");
+        type("as I was saying");
+        submit();
+        expect(social.sendMessage).toHaveBeenCalledWith(
+            "as I was saying",
+            "alice"
+        );
+    });
+
+    test("from one character straight to another, it goes back to the chat before the first", () => {
+        render();
+        openConversation("Bob");
+        meet();
+        meet({ id: "townsfolk:luna-orchard", name: "Emil", localOnly: true });
+        expect(selector().getAttribute("aria-label")).toContain("Emil");
+        walkAway();
+        wait(CHARACTER_AWAY_MS);
+        expect(selector().getAttribute("aria-label")).toContain("Bob");
+    });
+
+    test("a person who has left since is not gone back to: the room's chat is", () => {
+        render();
+        openConversation("Alice");
+        meet();
+        social.players = social.players.filter(
+            (person: any) => person.id !== "alice"
+        );
+        walkAway();
+        wait(CHARACTER_AWAY_MS);
+        expect(selector().getAttribute("aria-label")).toContain("Global");
+    });
+
+    test("words typed and not sent keep the conversation open, and go nowhere else", () => {
+        render();
+        meet();
+        type("do you sell");
+        walkAway();
+        expect(notice()).toContain("You can message them when they return.");
+        wait(CHARACTER_AWAY_MS * 4);
+        expect(selector().getAttribute("aria-label")).toContain("Lotte");
+        submit();
+        expect(social.sendMessage).not.toHaveBeenCalled();
+        expect(notice()).toBe(
+            "Lotte is no longer nearby. Your draft is saved."
+        );
+        // Cleared, there is nothing left to keep it for.
+        type("");
+        wait(CHARACTER_AWAY_MS);
+        expect(selector().getAttribute("aria-label")).toContain("Global");
+    });
+
+    test("a character the visitor walks back to in time keeps its conversation", () => {
+        render();
+        meet();
+        walkAway();
+        wait(CHARACTER_AWAY_MS - 200);
+        social.players = [...social.players, lotte];
+        render();
+        wait(CHARACTER_AWAY_MS * 2);
+        expect(selector().getAttribute("aria-label")).toContain("Lotte");
+        expect(notice()).toBeUndefined();
+    });
+
+    test("a closed chat goes back too, without opening", () => {
+        render();
+        meet();
+        act(() => setOpen(false));
+        walkAway();
+        expect(notice()).toBe("Lotte is no longer nearby.");
+        wait(CHARACTER_AWAY_MS);
+        expect(selector().getAttribute("aria-label")).toContain("Global");
+        expect(container.querySelector("#lobby-chat-log")).toBeNull();
+        expect(notice()).toBeUndefined();
+    });
+
+    test("a person who walks away is waited for, as before", () => {
+        render();
+        openConversation("Alice");
+        social.players = social.players.filter(
+            (person: any) => person.id !== "alice"
+        );
+        render();
+        wait(CHARACTER_AWAY_MS * 4);
+        expect(selector().getAttribute("aria-label")).toContain("Alice");
+        expect(notice()).toBe(
+            "Alice is no longer nearby. You can message them when they return."
+        );
+    });
+});
+
+test("closing to the symbol keeps the conversation and expires only the public preview", () => {
+    jest.useFakeTimers();
+    try {
+        render();
+        const toggle = () =>
+            container.querySelector<HTMLButtonElement>("[data-chat-toggle]");
+        expect(toggle().getAttribute("aria-expanded")).toBe("false");
+        receive("note", "alice", undefined, "See you soon");
+        expect(container.querySelector(".chat-feed").textContent).toContain(
+            "See you soon"
+        );
+        act(() => jest.advanceTimersByTime(5000));
+        expect(container.querySelector(".chat-feed")).toBeNull();
+        click(toggle());
+        expect(toggle().getAttribute("aria-expanded")).toBe("true");
+        expect(
+            container.querySelector("#lobby-chat-log").textContent
+        ).toContain("See you soon");
+        click(toggle());
+        expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+test("a standalone host opens Party from an otherwise empty menu, without sending its draft", () => {
+    const releaseHost = hostOncyberMenu();
+    try {
+        social.players = [social.players[0]];
+        render();
+        act(() => setOpen(true));
+        type("Room draft");
+        expect(selector().disabled).toBe(false);
+        openPicker();
+        act(() => button("Global chat").focus());
+        pressKey("ArrowUp");
+        const party = container.querySelector("button.chat-party-entry");
+        expect(document.activeElement).toBe(party);
+        pressKey("ArrowDown");
+        expect(document.activeElement).toBe(button("Global chat"));
+        click(party);
+        expect(oncyberMenuPage()).toBe("party");
+        expect(social.sendMessage).not.toHaveBeenCalled();
+    } finally {
+        act(() => releaseHost());
+    }
 });

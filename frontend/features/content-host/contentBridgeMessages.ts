@@ -22,7 +22,7 @@
  * - `error`, host to world, with `id`, `method` and `error` (a code such as
  *   `USER_REJECTED`): a request was refused.
  * - `event`, host to world, with `method` (one of `events`), unasked:
- *   `resume` when the visitor closes the host's world menu with Resume.
+ *   `resume` when the visitor comes back from a menu the world opened.
  *
  * The result of `wallet.connect` (the address) travels only over the
  * MessageChannel port the world sends with that request; its errors may also

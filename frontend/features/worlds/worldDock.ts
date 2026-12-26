@@ -6,6 +6,22 @@
  * so the page puts its own in that place and never asks the world.
  */
 
+import type { SoundHintState } from "@features/sound/soundHint";
+
+/** The host supplies all copy and placement for the sound tooltip. */
+export function readDockSound(message: unknown): SoundHintState {
+    if (!message || typeof message !== "object" || !("sound" in message))
+        return null;
+    const { sound } = message;
+    if (!sound || typeof sound !== "object" || !("kind" in sound)) return null;
+    if (sound.kind === "hint") return { kind: "hint" };
+    return sound.kind === "state" &&
+        "muted" in sound &&
+        typeof sound.muted === "boolean"
+        ? { kind: "state", muted: sound.muted }
+        : null;
+}
+
 /** A dock button as it crosses the frame: how it looks, not what it does. */
 export interface DockAction {
     id: string;
@@ -18,6 +34,8 @@ export interface DockAction {
     badge?: number | string;
     /** A key that presses it with Cmd or Ctrl held (`KeyM`). */
     shortcut?: string;
+    /** What already presses it here, for its label. */
+    keys?: { keyboard?: string; pad?: string };
 }
 
 /** The id of the button the page answers itself. */
@@ -26,6 +44,22 @@ const MAX_ACTIONS = 16;
 const NAME = /^[a-z][a-z0-9-]{0,31}$/;
 
 const flag = (value: unknown) => (value === true ? true : undefined);
+
+/** A label only: a key's name, and a button as game.json names it. */
+function readKeys(value: any): DockAction["keys"] {
+    const keyboard =
+        typeof value?.keyboard === "string" &&
+        /^([A-Z0-9]|Enter|Escape)$/.test(value.keyboard)
+            ? value.keyboard
+            : undefined;
+    const pad =
+        typeof value?.pad === "string" && NAME.test(value.pad)
+            ? value.pad
+            : undefined;
+    return keyboard || pad
+        ? { ...(keyboard ? { keyboard } : {}), ...(pad ? { pad } : {}) }
+        : undefined;
+}
 
 function readAction(value: any): DockAction | null {
     if (
@@ -42,9 +76,11 @@ function readAction(value: any): DockAction | null {
             : typeof value.badge === "string" && value.badge.length <= 6
             ? value.badge
             : undefined;
+    const keys = readKeys(value.keys);
     return {
         id: value.id,
         label: value.label,
+        ...(keys ? { keys } : {}),
         // A name from the design system's icon set, never an address.
         ...(typeof value.icon === "string" && NAME.test(value.icon)
             ? { icon: value.icon }
@@ -110,6 +146,7 @@ export function dockMessage(
             concealed: action.concealed,
             badge: action.badge,
             shortcut: action.shortcut,
+            keys: action.keys,
         })),
     };
 }

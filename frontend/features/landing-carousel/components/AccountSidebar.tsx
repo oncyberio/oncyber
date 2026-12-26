@@ -2,10 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useRouter } from "next/router";
 import styled from "styled-components";
+import dynamic from "next/dynamic";
 import Link from "@components/InAppLink";
+import { WalletCard } from "./WalletCard";
+import type { AccountWallet } from "@features/games/commerce/accountWallet";
+import type { PendingCheckout } from "@features/games/commerce/mainnet/CheckoutProfile";
 import ProfilePortrait from "@ui/components/ProfilePortrait";
 import { brandFoundation } from "@styles/brand";
-import { baseTokens } from "@styles/tokens";
+import { baseTokens, landingTokens } from "@styles/tokens";
 import Icon from "./Icon";
 import { MY_SPACES_HREF } from "../yourSpaces";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
@@ -14,12 +18,31 @@ import { amplitude_logAnalyticsEvent } from "@utils/analytics";
 import { LANGUAGE_NAMES, SUPPORTED_LANGUAGES } from "locales/language";
 import { useCyberTranslation } from "@components/context/I18nContext";
 
+const Profile = dynamic(
+    () => import("@components/modals/AccountDashboard/Profile"),
+    {
+        ssr: false,
+        loading: ({ error }) => (
+            <p role="status">
+                {error
+                    ? "Couldn’t load profile. Try again."
+                    : "Loading profile…"}
+            </p>
+        ),
+    }
+);
+
 type Props = {
     id: string;
     name: string;
     detail: string;
+    wallet?: AccountWallet;
+    checkout?: { item?: PendingCheckout };
+    guestLabel?: string;
+    onWallet(): void;
     photo?: string;
     initialFocus?: "first" | "last";
+    startEditing?: boolean;
     onClose(): void;
     onEditProfile(): void;
     onConnections(): void;
@@ -43,8 +66,13 @@ export default function AccountSidebar({
     id,
     name,
     detail,
+    wallet,
+    checkout,
+    guestLabel,
+    onWallet,
     photo,
     initialFocus = "first",
+    startEditing = false,
     onClose,
     onEditProfile,
     onConnections,
@@ -52,6 +80,13 @@ export default function AccountSidebar({
     onSignOut,
 }: Props) {
     const dialog = useRef<HTMLDialogElement>(null);
+    const pencil = useRef<HTMLButtonElement>(null);
+    const [editing, setEditing] = useState(startEditing);
+    const done = () => {
+        if (startEditing) return onClose();
+        flushSync(() => setEditing(false));
+        pencil.current?.focus({ preventScroll: true });
+    };
     const closeTimer = useRef<ReturnType<typeof setTimeout>>();
     const closingRef = useRef(false);
     const [closing, setClosing] = useState(false);
@@ -71,7 +106,9 @@ export default function AccountSidebar({
         const items = element.querySelectorAll<HTMLElement>(
             "[data-account-item]"
         );
-        items[initialFocus === "last" ? items.length - 1 : 0]?.focus();
+        if (startEditing)
+            element.querySelector<HTMLElement>(".close-account")?.focus();
+        else items[initialFocus === "last" ? items.length - 1 : 0]?.focus();
         return () => {
             clearTimeout(closeTimer.current);
             element.close();
@@ -90,6 +127,10 @@ export default function AccountSidebar({
         } else onClose();
     };
     const dismiss = () => {
+        if (editing) {
+            done();
+            return;
+        }
         if (closingRef.current) return;
         closingRef.current = true;
         if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
@@ -109,6 +150,8 @@ export default function AccountSidebar({
             id={id}
             aria-modal="true"
             aria-labelledby={`${id}-title`}
+            data-checkout={!!checkout || undefined}
+            data-editing={editing || undefined}
             data-closing={closing || undefined}
             onCancel={(event) => {
                 event.preventDefault();
@@ -128,9 +171,9 @@ export default function AccountSidebar({
                 if (event.key === "Tab") {
                     const targets = [
                         ...dialog.current.querySelectorAll<HTMLElement>(
-                            "button:not(:disabled), a[href], select"
+                            "button:not(:disabled), a[href], select, input:not(:disabled):not([hidden]), textarea:not(:disabled)"
                         ),
-                    ];
+                    ].filter((item) => !item.closest("[hidden]"));
                     const first = targets[0],
                         last = targets[targets.length - 1];
                     if (event.shiftKey && document.activeElement === first) {
@@ -148,7 +191,9 @@ export default function AccountSidebar({
         >
             <aside className="account-sidebar">
                 <header className="sidebar-header">
-                    <h2 id={`${id}-title`}>{t("Your account")}</h2>
+                    <h2 id={`${id}-title`}>
+                        {t(editing ? "Edit profile" : "Your account")}
+                    </h2>
                     <button
                         className="close-account"
                         aria-label={t("Close account sidebar")}
@@ -158,14 +203,56 @@ export default function AccountSidebar({
                         <Icon name="close" size={20} />
                     </button>
                 </header>
-                <div className="sidebar-scroll">
+                {editing && (
+                    <section
+                        className="sidebar-scroll inline-profile"
+                        id={`${id}-profile`}
+                        aria-label={t("Edit profile")}
+                    >
+                        <Profile onDone={done} guestLabel={guestLabel} />
+                    </section>
+                )}
+                <div className="sidebar-scroll" hidden={editing}>
                     <div className="profile-summary">
                         <ProfilePortrait
                             src={photo}
                             className="sidebar-portrait"
                         />
                         <span className="identity">
-                            <strong>{name}</strong>
+                            <span className="identity-name">
+                                <strong>{name}</strong>
+                                {wallet && (
+                                    <button
+                                        type="button"
+                                        ref={pencil}
+                                        aria-label={t("Edit profile")}
+                                        aria-expanded={editing}
+                                        aria-controls={
+                                            editing
+                                                ? `${id}-profile`
+                                                : undefined
+                                        }
+                                        title={t("Edit profile")}
+                                        onMouseDown={(event) => {
+                                            // Keep a repeat click on the pencil from selecting
+                                            // nearby text or pulling focus from the form.
+                                            if (event.detail > 1)
+                                                event.preventDefault();
+                                        }}
+                                        onClick={(event) => {
+                                            if (editing && event.detail > 1)
+                                                return;
+                                            if (editing) return done();
+                                            amplitude_logAnalyticsEvent(
+                                                "account_settings_opened"
+                                            );
+                                            setEditing(true);
+                                        }}
+                                    >
+                                        <Icon name="edit" size={17} />
+                                    </button>
+                                )}
+                            </span>
                             {detail && (
                                 <span className="identity-detail">
                                     {detail}
@@ -173,6 +260,16 @@ export default function AccountSidebar({
                             )}
                         </span>
                     </div>
+                    {wallet && !editing && (
+                        <WalletCard
+                            view={wallet}
+                            manage={
+                                checkout ? undefined : () => finish(onWallet)
+                            }
+                            pending={checkout?.item}
+                            returnToCheckout={() => finish()}
+                        />
+                    )}
                     <nav
                         aria-label={t("Your worlds")}
                         className="sidebar-section"
@@ -246,16 +343,18 @@ export default function AccountSidebar({
                         className="sidebar-section settings-section"
                     >
                         <h3 id={`${id}-settings`}>{t("Account")}</h3>
-                        <button
-                            type="button"
-                            className="sidebar-row compact-row"
-                            data-account-item
-                            onClick={() => finish(onEditProfile)}
-                        >
-                            <Icon name="user" size={20} />
-                            <span>{t("Edit profile")}</span>
-                            {arrow}
-                        </button>
+                        {!wallet && (
+                            <button
+                                type="button"
+                                className="sidebar-row compact-row"
+                                data-account-item
+                                onClick={() => finish(onEditProfile)}
+                            >
+                                <Icon name="user" size={20} />
+                                <span>{t("Edit profile")}</span>
+                                {arrow}
+                            </button>
+                        )}
                         <button
                             type="button"
                             className="sidebar-row compact-row"
@@ -317,7 +416,7 @@ export default function AccountSidebar({
                         )}
                     </section>
                 </div>
-                <footer className="sidebar-footer">
+                <footer className="sidebar-footer" hidden={editing}>
                     <button
                         type="button"
                         className="sidebar-row compact-row sign-out"
@@ -336,6 +435,8 @@ export default function AccountSidebar({
 
 const Surface = styled.dialog`
     ${brandFoundation}
+    /* White focus rings, like the page it opens from. */
+    --oc-accent: var(--oc-ink);
     position: fixed;
     inset: 0;
     width: 100%;
@@ -440,6 +541,10 @@ const Surface = styled.dialog`
         border-bottom: 1px solid var(--oc-line);
         border-radius: var(--oc-radius-inset) var(--oc-radius-inset) 0 0;
     }
+    .profile-summary:has(+ .account-wallet) {
+        border-bottom: 0;
+        margin-bottom: 0;
+    }
     .sidebar-portrait {
         width: 56px;
         height: 56px;
@@ -450,6 +555,62 @@ const Surface = styled.dialog`
         flex-direction: column;
         gap: 4px;
         min-width: 0;
+    }
+    .identity-name {
+        display: flex;
+        align-items: center;
+        min-width: 0;
+        gap: 4px;
+    }
+    .identity-name button svg {
+        pointer-events: none;
+    }
+    .identity-name button {
+        user-select: none;
+        -webkit-user-select: none;
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 36px;
+        height: 36px;
+        color: var(--oc-secondary);
+        background: none;
+        border: none;
+        border-radius: var(--oc-radius-control);
+    }
+    .identity-name button:hover,
+    .identity-name button[aria-expanded="true"] {
+        color: var(--oc-ink);
+        background: var(--oc-hover);
+    }
+    &[data-editing] {
+        font-family: var(--oc-font);
+        .account-sidebar {
+            grid-template-rows: auto minmax(0, 1fr);
+        }
+        @media (min-width: ${baseTokens.breakpoint.phone +
+            1}px) and (prefers-reduced-transparency: no-preference) {
+            &::backdrop {
+                backdrop-filter: blur(6px);
+            }
+        }
+        h2 {
+            font-size: ${landingTokens.console.type.panel.title};
+            letter-spacing: ${landingTokens.console.type.panel.titleTracking};
+            font-weight: ${baseTokens.font.weight.medium};
+        }
+        .close-account {
+            border-radius: 50%;
+            background: var(--oc-hover);
+            border: none;
+            &:hover {
+                background: var(--oc-line-strong);
+            }
+        }
+    }
+    .inline-profile {
+        min-width: 0;
+        padding: 12px 24px calc(24px + env(safe-area-inset-bottom, 0px));
     }
     .identity strong {
         font-size: 17px;
@@ -620,6 +781,13 @@ const Surface = styled.dialog`
         &[data-closing] .account-sidebar,
         &[data-closing]::backdrop {
             animation: none;
+        }
+    }
+    &[data-checkout] {
+        padding: var(--checkout-edge);
+        .account-sidebar {
+            width: var(--checkout-width);
+            border-radius: var(--checkout-radius);
         }
     }
 `;

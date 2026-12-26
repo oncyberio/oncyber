@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { GetStaticProps } from "next";
 import Link from "next/link";
 import styled from "styled-components";
@@ -10,6 +10,7 @@ import CopyPromptButton, {
 } from "@features/docs/CopyPromptButton";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import Icon from "@features/landing-carousel/components/Icon";
+import { GLASSES_ICON_URL } from "@features/landing-carousel/glassesIcon";
 import { experienceControl } from "@features/content-host/experienceChrome";
 import Markdown from "@features/docs/markdown";
 import type { FaqEntry } from "@features/docs/content";
@@ -32,18 +33,18 @@ interface Props {
 const FEATURES = [
     {
         icon: "explore",
-        title: "Visit spaces",
-        text: "Walk around a gallery or a world, read about each work on show, and step through portals into other spaces.",
+        title: "Visit 3D worlds",
+        text: "Walk around a gallery or a world, read about each work on show, and step through portals into other worlds.",
     },
     {
         icon: "people",
         title: "Meet in the lobby",
-        text: "The shared world everyone arrives in. See who is around and travel into spaces together.",
+        text: "The shared world everyone arrives in. See who is around and travel into worlds together.",
     },
     {
         icon: "mic",
         title: "Chat and talk",
-        text: "Text chat and voice with the people around you, in the lobby and inside spaces.",
+        text: "Text chat and voice with the people around you, in the lobby and inside worlds.",
     },
     {
         icon: "avatar",
@@ -95,8 +96,66 @@ const PLACES = [
 const PUBLISH_LABEL = "Publish your game with AI";
 const CONTRIBUTE_LABEL = "Contribute with AI";
 
+function ReleaseLog({ open }: { open: boolean }) {
+    return (
+        <dl
+            id="whats-new"
+            aria-labelledby="whats-new-button"
+            className="questions releases"
+            hidden={!open}
+        >
+            <div>
+                <dt>
+                    <time dateTime="2026-12-26">26 December 2026</time>
+                </dt>
+                <dd>
+                    <p>
+                        <strong>Parties.</strong> Invite friends with a link and
+                        see who’s ready. Choose “Make leader” to let a friend
+                        lead the party.
+                    </p>
+                    <p>
+                        <strong>Compact Faces.</strong> Open the chat menu to
+                        switch between the room, your party and direct messages.
+                    </p>
+                    <p>
+                        <strong>Avatars.</strong> Pick a character and shirt
+                        color on Home. When friends join your party, their
+                        avatars stand beside yours.
+                    </p>
+                </dd>
+            </div>
+            <div>
+                <dt>
+                    <time dateTime="2026-12-25">25 December 2026</time>
+                </dt>
+                <dd>
+                    <p>
+                        <strong>Home.</strong> Browse the shelf with the left
+                        and right arrow keys. You can also sign in from the
+                        sidebar without leaving Home.
+                    </p>
+                </dd>
+            </div>
+        </dl>
+    );
+}
+
 export default function About({ lead, faq }: Props) {
     const gamesOn = gamesPreviewEnabled();
+    const [showReleases, setShowReleases] = useState(false);
+    useEffect(() => {
+        if (!showReleases) return;
+        // On a short phone the entire log can otherwise open below the fold.
+        const button = document.getElementById("whats-new-button");
+        const log = document.getElementById("whats-new");
+        if (
+            button &&
+            log &&
+            log.getBoundingClientRect().bottom > window.innerHeight
+        )
+            button.scrollIntoView({ block: "start" });
+    }, [showReleases]);
     useEffect(() => {
         amplitude_logAnalyticsEvent("visit_about");
     }, []);
@@ -131,7 +190,7 @@ export default function About({ lead, faq }: Props) {
                         className="mark"
                     />
                     <p className="eyebrow">about</p>
-                    <h1>A place on the web to make and visit 3D spaces.</h1>
+                    <h1>A place on the web to make and visit 3D worlds.</h1>
                     <p className="lead">{lead}</p>
                     <div className="actions">
                         {/* The first button is the one most visitors
@@ -147,10 +206,29 @@ export default function About({ lead, faq }: Props) {
                         <Link href="/" className="action">
                             Explore worlds
                         </Link>
-                        <Link href="/?lobby=1" className="action">
-                            Jump In
-                        </Link>
+                        <button
+                            type="button"
+                            className="action updates"
+                            id="whats-new-button"
+                            aria-controls="whats-new"
+                            aria-expanded={showReleases}
+                            onClick={() => setShowReleases((open) => !open)}
+                            onKeyDown={(event) => {
+                                if (event.key === "Escape")
+                                    setShowReleases(false);
+                            }}
+                        >
+                            <img
+                                src={GLASSES_ICON_URL}
+                                width={27}
+                                height={12}
+                                alt=""
+                            />
+                            What’s New
+                            <Icon name="chevron" size={14} />
+                        </button>
                     </div>
+                    <ReleaseLog open={showReleases} />
                     <p className="sources">
                         <a
                             className="source"
@@ -193,17 +271,15 @@ export default function About({ lead, faq }: Props) {
                 {gamesOn && (
                     <section aria-labelledby="about-bring">
                         <h2 id="about-bring" className="label">
-                            Bring your own
+                            Make or bring a game
                         </h2>
                         <div className="bring">
                             <p>
-                                Made a 3D experience with an AI agent? Paste
-                                this into it. It moves your work onto Oncyber,
-                                asks what to keep, and publishes it: visitors
-                                arrive as their own avatars, with their friends,
-                                voice and chat. The same prompt lets your agent
-                                change a space you already have here, and add a
-                                game on top of it.
+                                Open an empty folder or an existing project in
+                                your coding agent and paste this prompt. It asks
+                                who can play and on which devices, then helps
+                                you test and publish a link. You can also add a
+                                game to a world you already have.
                             </p>
                             <CopyPromptButton
                                 agents={["claude", "codex", "cursor"]}
@@ -395,6 +471,13 @@ const Page = styled.div`
     .action.white {
         ${whiteAction}
     }
+    .updates[aria-expanded="true"] {
+        background: var(--oc-surface);
+        border-color: currentColor;
+    }
+    .updates[aria-expanded="true"] svg {
+        transform: rotate(180deg);
+    }
     /* Under the actions, where the code is. */
     .sources {
         display: flex;
@@ -557,6 +640,24 @@ const Page = styled.div`
         font: 12px/1.5 var(--oc-mono);
         color: var(--oc-ink);
     }
+    .updates {
+        scroll-margin-top: 12dvh;
+    }
+    .releases {
+        margin-top: 20px;
+        text-align: left;
+    }
+    .releases > div {
+        grid-template-columns: auto minmax(0, 1fr);
+    }
+    .releases time {
+        font: 400 ${base.font.size.xs}px / 1.5 var(--oc-mono);
+        color: var(--oc-muted);
+    }
+    .releases strong {
+        font-weight: ${base.font.weight.medium};
+        color: var(--oc-ink);
+    }
 
     /* Find us: the account sidebar's rows. */
     .places {
@@ -638,6 +739,12 @@ const Page = styled.div`
         }
         .actions .copy-prompt {
             grid-column: 1 / -1;
+        }
+        .updates {
+            padding-inline: 8px;
+        }
+        .updates svg {
+            display: none;
         }
         .brand .wordmark {
             display: none;

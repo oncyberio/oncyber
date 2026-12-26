@@ -208,3 +208,42 @@ test("a browser that will not start is said in words, with the command to run", 
     // Anything else is not explained away: it is thrown as it is.
     assert.equal(launchProblem(new Error("Target closed")), null);
 });
+
+test("every page of the check's browser hides the machine's real controllers", async () => {
+    const scripts = [];
+    const context = {
+        addInitScript: async (script) => scripts.push(script),
+    };
+    const page = { context: () => context };
+    const browser = {
+        newContext: async () => context,
+        newPage: async () => page,
+    };
+    const { hideRealPads, HIDE_REAL_PADS } = await import("./stages.mjs");
+    hideRealPads(browser);
+    hideRealPads(browser);
+    await browser.newContext();
+    await browser.newPage();
+    // Once for each context, however it was opened.
+    assert.deepEqual(scripts, [HIDE_REAL_PADS]);
+    // The script itself: no pads, and real connect events never reach the page.
+    const heard = [];
+    const listeners = [];
+    const win = {
+        addEventListener: (type, fn) => listeners.push([type, fn]),
+    };
+    const Navigator = function () {};
+    new Function("window", "Navigator", HIDE_REAL_PADS)(win, Navigator);
+    assert.deepEqual(Navigator.prototype.getGamepads(), [
+        null,
+        null,
+        null,
+        null,
+    ]);
+    for (const [, fn] of listeners)
+        fn({
+            isTrusted: true,
+            stopImmediatePropagation: () => heard.push("stopped"),
+        });
+    assert.deepEqual(heard, ["stopped", "stopped"]);
+});

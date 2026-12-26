@@ -1,0 +1,128 @@
+--- a/src/batonPointer.ts
++++ b/src/batonPointer.ts
+@@ -46,7 +46,14 @@
+     private lastLevel = 0;
+
++    get focused() {
++        return this.selected;
++    }
++
+     focus(level: number) {
+-        this.originX = this.x;
+-        this.originY = this.y;
++        // Re-entering the strip must not replace the original musician.
++        if (!this.selected) {
++            this.originX = this.x;
++            this.originY = this.y;
++        }
+         this.anchorX = this.mouseX;
+         this.level = this.lastLevel = level;
+@@ -72,6 +79,10 @@
+             const span = stripHeight(height, width < 620 && width / height < 1.25);
+             const slip = x - this.anchorX;
+-            const margin = span * 0.215;
+-            if (Math.abs(slip) <= margin) {
++            // Follow a diagonal sweep. A horizontal move still lets the
++            // player reach the other controls without fighting a sticky edge.
++            const margin = span * 0.4;
++            if (dy && Math.abs(dy) >= Math.abs(dx) && Math.abs(slip) <= span * 0.75)
++                this.anchorX = x;
++            if (Math.abs(x - this.anchorX) <= margin) {
+                 if (dy === 0) return;
+                 // Keep fractional movement, but respect wheel and key edits.
+--- a/src/mixer.ts
++++ b/src/mixer.ts
+@@ -133,4 +133,5 @@
+     canvas.addEventListener('pointermove', e => {
+         if (!visible || !e.isPrimary) return;
++        const wasAdjusting = pointer.adjusting;
+         const target = aim(e);
+         if (pointer.adjusting) return;
+@@ -138,5 +139,12 @@
+             cues.volume.slide?.(pick);
+             hover(cues.volume);
+-        } else hover(target);
++        } else {
++            // Return from a sideways excursion without pressing again. Start
++            // relative motion at the current level, never the entry height.
++            if (!wasAdjusting && pointer.active && cues.selected >= 0 &&
++                target === cues.volume && (pointer.focused || last === target))
++                pointer.focus(band.tracks[cues.selected].level);
++            hover(target);
++        }
+     }, { signal });
+     function endDrag(e: PointerEvent) {
+--- a/src/bandPrompts.ts
++++ b/src/bandPrompts.ts
+@@ -204,6 +204,8 @@
+         control.y = y;
+         control.z = z;
+-        control.w = h * 0.43;
+-        control.h = h * 1.16;
++        // Pad the strip, including the quiet and full ends. The visible
++        // marks and their mapping to 0..100% stay exactly where they are.
++        control.w = h * 0.74;
++        control.h = h * 1.44;
+     }
+     return { mesh, control, place };
+--- a/tests/conductStage.test.ts
++++ b/tests/conductStage.test.ts
+@@ -169,4 +169,58 @@
+         assert.equal(desk.concert.selected, -1);
+         win.dispatchEvent(new Event('blur'));
++    }
++});
++
++test('each focused section keeps a diagonal sweep, releases sideways and resumes without clicking', () => {
++    for (const [w, h] of [[1440, 900], [960, 560]]) {
++        const { pointer, musician, desk, band, win, batonTip } = stage(w, h);
++        const span = stripHeight(h, false);
++        for (let i = 0; i < 6; ++i) {
++            const [x, y] = musician(i);
++            const move = (dx: number, dy: number) =>
++                pointer('pointermove', [x + span * dx, y + span * dy], 'mouse');
++            pointer('pointerdown', [x, y], 'mouse');
++            pointer('pointerup', [x, y], 'mouse');
++            move(0.36, 0.45);
++            assert.equal(band.tracks[i].level, 0.35, 'diagonal sweep lost volume');
++            move(0.43, 0.25);
++            assert.equal(band.tracks[i].level, 0.55, 'reverse without a click');
++            move(1.55, 0.25);
++            move(1.55, 0.39);
++            assert.equal(band.tracks[i].level, 0.55, 'frozen outside the strip');
++            move(0.70, 0.39);
++            assert.equal(band.tracks[i].level, 0.55, 'no jump when crossing back');
++            move(0.70, 0.19);
++            assert.equal(band.tracks[i].level, 0.75, 'pick up on hover');
++            move(0.72, 1.3);
++            assert.equal(band.tracks[i].level, 0);
++            move(0.72, 1.2);
++            assert.equal(band.tracks[i].level, 0.1, 'no overshoot debt at zero');
++            pointer('pointerdown', [x + 0.72 * span, y + 1.2 * span], 'mouse');
++            assert.equal(desk.concert.selected, -1);
++            const tip = batonTip();
++            assert.ok(Math.hypot(tip[0] - x, tip[1] - y) < 2, 'original musician restored');
++            win.dispatchEvent(new Event('blur'));
++        }
++        desk.close();
++    }
++});
++
++test('padded fader captures a touch outside the bars until released', () => {
++    for (const [w, h] of [[390, 844], [844, 390], [320, 568]]) {
++        const { pointer, tap, point, held, band, desk } = stage(w, h);
++        tap('part-3');
++        const [x, y] = point('volume');
++        pointer('pointerdown', [x - 35, y]);
++        assert.ok(held.has(1));
++        pointer('pointermove', [x - 95, y + 45]);
++        const low = band.tracks[3].level;
++        pointer('pointermove', [x - 95, y - 35]);
++        assert.ok(low < 0.3 && band.tracks[3].level > 0.68);
++        pointer('pointerup', [x - 95, y - 35]);
++        assert.equal(held.size, 0);
++        tap('command-0');
++        assert.equal(desk.concert.selected, -1);
++        desk.close();
+     }
+ });

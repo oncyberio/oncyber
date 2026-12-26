@@ -1,5 +1,25 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { claimPad } from "@features/controller/pagePad";
+import { playArrival } from "@features/controller/travelHaptics";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import styled from "styled-components";
+import { nodeEnv } from "@env";
+import stand from "./commerce/lemonade.json";
+import { SocialCheckout } from "./commerce/social/SocialCheckout";
+import { SocialRoom } from "./commerce/social/bridge";
+import { catalogFor } from "./commerce/social/catalog";
+import type { Visit } from "./commerce/social/visit";
+import { MainnetCheckout } from "./commerce/mainnet/MainnetCheckout";
+import type { BirdVisit } from "./commerce/mainnet/visit";
+import { isLunaBirdsFrame } from "./lunaBirdsRelease";
+import type { WalletActivity } from "./commerce/mainnet/WalletActivity";
+import { BranchCheckout } from "./commerce/mainnet/BranchCheckout";
+import { previewOrigin } from "./commerce/mainnet/checkoutChannel";
+import {
+    ORIGIN as TEMPO_ORIGIN,
+    previewSigner,
+} from "./commerce/mainnet/terms";
+import { WorldCheckout } from "./commerce/WorldCheckout";
 import { fromFrame } from "../frame/frameOrigin";
 import {
     CONTENT_PERMISSIONS,
@@ -29,6 +49,7 @@ import {
     readVisitorIdentity as readGameIdentity,
     type VisitorIdentity as GameIdentity,
 } from "../frame/gameIdentity";
+import { parkIdentity, rememberParkOutfit } from "./parkAvatar";
 import { accountIdentity } from "../frame/accountIdentity";
 import {
     GameRoom,
@@ -39,12 +60,17 @@ import {
 import type { GameEntry } from "./catalog";
 import { useGameCredits } from "./interface/GameCreditsPanel";
 import { readGameMenu, type GameMenuItem } from "./contract/gameMenu";
-import { readGameSettings, type GameSetting } from "./contract/gameSettings";
+import {
+    readGameSettings,
+    type GameSetting,
+    type GameSettingValue,
+} from "./contract/gameSettings";
 import { isGamePhoto, photoRequest } from "./interface/gamePhoto";
 import { useGameDockPanels } from "./interface/useGameDockPanels";
 import {
     committedFrame,
     frameBase,
+    LOCAL_RELEASES_PATH,
     type GameFrame,
 } from "./publish/gameRelease";
 import {
@@ -72,6 +98,8 @@ import { VisitorSpeech } from "./social/VisitorSpeech";
 import LobbySummonNotice from "@features/lobby/LobbySummonNotice";
 import { useParkTravel } from "./room/useParkTravel";
 import { PARK } from "./townsfolk/parkCast";
+import postcard from "./commerce/moments/preview.json";
+import { previewSite, shopSite } from "./commerce/moments/previewSite";
 import {
     LUNA_TURN_DELAY_MS,
     LUNA_TURN_ON,
@@ -86,28 +114,60 @@ import { phoneDockStyles } from "@features/content-host/phoneDock";
 import { nativePhoneControlsQuery } from "@features/content-host/experienceChrome";
 import { useMediaQuery } from "@components/hooks/useMediaQuery";
 import { WorldStars } from "@features/worlds/WorldStars";
-import { GAME_CHAT_ATTRIBUTE } from "./contract/gameInput";
+import {
+    GAME_CHAT_ATTRIBUTE,
+    GAME_MENU_KEY,
+    GAME_MIC_KEY,
+} from "./contract/gameInput";
 import GameInputLayer from "./interface/GameInputLayer";
 import { bridgeGameSafeArea } from "./contract/safeArea";
 import { useGameDeparture } from "./room/useGameDeparture";
+import { useLocalPlayers } from "./room/useLocalPlayers";
+import { readLocalPacket } from "./room/localParty";
+import { useBirdLandings } from "./birdwatch/useBirdLandings";
+import {
+    createGameScenes,
+    sceneExitLabel,
+    type GameScene,
+} from "./room/gameScene";
+import { pendingWorldTravel } from "@utils/nativeWorldTravel";
 import { claimWorldArrival } from "./room/worldArrival";
 import { readPartyLeave } from "./room/gamePartyLeave";
+import { matchConfig, unsaidTableRoute } from "./room/matchConfig";
+import { edgeClock } from "./room/edgeClock";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
 import { TablesBridge, tableActivity } from "./room/gameTables";
 import { useGameResults } from "./results/useGameResults";
+import { useAfterMatch } from "./results/useAfterMatch";
+import { asksForMatch } from "./discovery/rankGames";
+import SearchPill from "./interface/SearchPill";
 import { releaseAssetResponder } from "./loading/releaseAssets";
 import { watchGameStartup } from "./loading/watchGameStartup";
 import { useGameLoading } from "./loading/GameLoadingCover";
-import { gamePauseHeld, useGamePause } from "./contract/gamePause";
+import {
+    gamePauseHeld,
+    holdGamePause,
+    useGamePause,
+} from "./contract/gamePause";
 import { useGameAudio } from "./interface/GameSound";
 import { soundStore } from "./contract/gameAudio";
+import { toggleSound } from "@features/sound/soundKey";
 import { MOTION_OFFER, useGameMotion } from "./motion/useGameMotion";
 import { attachSavedData, signedInAccount } from "./saved/savedDataBridge";
 import { createRemoteSavedStore } from "./saved/savedDataRemote";
-import { joinedParty, rememberGameParty } from "./room/gamePartyJoin";
+import { usePartyLine } from "@features/party/partyLine";
+import { usePartyVoice } from "@features/party/partyVoice";
+import {
+    joinedParty,
+    rememberGameParty,
+    travellingParty,
+} from "./room/gamePartyJoin";
 import { useGameHealth } from "./health/gameHealth";
+import type { GameUsage } from "./health/gameUsage";
+import { useTransportHealth } from "./health/useTransportHealth";
+import { fieldHealthGame } from "./health/previewHealth";
 import { useGameAvatar } from "./interface/useGameAvatar";
-import { useGameLive } from "./live/useGameLive";
+import { useGameLive, type LiveMode } from "./live/useGameLive";
 import { useGameMedia } from "./media/useGameMedia";
 import {
     MovementHint,
@@ -117,6 +177,15 @@ import {
 import { gameChrome } from "./interface/gameChrome";
 import { ActionButton, GameNotice } from "./interface/gameControls";
 
+const BirdCheckout = dynamic(
+    () => import("./birdwatch/BirdCheckout").then((m) => m.BirdCheckout),
+    { ssr: false }
+);
+const PhotoCheckout = dynamic(
+    () =>
+        import("./commerce/photos/PhotoCheckout").then((m) => m.PhotoCheckout),
+    { ssr: false }
+);
 const PEER_INTERVAL = 100;
 /** How long "a moderator removed you" stays up before leaving. */
 const REMOVED_NOTICE_MS = 2500;
@@ -157,13 +226,29 @@ function readPose(value: any): GamePose | null {
 export default function GamePage({
     game,
     frame: gameFrame,
+    liveMode = "auto",
 }: {
     game: GameEntry;
+    liveMode?: LiveMode;
     /** Where the frame loads from; the committed build when not given. */
     frame?: GameFrame;
 }) {
     const { id: GAME, room: sharedRoom, title: gameName, crowdLabel } = game;
     const preview = gameFrame?.preview;
+    // Only the server-selected live release can offer its published cast.
+    // The park keeps its own attendants, including on its branch builds.
+    const npcCast =
+        GAME !== PARK &&
+        game.registered &&
+        gameFrame?.source === "hosted" &&
+        preview === undefined &&
+        gameFrame.release &&
+        gameFrame.src ===
+            `${LOCAL_RELEASES_PATH}/${GAME}/${gameFrame.release}/index.html` &&
+        gameFrame.npcCast?.npcs.length
+            ? gameFrame.npcCast
+            : undefined;
+    const hasWorkers = GAME === PARK || !!npcCast;
     const branchRoom =
         gameFrame?.source === "branch" ? gameFrame.branchRoom : undefined;
     const isolated = !!preview || !!branchRoom;
@@ -173,8 +258,22 @@ export default function GamePage({
         ? gameFrame?.savedNamespace ?? branchRoom
         : undefined;
     const title = `${game.title} · ${game.tagline}`;
-    const { userData, user, authenticated, isAnonymous, token } =
-        useContext(UserContext);
+    const {
+        userData,
+        user,
+        authenticated,
+        isAnonymous,
+        isSignedIn,
+        walletConnection,
+        defaultWallet,
+        linkedWallets,
+        token,
+    } = useContext(UserContext);
+    const fundingProfile = {
+        connection: walletConnection,
+        defaultWallet,
+        linkedWallets,
+    };
     const profile = useRef({
         userData,
         user,
@@ -197,13 +296,20 @@ export default function GamePage({
     const [menuItems, setMenuItems] = useState<GameMenuItem[]>([]);
     // What the game lets a visitor set, shown under Settings in More.
     const [gameSettings, setGameSettings] = useState<GameSetting[]>([]);
+    // The page's shortcuts this game hands over: only those get a label.
+    const [hands, setHands] = useState<readonly string[]>([]);
     const [ready, setReady] = useState(false);
     const [movement, setMovement] = useState<MovementMode | null>(null);
     const [error, setError] = useState("");
+    // The game reads the controller itself; the page keeps Start.
+    useEffect(() => claimPad({ game: true }), []);
     const [stalled, setStalled] = useState(false);
     const [identity, setIdentity] = useState<GameIdentity | null>(null);
     // A party that travelled here together plays in a room of its own,
     // with the relay on so its members can run matches between them.
+    const travelling = usePartyLine()?.view;
+    const partyMic = usePartyVoice();
+    // A private channel must never leave a second, public sender running.
     const [party, setParty] = useState<GameParty | null>(null);
     const partyRef = useRef<GameParty | null>(null);
     // A game with no room of its own still has one for chat and voice; the
@@ -219,10 +325,16 @@ export default function GamePage({
     const relay = party ? true : game.relay;
     const [room, setRoom] = useState<GameRoom | null>(null);
     const [roomState, setRoomState] = useState<GameRoomState | null>(null);
+    const [displacedVisit, setDisplacedVisit] = useState<string | null>(null);
+    const visitId = JSON.stringify([roomLabel, accountId]);
+    const replaced = displacedVisit === visitId;
+    const hasSession = !!(accountId && token);
     // The frame's origin is opaque, so no target origin can name it; the
     // message goes to this frame's window only, and carries public fields.
     // The form the game greeted with; until then both forms go out.
     const dialect = useRef<GameDialect | null>(null);
+    // The match protocol its runtime speaks; known before the room is joined.
+    const matchProtocol = useRef(0);
     // The one way out to the game. A message typed `<id>:<kind>` (how the
     // page's helpers name kinds) goes out in the form the game speaks, so a
     // contract game only ever hears `oncyber:game:<kind>`.
@@ -256,7 +368,19 @@ export default function GamePage({
     // the page hands a game, and of the room's seat.
     const wornAvatar = useRef<string | null>(null);
     const roomNow = useRef<GameRoom | null>(null);
-    const tripNow = () =>
+    // Whoever plays beside the visitor on this computer, with a controller
+    // of their own, is in the trip too (localParty.ts).
+    const local = useLocalPlayers({
+        post: (kind, data) => postGame.current(kind, data),
+        changed: () => announceTrip.current(),
+        visitor: () => ({
+            name: identity?.name || "You",
+            pfp: identity?.pfp || "",
+            avatarUrl: wornAvatar.current ?? identity?.avatarUrl ?? "",
+        }),
+        relay: party && room ? (data) => room.relay(data) : null,
+    });
+    const partyTrip = () =>
         gameTrip(
             partyRef.current,
             partyRef.current
@@ -266,6 +390,7 @@ export default function GamePage({
             roomFacts.current.arrived,
             roomFacts.current.roster
         );
+    const tripNow = () => local.trip(partyTrip());
     const lastTrip = useRef("");
     const announceTrip = useRef((force = false) => {
         const trip = tripNow();
@@ -274,11 +399,29 @@ export default function GamePage({
         lastTrip.current = tripKey(trip);
         postGame.current("party", { party: trip });
     });
+    useEffect(() => announceTrip.current(), [identity]);
+    useEffect(() => {
+        const current = partyRef.current;
+        const full = travellingParty(current, travelling, GAME);
+        if (current === full) return;
+        partyRef.current = full;
+        setParty(full);
+        announceTrip.current();
+    }, [GAME, travelling]);
     const fromGame = (event: MessageEvent) => fromFrame(event, frame.current);
     // Progress and the first frame (gameLoading.ts): a cover until the game
     // has drawn. Dock panels pause a solo game under them (gamePause.ts).
     const loading = useGameLoading(GAME, frame);
     useGamePause(GAME, frame, (message) => send.current(message));
+    // Looking for players, and what to do once a match is over.
+    const matches = useAfterMatch({
+        game: GAME,
+        room,
+        inParty: !!party,
+        go: (href) => goToExperience(href, (to) => router.push(to)),
+        focusGame: () => frame.current?.focus(),
+        byPad: hands.includes("dpad-down"),
+    });
     // Match results: validated, recorded and shown by the page.
     const results = useGameResults({
         game: GAME,
@@ -296,18 +439,42 @@ export default function GamePage({
         selfName: () => identity?.name,
         roster: () => roomFacts.current.roster,
         partyRoom: party && room ? room : null,
+        after: matches,
+        onClosed: () => frame.current?.focus(),
     });
     // What breaks and how fast it runs on real visits (gameHealth.ts): it
     // only listens, and times the first frame by the loading signal above.
+    const usage = useRef<GameUsage | null>(null);
+    const healthGame = fieldHealthGame(GAME, !!preview, !!branchRoom);
+    // The route this page asks for once a game speaks the latest protocol.
+    const configuredRoute = matchConfig({
+        game: game.id,
+        protocol: Infinity,
+        policy: nodeEnv.GAME_DIRECT,
+        tried: nodeEnv.GAME_DIRECT_GAMES,
+        except: nodeEnv.GAME_DIRECT_EXCEPT,
+    });
+    const transportHealth = useTransportHealth(
+        healthGame,
+        gameFrame?.release,
+        party ? "party" : "social",
+        !configuredRoute
+            ? "off"
+            : nodeEnv.GAME_DIRECT === "relay"
+            ? "relay"
+            : "direct"
+    );
     const roomHealth = useGameHealth(
-        isolated ? null : GAME,
+        healthGame,
         frame,
         gameFrame?.release,
         ready && !error && playsInRoom
             ? party
                 ? "party"
                 : "social"
-            : undefined
+            : undefined,
+        transportHealth,
+        usage
     );
     // Chat and voice are the page's: carried from the lobby, in this room.
     const social = useGameSocial({
@@ -332,6 +499,14 @@ export default function GamePage({
     });
     // Enter is the page's key for chat (docs/games/keys-focus.md).
     const [chatOpen, setChatOpen] = useState(false);
+    const [paymentsRoom] = useState(() => new SocialRoom());
+    const walletPanel = useRef<Visit | null>(null);
+    const [checkoutBusy, setCheckoutBusy] = useState(false);
+    const birdVisit = useRef<BirdVisit>();
+    const [walletActivity, setWalletActivity] = useState<WalletActivity>();
+    // The postcard bridge lives for the whole frame visit.
+    const checkoutActive = useRef(false);
+    checkoutActive.current = checkoutBusy;
     // More can put the chat away, as in a space.
     const [chatShown, setChatShown] = useState(true);
     const chatInput = useRef<HTMLInputElement>(null);
@@ -352,11 +527,25 @@ export default function GamePage({
         name: identity?.name || "Someone",
     });
     const parkTravel = useParkTravel(
-        GAME === PARK && playsInRoom && ready && !preview && !error &&
-            !departure.leaving && !travelAll.travel ? room : null,
+        GAME === PARK &&
+            playsInRoom &&
+            ready &&
+            !preview &&
+            !error &&
+            !departure.leaving &&
+            !travelAll.travel
+            ? room
+            : null,
         postGame.current
     );
     const leave = useRef(departure.leave);
+    // A place inside the game with its own way out (a film, a river run):
+    // while the visitor is in one, the back arrow leaves it, not the game.
+    const [scene, setScene] = useState<GameScene | null>(null);
+    const scenes = useRef<ReturnType<typeof createGameScenes>>();
+    scenes.current ||= createGameScenes({
+        post: (kind, data) => postGame.current(kind, data),
+    });
     useEffect(
         () => () => cancelPhoto.current?.(),
         [GAME, gameFrame?.src, error, departure.leaving]
@@ -373,6 +562,7 @@ export default function GamePage({
         pickerHides: GAME === PARK ? lunaPickerHides : undefined,
         onChosen: (avatarUrl) => {
             wornAvatar.current = avatarUrl;
+            if (hasPostcard && accountId) rememberParkOutfit(accountId);
             // Everyone else in the room sees it too.
             roomNow.current?.setAvatar(avatarUrl);
         },
@@ -401,7 +591,8 @@ export default function GamePage({
         game: GAME,
         frame,
         fromGame,
-        signedIn: !isolated && !!accountId,
+        account: isolated ? null : accountId,
+        mode: liveMode,
     });
 
     // The game keeps its HUD clear of whatever this page floats over it.
@@ -432,6 +623,9 @@ export default function GamePage({
         // and its view is the one the visitor crouched in. The game is
         // staged in that view under the cover, exactly as the lobby stages
         // it, and the cover lifts on the game standing them up.
+        const home = !inJourney && pendingWorldTravel()?.fromHome;
+        const stageCharacter =
+            home && home.game === GAME ? home.character : undefined;
         const worldTrip = claimWorldArrival(inJourney);
         const onTrip = inJourney || !!worldTrip;
         let revealed = !onTrip;
@@ -464,7 +658,11 @@ export default function GamePage({
         };
         announceParty(
             gameParty(readLobbyGroupCohort()) ??
-                joinedParty(window.location.search) ??
+                travellingParty(
+                    joinedParty(window.location.search),
+                    travelling,
+                    GAME
+                ) ??
                 developmentParty(window.location.search)
         );
         const deliverIdentity = () => {
@@ -499,6 +697,8 @@ export default function GamePage({
                     frame.current?.focus();
                 sendEnter();
                 post("entered");
+                matches.watch.entered();
+                local.revealed();
                 if (GAME === PARK && LUNA_TURN_ON) turnIntoRegular();
                 if (!window.matchMedia?.("(pointer: coarse)")?.matches) {
                     hints = movementHints(
@@ -535,6 +735,7 @@ export default function GamePage({
             clearTimeout(regularTimer);
             disposed = true;
             entryLifetime.abort();
+            arrivalStaged?.();
             cancelAnimationFrame(focusFrame);
             post("dispose");
         };
@@ -546,16 +747,20 @@ export default function GamePage({
         let arrivalStaged: (() => void) | null = null;
         const stageArrival = (options: { travelView?: unknown }) =>
             new Promise<void>((resolve) => {
+                const view = options?.travelView as
+                    | { peers?: unknown }
+                    | undefined;
                 const timer = setTimeout(done, 1500);
                 function done() {
                     clearTimeout(timer);
                     arrivalStaged = null;
+                    // Felt as the game is revealed; the trip's own document
+                    // has already gone quiet.
+                    if (view && !disposed && !failed)
+                        playArrival(entryLifetime.signal);
                     resolve();
                 }
                 arrivalStaged = done;
-                const view = options?.travelView as
-                    | { peers?: unknown }
-                    | undefined;
                 // The trip's final view carries the members the lobby showed.
                 if (partyRef.current && !partyRef.current.late && view?.peers) {
                     const next = gameParty(partyRef.current.id, view.peers);
@@ -612,6 +817,16 @@ export default function GamePage({
                     hints?.show(mode, moved === true);
                 return;
             }
+            if (type === "scene") {
+                if (
+                    greeted &&
+                    !failed &&
+                    dialect.current === message.dialect &&
+                    scenes.current.receive(type, event.data)
+                )
+                    setScene(scenes.current.scene);
+                return;
+            }
             if (
                 type === "pose" &&
                 GAME === PARK &&
@@ -625,6 +840,7 @@ export default function GamePage({
             }
             if (type === "hello" || type === "first-frame") watchdog.activity();
             else if (type === "progress") watchdog.activity(event.data.value);
+            if (type === "ready") local.ready();
             if (type === "arrival-ready") {
                 arrivalStaged?.();
             } else if (type === "hello") {
@@ -650,6 +866,8 @@ export default function GamePage({
                         return;
                     }
                     walkable = declared.walkable;
+                    matchProtocol.current = declared.match;
+                    local.declared(event.data.party);
                 }
                 if (greeted && dialect.current !== message.dialect) {
                     cancelPhoto.current?.();
@@ -658,10 +876,17 @@ export default function GamePage({
                 }
                 greeted = true;
                 dialect.current = message.dialect;
+                // A game that starts over has the visitor in no scene.
+                scenes.current.reset();
+                setScene(null);
                 deliverIdentity();
             } else if (
-                type === "park-teleport" && GAME === PARK && greeted && !failed &&
-                dialect.current === "contract" && message.dialect === "contract"
+                type === "park-teleport" &&
+                GAME === PARK &&
+                greeted &&
+                !failed &&
+                dialect.current === "contract" &&
+                message.dialect === "contract"
             ) {
                 parkTravel.setAvailable(event.data.available === true);
             } else if (
@@ -699,10 +924,14 @@ export default function GamePage({
                 if (worldTrip && !revealed) {
                     // The lobby would ask for this once the game is ready.
                     void stageArrival({ travelView: worldTrip.view }).then(
-                        () => {
-                            if (disposed) return;
-                            revealed = true;
+                        async () => {
+                            if (disposed || failed) return;
+                            if (worldTrip.align) await worldTrip.align();
+                            if (disposed || failed) return;
+                            // The cover swaps rigs immediately. Begin the
+                            // rise as the world opens around the player.
                             worldTrip.lift();
+                            revealed = true;
                             announceEntry();
                         }
                     );
@@ -726,9 +955,20 @@ export default function GamePage({
         const fallback = setTimeout(
             async () => {
                 if (disposed || approved) return;
-                const next = await accountIdentity(profile.current.userData);
+                const visitor = profile.current;
+                const next = await accountIdentity(
+                    visitor.userData,
+                    stageCharacter
+                );
                 if (disposed || approved) return;
-                approved = next;
+                approved =
+                    hasPostcard && !stageCharacter
+                        ? parkIdentity(
+                              next,
+                              visitor.userData,
+                              signedInAccount(visitor)
+                          )
+                        : next;
                 deliverIdentity();
             },
             inJourney ? 250 : 0
@@ -788,7 +1028,7 @@ export default function GamePage({
                 account: () => signedInAccount(profile.current),
                 // A party's values are kept under the trip's id: the same
                 // id the game reads from the trip in `enter` and `party`.
-                party: () => tripNow()?.id ?? null,
+                party: () => partyTrip()?.id ?? null,
             }),
         [GAME, accountId, gameFrame?.src, savedNamespace]
     );
@@ -809,36 +1049,34 @@ export default function GamePage({
         return () => window.removeEventListener("message", receive);
     }, [GAME]);
 
+    // "Find match" on the home opens the game looking for one. A party
+    // plays in a room of its own, where nobody else is to be found.
+    useEffect(() => {
+        matches.watch.findMatch(!party && asksForMatch(window.location.search));
+    }, [matches.watch, party]);
+
     // One shared room per visit, joined with the identity the game shows.
     useEffect(() => {
-        if (!identity || !roomLabel) return;
-        const {
-            user: account,
-            authenticated: signedIn,
-            isAnonymous: anon,
-            token: session,
-        } = profile.current;
+        if (replaced || !identity || !roomLabel || (accountId && !hasSession))
+            return;
+        setDisplacedVisit(null);
         let introduced = "";
+        const telemetry = transportHealth.current ?? undefined;
         const gameRoom = new GameRoom(
             {
-                userId:
-                    signedIn && !anon && account?.id
-                        ? account.id
-                        : getGuestId(),
+                userId: accountId || getGuestId(),
                 name: identity.name,
                 pfp: identity.pfp,
                 avatarUrl: wornAvatar.current ?? identity.avatarUrl,
                 // A seat held through a drop: a party's roster, and any
                 // room's matchmaking tables.
                 matchKey: matchSeatKey(),
-                // Lets the room name this account a moderator.
-                proof:
-                    signedIn && !anon && account?.id && session
-                        ? session
-                        : undefined,
+                proof: hasSession ? profile.current.token : undefined,
             },
             (state) => {
+                if (state.replaced) setDisplacedVisit(visitId);
                 roomHealth?.current?.connection(state.status);
+                telemetry?.connection(state.status);
                 setRoomState(state);
                 // Relaying games need their own room id to tell packets apart.
                 if (relay && state.status === "connected") {
@@ -854,32 +1092,59 @@ export default function GamePage({
                 }
             },
             roomLabel,
-            game.peers
+            game.peers,
+            telemetry
         );
         if (relay)
             gameRoom.onRelay(
                 (from, data) =>
                     departure.relayed(from, data) ||
+                    local.relayed(from, data) ||
                     results.fromParty(data, from) ||
                     postGame.current("net", { from, data })
             );
         // A party's room also carries its roster and the match channel. The
         // roster is part of the trip: the game hears it through `party`.
+        const ice = matchConfig({
+            game: game.id,
+            protocol: matchProtocol.current,
+            policy: nodeEnv.GAME_DIRECT,
+            tried: nodeEnv.GAME_DIRECT_GAMES,
+            except: nodeEnv.GAME_DIRECT_EXCEPT,
+        });
+        usage.current?.voice(() => gameRoom.voiceUse());
         const match = party
-            ? new MatchBridge((kind, data) => {
-                  if (kind !== "roster") return postGame.current(kind, data);
-                  roomFacts.current.roster = (data as any).roster ?? null;
-                  announceTrip.current();
-              })
+            ? new MatchBridge(
+                  (kind, data) => {
+                      if (kind !== "roster")
+                          return postGame.current(kind, data);
+                      roomFacts.current.roster = (data as any).roster ?? null;
+                      announceTrip.current();
+                  },
+                  undefined,
+                  ice,
+                  edgeClock(nodeEnv.GAME_CLOCK),
+                  telemetry
+              )
             : null;
         // Matchmaking works in any game room, public or a party's.
-        const tables = new TablesBridge((kind, data) =>
-            postGame.current(kind, data)
+        const tables = new TablesBridge(
+            (kind, data) => postGame.current(kind, data),
+            undefined,
+            ice,
+            telemetry,
+            unsaidTableRoute(
+                game.id,
+                nodeEnv.GAME_DIRECT,
+                nodeEnv.GAME_DIRECT_GAMES
+            )
         );
         tables.watch(askedTables.current);
-        gameRoom.onRoom = (joined) => {
-            match?.attach(joined);
-            tables.attach(joined);
+        tables.observe(matches.watch);
+        gameRoom.onRoom = (joined, reconnecting) => {
+            if (nodeEnv.SOCIAL_COMMERCE) paymentsRoom.attach(joined);
+            match?.attach(joined, reconnecting);
+            tables.attach(joined, reconnecting);
         };
         // The room passes on a moderator's commands only.
         gameRoom.onCommand = (from, command) => {
@@ -908,6 +1173,10 @@ export default function GamePage({
                 match.send(event.data);
                 return;
             }
+            if (match && kind === "room-time") {
+                match.askTime(event.data);
+                return;
+            }
             if (match && kind === "physics") {
                 match.physics(event.data);
                 return;
@@ -922,8 +1191,9 @@ export default function GamePage({
             }
             if (relay && kind === "net") {
                 // Party notices are the page's to send, not the game's.
-                if (!readPartyLeave(event.data.data))
-                    gameRoom.relay(event.data.data);
+                const { data } = event.data;
+                if (!readPartyLeave(data) && !readLocalPacket(data))
+                    gameRoom.relay(data);
                 return;
             }
             if (kind !== "pose") return;
@@ -938,6 +1208,8 @@ export default function GamePage({
             lastSample = performance.now();
             const players = gameRoom.samplePeers();
             roomHealth?.current?.sample(players, gameRoom.state.players);
+            telemetry?.poseSample(players, gameRoom.state.players);
+            telemetry?.tick(gameRoom.state.players);
             if (playsInRoom) postGame.current("peers", { players });
             // In a party's room, the roster is who has arrived.
             if (party) {
@@ -957,12 +1229,40 @@ export default function GamePage({
             window.removeEventListener("message", receive);
             postGame.current("peers", { players: [] });
             roomFacts.current = { self: "", arrived: [], roster: null };
+            local.left();
             if (roomNow.current === gameRoom) roomNow.current = null;
             setRoom(null);
             setRoomState(null);
+            usage.current?.voice(null);
+            match?.dispose();
+            tables.dispose();
             void gameRoom.close();
         };
-    }, [identity, roomLabel, relay, playsInRoom]);
+    }, [
+        identity,
+        roomLabel,
+        relay,
+        playsInRoom,
+        accountId,
+        hasSession,
+        replaced,
+        visitId,
+        paymentsRoom,
+    ]);
+
+    // Release input and the visit's checkout as well as the room. Switching
+    // tabs or refreshing a login must never silently take the avatar back.
+    useEffect(() => {
+        if (!replaced) return;
+        document.exitPointerLock?.();
+        const game = frame.current;
+        game?.setAttribute("inert", "");
+        const resume = holdGamePause();
+        return () => {
+            game?.removeAttribute("inert");
+            resume();
+        };
+    }, [replaced]);
 
     // Removed by a moderator: say so, then back to where they came from.
     const removed = !!roomState?.removed;
@@ -971,12 +1271,22 @@ export default function GamePage({
         const timer = setTimeout(() => leave.current(), REMOVED_NOTICE_MS);
         return () => clearTimeout(timer);
     }, [removed]);
-    const voiceLive = roomState?.voiceState === "live";
+    useEffect(() => {
+        if (
+            partyMic &&
+            (roomState?.voiceState === "live" ||
+                roomState?.voiceState === "connecting")
+        )
+            room?.muteVoice();
+    }, [!!partyMic, room, roomState?.voiceState]);
+    const micState = partyMic?.state ?? roomState?.voiceState;
+    const voiceError = partyMic?.error ?? roomState?.voiceError;
+    const voiceLive = micState === "live";
     const connected = roomState?.status === "connected";
-    const voiceConnecting = roomState?.voiceState === "connecting";
-    const canCancel = voiceConnecting && !!roomState?.voiceError;
+    const voiceConnecting = micState === "connecting";
+    const canCancel = !partyMic && voiceConnecting && !!voiceError;
     const micStatus =
-        voiceConnecting || (voiceLive && !!roomState?.voiceError)
+        voiceConnecting || (voiceLive && !!voiceError)
             ? ("pending" as const)
             : voiceLive
             ? ("live" as const)
@@ -997,6 +1307,81 @@ export default function GamePage({
         base: frameBase(GAME, gameFrame),
         onClose: backToGame,
     });
+    // Checkout follows the promoted release on both game URLs. A preview
+    // of a draft or retained revision may have the same release hash.
+    const hostedRelease =
+        preview === undefined &&
+        gameFrame?.source === "hosted" &&
+        !!gameFrame.release &&
+        gameFrame.src ===
+            `${LOCAL_RELEASES_PATH}/${GAME}/${gameFrame.release}/index.html`;
+    // A single pinned park branch shares the observation host with
+    // Birdwatching. Keep every other branch outside the commerce bridge.
+    const birdSite =
+        nodeEnv.TEMPO_MAINNET &&
+        nodeEnv.TEMPO_EMBEDDED &&
+        previewSigner() &&
+        !!game.registered &&
+        typeof window !== "undefined" &&
+        window.top === window &&
+        window.location.origin === TEMPO_ORIGIN;
+    const birdPark =
+        birdSite &&
+        nodeEnv.GAME_COMMERCE &&
+        GAME === PARK &&
+        isLunaBirdsFrame(gameFrame);
+    const hostedPark =
+        (hostedRelease || birdPark) && nodeEnv.GAME_COMMERCE && GAME === PARK;
+    const watchingBirds =
+        birdSite &&
+        (birdPark ||
+            (hostedRelease &&
+                GAME === "birdwatching" &&
+                gameFrame.release === "dc6f323b2ee27d7c")) &&
+        ready &&
+        !replaced &&
+        !liveStatus &&
+        !error &&
+        !departure.leaving;
+    // A preview can request one hosted review from the promoted park. The
+    // preview itself gets no wallet capability, even during a test visit.
+    const checkoutHost =
+        !nodeEnv.GAME_COMMERCE &&
+        hostedRelease &&
+        GAME === PARK &&
+        game.registered &&
+        gameFrame.hostFeatures?.includes("commerce") &&
+        liveMode === "published" &&
+        nodeEnv.GAME_CHECKOUT_HOST;
+    const shared = hostedPark && gameFrame.hostFeatures;
+    const gameWallet =
+        !replaced &&
+        !watchingBirds &&
+        nodeEnv.SOCIAL_COMMERCE &&
+        !checkoutHost &&
+        !(GAME === PARK && nodeEnv.TEMPO_MAINNET) &&
+        isSignedIn &&
+        !!accountId &&
+        ready &&
+        !error &&
+        !departure.leaving &&
+        !liveStatus &&
+        !!game.registered &&
+        hostedRelease &&
+        (GAME !== PARK || (shared && shared.includes("commerce"))) &&
+        previewSite(location.origin);
+    const changeSetting = (id: string, value: GameSettingValue) => {
+        // Show it at once; the game applies it and may answer with its own
+        // list.
+        setGameSettings((list) =>
+            list.map((setting) =>
+                setting.id === id
+                    ? ({ ...setting, value } as GameSetting)
+                    : setting
+            )
+        );
+        postGame.current("setting-change", { id, value });
+    };
     const dockPanels = useGameDockPanels({
         users: roomLabel
             ? {
@@ -1008,6 +1393,9 @@ export default function GamePage({
                   },
                   contacts: roomState?.contacts ?? [],
                   goTo: parkTravel.goTo,
+                  sendGift: gameWallet
+                      ? (id) => walletPanel.current?.open(id)
+                      : undefined,
                   talking: social.state?.talking ?? [],
                   // Only once the room plans voice; older rooms connect everyone.
                   hearing: roomState?.voiceHeard
@@ -1028,8 +1416,9 @@ export default function GamePage({
               }
             : undefined,
         menu: {
-            items: menuItems,
+            items: [...matches.rows, ...menuItems],
             select: (id) => {
+                if (matches.select(id)) return;
                 if (
                     id !== "photo" ||
                     !menuItems.some(isGamePhoto) ||
@@ -1045,6 +1434,7 @@ export default function GamePage({
                     !frame.current?.contentWindow
                 )
                     return;
+                if (checkoutActive.current) return;
                 cancelPhoto.current?.();
                 const request = photoRequest(gameName);
                 cancelPhoto.current = request.cancel;
@@ -1059,21 +1449,7 @@ export default function GamePage({
                 }
             },
         },
-        settings: {
-            items: gameSettings,
-            change: (id, value) => {
-                // Show it at once; the game applies it and may answer
-                // with its own list.
-                setGameSettings((list) =>
-                    list.map((setting) =>
-                        setting.id === id
-                            ? ({ ...setting, value } as GameSetting)
-                            : setting
-                    )
-                );
-                postGame.current("setting-change", { id, value });
-            },
-        },
+        settings: { items: gameSettings, change: changeSetting },
         onCredits: credits.show,
         chat:
             ready && !error && roomLabel && !phone
@@ -1085,26 +1461,43 @@ export default function GamePage({
     // The dock, as a space has it (features/content-host/ExperienceShell):
     // the page's own buttons over every game.
     const actions = [
-        ...(roomLabel
+        ...(gameWallet
+            ? [
+                  {
+                      id: "game-wallet",
+                      label: "Game wallet",
+                      icon: "wallet",
+                      onClick: () => walletPanel.current?.open(),
+                  },
+              ]
+            : []),
+        ...(roomLabel || partyMic
             ? [
                   {
                       id: "voice",
                       micStatus,
-                      label: canCancel
-                          ? "Cancel microphone reconnect"
-                          : voiceLive
-                          ? "Mute microphone"
-                          : voiceConnecting
-                          ? "Connecting voice…"
-                          : "Enable microphone",
+                      label:
+                          partyMic && !voiceConnecting
+                              ? voiceLive
+                                  ? "Mute party microphone"
+                                  : "Enable party microphone"
+                              : canCancel
+                              ? "Cancel microphone reconnect"
+                              : voiceLive
+                              ? "Mute microphone"
+                              : voiceConnecting
+                              ? "Connecting voice…"
+                              : "Enable microphone",
                       icon: voiceLive ? "mic" : "mic-off",
                       active: voiceLive,
-                      shortcut: "KeyM",
-                      disabled:
-                          !room ||
-                          (!canCancel && (!connected || voiceConnecting)),
+                      shortcut: GAME_MIC_KEY,
+                      disabled: partyMic
+                          ? voiceConnecting
+                          : !room ||
+                            (!canCancel && (!connected || voiceConnecting)),
                       onClick: () => {
-                          void room?.toggleVoice();
+                          if (partyMic) partyMic.toggle();
+                          else void room?.toggleVoice();
                           backToGame();
                       },
                   },
@@ -1124,8 +1517,9 @@ export default function GamePage({
             label: muted ? "Turn sound on" : "Turn sound off",
             icon: muted ? "volume-x" : "volume-2",
             active: !muted,
+            keys: { keyboard: "M" },
             onClick: () => {
-                soundStore().set({ muted: !muted });
+                toggleSound();
                 backToGame();
             },
         },
@@ -1137,13 +1531,32 @@ export default function GamePage({
     useEffect(() => {
         if (chatHidden) setChatOpen(false);
     }, [chatHidden]);
+    const park =
+        !replaced &&
+        !preview &&
+        GAME === PARK &&
+        ready &&
+        !error &&
+        !departure.leaving;
+    const selling = hostedPark && park && !liveStatus;
+    useBirdLandings(
+        park && !liveStatus && !!game.registered,
+        gameFrame,
+        room,
+        frame
+    );
     const staff = useWorkerTalk({
-        active:
-            !preview && GAME === PARK && ready && !error && !departure.leaving,
+        active: !preview && hasWorkers && ready && !error && !departure.leaving,
+        gameId: GAME,
+        npcCast,
         account: accountId || undefined,
         name: identity?.name,
         avatar: identity?.pfp,
-        blocked: !!dockPanels.panel || avatarPicker.isOpen || !!credits.panel,
+        blocked:
+            checkoutBusy ||
+            !!dockPanels.panel ||
+            avatarPicker.isOpen ||
+            !!credits.panel,
         fromGame,
         post: postGame.current,
         roomMic: voiceLive,
@@ -1153,12 +1566,11 @@ export default function GamePage({
         showChat: () => setChatShown(true),
     });
     const chat =
-        ready && !error && (roomLabel || GAME === PARK)
+        ready && !error && (roomLabel || hasWorkers)
             ? {
                   social: staff.social,
                   directRequest: staff.directRequest,
-                  onDirectChange:
-                      GAME === PARK ? staff.onDirectChange : undefined,
+                  onDirectChange: hasWorkers ? staff.onDirectChange : undefined,
                   open: chatOpen && !chatHidden,
                   onOpenChange: setChatOpen,
                   hidden: chatHidden,
@@ -1177,6 +1589,107 @@ export default function GamePage({
               }
             : undefined;
 
+    // Optional rollback for the single release that predates the shared SDK.
+    const legacy =
+        hostedPark &&
+        !shared &&
+        nodeEnv.GAME_POSTCARD &&
+        gameFrame.release === postcard.base;
+    const hasPostcard = legacy || !!(shared && shared.includes("moments"));
+    const frameSrc = legacy
+        ? `/game-builds/${postcard.folder}/index.html`
+        : gameFrame?.src ?? committedFrame(GAME).src;
+    useEffect(
+        () => () => cancelPhoto.current?.(),
+        [GAME, frameSrc, checkoutBusy, error, departure.leaving]
+    );
+    // Where photos are really sold, a visitor never sees the simulator.
+    const [photoShop, setPhotoShop] = useState(false);
+    const openPhotoShop = useCallback(() => setPhotoShop(true), []);
+    const collecting = hasPostcard && selling && !photoShop;
+    const checkoutEnabled =
+        selling &&
+        (legacy || (shared && shared.includes("commerce"))) &&
+        (nodeEnv.TEMPO_MAINNET
+            ? !legacy && !!game.registered && location.origin === TEMPO_ORIGIN
+            : previewSite(location.origin));
+    const guestArrival = useRef(!accountId);
+    useEffect(() => {
+        if (!hasPostcard || !accountId || !guestArrival.current) return;
+        guestArrival.current = false;
+        if (identity)
+            rememberParkOutfit(
+                accountId,
+                wornAvatar.current ?? identity.avatarUrl
+            );
+    }, [hasPostcard, accountId, identity]);
+    // An iframe load invalidates the previous bridge even when the URL
+    // stays the same. Re-announce the capability to the new document.
+    const [postcardDocument, setPostcardDocument] = useState(0);
+    const [guestPrint, setGuestPrint] = useState<React.ReactNode>(null);
+    const mintAccount =
+        nodeEnv.MOMENT_TRIAL && isSignedIn ? accountId : undefined;
+    useEffect(() => {
+        if (!collecting || !frame.current) return;
+        const source = frame.current;
+        const generation = documentGeneration.current;
+        const controller = new AbortController();
+        let detach: (() => void) | undefined;
+        void import("./commerce/moments/bridge")
+            .then(async ({ mountMomentPreview }) => {
+                if (
+                    controller.signal.aborted ||
+                    window.top !== window ||
+                    !previewSite(location.origin)
+                )
+                    return;
+                let attach = mountMomentPreview;
+                if (nodeEnv.MOMENT_TRIAL && location.origin === shopSite()) {
+                    try {
+                        const { prepareHost, prepareGuest } = await import(
+                            "@features/games/commerce/moments/live"
+                        );
+                        attach = !mintAccount
+                            ? prepareGuest(setGuestPrint)
+                            : (await prepareHost(
+                                  mintAccount,
+                                  controller.signal
+                              )) ?? attach;
+                    } catch {
+                        // Unavailable or unverified visitors still get the labeled simulator.
+                    }
+                }
+                if (
+                    !controller.signal.aborted &&
+                    source === frame.current &&
+                    generation === documentGeneration.current
+                )
+                    detach = attach({
+                        cover: game.thumbnail,
+                        frame: source,
+                        busy: () =>
+                            generation !== documentGeneration.current ||
+                            checkoutActive.current ||
+                            gamePauseHeld(),
+                        pause: holdGamePause,
+                    });
+            })
+            .catch(() => {
+                // An unavailable host feature must never stop the 3D print.
+            });
+        return () => {
+            controller.abort();
+            detach?.();
+        };
+    }, [
+        collecting,
+        accountId,
+        mintAccount,
+        frameSrc,
+        game.thumbnail,
+        postcardDocument,
+    ]);
+
     return (
         <main
             style={{
@@ -1186,6 +1699,21 @@ export default function GamePage({
                 color: gameChrome.color.ink,
             }}
         >
+            {roomLabel && ready && !error && (
+                <span
+                    role="status"
+                    aria-atomic="true"
+                    style={{ position: "absolute", clipPath: "inset(50%)" }}
+                >
+                    {voiceLive
+                        ? "Microphone on"
+                        : voiceConnecting
+                        ? "Connecting microphone"
+                        : micState === "muted"
+                        ? "Microphone muted"
+                        : "Microphone off"}
+                </span>
+            )}
             {preview && (
                 <span
                     role="status"
@@ -1207,7 +1735,7 @@ export default function GamePage({
             )}
             <iframe
                 ref={frame}
-                src={gameFrame?.src ?? committedFrame(GAME).src}
+                src={frameSrc}
                 data-release={gameFrame?.release ?? undefined}
                 title={title}
                 sandbox={CONTENT_SANDBOX}
@@ -1217,6 +1745,8 @@ export default function GamePage({
                         parkTravel.setAvailable(false);
                         postGame.current("park-teleport", { probe: true });
                     }
+                    if (hasPostcard)
+                        setPostcardDocument(documentGeneration.current);
                 }}
                 referrerPolicy="no-referrer"
                 allow={`${CONTENT_PERMISSIONS}; gamepad *`}
@@ -1237,6 +1767,7 @@ export default function GamePage({
                 />
             )}
             {movement &&
+                !checkoutBusy &&
                 !error &&
                 !departure.leaving &&
                 !chatOpen &&
@@ -1246,6 +1777,83 @@ export default function GamePage({
                 !media.prompting &&
                 !results.card && <MovementHint mode={movement} />}
             {staff.node}
+            {collecting && !mintAccount && guestPrint}
+            {watchingBirds && (
+                <BirdCheckout
+                    key={JSON.stringify(["birds", GAME, accountId, frameSrc])}
+                    birdVisit={birdPark ? birdVisit : undefined}
+                    fundingProfile={fundingProfile}
+                    account={isSignedIn ? accountId : undefined}
+                    frame={frame}
+                    onBusyChange={setCheckoutBusy}
+                />
+            )}
+            {watchingBirds && birdPark && hasPostcard && (
+                <PhotoCheckout
+                    key={JSON.stringify(["photos", GAME, frameSrc])}
+                    generation={postcardDocument}
+                    birdVisit={birdVisit}
+                    fundingProfile={fundingProfile}
+                    account={isSignedIn ? accountId : undefined}
+                    anonymous={isAnonymous}
+                    frame={frame}
+                    busy={() => checkoutActive.current || gamePauseHeld()}
+                    onBusyChange={setCheckoutBusy}
+                    onShop={openPhotoShop}
+                />
+            )}
+            {gameWallet && (
+                <SocialCheckout
+                    key={JSON.stringify([GAME, accountId, frameSrc])}
+                    site={{
+                        game: GAME,
+                        release: gameFrame.release,
+                        branch: false,
+                    }}
+                    title={gameName}
+                    frameSrc={frameSrc}
+                    products={catalogFor(GAME, gameFrame.products)}
+                    account={accountId}
+                    frame={frame}
+                    room={paymentsRoom}
+                    controls={walletPanel}
+                    onBusyChange={setCheckoutBusy}
+                />
+            )}
+            {checkoutHost &&
+                park &&
+                !liveStatus &&
+                previewOrigin(location.origin) && (
+                    <BranchCheckout
+                        key={JSON.stringify([GAME, accountId, frameSrc])}
+                        frame={frame}
+                        host={checkoutHost}
+                        onBusyChange={setCheckoutBusy}
+                    />
+                )}
+            {checkoutEnabled && nodeEnv.TEMPO_MAINNET && (
+                <MainnetCheckout
+                    key={JSON.stringify([GAME, accountId, frameSrc])}
+                    birdVisit={birdPark ? birdVisit : undefined}
+                    fundingProfile={fundingProfile}
+                    account={isSignedIn ? accountId : undefined}
+                    frame={frame}
+                    onActivity={setWalletActivity}
+                    onBusyChange={setCheckoutBusy}
+                />
+            )}
+            {checkoutEnabled && !nodeEnv.TEMPO_MAINNET && !gameWallet && (
+                <WorldCheckout
+                    key={JSON.stringify([GAME, frameSrc])}
+                    title={gameName}
+                    cover={"/" + stand.commerce.products.lemonade.image}
+                    shop={stand.commerce}
+                    onBusyChange={setCheckoutBusy}
+                    frame={frame}
+                    account={isSignedIn ? accountId : undefined}
+                    login={walletConnection}
+                />
+            )}
             {/* What visitors write, over their avatars (voice-chat.md). */}
             <VisitorSpeech
                 game={GAME}
@@ -1263,6 +1871,8 @@ export default function GamePage({
             {!departure.leaving && (
                 <PhoneDock data-dock-panel={dockPanels.panel || undefined}>
                     <ExperienceShell
+                        walletActivity={walletActivity}
+                        checkoutOpen={checkoutBusy}
                         // M comes through the game's input layer here.
                         soundKey={false}
                         // The avatar picker owns the bottom of the screen
@@ -1270,7 +1880,35 @@ export default function GamePage({
                         dockAway={avatarPicker.isOpen}
                         title={gameName}
                         onExit={() => leave.current()}
-                        onBack={() => leave.current()}
+                        // Back goes one step: out of the scene the visitor
+                        // is in, and out of the game from the game itself.
+                        onBack={() => {
+                            if (!scenes.current.back()) leave.current();
+                        }}
+                        exitLabel={sceneExitLabel(scene)}
+                        menu={{
+                            keyboard: hands.includes(GAME_MENU_KEY),
+                            resume: backToGame,
+                            ...(ready && !error
+                                ? {
+                                      // The page's own lines of the moment.
+                                      // The game's are in More, a row away.
+                                      rows: matches.rows.map((row) => ({
+                                          ...row,
+                                          run: () =>
+                                              void matches.select(row.id),
+                                      })),
+                                      settings: {
+                                          items: gameSettings,
+                                          change: changeSetting,
+                                      },
+                                      people: roomLabel
+                                          ? roomState?.contacts
+                                          : undefined,
+                                      openPeople: dockPanels.openPeople,
+                                  }
+                                : {}),
+                        }}
                         status={
                             error
                                 ? "Could not load"
@@ -1283,7 +1921,8 @@ export default function GamePage({
                                 ? {
                                       state: connected
                                           ? "connected"
-                                          : roomState?.status === "error"
+                                          : replaced ||
+                                            roomState?.status === "error"
                                           ? "offline"
                                           : "connecting",
                                       count: roomState?.players ?? 0,
@@ -1300,15 +1939,22 @@ export default function GamePage({
                         actions={ready && !error ? actions : []}
                         chat={chat}
                         notice={
-                            removed
+                            replaced
+                                ? {
+                                      message:
+                                          "You joined this world elsewhere.",
+                                      actionLabel: "Play here",
+                                      onRetry: () => setDisplacedVisit(null),
+                                  }
+                                : removed
                                 ? {
                                       message:
                                           "A moderator removed you from this world.",
                                   }
                                 : parkTravel.message
                                 ? { message: parkTravel.message }
-                                : roomState?.voiceError && ready && !error
-                                ? { message: roomState.voiceError }
+                                : voiceError && ready && !error
+                                ? { message: voiceError }
                                 : undefined
                         }
                     >
@@ -1331,19 +1977,29 @@ export default function GamePage({
                 onGo={travelAll.go}
                 onStay={travelAll.stay}
             />
-            {!error && (
+            {!error && !replaced && (
                 <GameInputLayer
+                    muteMicrophone={
+                        partyMic?.mute ??
+                        (roomLabel ? () => room?.muteVoice() : undefined)
+                    }
+                    menuPauses={ready && !sharedRoom && !game.together}
+                    onHands={setHands}
                     choosingAvatar={avatarPicker.isOpen}
                     tabToChat={
                         GAME === PARK &&
                         !!chat &&
                         !chat.open &&
                         !preview &&
+                        !checkoutBusy &&
                         !results.card &&
                         !departure.leaving
                     }
                     panelOpen={
-                        !!dockPanels.panel || !!credits.panel || media.prompting ||
+                        checkoutBusy ||
+                        !!dockPanels.panel ||
+                        !!credits.panel ||
+                        media.prompting ||
                         !!parkTravel.summon
                     }
                     game={GAME}
@@ -1353,6 +2009,7 @@ export default function GamePage({
                     onChat={() => {
                         if (
                             !chat ||
+                            checkoutBusy ||
                             dockPanels.panel ||
                             avatarPicker.isOpen ||
                             document.documentElement.hasAttribute(
@@ -1366,6 +2023,15 @@ export default function GamePage({
                 />
             )}
             {ready && !error && results.card}
+            {ready && !error && !results.card && matches.search && (
+                <SearchPill
+                    search={matches.search}
+                    onCancel={() => {
+                        matches.watch.stop();
+                        backToGame();
+                    }}
+                />
+            )}
             {!error && avatarPicker.node}
             {liveStatus}
             {media.node}

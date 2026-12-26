@@ -13,16 +13,30 @@ const STAFF_PICKS_DOC = () => db.collection("curation").doc("staff-picks");
 export const STAFF_PICKS_LIMIT = 200;
 
 let cache: { ts: number; ids: string[] } | null = null;
+let pending: Promise<string[]> | undefined;
 const CACHE_MS = 15 * 1000;
 
 export async function readStaffPickIds(fresh = false): Promise<string[]> {
     if (!fresh && cache && Date.now() - cache.ts < CACHE_MS) return cache.ids;
-    const snap = await STAFF_PICKS_DOC().get();
-    const ids = Array.isArray(snap.data()?.ids)
-        ? snap.data().ids.filter((id: unknown) => typeof id === "string" && id)
-        : [];
-    cache = { ts: Date.now(), ids };
-    return ids;
+    // The public game shelf and gallery feed need the same document on a cold hit.
+    if (!fresh && pending) return pending;
+    const read = STAFF_PICKS_DOC()
+        .get()
+        .then((snap) => {
+            const ids = snap.data()?.ids;
+            return Array.isArray(ids)
+                ? ids.filter((id: unknown) => typeof id === "string" && id)
+                : [];
+        });
+    pending = read;
+    try {
+        const ids = await read;
+        // A curator or a newer refresh may have updated the cache in the meantime.
+        if (pending === read) cache = { ts: Date.now(), ids };
+        return ids;
+    } finally {
+        if (pending === read) pending = undefined;
+    }
 }
 
 /** Add or remove one space; returns the updated list. */
@@ -52,6 +66,7 @@ export async function setStaffPick(
         );
         return next;
     });
+    pending = undefined;
     cache = { ts: Date.now(), ids };
     return ids;
 }

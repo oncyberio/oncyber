@@ -1,4 +1,5 @@
-import type { GameParty } from "./gameParty";
+import type { PartyView } from "@features/party/partyLine";
+import { gameParty, type GameParty } from "./gameParty";
 
 /**
  * Joining a party that is already in a game. A party plays in a room named
@@ -33,6 +34,24 @@ export function partyJoinHref(gameId: string, partyId: string): string {
 export function joinedParty(search: string): GameParty | null {
     const id = new URLSearchParams(search).get(GAME_PARTY_JOIN_PARAM);
     return isPartyId(id) ? { id, size: 1, members: [], late: true } : null;
+}
+
+/** A party launched from Home already knows who set off. A pasted link
+ * alone conveys no roster, and never grants membership or a team seat. */
+export function travellingParty(
+    party: GameParty | null,
+    view: PartyView | null,
+    game: string
+): GameParty | null {
+    if (
+        !party?.late ||
+        !view?.play ||
+        view.play.id !== party.id ||
+        view.play.destination.href.replace(/\/$/, "") !== "/games/" + game
+    )
+        return party;
+    const peers = view.members.filter((person) => !person.self && !person.away);
+    return peers.length ? gameParty(party.id, peers) : party;
 }
 
 type Store = Pick<Storage, "getItem" | "setItem">;

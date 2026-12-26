@@ -79,7 +79,7 @@ test("play must be something a party of two is offered", () => {
 test("the starter states its party", () => {
     const manifest = JSON.parse(
         readFileSync(
-            new URL("../../lantern-tag/game.json", import.meta.url),
+            new URL("../../empty-space/game.json", import.meta.url),
             "utf8"
         )
     );

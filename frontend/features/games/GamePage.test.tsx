@@ -18,7 +18,31 @@ import {
     waitForLobbyDestinationEntry,
 } from "@utils/lobbyDestinationBridge";
 import { readLobbyGroupCohort } from "@utils/lobbyGroupContext";
+import {
+    controllerRemapOpen,
+    setControllerRemapOpen,
+    setControllerVibration,
+    setGameButtons,
+} from "@features/controller/controllerStore";
+import {
+    joinAsked,
+    localPlayers,
+    resetLocalPlayers,
+    stepLocalPlayers,
+} from "@features/controller/localPlayers";
+import { padMap } from "../../../games/runtime/src/padLayout";
+import { nodeEnv } from "@env";
+import { UserContext } from "@components/context/UserContext";
+import GameLiveService from "@api/gameLive/_api";
 import GamePage from "./GamePage";
+import origins from "./commerce/mainnet/origins.json";
+import {
+    LUNA_BIRDS_RELEASE,
+    LUNA_BIRDS_ROOM,
+    LUNA_BIRDS_SAVES,
+} from "./lunaBirdsRelease";
+import * as checkoutChannel from "./commerce/mainnet/checkoutChannel";
+import postcard from "./commerce/moments/preview.json";
 import { GAMES } from "./catalog";
 import { PARK } from "./townsfolk/parkCast";
 import { loadGameCredits, parseGameCredits } from "./interface/gameCredits";
@@ -58,24 +82,51 @@ jest.mock("./social/useGameSocial", () => ({
 }));
 // The space's shell and loading stars (features/content-host,
 // features/worlds) are drawn over the game; their tests are their own.
-// The shell is reduced to whether its dock stands aside.
+// The shell is reduced to whether its dock stands aside, and to what it is
+// told for the Oncyber menu (features/oncyber-menu).
+let mockMenu: React.ComponentProps<
+    typeof import("@features/content-host/ExperienceShell").default
+>["menu"];
 jest.mock("@features/content-host/ExperienceShell", () => ({
     __esModule: true,
     default: ({
         dockAway,
+        checkoutOpen,
         chat,
+        notice,
+        menu,
+        onBack,
+        exitLabel,
     }: {
+        menu: typeof mockMenu;
         dockAway?: boolean;
+        checkoutOpen?: boolean;
         chat?: { notices?: React.ReactNode };
-    }) => (
-        <div
-            data-shell=""
-            data-chat={chat ? "open" : undefined}
-            data-dock-away={dockAway ? "" : undefined}
-        >
-            {chat?.notices}
-        </div>
-    ),
+        onBack?: () => void;
+        exitLabel?: string;
+        notice?: { message: string; actionLabel?: string; onRetry?(): void };
+    }) => {
+        mockMenu = menu;
+        return (
+            <div
+                data-shell=""
+                data-checkout-open={checkoutOpen || undefined}
+                data-chat={chat ? "open" : undefined}
+                data-dock-away={dockAway ? "" : undefined}
+            >
+                <button data-back="" data-label={exitLabel} onClick={onBack} />
+                {chat?.notices}
+                {notice && (
+                    <div role="alert">
+                        {notice.message}
+                        <button onClick={notice.onRetry}>
+                            {notice.actionLabel}
+                        </button>
+                    </div>
+                )}
+            </div>
+        );
+    },
 }));
 let mockDock: Parameters<
     typeof import("./interface/useGameDockPanels").useGameDockPanels
@@ -92,7 +143,10 @@ jest.mock("@features/worlds/WorldStars", () => ({
     ),
 }));
 // Field health only listens; its release lookup and analytics stay out.
-jest.mock("./health/gameHealth", () => ({ useGameHealth: () => {} }));
+const mockHealth = jest.fn();
+jest.mock("./health/gameHealth", () => ({
+    useGameHealth: (...args: unknown[]) => mockHealth(...args),
+}));
 // The page's avatar picker (features/avatar-picker), reduced to its two
 // ends: opened by the game's request, and the visitor choosing.
 const mockPicker = {
@@ -136,7 +190,36 @@ jest.mock("@api/gameSaved/_api", () => ({
     __esModule: true,
     default: { savedRead: jest.fn(), savedWrite: jest.fn() },
 }));
-// Live editing: off without `?live`; its RPC client needs a bundler.
+// The preview uses a real checkout bridge on the jsdom host.
+jest.mock("./commerce/mainnet/terms", () => ({
+    ...jest.requireActual("./commerce/mainnet/terms"),
+    ORIGIN: globalThis.location.origin,
+    previewSigner: () =>
+        jest.requireActual("./commerce/mainnet/origins.json").preview ===
+        globalThis.location.origin,
+}));
+jest.mock("./birdwatch/birds", () => ({
+    ...jest.requireActual("./birdwatch/birds"),
+    readBirdSnapshot: async () => ({
+        block: 43,
+        time: 1900000000,
+        rows: [
+            {
+                sanctuary: 10,
+                bird: 100,
+                name: "Wing",
+                place: "Oak",
+                fee: 1_000_000_000_000_000n,
+                block: 43,
+            },
+        ],
+    }),
+}));
+jest.mock("./commerce/CommerceSignIn", () => () => <button>Sign in</button>);
+jest.mock("./live/gameLive", () => ({
+    ...jest.requireActual("./live/gameLive"),
+    liveEditingAllowed: () => true,
+}));
 jest.mock("@api/gameLive/_api", () => ({
     __esModule: true,
     default: { pull: jest.fn(), push: jest.fn() },
@@ -163,7 +246,11 @@ jest.mock("./room/gameRoom", () => ({
     GameRoom: class {
         sessionId = "room-me";
         mockState: (state: any) => void;
-        constructor(_who: unknown, mockState: (state: any) => void, label: string) {
+        constructor(
+            _who: unknown,
+            mockState: (state: any) => void,
+            label: string
+        ) {
             mockRoomLabel = label;
             this.mockState = mockState;
             // The page's other layers (chat, voice, results...) call room
@@ -177,7 +264,8 @@ jest.mock("./room/gameRoom", () => ({
         async connect() {
             mockTravelRoom = this;
             this.state = {
-                status: "connected", contacts: mockPeers,
+                status: "connected",
+                contacts: mockPeers,
                 players: mockPeers.length + 1,
             };
             this.mockState(this.state);
@@ -244,13 +332,17 @@ const last = (type: string) =>
 async function mount(
     id = "ace",
     frame?: React.ComponentProps<typeof GamePage>["frame"],
-    entry?: React.ComponentProps<typeof GamePage>["game"]
+    entry?: React.ComponentProps<typeof GamePage>["game"],
+    liveMode?: React.ComponentProps<typeof GamePage>["liveMode"]
 ) {
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
-    const game = entry ?? (id === PARK ? { ...GAMES.garden, id: PARK } : GAMES[id]);
-    await act(async () => root.render(<GamePage game={game} frame={frame} />));
+    const game =
+        entry ?? (id === PARK ? { ...GAMES.garden, id: PARK } : GAMES[id]);
+    await act(async () =>
+        root.render(<GamePage game={game} frame={frame} liveMode={liveMode} />)
+    );
     sent = [];
     jest.spyOn(frameWindow(), "postMessage").mockImplementation(
         ((message: any) => void sent.push(message)) as any
@@ -272,6 +364,81 @@ afterEach(async () => {
     jest.restoreAllMocks();
     await act(async () => root.unmount());
     host.remove();
+});
+
+test("a game can only request mute and the page announces the actual room state", async () => {
+    await mount("garden");
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await wait();
+    await fromGame({ type: "oncyber:game:ready" });
+    await wait();
+    const room = mockTravelRoom;
+    room.muteVoice = jest.fn();
+    room.toggleVoice = jest.fn();
+    const announce = () =>
+        host.querySelector('[role="status"][aria-atomic="true"]')?.textContent;
+    const voice = (voiceState: string) =>
+        act(() => room.mockState({ ...room.state, voiceState }));
+    const data = { type: "oncyber:game:key", code: "KeyM", mod: true };
+    voice("live");
+    expect(announce()).toBe("Microphone on");
+    act(() => {
+        window.dispatchEvent(
+            new MessageEvent("message", { data, source: window })
+        );
+    });
+    expect(room.muteVoice).not.toHaveBeenCalled();
+    await fromGame(data);
+    expect(room.muteVoice).toHaveBeenCalledTimes(1);
+    expect(announce()).toBe("Microphone on");
+    voice("muted");
+    expect(announce()).toBe("Microphone muted");
+    await fromGame(data);
+    await fromGame({ ...data, type: "garden:key" });
+    expect(room.toggleVoice).not.toHaveBeenCalled();
+});
+
+test("a visitor's vibration switch reaches the game, in the form it speaks", async () => {
+    await mount();
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await wait();
+    await fromGame({ type: "oncyber:game:ready" });
+    await wait();
+    expect(types()).not.toContain("oncyber:game:haptics");
+    act(() => setControllerVibration(false));
+    expect(last("oncyber:game:haptics")).toEqual({
+        type: "oncyber:game:haptics",
+        enabled: false,
+        invertLook: false,
+    });
+    act(() => setControllerVibration(true));
+    expect(last("oncyber:game:haptics").enabled).toBe(true);
+});
+
+test("the page keeps a game's buttons, and tells the game which moved", async () => {
+    await mount();
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await wait();
+    const input = {
+        jump: { gamepad: "button-a" },
+        fire: { gamepad: "button-x" },
+    };
+    await fromGame({ type: "oncyber:game:pad-layout", map: padMap(input) });
+    expect(last("oncyber:game:pad-layout").layout).toEqual({});
+    const layout = {
+        "": { "button-a": "button-x", "button-x": "button-a" },
+    };
+    act(() => setGameButtons(layout));
+    expect(last("oncyber:game:pad-layout").layout).toEqual(layout);
+    await fromGame({ type: "oncyber:game:pad-layout", open: true });
+    expect(controllerRemapOpen()).toBe(true);
+    expect(last("oncyber:game:input")).toMatchObject({
+        paused: true,
+        reason: "controller",
+    });
+    act(() => setControllerRemapOpen(false));
+    expect(last("oncyber:game:input").paused).toBe(false);
+    expect(last("oncyber:game:pad-layout")).toMatchObject({ closed: true });
 });
 
 test("a contract game is answered in the one prefix and told how to enter", async () => {
@@ -298,6 +465,243 @@ test("a contract game is answered in the one prefix and told how to enter", asyn
     await wait();
     expect(types().at(-1)).toBe("oncyber:game:entered");
     expect(types().some((type) => type.startsWith("ace:"))).toBe(false);
+});
+
+test.each([
+    [true, true, "hosted", postcard.base, true],
+    [false, true, "hosted", postcard.base, false],
+    [true, false, "hosted", postcard.base, false],
+    [true, true, "draft", postcard.base, false],
+    [true, true, "hosted", "1111111111111111", false],
+] as const)(
+    "postcard preview %s, commerce %s, frame %s (%s)",
+    async (preview, commerce, source, release, enabled) => {
+        const old = [nodeEnv.GAME_POSTCARD, nodeEnv.GAME_COMMERCE];
+        nodeEnv.GAME_POSTCARD = preview;
+        nodeEnv.GAME_COMMERCE = commerce;
+        try {
+            const src = `/api/games/releases/${PARK}/${release}/index.html`;
+            await mount(PARK, { source, src, release });
+            const target = host.querySelector("iframe");
+            const expected = enabled
+                ? `/game-builds/${postcard.folder}/index.html`
+                : src;
+            expect(target?.getAttribute("src")).toBe(expected);
+            expect(types()).not.toContain("oncyber:game:moments-ready");
+            await fromGame({ type: "oncyber:game:hello", contract: 3 });
+            await wait();
+            await fromGame({ type: "oncyber:game:ready" });
+            await wait(60);
+            expect(target?.getAttribute("src")).toBe(expected);
+            expect(last("oncyber:game:moments-ready")?.mode).toBe(
+                enabled ? "preview" : undefined
+            );
+        } finally {
+            [nodeEnv.GAME_POSTCARD, nodeEnv.GAME_COMMERCE] = old;
+        }
+    }
+);
+
+test("checkout holds only player controls and releases them on outside dismissal", async () => {
+    const old = [nodeEnv.GAME_POSTCARD, nodeEnv.GAME_COMMERCE];
+    nodeEnv.GAME_POSTCARD = nodeEnv.GAME_COMMERCE = true;
+    const original = Object.getOwnPropertyDescriptor(
+        navigator,
+        "userActivation"
+    );
+    Object.defineProperty(navigator, "userActivation", {
+        value: { isActive: true },
+        configurable: true,
+    });
+    const dialog = HTMLDialogElement.prototype;
+    const { show, close } = dialog;
+    dialog.show = function () {
+        this.open = true;
+    };
+    dialog.close = function () {
+        this.open = false;
+    };
+    try {
+        await mount(PARK, {
+            source: "hosted",
+            release: postcard.base,
+            src: `/api/games/releases/${PARK}/${postcard.base}/index.html`,
+        });
+        await fromGame({ type: "oncyber:game:hello", contract: 3 });
+        await wait();
+        await fromGame({ type: "oncyber:game:ready" });
+        await wait();
+        const frame = host.querySelector("iframe");
+        frame.focus();
+        const port = { postMessage: jest.fn(), close: jest.fn() };
+        await act(async () => {
+            window.dispatchEvent(
+                new MessageEvent("message", {
+                    data: {
+                        type: "oncyber:game:purchase",
+                        request: "a".repeat(36),
+                        product: "lemonade",
+                        cents: 2,
+                    },
+                    source: frameWindow(),
+                    origin: "null",
+                    ports: [port as any],
+                })
+            );
+        });
+        const panel = host.querySelector<HTMLDialogElement>(
+            '[data-game-overlay="purchase"]'
+        );
+        expect(panel?.open).toBe(true);
+        const shell = host.querySelector("[data-shell]");
+        expect(shell.hasAttribute("data-checkout-open")).toBe(true);
+        expect(last("oncyber:game:input")).toMatchObject({
+            paused: true,
+            reason: "menu",
+        });
+        expect(types()).not.toContain("oncyber:game:pause");
+        await act(async () => panel.click());
+        expect(shell.hasAttribute("data-checkout-open")).toBe(false);
+        expect(last("oncyber:game:input")).toMatchObject({ paused: false });
+        expect(types()).not.toContain("oncyber:game:resume");
+        expect(port.postMessage).toHaveBeenLastCalledWith(
+            expect.objectContaining({ bought: false, reason: "cancelled" })
+        );
+        expect(document.activeElement).toBe(frame);
+    } finally {
+        [nodeEnv.GAME_POSTCARD, nodeEnv.GAME_COMMERCE] = old;
+        Object.assign(dialog, { show, close });
+        if (original)
+            Object.defineProperty(navigator, "userActivation", original);
+        else Reflect.deleteProperty(navigator, "userActivation");
+    }
+});
+
+test.each([
+    ["hosted", true, false],
+    ["hosted", false, false],
+    ["draft", true, false],
+    ["dev", true, false],
+    ["committed", true, false],
+] as const)(
+    "no separate NPC checkout on %s with commerce %s",
+    async (source, enabled, visible) => {
+        const previous = nodeEnv.GAME_COMMERCE;
+        nodeEnv.GAME_COMMERCE = enabled;
+        try {
+            await mount(PARK, {
+                source,
+                src: "/release/index.html",
+                release: "0123456789abcdef",
+            });
+            await fromGame({ type: "oncyber:game:hello", contract: 3 });
+            await wait();
+            await fromGame({ type: "oncyber:game:ready" });
+            await wait(60);
+            const near = (cast: string, facing = true) =>
+                fromGame({
+                    type: "oncyber:game:character-near",
+                    cast,
+                    x: 0.5,
+                    y: 0.4,
+                    facing,
+                    activity: "lemonade",
+                    inWorldTag: true,
+                });
+            const offer = () => host.textContent.includes("Cold lemonade · 2¢");
+            for (const vendor of ["orchard", "mirror", "chairs", "music"]) {
+                await near("luna-" + vendor);
+                expect(offer()).toBe(visible);
+                expect(host.querySelector("dialog")).toBeNull();
+            }
+            await near("luna-music", false);
+            expect(offer()).toBe(false);
+            for (const worker of ["luna-gate", "luna-boats", ""]) {
+                await near(worker);
+                expect(offer()).toBe(false);
+            }
+        } finally {
+            nodeEnv.GAME_COMMERCE = previous;
+        }
+    }
+);
+
+test.each([
+    "live",
+    "no room",
+    "preview",
+    "dev",
+    "another game",
+    "unregistered",
+    "no cast",
+])(
+    "only the matching live release can offer its NPCs in a solo game (%s)",
+    async (mode) => {
+        const id = "fern-garden";
+        const release = "0123456789abcdef";
+        const folder = mode === "another game" ? "other" : id;
+        const fern = {
+            id: "fern",
+            name: "Fern",
+            personality: "A patient gardener.",
+            knowledge: "Roses grow by the pond.",
+        };
+        await mount(
+            id,
+            {
+                source: mode === "dev" ? "dev" : "hosted",
+                src: `/api/games/releases/${folder}/${release}/index.html`,
+                release,
+                preview: mode === "preview" ? 3 : undefined,
+                npcCast:
+                    mode === "no cast"
+                        ? undefined
+                        : { revision: 3, npcs: [fern] },
+            },
+            {
+                ...GAMES["crane-valley"],
+                id,
+                registered: mode !== "unregistered",
+                socialRoom:
+                    mode === "no room" ? undefined : `oncyber-${id}-social-v1`,
+            }
+        );
+        const offer = {
+            type: "oncyber:game:character-near",
+            x: 0.5,
+            y: 0.2,
+            cast: "npc-fern",
+            name: "Injected",
+        };
+        const label = () => host.querySelector("[data-worker]");
+        await fromGame(offer);
+        expect(label()).toBeNull();
+        await fromGame({ type: "oncyber:game:hello", contract: 3 });
+        await wait();
+        await fromGame({ type: "oncyber:game:ready" });
+        await fromGame({ ...offer, cast: "luna-pip" });
+        expect(label()).toBeNull();
+        await fromGame(offer);
+        if (mode === "live" || mode === "no room") {
+            expect(host.querySelector('[data-chat="open"]')).not.toBeNull();
+            expect(label()?.textContent).toContain("Fern");
+            expect(label()?.textContent).not.toContain("Injected");
+        } else expect(label()).toBeNull();
+    }
+);
+
+test("the park turns an arrival that isn't a Regular into one, with the dissolve", async () => {
+    localStorage.clear();
+    await mount(PARK);
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await wait();
+    expect(last("oncyber:game:identity").avatarUrl).toBe("/avatars/me.vrm");
+    await fromGame({ type: "oncyber:game:ready" });
+    await wait(1100);
+    const turn = last("oncyber:game:avatar");
+    expect(turn).toMatchObject({ transition: "collision" });
+    expect(turn.avatarUrl).toMatch(/^\/models\/regulars\//);
+    expect(localStorage.getItem("oncyber:luna-regular")).toBe(turn.avatarId);
 });
 
 test("the park teaches walking on entry and flight only on request from its own frame", async () => {
@@ -795,7 +1199,10 @@ test("a photo gets a fresh port, canceled on replacement, load or menu removal",
     await fromGame({ type: "oncyber:game:hello", contract: 3 });
     await fromGame({ type: "oncyber:game:ready" });
     const register = (label: string) =>
-        fromGame({ type: "oncyber:game:menu", items: [{ id: "photo", label }] });
+        fromGame({
+            type: "oncyber:game:menu",
+            items: [{ id: "photo", label }],
+        });
     const action = { type: "oncyber:game:menu-action", id: "photo" };
     const original = {
         MessageChannel: globalThis.MessageChannel,
@@ -824,7 +1231,9 @@ test("a photo gets a fresh port, canceled on replacement, load or menu removal",
         await register("Take a photo");
         mockDock.menu.select("photo");
         expect(frameWindow().postMessage).toHaveBeenLastCalledWith(
-            action, "*", [ports[0].reply]
+            action,
+            "*",
+            [ports[0].reply]
         );
         mockDock.menu.select("photo");
         expect(ports[1].reply).not.toBe(ports[0].reply);
@@ -848,9 +1257,13 @@ test("plain Tab opens chat only on the ready park surface outside pauses", async
     await mount(PARK);
     const tab = () => {
         const event = new KeyboardEvent("keydown", {
-            code: "Tab", bubbles: true, cancelable: true,
+            code: "Tab",
+            bubbles: true,
+            cancelable: true,
         });
-        act(() => { document.body.dispatchEvent(event); });
+        act(() => {
+            document.body.dispatchEvent(event);
+        });
         return event.defaultPrevented;
     };
     expect(tab()).toBe(false);
@@ -941,12 +1354,16 @@ test("only the greeted sandbox can register settings, and it hears each change",
         settings[1],
     ]);
 
+    // Identity and enter can arrive in the same turn as the dock change.
+    const beforeChange = sent.length;
     await act(async () => mockDock.settings.change("edges", false));
-    expect(sent.at(-1)).toEqual({
-        type: "oncyber:game:setting-change",
-        id: "edges",
-        value: false,
-    });
+    expect(
+        sent
+            .slice(beforeChange)
+            .filter((message) => message.type === "oncyber:game:setting-change")
+    ).toEqual([
+        { type: "oncyber:game:setting-change", id: "edges", value: false },
+    ]);
     // Shown at once, before the game answers.
     expect(mockDock.settings.items[0].value).toBe(false);
     // The game's own list is the truth: here it refused the change.
@@ -958,26 +1375,83 @@ test("only the greeted sandbox can register settings, and it hears each change",
     expect(mockDock.settings.items).toEqual([]);
 });
 
+test("the Oncyber menu over a game: its settings, its key, and the way back in", async () => {
+    await mount();
+    // While it loads there is only the way out, and back to it.
+    expect(mockMenu.settings).toBeUndefined();
+    expect(mockMenu.keyboard).toBe(false);
+    host.querySelector("iframe").blur();
+    act(() => mockMenu.resume());
+    expect(document.activeElement).toBe(host.querySelector("iframe"));
+
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await fromGame({
+        type: "oncyber:game:settings",
+        settings: [
+            { id: "edges", label: "Edges", kind: "toggle", value: true },
+        ],
+    });
+    await fromGame({ type: "oncyber:game:ready" });
+    await wait();
+    // This build says that O is the page's here, so the menu draws it.
+    expect(last("oncyber:game:input")).toMatchObject({ ask: true });
+    expect(mockMenu.keyboard).toBe(false);
+    await fromGame({ type: "oncyber:game:key", hands: ["KeyO"] });
+    expect(mockMenu.keyboard).toBe(true);
+    // One list of settings, wherever they are changed.
+    expect(mockMenu.settings.items).toBe(mockDock.settings.items);
+    await act(async () => mockMenu.settings.change("edges", false));
+    expect(last("oncyber:game:setting-change")).toMatchObject({
+        id: "edges",
+        value: false,
+    });
+    expect(mockDock.settings.items[0].value).toBe(false);
+    expect(mockMenu.rows).toEqual([]);
+});
+
 test("a game may retire a More row once its settings are confirmed", async () => {
     await mount();
     await fromGame({ type: "oncyber:game:hello", contract: 3 });
     const row = (id: string, label: string) => ({ id, label });
-    const first = [row("map", "Park map"), row("view", "Switch camera"), row("photo", "Take a photo"), row("dance", "Dance"), row("settings", "Park settings")];
+    const first = [
+        row("map", "Park map"),
+        row("view", "Switch camera"),
+        row("photo", "Take a photo"),
+        row("dance", "Dance"),
+        row("settings", "Park settings"),
+    ];
     await fromGame({ type: "oncyber:game:menu", items: first });
     expect(mockDock.menu.items.map(({ id }) => id)).toContain("settings");
     await fromGame({
         type: "oncyber:game:settings",
-        settings: [{ id: "edges", label: "Smooth edges", kind: "toggle", value: true }],
+        settings: [
+            { id: "edges", label: "Smooth edges", kind: "toggle", value: true },
+        ],
     });
-    expect(last("oncyber:game:settings-ready")).toEqual({ type: "oncyber:game:settings-ready", ids: ["edges"] });
+    expect(last("oncyber:game:settings-ready")).toEqual({
+        type: "oncyber:game:settings-ready",
+        ids: ["edges"],
+    });
     // What the SDK's menu sends when a game disposes it and registers anew.
     await fromGame({ type: "oncyber:game:menu", items: [] });
     await fromGame({
         type: "oncyber:game:menu",
         items: [...first.slice(0, 4), row("hdr", "Save HDR frame")],
     });
-    expect(mockDock.menu.items.map(({ id }) => id)).toEqual(["map", "view", "photo", "dance", "hdr"]);
-    expect(last("oncyber:game:menu-ready").ids).toEqual(["map", "view", "photo", "dance", "hdr"]);
+    expect(mockDock.menu.items.map(({ id }) => id)).toEqual([
+        "map",
+        "view",
+        "photo",
+        "dance",
+        "hdr",
+    ]);
+    expect(last("oncyber:game:menu-ready").ids).toEqual([
+        "map",
+        "view",
+        "photo",
+        "dance",
+        "hdr",
+    ]);
 });
 
 test("More opens the page's credits without reserving a floating chip", async () => {
@@ -1089,72 +1563,331 @@ test("a movement patch reaches a shared world before the next heartbeat", async 
     expect(last("garden:peers").players).toEqual(mockPeers);
 });
 
-test.each([undefined, 5])(
-    "the ordinary host serves the shared release without shopping services (preview %s)",
-    async (preview) => {
+test.each(["published", "auto"] as const)(
+    "the publisher keeps the 2¢ offer after signing in until a draft runs (%s)",
+    async (liveMode) => {
+        const old = [nodeEnv.GAME_COMMERCE, nodeEnv.TEMPO_MAINNET];
+        nodeEnv.GAME_COMMERCE = nodeEnv.TEMPO_MAINNET = true;
         const release = "7777777777777777";
         const src = `/api/games/releases/${PARK}/${release}/index.html`;
-        await mount(PARK, {
-            source: "hosted",
-            src,
-            release,
-            preview,
-            hostFeatures: ["commerce", "moments"],
-        });
+        const pull = GameLiveService.pull as jest.Mock;
+        let resolveDraft: (value: unknown) => void;
+        pull.mockReset().mockReturnValue(
+            new Promise((resolve) => {
+                resolveDraft = resolve;
+            })
+        );
+        host = document.createElement("div");
+        document.body.append(host);
+        root = createRoot(host);
+        const render = (signedIn: boolean) =>
+            act(async () =>
+                root.render(
+                    <UserContext.Provider
+                        value={
+                            {
+                                authenticated: signedIn,
+                                isSignedIn: signedIn,
+                                user: signedIn
+                                    ? { id: "publisher" }
+                                    : undefined,
+                            } as any
+                        }
+                    >
+                        <GamePage
+                            game={{
+                                ...GAMES.garden,
+                                id: PARK,
+                                registered: true,
+                            }}
+                            frame={{
+                                source: "hosted",
+                                src,
+                                release,
+                                hostFeatures: ["commerce"],
+                            }}
+                            liveMode={liveMode}
+                        />
+                    </UserContext.Provider>
+                )
+            );
+        const prices = () => last("oncyber:game:commerce-ready")?.prices;
+        try {
+            await render(false);
+            sent = [];
+            jest.spyOn(frameWindow(), "postMessage").mockImplementation(
+                ((message: any) => void sent.push(message)) as any
+            );
+            await fromGame({ type: "oncyber:game:hello", contract: 3 });
+            await wait();
+            await fromGame({ type: "oncyber:game:ready" });
+            await wait(60);
+            expect(prices()).toEqual({ lemonade: 2 });
+            await render(true);
+            expect(prices()).toEqual({ lemonade: 2 });
+            expect(host.querySelector("[data-live-tone]")).toBeNull();
+            if (liveMode === "published") {
+                expect(pull).not.toHaveBeenCalled();
+                return;
+            }
+            expect(pull).toHaveBeenCalledWith({
+                game: PARK,
+                after: 0,
+                auto: true,
+            });
+            await act(async () =>
+                resolveDraft({
+                    version: 6,
+                    at: Date.now(),
+                    url: "/draft/6",
+                })
+            );
+            expect(prices()).toBeNull();
+            expect(types().indexOf("oncyber:game:live-code")).toBeGreaterThan(
+                types().lastIndexOf("oncyber:game:commerce-ready")
+            );
+            await render(false);
+            expect(prices()).toBeNull();
+        } finally {
+            pull.mockReset();
+            [nodeEnv.GAME_COMMERCE, nodeEnv.TEMPO_MAINNET] = old;
+        }
+    }
+);
+
+test.each([
+    "approved",
+    "ordinary visit",
+    "no checkout host",
+    "other origin",
+    "unregistered",
+    "missing commerce",
+    "draft",
+    "retained release",
+    "unapproved path",
+])(
+    "a branch advertises the 2¢ offer only on the promoted wallet test (%s)",
+    async (scenario) => {
+        const old = {
+            GAME_COMMERCE: nodeEnv.GAME_COMMERCE,
+            TEMPO_MAINNET: nodeEnv.TEMPO_MAINNET,
+            GAME_CHECKOUT_HOST: nodeEnv.GAME_CHECKOUT_HOST,
+        };
+        nodeEnv.GAME_COMMERCE = nodeEnv.TEMPO_MAINNET = false;
+        nodeEnv.GAME_CHECKOUT_HOST =
+            scenario === "no checkout host"
+                ? ""
+                : "https://oncyber-git-dev-commerce-oncyber.vercel.app";
+        jest.spyOn(checkoutChannel, "previewOrigin").mockReturnValue(
+            scenario !== "other origin"
+        );
+        const release = "7777777777777777";
+        try {
+            await mount(
+                PARK,
+                {
+                    source: scenario === "draft" ? "draft" : "hosted",
+                    src:
+                        scenario === "unapproved path"
+                            ? "/unapproved/index.html"
+                            : `/api/games/releases/${PARK}/${release}/index.html`,
+                    release,
+                    preview: scenario === "retained release" ? 5 : undefined,
+                    hostFeatures:
+                        scenario === "missing commerce" ? [] : ["commerce"],
+                },
+                {
+                    ...GAMES.garden,
+                    id: PARK,
+                    registered: scenario !== "unregistered",
+                },
+                scenario === "ordinary visit" ? "auto" : "published"
+            );
+            await fromGame({ type: "oncyber:game:hello", contract: 3 });
+            await wait();
+            await fromGame({ type: "oncyber:game:ready" });
+            await wait();
+            expect(last("oncyber:game:commerce-ready")?.prices).toEqual(
+                scenario === "approved" ? { lemonade: 2 } : undefined
+            );
+            expect(types()).not.toContain("oncyber:game:moments-ready");
+        } finally {
+            Object.assign(nodeEnv, old);
+        }
+    }
+);
+
+test.each([
+    ["dev", false, undefined, false, false],
+    ["dev-commerce", true, undefined, true, true],
+    ["isolated preview", true, 5, false, false],
+    ["checkout only", true, undefined, true, false],
+] as const)(
+    "the same hosted build on %s offers only its enabled services",
+    async (label, enabled, preview, charge, collect) => {
+        const old = [nodeEnv.GAME_COMMERCE, nodeEnv.GAME_POSTCARD];
+        nodeEnv.GAME_COMMERCE = enabled;
+        nodeEnv.GAME_POSTCARD = enabled;
+        mockHealth.mockClear();
+        const release = "7777777777777777";
+        const src = `/api/games/releases/${PARK}/${release}/index.html`;
+        try {
+            await mount(PARK, {
+                source: "hosted",
+                src,
+                release,
+                preview,
+                hostFeatures:
+                    label === "checkout only"
+                        ? ["commerce"]
+                        : ["commerce", "moments"],
+            });
+            await fromGame({ type: "oncyber:game:hello", contract: 3 });
+            await wait();
+            await fromGame({ type: "oncyber:game:ready" });
+            await wait(60);
+            expect(host.querySelector("iframe")?.getAttribute("src")).toBe(src);
+            expect(last("oncyber:game:commerce-ready")?.prices).toEqual(
+                charge ? { lemonade: 2 } : undefined
+            );
+            expect(last("oncyber:game:moments-ready")?.mode).toBe(
+                collect ? "preview" : undefined
+            );
+            if (collect) {
+                const ready = "oncyber:game:moments-ready";
+                const previous = last(ready);
+                await act(async () => {
+                    host.querySelector("iframe")!.dispatchEvent(
+                        new Event("load")
+                    );
+                });
+                await wait();
+                expect(last(ready)).not.toBe(previous);
+                expect(last(ready)?.mode).toBe("preview");
+            }
+            expect(mockHealth).toHaveBeenCalled();
+            for (const [id, , version] of mockHealth.mock.calls) {
+                expect(id).toBe(preview ? null : PARK);
+                expect(version).toBe(release);
+            }
+            if (preview) expect(host.textContent).toContain("Preview · v5");
+        } finally {
+            [nodeEnv.GAME_COMMERCE, nodeEnv.GAME_POSTCARD] = old;
+        }
+    }
+);
+
+test.each([false, true])(
+    "the branch park plays in its own room (party %s)",
+    async (party) => {
+        if (party) (readLobbyGroupCohort as jest.Mock).mockReturnValue(cohort);
+        const release = "00ffd774152b6374";
+        const branchRoom = PARK + "--dev-commerce-" + release;
+        const socialRoom = "oncyber-" + branchRoom + "-social-v1";
+        const src = "/api/luna-park/dpl_1234567890/" + release + "/index.html";
+        // Saves are the branch's, not the release's: the next build reads them.
+        const savedNamespace = PARK + "--dev";
+        await mount(
+            PARK,
+            { source: "branch", branchRoom, savedNamespace, src, release },
+            {
+                ...GAMES.garden,
+                id: PARK,
+                registered: true,
+                together: true,
+                room: null,
+                socialRoom,
+                saved: {
+                    river: { scope: "visitor", stateVersion: 1, maxBytes: 128 },
+                },
+            }
+        );
         await fromGame({ type: "oncyber:game:hello", contract: 3 });
         await wait();
         await fromGame({ type: "oncyber:game:ready" });
         await wait();
         expect(host.querySelector("iframe")?.getAttribute("src")).toBe(src);
+        const expected = party
+            ? "oncyber-" + branchRoom + "-party-" + cohort
+            : socialRoom;
+        expect(mockRoomLabel).toBe(expected);
+        if (party) expect(last("oncyber:game:enter").trip.room).toBe(expected);
+        mockPeers = [
+            { id: "other", x: 2, y: 0, z: 0, a: 1, h: 0, fresh: true },
+        ];
+        mockPatch!();
+        expect(last("oncyber:game:peers").players).toEqual(mockPeers);
         expect(types()).not.toContain("oncyber:game:commerce-ready");
         expect(types()).not.toContain("oncyber:game:moments-ready");
-        if (preview) expect(host.textContent).toContain("Preview · v5");
+
+        const score = { score: 1300 };
+        const save = {
+            type: "oncyber:game:saved",
+            op: "set",
+            stateVersion: 1,
+            value: score,
+        };
+        await fromGame({ ...save, key: "river", request: 11 });
+        expect(last("oncyber:game:saved-result")).toMatchObject({
+            request: 11,
+            ok: true,
+        });
+        const key =
+            "oncyber:game:" + savedNamespace + ":saved:visitor:guest:river";
+        expect(JSON.parse(localStorage.getItem(key)!).value).toEqual(score);
+        expect(
+            localStorage.getItem(key.replace(savedNamespace, branchRoom))
+        ).toBeNull();
+        localStorage.removeItem(key);
+        await fromGame({ ...save, key: "river-finish", request: 12 });
+        expect(last("oncyber:game:saved-result")).toMatchObject({
+            request: 12,
+            ok: false,
+        });
     }
 );
 
-test.each([false, true])("the branch park plays in its own room (party %s)", async (party) => {
-    if (party) (readLobbyGroupCohort as jest.Mock).mockReturnValue(cohort);
-    const release = "00ffd774152b6374";
-    const branchRoom = PARK + "--dev-" + release;
-    const socialRoom = "oncyber-" + branchRoom + "-social-v1";
-    const src = "/api/luna-park/dpl_1234567890/" + release + "/index.html";
-    // Saves are the branch's, not the release's: the next build reads them.
-    const savedNamespace = PARK + "--dev";
-    await mount(PARK, { source: "branch", branchRoom, savedNamespace, src, release }, {
-        ...GAMES.garden, id: PARK, registered: true, together: true,
-        room: null, socialRoom,
-        saved: { river: { scope: "visitor", stateVersion: 1, maxBytes: 128 } },
+test("a replaced visit clears peers and waits for Play here before rejoining", async () => {
+    await mount(PARK, undefined, {
+        ...GAMES.garden,
+        id: PARK,
+        together: true,
+        socialRoom: "park-room",
     });
     await fromGame({ type: "oncyber:game:hello", contract: 3 });
-    await wait();
     await fromGame({ type: "oncyber:game:ready" });
     await wait();
-    expect(host.querySelector("iframe")?.getAttribute("src")).toBe(src);
-    const expected = party ? "oncyber-" + branchRoom + "-party-" + cohort : socialRoom;
-    expect(mockRoomLabel).toBe(expected);
-    if (party) expect(last("oncyber:game:enter").trip.room).toBe(expected);
-    mockPeers = [{ id: "other", x: 2, y: 0, z: 0, a: 1, h: 0, fresh: true }];
-    mockPatch!();
-    expect(last("oncyber:game:peers").players).toEqual(mockPeers);
-    expect(types()).not.toContain("oncyber:game:commerce-ready");
-    expect(types()).not.toContain("oncyber:game:moments-ready");
-
-    const score = { score: 1300 };
-    const save = { type: "oncyber:game:saved", op: "set", stateVersion: 1, value: score };
-    await fromGame({ ...save, key: "river", request: 11 });
-    expect(last("oncyber:game:saved-result")).toMatchObject({ request: 11, ok: true });
-    const key = "oncyber:game:" + savedNamespace + ":saved:visitor:guest:river";
-    expect(JSON.parse(localStorage.getItem(key)!).value).toEqual(score);
-    expect(localStorage.getItem(key.replace(savedNamespace, branchRoom))).toBeNull();
-    localStorage.removeItem(key);
-    await fromGame({ ...save, key: "river-finish", request: 12 });
-    expect(last("oncyber:game:saved-result")).toMatchObject({ request: 12, ok: false });
+    const older = mockTravelRoom;
+    const close = jest.spyOn(older, "close");
+    act(() =>
+        older.mockState({
+            status: "error",
+            replaced: true,
+            players: 0,
+            contacts: [],
+        })
+    );
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(last("oncyber:game:peers").players).toEqual([]);
+    expect(host.querySelector("iframe").hasAttribute("inert")).toBe(true);
+    expect(host.textContent).toContain("You joined this world elsewhere.");
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(mockTravelRoom).toBe(older);
+    const play = host.querySelector<HTMLButtonElement>('[role="alert"] button');
+    expect(play.textContent).toBe("Play here");
+    act(() => play.click());
+    expect(mockTravelRoom).not.toBe(older);
+    expect(host.querySelector("iframe").hasAttribute("inert")).toBe(false);
+    expect(host.textContent).not.toContain("You joined this world elsewhere.");
 });
 
 test("park People actions require a supporting park and resolve the host again on Go now", async () => {
     mockPeers = [{ id: "admin", name: "Ada", avatar: "", mod: true }];
     await mount(PARK, undefined, {
-        ...GAMES.garden, id: PARK, together: true, socialRoom: "park-room",
+        ...GAMES.garden,
+        id: PARK,
+        together: true,
+        socialRoom: "park-room",
     });
     const type = "oncyber:game:park-teleport";
     await fromGame({ type: "oncyber:game:hello", contract: 3 });
@@ -1162,32 +1895,504 @@ test("park People actions require a supporting park and resolve the host again o
     await wait();
     expect(mockDock.users.goTo).toBeUndefined();
     act(() => {
-        window.dispatchEvent(new MessageEvent("message", {
-            source: window, origin: "null", data: { type, available: true },
-        }));
+        window.dispatchEvent(
+            new MessageEvent("message", {
+                source: window,
+                origin: "null",
+                data: { type, available: true },
+            })
+        );
     });
     expect(mockDock.users.goTo).toBeUndefined();
     await fromGame({ type, available: true });
     const target = { x: 12, y: 0, z: 1, a: 0 };
     const room = mockTravelRoom;
     room.parkDestination = jest.fn((id: string, group: boolean) =>
-        id === "admin" ? { target: { ...target }, slot: group ? 5 : 0 } : null);
+        id === "admin" ? { target: { ...target }, slot: group ? 5 : 0 } : null
+    );
     expect(mockDock.users.moderation).toBeNull();
     act(() => mockDock.users.goTo("admin"));
     expect(last(type)).toEqual({ type, target, slot: 0 });
-    const ask = (from: string) => act(() => {
-        room.onCommand(from, {
-            type: "SUMMON_COMMAND", data: { place: PARK, x: 900, z: 900 },
+    const ask = (from: string) =>
+        act(() => {
+            room.onCommand(from, {
+                type: "SUMMON_COMMAND",
+                data: { place: PARK, x: 900, z: 900 },
+            });
         });
-    });
     ask("other");
     expect(host.querySelector("[data-travel-all]")).toBeNull();
     ask("admin");
-    expect(host.querySelector("[data-travel-all]").textContent).toContain("Ada");
+    expect(host.querySelector("[data-travel-all]").textContent).toContain(
+        "Ada"
+    );
     target.x = 5;
-    act(() => host.querySelector<HTMLButtonElement>("[data-travel-all] .primary").click());
+    act(() =>
+        host
+            .querySelector<HTMLButtonElement>("[data-travel-all] .primary")
+            .click()
+    );
     expect(last(type)).toEqual({ type, target, slot: 5 });
     expect(host.querySelector("[data-travel-all]")).toBeNull();
     await fromGame({ type, available: false });
     expect(mockDock.users.goTo).toBeUndefined();
+});
+
+test.each([
+    "pinned",
+    "other origin",
+    "retained",
+    "different room",
+    "unregistered",
+    "no embedded wallet",
+    "another release",
+    "no commerce",
+])(
+    "park guests see the live flock and lemonade only on the reviewed branch (%s)",
+    async (scenario) => {
+        const old = {
+            GAME_COMMERCE: nodeEnv.GAME_COMMERCE,
+            TEMPO_MAINNET: nodeEnv.TEMPO_MAINNET,
+            TEMPO_EMBEDDED: nodeEnv.TEMPO_EMBEDDED,
+        };
+        const site = origins.preview;
+        if (scenario !== "other origin") origins.preview = location.origin;
+        nodeEnv.GAME_COMMERCE = scenario !== "no commerce";
+        nodeEnv.TEMPO_MAINNET = true;
+        nodeEnv.TEMPO_EMBEDDED = scenario !== "no embedded wallet";
+        try {
+            await mount(
+                PARK,
+                {
+                    source: "branch",
+                    release:
+                        scenario === "another release"
+                            ? "abcdefabcdef1234"
+                            : LUNA_BIRDS_RELEASE,
+                    src: `/api/luna-park/dpl_1234567890/${LUNA_BIRDS_RELEASE}/index.html`,
+                    savedNamespace: LUNA_BIRDS_SAVES,
+                    branchRoom:
+                        scenario === "different room"
+                            ? "untrusted"
+                            : LUNA_BIRDS_ROOM,
+                    preview: scenario === "retained" ? 5 : undefined,
+                    hostFeatures: ["commerce", "moments"],
+                },
+                {
+                    ...GAMES.garden,
+                    id: PARK,
+                    registered: scenario !== "unregistered",
+                },
+                "published"
+            );
+            await fromGame({ type: "oncyber:game:hello", contract: 3 });
+            await wait();
+            await fromGame({ type: "oncyber:game:ready" });
+            await wait(60);
+            const live = scenario === "pinned";
+            expect(last("oncyber:game:commerce-ready")?.prices).toEqual(
+                live ? { lemonade: 2 } : undefined
+            );
+            await wait();
+            const birds = last("oncyber:game:bird-list");
+            if (live) {
+                expect(birds).toEqual({
+                    type: "oncyber:game:bird-list",
+                    block: 43,
+                    time: 1900000000,
+                    paid: true,
+                    pairs: [
+                        {
+                            sanctuary: 10,
+                            bird: 100,
+                            name: "Wing",
+                            place: "Oak",
+                        },
+                    ],
+                });
+            } else expect(birds).toBeUndefined();
+        } finally {
+            origins.preview = site;
+            Object.assign(nodeEnv, old);
+        }
+    }
+);
+
+test.each([
+    ["dev", false, "287e8e53f65976b4", false],
+    ["former commerce preview", true, "287e8e53f65976b4", false],
+    ["different branch pack", true, "1111111111111111", false],
+] as const)(
+    "a bundled park cannot request checkout on %s",
+    async (_, enabled, release, charge) => {
+        const before = nodeEnv.GAME_COMMERCE;
+        nodeEnv.GAME_COMMERCE = enabled;
+        const branchRoom = PARK + "--dev-commerce-" + release;
+        const src = "/api/luna-park/dpl_1234567890/" + release + "/index.html";
+        try {
+            await mount(
+                PARK,
+                { source: "branch", src, release, branchRoom },
+                {
+                    ...GAMES.garden,
+                    id: PARK,
+                    registered: true,
+                    together: true,
+                    room: null,
+                    socialRoom: "oncyber-" + branchRoom + "-social-v1",
+                }
+            );
+            await fromGame({ type: "oncyber:game:hello", contract: 3 });
+            await wait();
+            await fromGame({ type: "oncyber:game:ready" });
+            await wait(60);
+            expect(last("oncyber:game:commerce-ready")?.prices).toEqual(
+                charge ? { lemonade: 2 } : undefined
+            );
+            expect(types()).not.toContain("oncyber:game:moments-ready");
+        } finally {
+            nodeEnv.GAME_COMMERCE = before;
+        }
+    }
+);
+
+describe("someone else on this computer", () => {
+    const pads = [0, 1].map((index) => ({
+        id: `Pad ${index}`,
+        index,
+        connected: true,
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 17 }, () => ({
+            pressed: false,
+            value: 0,
+        })),
+    }));
+    let now = 0;
+    const press = (index: number) =>
+        act(async () => {
+            pads[index].buttons[2] = { pressed: true, value: 1 };
+            stepLocalPlayers((now += 16));
+            pads[index].buttons[2] = { pressed: false, value: 0 };
+            stepLocalPlayers((now += 16));
+        });
+    beforeEach(() => {
+        sessionStorage.clear();
+        resetLocalPlayers();
+        Object.defineProperty(navigator, "getGamepads", {
+            configurable: true,
+            value: () => pads,
+        });
+    });
+    afterEach(() => {
+        sessionStorage.clear();
+        resetLocalPlayers();
+        delete (navigator as any).getGamepads;
+    });
+    const start = async (party: unknown) => {
+        await mount("ace");
+        await wait();
+        await fromGame({ type: "oncyber:game:hello", contract: 3, party });
+        await fromGame({ type: "oncyber:game:ready" });
+        await wait(60);
+    };
+
+    test("a visitor alone gets a trip of two, and the game hears whose pad is whose", async () => {
+        await start({ sizes: [1, 8], local: 2 });
+        expect(last("oncyber:game:enter").trip).toBeNull();
+        await press(0);
+        await press(1);
+        // While the page asks, that controller is nobody's.
+        expect(last("oncyber:game:pad-players").players).toEqual([
+            { id: "", pad: 1 },
+        ]);
+        await act(async () => joinAsked());
+        expect(last("oncyber:game:party").party).toMatchObject({
+            size: 2,
+            room: "",
+            roster: {
+                self: "self",
+                members: [{ id: "self" }, { id: "self.2", with: "self" }],
+            },
+        });
+        expect(last("oncyber:game:pad-players").players).toEqual([
+            { id: "self.2", pad: 1 },
+        ]);
+    });
+
+    test("a game that doesn't take two hears nothing, and nobody is asked", async () => {
+        await start({ sizes: [1, 8] });
+        await press(0);
+        await press(1);
+        expect(localPlayers().asking).toBeNull();
+        expect(types()).not.toContain("oncyber:game:pad-players");
+    });
+
+    test("in a party they are on the roster under the visitor's own id", async () => {
+        (readLobbyGroupCohort as jest.Mock).mockReturnValue(cohort);
+        await start({ sizes: [1, 8], local: 2 });
+        const member = (id: string, order: number) => ({
+            id,
+            session: `room-${id}`,
+            name: id,
+            seat: "player",
+            state: "here",
+            order,
+        });
+        await act(async () =>
+            mockMatchRoom.handlers["game-roster"]({
+                self: "m-me",
+                host: "m-ada",
+                members: [member("m-ada", 1), member("m-me", 2)],
+            })
+        );
+        await press(0);
+        await press(1);
+        await act(async () => joinAsked());
+        await wait();
+        expect(last("oncyber:game:party").party).toMatchObject({
+            id: cohort,
+            roster: {
+                members: [{ id: "m-ada" }, { id: "m-me" }, { id: "m-me.2" }],
+            },
+        });
+        expect(last("oncyber:game:pad-players").players).toEqual([
+            { id: "m-me.2", pad: 1 },
+        ]);
+    });
+});
+
+describe("find a match, and after it", () => {
+    const table = (more: object) =>
+        act(async () =>
+            mockMatchRoom.handlers["game-table"]({
+                activity: "",
+                table: "t1",
+                self: "me",
+                host: "me",
+                min: 2,
+                max: 2,
+                members: [{ id: "me", session: "room-me", name: "Me" }],
+                ...more,
+            })
+        );
+    const idle = () =>
+        act(async () =>
+            mockMatchRoom.handlers["game-table"]({
+                activity: "",
+                phase: "idle",
+                waiting: null,
+                playing: 0,
+                busy: false,
+            })
+        );
+    const finds = () =>
+        sent.filter(
+            (message) => message.type === "oncyber:game:table" && message.find
+        );
+    const cancel = () =>
+        host.querySelector<HTMLButtonElement>("[data-game-search] button");
+    async function open(search: string) {
+        window.history.replaceState(null, "", `/games/garden${search}`);
+        mockMatchRoom.send.mockClear();
+        await mount("garden");
+        await fromGame({ type: "oncyber:game:hello", contract: 3 });
+        await wait();
+        await fromGame({
+            type: "oncyber:game:table",
+            op: "sync",
+            activity: "",
+        });
+        await idle();
+        await fromGame({ type: "oncyber:game:ready" });
+        await wait(500);
+    }
+    afterEach(() => window.history.replaceState(null, "", "/"));
+
+    test.each([
+        ["its own Cancel", () => cancel().click()],
+        ["the Oncyber menu", () => mockMenu.rows[0].run()],
+    ])(
+        "a visitor who came to find a match is announced to the game once it shows, and stops from %s",
+        async (_, stop) => {
+            await open("?match=1");
+            expect(finds()).toEqual([
+                { type: "oncyber:game:table", find: { activity: "" } },
+            ]);
+            // The game's matchmaker sits them down, waiting (matchmaking.ts).
+            await fromGame({
+                type: "oncyber:game:table",
+                op: "join",
+                activity: "",
+                max: 2,
+                wait: true,
+            });
+            expect(mockMatchRoom.send).toHaveBeenLastCalledWith("game-table", {
+                op: "join",
+                activity: "",
+                max: 2,
+                wait: true,
+            });
+            await table({ phase: "gathering", open: true });
+            const pill = host.querySelector("[data-game-search]");
+            expect(pill.textContent).toContain("Looking for players · 1 of 2");
+            // The same way out is in the menu and in More, for a controller.
+            for (const rows of [mockDock.menu.items, mockMenu.rows])
+                expect(rows[0].label).toBe("Stop looking for players");
+            act(stop);
+            expect(host.querySelector("[data-game-search]")).toBeNull();
+            expect(last("oncyber:game:table").stop).toEqual({ activity: "" });
+            expect(document.activeElement).toBe(host.querySelector("iframe"));
+        }
+    );
+
+    test.each(["", "?match=1&join=trip_0123456789abcdef"])(
+        "nothing is asked of a game opened with %p",
+        async (search) => {
+            await open(search);
+            expect(finds()).toEqual([]);
+            // An older build's own table brings no line of the page's.
+            await fromGame({ type: "oncyber:game:table", op: "join" });
+            await table({ phase: "gathering", startsIn: 15_000 });
+            expect(host.querySelector("[data-game-search]")).toBeNull();
+        }
+    );
+
+    test("d-pad down reaches the actions after a match before the dock", async () => {
+        await open("");
+        const members = ["me", "bo"].map((id) => ({
+            id,
+            session: id,
+            name: id,
+        }));
+        await table({ phase: "playing", members });
+        await table({
+            phase: "ended",
+            why: "finished",
+            members,
+            rematch: { table: "t1", needs: 2, endsIn: 45_000 },
+        });
+        expect(host.querySelector("[data-page-actions]")).toBeNull();
+        await fromGame({
+            type: "oncyber:game:result",
+            result: {
+                match: "v_0123456789",
+                format: "singles",
+                durationSeconds: 5,
+                winner: 0,
+                teams: [
+                    {
+                        score: 1,
+                        players: [{ id: "me", name: "Me", kind: "self" }],
+                    },
+                    {
+                        score: 0,
+                        players: [{ id: "bo", name: "Bo", kind: "peer" }],
+                    },
+                ],
+            },
+        });
+        const rematch = host.querySelector<HTMLButtonElement>(
+            "[data-page-actions] button"
+        );
+        expect(rematch.textContent).toBe("Rematch");
+        expect(document.activeElement).not.toBe(rematch);
+        jest.spyOn(rematch, "getBoundingClientRect").mockReturnValue({
+            width: 90,
+            height: 40,
+        } as DOMRect);
+        jest.spyOn(
+            rematch.parentElement,
+            "getBoundingClientRect"
+        ).mockReturnValue({ width: 300, height: 40 } as DOMRect);
+        await fromGame({ type: "oncyber:game:pad", button: "dpad-down" });
+        expect(document.activeElement).toBe(rematch);
+        expect(last("oncyber:game:input")).toMatchObject({
+            paused: true,
+            reason: "dock",
+        });
+        act(() => rematch.click());
+        expect(mockMatchRoom.send).toHaveBeenLastCalledWith("game-table", {
+            op: "rematch",
+            table: "t1",
+        });
+        // They play again: the card goes and the game has its input back.
+        await table({ phase: "playing", table: "t2", members });
+        await wait(600);
+        expect(host.querySelector("[data-page-actions]")).toBeNull();
+        expect(last("oncyber:game:input").paused).toBe(false);
+        expect(document.activeElement).toBe(host.querySelector("iframe"));
+    });
+});
+
+test("inside a scene the back arrow leaves the scene, and the game only from the game", async () => {
+    await mount();
+    await fromGame({
+        type: "oncyber:game:hello",
+        contract: 3,
+        arrival: { walkable: true },
+    });
+    await wait();
+    await fromGame({ type: "oncyber:game:ready" });
+    await wait();
+    const back = () => host.querySelector<HTMLElement>("[data-back]");
+    expect(back().dataset.label).toBeUndefined();
+    // The game says the visitor stepped into its film.
+    await fromGame({
+        type: "oncyber:game:scene",
+        inside: true,
+        label: "Flower Dial",
+    });
+    expect(back().dataset.label).toBe("Leave Flower Dial");
+    sent.length = 0;
+    await act(async () => back().click());
+    // The press goes to the scene. The visitor is still in the park.
+    expect(types()).toEqual(["oncyber:game:scene-exit"]);
+    expect(back()).not.toBeNull();
+    // The film ends and the game says so: the arrow leaves the game again.
+    await fromGame({ type: "oncyber:game:scene", inside: false });
+    expect(back().dataset.label).toBeUndefined();
+    sent.length = 0;
+    await act(async () => back().click());
+    expect(types()).toEqual(["oncyber:game:departure"]);
+    // Leaving: the page's own controls stand aside for the last frame.
+    expect(back()).toBeNull();
+});
+
+test("a game that starts over, or another window, puts nobody in a scene", async () => {
+    await mount();
+    const back = () => host.querySelector<HTMLElement>("[data-back]");
+    // Before the game has greeted the page, a scene is nobody's.
+    await fromGame({ type: "oncyber:game:scene", inside: true, label: "X" });
+    expect(back().dataset.label).toBeUndefined();
+    await fromGame({
+        type: "oncyber:game:hello",
+        contract: 3,
+        arrival: { walkable: true },
+    });
+    await wait();
+    await act(async () => {
+        window.dispatchEvent(
+            new MessageEvent("message", {
+                data: { type: "oncyber:game:scene", inside: true, label: "X" },
+                origin: "http://evil.example",
+            })
+        );
+    });
+    expect(back().dataset.label).toBeUndefined();
+    await fromGame({
+        type: "oncyber:game:scene",
+        inside: true,
+        label: "Flower Dial",
+    });
+    expect(back().dataset.label).toBe("Leave Flower Dial");
+    // The frame reloads itself and greets again: the film is gone with it.
+    await fromGame({
+        type: "oncyber:game:hello",
+        contract: 3,
+        arrival: { walkable: true },
+    });
+    expect(back().dataset.label).toBeUndefined();
+    sent.length = 0;
+    await act(async () => back().click());
+    expect(types()).not.toContain("oncyber:game:scene-exit");
 });

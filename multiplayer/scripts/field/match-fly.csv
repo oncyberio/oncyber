@@ -1,0 +1,13 @@
+round,seed,ref,guest,variant,missed,duplicate,dispatch,ack,motion,sent,refBytes,updates,rewind,ticks,correction,gaps,replay,scores
+0,7001,fra,sin,baseline,0,0,34.5,215.7,0,31548,154530,3.7,5.3,724,0.92,0,True,True
+0,7001,iad,fra,baseline,0,0,33.4,128.2,0,31691,149536,2.9,3.6,302,0.209,0,True,True
+0,7001,sin,iad,baseline,7,0,18.4,273.7,0,31597,156901,3.5,6.2,500,1.585,0,True,True
+1,7001,fra,sin,improved,0,0,3.8,194.5,0,18216,154975,3.9,5.3,616,1.413,0,True,True
+1,7001,iad,fra,improved,0,0,2.6,113.7,0,18452,158231,3.9,4.3,485,0.372,0,True,True
+1,7001,sin,iad,improved,0,0,4.1,260.7,0,18390,154859,4.9,5.6,1011,1.073,0,True,True
+2,7002,fra,iad,improved,0,0,2.8,113.4,0,18281,144485,3.5,3.8,480,0.541,0,True,True
+2,7002,iad,sin,improved,0,0,6.3,254.4,0,18629,153163,3.8,4.3,1013,1.12,0,True,True
+2,7002,sin,fra,improved,0,0,3.5,185.2,0,18281,154344,3.7,4.1,746,0.588,0,True,True
+3,7002,fra,iad,baseline,0,0,33.6,145.1,0,30841,143937,3.4,3.6,427,0.409,0,True,True
+3,7002,iad,sin,baseline,0,0,21.1,277.4,0,31471,153522,4.3,5.1,824,1.211,0,True,True
+3,7002,sin,fra,baseline,0,0,33.3,218.5,0,31554,153814,3.6,4.1,676,0.762,0,True,True

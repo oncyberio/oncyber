@@ -52,7 +52,7 @@ export const NativeChatBox = styled.div<{ $hidden: boolean }>`
         transition: opacity 180ms ease,
             transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s,
             ${keyboardLiftTransition};
-        &:not([data-phone-chat-open]) {
+        &:not([data-phone-chat-open]):not([data-world-travel]) {
             opacity: 0;
             visibility: hidden;
             pointer-events: none;
@@ -62,13 +62,13 @@ export const NativeChatBox = styled.div<{ $hidden: boolean }>`
         }
         @media (prefers-reduced-motion: reduce) {
             &,
-            &:not([data-phone-chat-open]) {
+            &:not([data-phone-chat-open]):not([data-world-travel]) {
                 transition: none;
             }
         }
-        .chat-composer {
+        .lobby-chat[data-chat-place="world"] .chat-composer {
             margin-left: 104px;
-            width: calc(100% - 104px);
+            width: min(${lobbyTokens.chat.touchBar}px, calc(100% - 104px));
         }
     }
     .native-chat-notice {

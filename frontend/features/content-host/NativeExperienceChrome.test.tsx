@@ -16,6 +16,14 @@ import {
 import { useWorld } from "@components/_3DExhibit-v2/hooks/useWorld";
 import { showPrompt } from "@components/Dialogs";
 import { useMediaQuery } from "@components/hooks/useMediaQuery";
+import {
+    closeOncyberMenu,
+    openOncyberMenu,
+    setControllerRemapOpen,
+    setRemappedButtons,
+} from "@features/controller/controllerStore";
+import { menuPlace } from "@features/oncyber-menu/menuPlace";
+import { resetPadState } from "../../../games/runtime/src/pad";
 
 jest.mock("@components/hooks/useMediaQuery", () => ({
     useMediaQuery: jest.fn(),
@@ -229,6 +237,79 @@ afterEach(() => {
     jest.clearAllMocks();
 });
 
+test("the Oncyber menu over a space: its settings, who is here, and nothing left open under it", () => {
+    social.chat.admins = [];
+    social.chat.users = ["me", "ada"].map((sessionId) => ({
+        sessionId,
+        userData: { username: sessionId },
+    }));
+    social.room.sessionId = "me";
+    render();
+    expect(menuPlace()).toMatchObject({ title: "Gallery", keyboard: true });
+    expect(menuPlace().people.map(({ name }) => name)).toEqual(["ada"]);
+    const settings = menuPlace().settingsRows[0];
+    expect(settings.label).toBe("Space settings");
+    act(() => settings.run());
+    expect(panel.spacePanel).toBe("settings");
+    // The menu opened again: the panel makes way.
+    act(() => openOncyberMenu());
+    expect(panel.spacePanel).toBe("");
+    act(() => closeOncyberMenu());
+    act(() => menuPlace().openPeople());
+    expect(button("People").getAttribute("aria-expanded")).toBe("true");
+
+    // On your own there are no people to show.
+    panel.selectedMode = 1;
+    render();
+    expect(menuPlace().people).toBeUndefined();
+    expect(menuPlace().openPeople).toBeUndefined();
+});
+
+test("on a controller the dock says which button opens what, wherever the visitor moved it", () => {
+    const button = { pressed: true, value: 1 };
+    (navigator as any).getGamepads = () => [
+        {
+            id: "Xbox Wireless Controller (Vendor: 045e)",
+            index: 0,
+            mapping: "standard",
+            connected: true,
+            axes: [0, 0, 0, 0],
+            buttons: Array.from({ length: 17 }, () => button),
+        },
+    ];
+    const label = (action: string) =>
+        container
+            .querySelector(
+                `[data-experience-action="${action}"] [data-shortcut] svg`
+            )
+            ?.getAttribute("aria-label");
+    try {
+        render();
+        act(() => void window.dispatchEvent(new Event("gamepadconnected")));
+        expect([label("emotes"), label("search"), label("more")]).toEqual([
+            "Y",
+            "View",
+            undefined,
+        ]);
+        act(() => {
+            setControllerRemapOpen(true, "world");
+            setRemappedButtons({
+                "": { "button-y": "button-x", "button-x": "button-y" },
+            });
+            setControllerRemapOpen(false);
+        });
+        expect(label("emotes")).toBe("X");
+    } finally {
+        act(() => {
+            setControllerRemapOpen(true, "world");
+            setRemappedButtons({});
+            setControllerRemapOpen(false);
+        });
+        delete (navigator as any).getGamepads;
+        resetPadState();
+    }
+});
+
 test("microphone stays off until the visitor invokes the native voice action", () => {
     render();
     expect(social.voice.toggleMuted).not.toHaveBeenCalled();
@@ -321,7 +402,7 @@ test("the no-moderator notice leaves when a moderator arrives or after a while",
 test("solo voice explains its availability without connecting or requesting a microphone", () => {
     panel.selectedMode = 1;
     render();
-    expect(button("Users list")).toBeNull();
+    expect(button("People")).toBeNull();
     const label = "Voice is available in Multiplayer mode";
     expect(button(label).disabled).toBe(true);
     click(label);
@@ -429,7 +510,7 @@ test.each([false, true])(
                     ".experience-dock-item:not([aria-hidden]) > button"
                 ),
             ].map((button) => button.getAttribute("aria-label"))
-        ).toEqual(["Enable microphone", "Users list", "Search worlds", "More"]);
+        ).toEqual(["Enable microphone", "People", "Search worlds", "More"]);
         click("More");
         expect(more().contains(button("Avatars"))).toBe(true);
         click("Avatars");
@@ -468,21 +549,21 @@ test.each([false, true])(
                 ),
             ].map((button) => button.getAttribute("aria-label"))
         ).toEqual([
+            "Open chat, 2 here",
             "Enable microphone",
-            "Open chat",
             "Avatars",
             "Emotes",
             "Search worlds",
             "More",
         ]);
-        click("Open chat");
+        click("Open chat, 2 here");
         expect(
             [
                 ...dock.querySelectorAll(
                     ".experience-dock-item:not([aria-hidden]) > button"
                 ),
             ].map((button) => button.getAttribute("aria-label"))
-        ).toEqual(["Enable microphone", "Close chat"]);
+        ).toEqual(["Close chat", "Enable microphone"]);
         expect(social.chat.setIsChatDisplayed).toHaveBeenCalledWith(true);
         expect(button("Avatars").disabled).toBe(true);
         expect(button("Avatars").tabIndex).toBe(-1);
@@ -504,7 +585,7 @@ test.each([false, true])(
         click("More");
         expect(more().contains(button("Avatars"))).toBe(false);
         expect(more().contains(button("Emotes"))).toBe(false);
-        expect(more().contains(button("Users list"))).toBe(true);
+        expect(more().contains(button("People"))).toBe(true);
         expect(button("Show chat")).toBeNull();
     }
 );
@@ -545,7 +626,7 @@ test("Settings uses the shared utility panel and returns to More", () => {
         container.querySelector('[role="dialog"][aria-label="Settings"]')
     );
     expect(panel.currentTab).toBe("");
-    expect(document.activeElement).toBe(button("More"));
+    expect(document.activeElement).toBe(button("Settings"));
     act(() => panel.setCurrentTab("help"));
     expect(container.querySelector(".visitor-native-panel")).toBeNull();
 });
@@ -625,15 +706,69 @@ test("photo, chat, feedback and moderator requests preserve their native actions
     click("Hide chat");
     expect(social.chat.setIsChatDisplayed).toHaveBeenLastCalledWith(false);
     click("More");
+    click("Admin controls");
     click("Requests to speak");
     expect(panel.currentTab).toBe("voiceRequests");
     // Admin controls live in More, so a closed panel can be opened again.
     click("More");
+    click("Admin controls");
     click("Moderate people");
     expect(panel.currentTab).toBe("users");
     click("More");
     click("Send feedback");
     expect(panel.currentTab).toBe("feedback");
+});
+
+test("moderator tools follow the live role and return focus as the queue changes", () => {
+    social.room.isMod = true;
+    social.voice.voiceRequests = [{}, {}];
+    render();
+    click("More");
+    expect(button("Moderate people")).toBeNull();
+    expect(button("Requests to speak · 2")).toBeNull();
+    click("Admin controls · 2");
+    expect(more()).toBeNull();
+    expect(panel.spacePanel).toBe("admin");
+    expect(document.activeElement).toBe(button("Moderate people"));
+    key("ArrowDown", {}, document.activeElement);
+    expect(document.activeElement).toBe(button("Requests to speak · 2"));
+    click("Requests to speak · 2");
+    expect(panel.currentTab).toBe("voiceRequests");
+    social.voice.voiceRequests = [];
+    click("Back to Admin controls");
+    expect(document.activeElement).toBe(button("Requests to speak"));
+    click("Moderate people");
+    expect(panel.currentTab).toBe("users");
+    click("Back to Admin controls");
+    expect(document.activeElement).toBe(button("Moderate people"));
+    key("Escape", {}, document.activeElement);
+    expect(document.activeElement).toBe(button("Admin controls"));
+    click("Admin controls");
+    click("Requests to speak");
+    social.room.isMod = false;
+    render();
+    expect(panel.currentTab).toBe("");
+    expect(container.querySelector("[data-native-utility-panel]")).toBeNull();
+    click("More");
+    expect(button("Moderate people")).toBeNull();
+    expect(button("Requests to speak")).toBeNull();
+    expect(button("Admin controls")).toBeNull();
+});
+
+test("admin tools close on role loss, and U never adds a detour through the shield", () => {
+    social.room.isMod = true;
+    render({ mobile: true });
+    act(() => panel.setCurrentTab("users"));
+    expect(button("Back to Admin controls")).toBeNull();
+    click("Back to More");
+    click("Admin controls");
+    expect(button("Moderate people")).not.toBeNull();
+    social.room.isMod = false;
+    render({ mobile: true });
+    expect(panel.spacePanel).toBe("");
+    expect(button("Moderate people")).toBeNull();
+    click("More");
+    expect(button("Admin controls")).toBeNull();
 });
 
 test("screen sharing retains the host permission flow and refuses duplicate pending requests", () => {
@@ -821,19 +956,19 @@ test("opening any panel closes whichever was open, so only one is ever open", ()
     for (const [label, opened] of [
         ["Avatars", "avatars"],
         ["Emotes", "emotes"],
-        ["Users list", "people"],
+        ["People", "people"],
         ["More", "more"],
         ["Search worlds", "search"],
         ["Emotes", "emotes"],
         ["More", "more"],
         ["Avatars", "avatars"],
         ["Search worlds", "search"],
-        ["Users list", "people"],
+        ["People", "people"],
     ]) {
         click(label);
         expect(openPanels()).toEqual([opened]);
     }
-    click("Users list");
+    click("People");
     expect(openPanels()).toEqual([]);
     // Chat is not a panel: none of that hid it.
     expect(social.chat.setIsChatDisplayed).not.toHaveBeenCalled();
@@ -1074,7 +1209,7 @@ test("phone panels are mutually exclusive with chat and keep their dock close to
     click("Close chat");
     click("Avatars");
     expect(button("Close avatars")).not.toBeNull();
-    click("Open chat");
+    click("Open chat, 2 here");
     expect(panel.currentTab).toBe("");
     click("Close chat");
     click("More");

@@ -55,8 +55,14 @@ export default function ProfileView({
     renderImage,
     onLoaded,
     actions,
+    guest,
 }: {
     profileId: string;
+    /**
+     * A visitor without an account (from a name tag): their tag's name and
+     * picture with a short note, nothing to fetch. "self" is this visitor.
+     */
+    guest?: "self" | "visitor";
     fallbackName: string;
     fallbackAvatar?: string;
     /** Shown under the name, e.g. Teleport when they're in the same world. */
@@ -76,6 +82,7 @@ export default function ProfileView({
     const requested = useRef<Record<string, boolean>>({});
 
     useEffect(() => {
+        if (guest) return;
         const controller = new AbortController();
         setFailed(false);
         fetch(`/api/profile-info?id=${encodeURIComponent(profileId)}`, {
@@ -163,25 +170,34 @@ export default function ProfileView({
                     )}
                 </span>
             </div>
-            {actions && <div className="profile-actions">{actions}</div>}
-            {failed && (
-                <EmptyState
-                    role="alert"
-                    icon="activity"
-                    title="This profile is unavailable right now."
-                    action={{
-                        label: "Try again",
-                        onClick: () => setAttempt((value) => value + 1),
-                    }}
-                />
+            {guest && (
+                <p className="profile-guest">
+                    {guest === "self"
+                        ? "You’re exploring as a guest. Sign in to keep your name and avatar, and so people can find your spaces here."
+                        : "Exploring as a guest, so there’s no profile to show yet."}
+                </p>
             )}
-            {!profile && !failed && (
+            {actions && <div className="profile-actions">{actions}</div>}
+            {guest
+                ? null
+                : failed && (
+                      <EmptyState
+                          role="alert"
+                          icon="activity"
+                          title="This profile is unavailable right now."
+                          action={{
+                              label: "Try again",
+                              onClick: () => setAttempt((value) => value + 1),
+                          }}
+                      />
+                  )}
+            {!guest && !profile && !failed && (
                 <div className="profile-loading" role="status">
                     <span className="sr-only">Loading profile…</span>
                     <CardSkeleton count={4} />
                 </div>
             )}
-            {profile && !failed && (
+            {!guest && profile && !failed && (
                 <>
                     {/* One switch for every section, in the landing's
                         section-switch voice. A profile with a single

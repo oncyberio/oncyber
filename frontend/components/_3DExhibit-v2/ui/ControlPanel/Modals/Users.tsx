@@ -1,5 +1,6 @@
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { useMultiplayer } from "@components/_3DExhibit-v2/context/MultiplayerProvider";
+import { dockPeopleSearch } from "@features/content-host/dockPanelStyles";
 import Icon from "@features/landing-carousel/components/Icon";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
 import { useState } from "react";
@@ -27,7 +28,7 @@ export default function UsersList({
     return (
         <Container ref={!isMobile ? clickRef : null} isMobile={isMobile}>
             <label className="people-search">
-                <Icon name="search" size={14} />
+                <Icon name="search" size={17} />
                 <input
                     type="search"
                     placeholder={t`SEARCH_PARTICIPANTS`}
@@ -39,14 +40,6 @@ export default function UsersList({
             </label>
 
             <SpaceControl setCurrentTab={setCurrentTab} />
-            {/* {/* <ModsWrapper>
-                <ModsHeader>
-                    <Title>Active Mods</Title>
-                    <span>Show</span>
-                </ModsHeader>
-
-                <div></div>
-            </ModsWrapper> */}
 
             <Users
                 id="active_mods"
@@ -85,36 +78,34 @@ function Users({
 }) {
     const { t } = useCyberTranslation();
 
+    const query = search.trim().toLowerCase();
+    const matches = users.filter(
+        ({ userData, userId }) =>
+            !query ||
+            (userData.username || userData.walletId || userId || "")
+                .toLowerCase()
+                .includes(query)
+    );
     return (
         <UsersWrapper>
-            <Title>{title}</Title>
+            <Title>
+                {title} · {matches.length}
+            </Title>
 
             <div>
-                {users.length > 0 ? (
-                    users.map((user) => {
+                {matches.length > 0 ? (
+                    matches.map((user) => {
                         const { userData, userId } = user;
-
                         const { avatar, username, walletId } = userData;
-
-                        const user_username = username || walletId;
-
-                        if (
-                            search &&
-                            user_username
-                                .toLowerCase()
-                                .indexOf(search.toLowerCase()) === -1
-                        )
-                            return null;
-
                         return (
                             <User
                                 addModalTogglerRef={addModalTogglerRef}
-                                key={user_username}
+                                key={user.sessionId || userId}
                                 setCurrentTab={setCurrentTab}
                                 setSelectedUser={setSelectedUser}
                                 userId={userId}
                                 avatarSrc={avatar}
-                                username={user_username}
+                                username={username || walletId || userId}
                                 user={user}
                                 sceneContainer={sceneContainer}
                             />
@@ -122,7 +113,9 @@ function Users({
                     })
                 ) : (
                     <p className="nousers">
-                        {id === "active_mods"
+                        {query
+                            ? "No matches"
+                            : id === "active_mods"
                             ? t`NO_ACTIVE_MODS`
                             : t`NO_ACTIVE_USERS`}
                         .
@@ -149,49 +142,18 @@ const Container = styled.div<{ isMobile: boolean }>`
             padding: 0px;
         `}
 
-    .people-search {
-        position: relative;
-        display: flex;
-        align-items: center;
-        color: ${lobby.color.secondary};
-    }
-    .people-search svg {
-        position: absolute;
-        left: 10px;
-        pointer-events: none;
-    }
-    .people-search input {
-        width: 100%;
-        height: 32px;
-        box-sizing: border-box;
-        padding: 0 10px 0 30px;
-        border: 1px solid ${lobby.panel.border};
-        border-radius: ${lobby.panel.iconRadius}px;
-        background: ${base.color.line.faint};
-        color: ${lobby.color.ink};
-        font: 12px var(--oc-font, sans-serif);
-        outline: none;
-    }
-    .people-search input::placeholder {
-        color: ${lobby.color.secondary};
-    }
-    .people-search input::-webkit-search-cancel-button {
-        display: none;
-    }
-    .people-search input:focus-visible {
-        border-color: ${lobby.panel.cardHover};
-    }
+    ${dockPeopleSearch}
     .nousers {
-        margin: 4px 0 8px;
+        margin: 8px 0 12px;
         color: ${lobby.color.secondary};
-        font-size: 12px;
+        font-size: 14px;
     }
 `;
 
-const Title = styled.p`
-    margin: 8px 0 0;
+const Title = styled.h3`
+    margin: 12px 0 4px;
     color: ${lobby.color.secondary};
-    font: 500 11px/20px var(--oc-font, sans-serif);
+    font: ${base.font.weight.medium} 14px/20px ${base.font.sans};
 `;
 
 const UsersWrapper = styled.div`

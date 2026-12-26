@@ -3,8 +3,8 @@
 // `pnpm games:check` adds this to every frame of its browser before the
 // game loads (Playwright's init script). It wraps the drawing calls of
 // WebGL and WebGPU, so it counts any game, whatever library drew it, and
-// the game does nothing for it. It only counts: every call goes through
-// unchanged, and a failure in here is swallowed.
+// the game does nothing for it. Every call goes through unchanged. Only
+// the phone check explicitly asks to lose the device, after measuring.
 //
 // Read back with `window.__oncyberScene.read()`:
 //
@@ -15,6 +15,13 @@
 //   passes     a heavy frame's passes (the frame at the 95th percentile,
 //              so not a moment when two frames were drawn at once): where
 //              each drew (the screen or a texture), its triangles and calls
+//   unread     bytes a frame writes to the card's memory that nothing reads
+//              again, the same three: the four samples of every pixel, kept
+//              after they have become one picture, and their depth. WebGPU
+//              only. A pass that keeps some says how many samples a pixel it
+//              has, how many bytes it kept, and of those the ones in textures
+//              the game's own code gave a name (three.js names what a `pass`
+//              draws into, and leaves what it keeps by itself without one)
 //   textures   live textures: how many, their estimated bytes on the card,
 //              the largest one's size
 //   canvas     the largest canvas drawn to: backing size and layout size
@@ -44,7 +51,7 @@ export function installSceneProbe(win) {
     let nextTexture = 1,
         unsized = 0,
         firstDrawAt = null;
-    const fresh = () => ({ triangles: 0, calls: 0, passes: [] });
+    const fresh = () => ({ triangles: 0, calls: 0, unread: 0, passes: [] });
     let frame = fresh();
     const forget =
         typeof win.FinalizationRegistry === "function"
@@ -281,6 +288,65 @@ export function installSceneProbe(win) {
     const targets = new WeakMap();
     const devices = new WeakMap();
     const lost = new WeakSet();
+    const simulated = new WeakSet();
+    // A renderer can ignore intentional teardown ("destroyed"). Subscribe
+    // before it does so only the device the phone check drops reports the
+    // unexpected loss ("unknown") a visitor would actually encounter.
+    wrapResult(
+        win.GPUAdapter?.prototype,
+        "requestDevice",
+        (_, args, request) => {
+            request
+                .then((device) =>
+                    device.lost.then((info) => {
+                        if (
+                            simulated.has(device) &&
+                            info.reason === "destroyed"
+                        )
+                            Object.defineProperty(info, "reason", {
+                                value: "unknown",
+                            });
+                    })
+                )
+                .catch(() => {});
+        }
+    );
+    // Samples written to memory: which texture a view shows, the textures
+    // that something looks at, and what was kept and not looked at yet.
+    const shows = new WeakMap();
+    const sampled = new WeakMap();
+    const looked = new WeakSet();
+    const kept = new WeakMap();
+    const textureOf = (view) => shows.get(view) ?? view;
+    /** A pass starts on this texture: was what it held of any use? */
+    const again = (texture, load) => {
+        const one = kept.get(texture);
+        if (!one) return;
+        kept.delete(texture);
+        if (load === "load" || looked.has(texture)) return;
+        one.frame.unread += one.bytes;
+        one.pass.unread = (one.pass.unread ?? 0) + one.bytes;
+        if (one.named) one.pass.named = (one.pass.named ?? 0) + one.bytes;
+    };
+    const keeps = (pass, view, store) => {
+        const texture = textureOf(view);
+        const info = sampled.get(texture);
+        if (!info) return;
+        pass.samples = Math.max(pass.samples ?? 1, info.samples);
+        if (store === "store") kept.set(texture, { ...info, frame, pass });
+    };
+    const drawsTo = (descriptor, pass) => {
+        for (const one of descriptor.colorAttachments ?? []) {
+            if (!one) continue;
+            again(textureOf(one.view), one.loadOp);
+            // Without a picture to become, the samples are what was wanted.
+            if (one.resolveTarget) keeps(pass, one.view, one.storeOp);
+        }
+        const depth = descriptor.depthStencilAttachment;
+        if (!depth) return;
+        again(textureOf(depth.view), depth.depthLoadOp);
+        keeps(pass, depth.view, depth.depthStoreOp);
+    };
     wrapResult(
         win.GPUCanvasContext?.prototype,
         "configure",
@@ -346,10 +412,20 @@ export function installSceneProbe(win) {
         win.GPUTexture?.prototype,
         "createView",
         (texture, args, view) => {
+            if (view && sampled.has(texture)) shows.set(view, texture);
             if (view && screenTextures.has(texture))
                 screenViews.set(view, screenTextures.get(texture));
         }
     );
+    wrap(win.GPUDevice?.prototype, "createBindGroup", (device, [group]) => {
+        for (const { resource } of group?.entries ?? [])
+            if (sampled.has(textureOf(resource)))
+                looked.add(textureOf(resource));
+    });
+    for (const name of ["copyTextureToTexture", "copyTextureToBuffer"])
+        wrap(win.GPUCommandEncoder?.prototype, name, (encoder, [source]) => {
+            if (sampled.has(source?.texture)) looked.add(source.texture);
+        });
     wrapResult(
         win.GPUDevice?.prototype,
         "createTexture",
@@ -361,11 +437,19 @@ export function installSceneProbe(win) {
             const height = (list ? size[1] : size.height) ?? 1;
             const layers = (list ? size[2] : size.depthOrArrayLayers) ?? 1;
             if (!(width > 0)) return;
+            const samples = descriptor.sampleCount ?? 1;
+            const bytesPerPixel = gpuBytesPerPixel(descriptor.format);
+            if (samples > 1)
+                sampled.set(texture, {
+                    samples,
+                    bytes: width * height * samples * bytesPerPixel,
+                    named: !/^(-msaa)?$/.test(descriptor.label ?? ""),
+                });
             remember(texture, {
                 width,
                 height,
-                layers: layers * (descriptor.sampleCount ?? 1),
-                bytesPerPixel: gpuBytesPerPixel(descriptor.format),
+                layers: layers * samples,
+                bytesPerPixel,
                 mips: (descriptor.mipLevelCount ?? 1) > 1,
             });
         }
@@ -373,6 +457,7 @@ export function installSceneProbe(win) {
     wrap(win.GPUTexture?.prototype, "destroy", (texture) => {
         const id = textureIds.get(texture);
         if (id) textures.delete(id);
+        kept.delete(texture);
     });
     wrapResult(
         win.GPUCommandEncoder?.prototype,
@@ -387,7 +472,9 @@ export function installSceneProbe(win) {
                         screenViews.get(a?.resolveTarget)
                 )
                 .find(Boolean);
-            passes.set(pass, { pass: openPass(!!canvas), encoder, canvas });
+            const opened = openPass(!!canvas);
+            passes.set(pass, { pass: opened, encoder, canvas });
+            drawsTo(descriptor, opened);
         }
     );
     // Follow a screen draw through finish() and submit(). A discarded
@@ -452,7 +539,55 @@ export function installSceneProbe(win) {
             peak: sorted[sorted.length - 1],
         };
     };
+    const visibleOutput = (surface) =>
+        surface.clientWidth > 0 &&
+        surface.clientHeight > 0 &&
+        surface.isConnected !== false &&
+        (surface.checkVisibility?.({
+            opacityProperty: true,
+            visibilityProperty: true,
+        }) ??
+            true);
+    let dropped = null;
     win.__oncyberScene = {
+        // Exercise the device that actually presented the game. Keep this
+        // reference in the frame so a reload cannot count as recovery.
+        lose() {
+            const canvas = [...outputs.keys()]
+                .filter(visibleOutput)
+                .sort(
+                    (a, b) =>
+                        b.clientWidth * b.clientHeight -
+                        a.clientWidth * a.clientHeight
+                )[0];
+            if (!canvas) return null;
+            const api = outputs.get(canvas);
+            if (api === "webgpu") {
+                const device = devices.get(canvas);
+                if (!device) return null;
+                simulated.add(device);
+                device.destroy();
+            } else {
+                const ext = canvas
+                    .getContext("webgl2")
+                    ?.getExtension("WEBGL_lose_context");
+                if (!ext) return null;
+                ext.loseContext();
+            }
+            dropped = canvas;
+            return api;
+        },
+        recovered() {
+            if (!dropped || dropped.isConnected) return false;
+            return [...outputs].some(
+                ([canvas, api]) =>
+                    canvas !== dropped &&
+                    canvas.id === dropped.id &&
+                    api === "webgl" &&
+                    visibleOutput(canvas) &&
+                    canvas.getContext("webgl2")?.isContextLost() === false
+            );
+        },
         read() {
             let bytes = 0,
                 largest = null;
@@ -488,16 +623,7 @@ export function installSceneProbe(win) {
             }
             const visible = new Set();
             for (const [surface, api] of outputs) {
-                if (
-                    surface.clientWidth > 0 &&
-                    surface.clientHeight > 0 &&
-                    surface.isConnected !== false &&
-                    (surface.checkVisibility?.({
-                        opacityProperty: true,
-                        visibilityProperty: true,
-                    }) ??
-                        true)
-                )
+                if (visibleOutput(surface))
                     visible.add(
                         lost.has(devices.get(surface)) ? "device lost" : api
                     );
@@ -513,6 +639,7 @@ export function installSceneProbe(win) {
                 frames: frames.length,
                 triangles: spread("triangles"),
                 calls: spread("calls"),
+                unread: spread("unread"),
                 passes: (heavy?.passes ?? []).map((one) => ({ ...one })),
                 textures: {
                     count: [...textures.values()].filter((t) => t.width).length,

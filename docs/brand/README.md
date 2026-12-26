@@ -102,6 +102,11 @@ Typeface registration uses `Oncyber Sans` and `Oncyber Mono` to avoid legacy
 global font aliases. Load real Aeonik Regular and Medium weights. Disable
 synthetic bold and italic. Use sentence case for normal interface copy.
 
+On Home's Party page and in its chat, set people's names in Aeonik Medium and
+messages and status lines in Regular. The Party page keeps the sidebar's normal
+letter spacing. Reserve tighter spacing for panel and card titles. Check the
+roster and a multiline conversation on desktop and on a 320 px phone.
+
 Keep titles, descriptions, and controls level in screen space. A curved preview
 does not require distorted typography: the DOM text sits above the canvas and
 never tilts, rotates, or changes glyph width. Do not tighten tracking to force
@@ -146,6 +151,22 @@ SendGrid. Show the inbox confirmation only after Firebase accepts the request;
 keep errors on the editable form and offer a manual retry from the inbox screen.
 Mail-app controls inherit the dialog’s Oncyber Sans font.
 
+On Home, sign in opens in the shared sidebar at the right instead (25 December
+2026, an explicit user direction: "make login happen in a sidebar instead of
+modal covering the screen. Use our sidebar shared design so it fits w the
+rest"). It is the dark panel the account sidebar uses, with the visitor's own
+picture on top and the ways to sign in as its rows; email is a step inside it.
+The light sheet stays everywhere else.
+
+Panels that slide in on Home are that one sidebar
+(`frontend/ui/components/Sidebar`): at the right for the visitor's own things,
+at the left for who they play with. Local players is there too (26 December
+2026, "take care of the homepage (sidebars for joining in mp etc)"). A sidebar
+shows one page at a time, with Back in its title's row for a step inside it.
+One is up at a time, and the page beside it stays in view: it is dimmed, or
+left alone where it shows what the panel is about, such as the players on the
+stage.
+
 Color comes primarily from the worlds. Controls use the Sign in blue `#2567ff`
 for focus and active choices. Selected cards retain the earlier cyan-to-lime
 accent (`#38efce` → `#ceef00`), restored by explicit user direction on October 12,
@@ -172,11 +193,11 @@ overlays or heavy top/bottom blur. A small badge directly over imagery can use
 -   Desktop card caption inset: 20 px horizontally. Large cards: 18–32 px.
     Compact mobile captions: 12 px. Search panel padding: 24 px desktop,
     20 px mobile. Keep icons and text on the same optical center.
--   Sign in and Jump In share `compactActionSizing`: a 40 px minimum height,
-    10 px vertical / 16 px horizontal padding, 12 px corners, and Aeonik 500 at
-    13 px / 1.35. Their label/icon gap is 10 px on desktop and 7 px on small
-    screens. Keep the Jump In icon within a 20 px-high box so it preserves the
-    same button height; its pale surface remains distinct from Sign in blue.
+-   Sign in and the actions beside it use `compactActionSizing`: a 40 px
+    minimum height, 10 px vertical / 16 px horizontal padding, 12 px corners,
+    and Aeonik 500 at 13 px / 1.35. Their label/icon gap is 10 px on desktop
+    and 7 px on small screens. Keep an icon within a 20 px-high box so it
+    preserves the same button height.
 -   Every action button in the app follows that one spec (see
     [Action buttons](#action-buttons--10-november-2026)).
 -   Density controls use quiet, unboxed 2×2 / 1×1 text with a small active
@@ -259,7 +280,7 @@ the lobby's per-component buttons.
 Pop-ups are dark everywhere except sign in. This is an explicit user direction:
 "Dark everywhere unless login, use same UI style as landing page ui / studio
 panels/components". The sign-in sheet keeps the light `#f6f6f6` dialog
-described under Color and material.
+described under Color and material; on Home it is a dark sidebar.
 
 | Part    | Value                                                         |
 | ------- | ------------------------------------------------------------- |
@@ -277,6 +298,15 @@ visitor in or publishes; no dialog does today. Contrast on the panel: title
 15.8:1, copy 9.8:1, error text 7.9:1, white button text 15.6:1, outline button
 edge 7.0:1, field edge 3.8:1, focus ring 3.7:1. The panel's own edge is a
 quiet hairline by design (1.5:1 against black).
+
+With a controller in hand, a sheet that asks for one thing opens with that
+button chosen, and one press does it. Mark the button `data-main-action`; the
+page does the rest, and a press counts only once the button has stood there
+for 350 ms with no other press, so a jump never pays. The square goes around
+what is chosen, never around a panel or its title, and icons turn into the
+button that does the same: `PadOr` (`features/controller/PadGlyph.tsx`) with
+`menu-select` in the main button and `menu-back` on the cross or the arrow
+that Circle or B stands for.
 
 In code:
 
@@ -446,10 +476,13 @@ These are established product decisions, not general rules for every Oncyber UI.
     hidden but remains available to assistive technology. Keep Create as the
     sole creation action; omit the separate Create game action. Sign in stays
     top right. There is no separate Filters or Popular button.
--   The search field is 48 px high with 16 px corners on desktop. Its width is
-    34vw, bounded to 260–440 px. Mobile uses a 44 px field with 14 px corners,
-    20 px side margins, and a separate row above the footer controls. Reserve at
-    least 144 px for the mobile footer so the rows never overlap.
+-   The search field is 48 px high with 16 px corners on desktop, down to
+    40 px as the window narrows or shortens, with padding, gaps and corners in
+    proportion. Its width is 34vw, bounded to 260–440 px, and stays clear of
+    the paging arrows on a narrow desktop. Mobile uses a 44 px field with 14 px
+    corners, 16 px text, 20 px side margins, and a separate row above the
+    footer controls. Reserve at least 144 px for the mobile footer so the rows
+    never overlap.
 -   World search filters loaded cards on each keystroke. After a 300 ms pause,
     Firestore search adds matches to the same grid; keep local matches visible during
     requests and failures. Global matching uses bounded queries against existing
@@ -519,9 +552,48 @@ whether a value is observed in a reference, an Oncyber adaptation, or an explici
 user constraint. Keep the 24 px reference radius, typography roles, small accent
 budget, and stable interaction geometry recognizable as the system grows.
 
+## Home: the party and the games · 26 December 2026
+
+An explicit user direction: "Preserve the cinematic 3D console aesthetic. Keep
+UI additions subtle and use Liquid Glass sparingly." How it works is in
+[console-home.md](../console-home.md).
+
+-   The artwork, the title, the games and the menus stay where they are. A
+    party changes only the floor: friends walk in and stand beside you, and the
+    view moves out a little for each of them.
+-   The way to invite someone is a flat ring with a + on the floor, on the next
+    free place, with a small pill over it. It is dim at rest and brightens only
+    under the pointer or the focus.
+-   Glass (`promptGlass`) is for two things here: that pill, and a question
+    that floats over the page, such as an invitation. Names over people's heads
+    are small dark pills, and the rest is plain text or the dark panel.
+-   One white button in each place: the main button in the footer, and the next
+    step on the Party page. What a party adds beside the main button is plain
+    text.
+-   Play says Play. It has no icon but the key or the button that presses it.
+-   A shortcut stands inside the control it presses: a keycap with a hairline
+    edge, or the controller's button as it looks in the hand, light on every
+    background. Touch-only screens show none.
+-   The Party page is the shared dark sidebar, at the left and without a shade,
+    so that the people it is about stay in view. The chat is no panel: its
+    lines lie over the lower left corner, as in a game.
+-   How a game can be played is shown, not only said (an explicit user
+    direction: a sign that tells people directly that they can invite
+    friends). Under its title a game has a round seat for everyone it takes:
+    your own face in the first, your friends' in the next, and a + in every
+    free one. Only the next free seat is bright. The row is one button and
+    opens the Party page. Beside it, two short lines: "Solo or with friends",
+    "1 to 8 players". A game for one has one seat and nothing to press.
+-   Every game's tile has the same in small: a dark pill with one or two
+    people and the number.
+-   Who is playing now has a green dot. How many a game takes is said apart
+    from it, in the quiet ink.
+
 ## Shared lobby · 7 October 2026
 
-The landing's bottom-right **Jump In** control opens the shared lobby in place.
+A lobby link (`/?lobby=1`), a profile link and a party's trip open the shared
+lobby in place. No button on the landing leads there any more (26 December
+2026, an explicit user direction), so that nobody is sent into an empty room.
 Browse cards and search fade away while the Oncyber logo and account/sign-in
 control remain. Returning restores the discovery filters and grid.
 
@@ -546,10 +618,11 @@ person, including when alone. Movement stays on a flat floor; jumps return to
 that floor. The full exhibit engine, `Exhibit3DDisplay` and world/physics
 initialization are excluded from this lobby.
 
-Prepare the visitor's saved avatar and animation assets from the landing after
-its initial paint, during idle time. Jump In hover/focus can start the same
-preparation sooner. This work must not create a world, join multiplayer or ask
-for the microphone. Keep the ordinary landing interactive while it runs.
+Prepare the visitor's saved avatar and animation assets when a party sets off
+for the lobby, never on an ordinary visit: most visitors don't go there, and the
+files would compete with the covers. This work must not create a world, join
+multiplayer or ask for the microphone. Keep the landing interactive while it
+runs.
 
 Use the Oncyber experience layout: **Lobby** and back at the top left, chat at
 the bottom left, and a compact control row centered along the bottom.
@@ -585,6 +658,9 @@ runtime and readiness boundaries.
 Use a 40 px charcoal back button beside Lobby with 12 px corners, a fine
 white border, and the landing icon's thin back arrow. Keep the shared header
 identity white; labels and account details use quiet, readable light grays.
+Set the world name and its status line directly over the scene. Keep both
+free of text shadows and background panels. Preserve the hover and keyboard
+focus cues on a clickable title.
 
 The bottom-left chat composer is one compact charcoal row, about 287 px wide
 and 40 px tall, with a fine border and 12 px corners. Put the current
@@ -860,19 +936,6 @@ and still while others briefly teleport into their idle formation. Shared
 motion respects the existing reduced-motion preference. After arrival, a small
 bottom-left group control keeps the conversation accessible above native chat.
 
-### Jump In portal glyph · 5 November 2026
-
-Jump In uses the white runner crossing a tilted portal with a rainbow floor
-trail in `frontend/public/icons/generated-v3/jump-in-portal-rainbow-bold.svg`.
-Keep the filled white runner, transparent background and open portal interior.
-The portal path has an added 21.6-unit white stroke so its rim remains legible at
-24–28 px in the landing button. The search and Jump In controls scale together
-from 48 px to 40 px high as the viewport narrows or shortens, with proportionate
-padding, gaps and corners. Keep mobile input text at 16 px. Limit the centered
-search width so it stays clear of the paging arrows on narrow desktops.
-Asset and refinement notes are recorded beside it in `generated-v3/README.md`.
-
-
 ### Animation picker · 14 October 2026
 
 Lobby and native galleries share the Animations picker: a centered, horizontal
@@ -954,3 +1017,22 @@ sharing, feedback and voice requests. Avoid nested legacy panel backgrounds or
 large icon tiles. Panels scroll internally, remain below the top bar, and leave
 the bottom chat and toolbar visible, including at phone widths. Escape closes
 the panel and returns keyboard focus to its opener.
+
+### Oncyber menu and shortcuts · 26 December 2026
+
+One menu stands over every game, space, the lobby and Home
+(`features/oncyber-menu`): Resume, Back to Home, Party, Friends, Settings.
+Keep it quiet. It is the dock's own compact panel (368 px, `dockSurface`) in
+the middle of the screen, over a thin shade that leaves the world in view. Add
+no blur, glow, artwork or icons of its own. A row is a word, a few quiet words
+at its end, and its shortcut; a chevron takes the shortcut's place for a finger
+or a mouse. Resume comes first and has the focus as it opens. What the page
+offers at that moment, and More, stand under a hairline.
+
+In the menu, on the dock and beside the page's other controls over a world,
+draw a shortcut with `Shortcut` (`features/controller/Shortcut.tsx`), in the
+colour and size of the text beside it. It is a key cap, or the button's own
+picture on an Xbox, PlayStation or other controller, and it changes with the
+device in hand. Draw nothing on a screen that is only touched, and nothing
+where the shortcut would not work. Never write a key or a button into a label.
+When and how to use it: [games/keys-focus.md](../games/keys-focus.md#shortcuts-on-the-pages-own-controls).

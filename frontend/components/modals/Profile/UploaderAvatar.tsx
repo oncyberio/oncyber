@@ -1,12 +1,11 @@
 import { UserContext } from "@components/context/UserContext";
 import { useAsyncAction } from "@components/hooks/useAsyncAction";
-import { IconButton } from "@ui/components/IconButton.tsx";
 import IconImg from "@ui/components/IconImg";
 import InlineError from "@ui/components/InlineError";
 import Spinner from "@ui/components/Spinner";
 import { amplitude_logAnalyticsEvent } from "@utils/analytics";
 import { updateAvatar } from "@utils/saveToDb";
-import { useContext, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import styled, { css, useTheme } from "styled-components";
 
 const PICTURE_SIZE = 512;
@@ -35,12 +34,19 @@ function profileJpeg(image: HTMLImageElement, original: string) {
 
 export default function UploaderAvatar({
     currentAvatar,
-    onImageReady = (url: string) => {},
+    onImageReady = () => {},
+    renderPicker,
+    onBusyChange,
+}: {
+    currentAvatar: string;
+    onImageReady?: (url: string) => void;
+    renderPicker?: (pick: () => void, busy: boolean) => ReactNode;
+    onBusyChange?: (busy: boolean) => void;
 }) {
     const fileRef = useRef(null);
 
     const [imageSrc, setImageSrc] = useState("");
-    const [imageFile, setImageFile] = useState(null);
+    const [reading, setReading] = useState(false);
 
     // A picture over the size limit is explained under the picker; a failed
     // upload too, with Retry. See docs/feedback.md.
@@ -77,24 +83,32 @@ export default function UploaderAvatar({
         onImageReady(avatar.url);
     });
 
-    const loading = upload.status === "pending";
+    const loading = reading || upload.status === "pending";
+    useEffect(() => {
+        onBusyChange?.(loading);
+    }, [loading, onBusyChange]);
 
     const handleDisplayImage = (e) => {
         setTooLarge(false);
         setUnreadable(false);
         upload.reset();
 
-        setImageFile(e.target.files[0]);
-        if (!e.target.files[0]) return setImageSrc("");
-
-        var reader = new FileReader();
-        reader.readAsDataURL(e.target.files[0]);
+        const file = e.target.files[0];
+        if (!file) return setImageSrc("");
+        e.target.value = "";
+        setReading(true);
+        const reader = new FileReader();
+        reader.onerror = reader.onabort = () => {
+            setReading(false);
+            setUnreadable(true);
+        };
 
         reader.addEventListener(
             "load",
             function () {
                 var image = new Image();
                 image.onload = function () {
+                    setReading(false);
                     // Saved as a small JPEG whatever was picked (AVIF, HEIC,
                     // WebP, a large photo): every browser and the avatar
                     // texture can read that.
@@ -106,41 +120,44 @@ export default function UploaderAvatar({
                     upload.run(picture);
                 };
                 image.onerror = function () {
+                    setReading(false);
                     setUnreadable(true);
                 };
                 image.src = reader.result as string;
             },
             false
         );
+        reader.readAsDataURL(file);
+    };
+
+    const pick = () => {
+        if (!loading) fileRef.current?.click();
     };
 
     return (
         <Container>
-            <UploadWrapper background={imageSrc || currentAvatar}>
-                <IconWrapper
-                    onClick={() => {
-                        if (loading) return;
-                        const event = document.createEvent("MouseEvent");
-                        event.initEvent("click", false, true);
-                        fileRef.current.dispatchEvent(event);
-                    }}
-                >
-                    {loading ? (
-                        <Spinner width={12} />
-                    ) : (
-                        <IconImg mode="light" name="upload" size={18} />
-                    )}
-                </IconWrapper>
-                <input
-                    ref={fileRef}
-                    type="file"
-                    accept="image/*"
-                    disabled={loading}
-                    onChange={handleDisplayImage}
-                    hidden
-                />
-                <Overlay />
-            </UploadWrapper>
+            {renderPicker ? (
+                renderPicker(pick, loading)
+            ) : (
+                <UploadWrapper background={imageSrc || currentAvatar}>
+                    <IconWrapper onClick={pick}>
+                        {loading ? (
+                            <Spinner width={12} />
+                        ) : (
+                            <IconImg mode="light" name="upload" size={18} />
+                        )}
+                    </IconWrapper>
+                    <Overlay />
+                </UploadWrapper>
+            )}
+            <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                disabled={loading}
+                onChange={handleDisplayImage}
+                hidden
+            />
             <InlineError
                 message={
                     tooLarge

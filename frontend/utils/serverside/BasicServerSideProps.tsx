@@ -1,7 +1,7 @@
 import nookies from "nookies";
 import { measureSsrStage, withSsrTiming } from "./ssrTiming";
 
-import { auth } from "../middlewares/authMiddleware";
+import { pageSession } from "../auth/session";
 import { fetchUserByWalletIdCached } from "@api/accounts/user/utils";
 import { profileWrittenAt } from "@utils/auth/profileWrites";
 
@@ -50,10 +50,9 @@ export const BasicServerSideProps = (
         try {
             const cookies = nookies.get(context);
 
-            let token = cookies?.[cookies?.["_CCA"]];
-
-            const walletId = await measureSsrStage("ssr_auth", () =>
-                auth({ cookies })
+            const { user: walletId, token } = await measureSsrStage(
+                "ssr_auth",
+                () => pageSession(cookies, context.res)
             );
 
             // Their own account, at least as fresh as their last change

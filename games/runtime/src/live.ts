@@ -28,6 +28,7 @@ import {
     RuntimeSession,
     type Continuity,
     type GameFactory,
+    type GraphicsSurface,
     type Json,
     type Phase,
     type RuntimeOptions,
@@ -38,6 +39,21 @@ import { pageOrigin } from "./pageOrigin.ts";
 
 /** Frames a new version plays before it is kept. */
 export const TRIAL_FRAMES = 20;
+
+/** A failing driver must not put the frame in an endless restart loop. */
+export const MAX_GRAPHICS_RECOVERIES = 3;
+
+interface LiveOptions extends RuntimeOptions {
+    /** Each draft's outcome, for the page. */
+    onSwap?(swap: LiveSwap): void;
+    /** A replacement failed and the game can no longer continue. */
+    onError?(error: unknown): void;
+}
+interface Draft {
+    factory: GameFactory;
+    version: string;
+    at: number;
+}
 
 /** How a swap went, as the page is told (`live-status`). */
 export interface LiveSwap {
@@ -99,11 +115,13 @@ export class LiveSession {
     private factory: GameFactory;
     private continuity: Continuity | null = null;
     private running: Promise<void> | null = null;
-    private waiting: {
-        factory: GameFactory;
-        version: string;
-        at: number;
-    } | null = null;
+    private stopped = false;
+    private lost = false;
+    private recoveries = 0;
+    private replacing: Phase | null = null;
+    private building: RuntimeSession | null = null;
+    private fatal: unknown = null;
+    private waiting: Draft | null = null;
     private trial: {
         left: number;
         factory: GameFactory;
@@ -118,29 +136,71 @@ export class LiveSession {
     /** The version running: "" for the one the frame was built with. */
     version = "";
 
-    private options: RuntimeOptions & {
-        /** Each swap's outcome, for the page. */
-        onSwap?(swap: LiveSwap): void;
-    };
+    private options: LiveOptions;
 
-    constructor(
-        factory: GameFactory,
-        options: RuntimeOptions & { onSwap?(swap: LiveSwap): void }
-    ) {
+    constructor(factory: GameFactory, options: LiveOptions) {
         this.options = options;
         this.factory = factory;
-        this.current = new RuntimeSession(factory, options);
+        this.current = this.make(factory);
+    }
+
+    private deviceLost(signal: AbortSignal, canvas: unknown) {
+        if (
+            this.stopped ||
+            signal.aborted ||
+            this.lost ||
+            canvas !== this.options.graphics.canvas
+        )
+            return;
+        this.lost = true;
+        this.building?.interruptGraphics?.();
+        this.next();
+    }
+
+    private make(factory: GameFactory) {
+        // Width, height and pixel ratio stay live on the host's surface.
+        // Give each renderer its own callback. A disposed renderer can
+        // still report loss when its device goes away.
+        return new RuntimeSession((context) => {
+            const { signal, graphics: host } = context;
+            const graphics = new Proxy<GraphicsSurface>(host, {
+                get: (surface, key) =>
+                    key === "deviceLost"
+                        ? this.deviceLost.bind(this, signal, surface.canvas)
+                        : Reflect.get(surface, key),
+            });
+            return factory({ ...context, graphics });
+        }, this.options);
+    }
+
+    private replaceCanvas() {
+        if (this.recoveries >= MAX_GRAPHICS_RECOVERIES)
+            throw new Error("GRAPHICS_RECOVERY_LIMIT");
+        const graphics = this.options.graphics;
+        // Once a canvas has a context its API cannot change. Keep the
+        // element's attributes and position in the page, never reload it.
+        const old = graphics.canvas as HTMLCanvasElement;
+        const canvas = old.cloneNode(false);
+        old.replaceWith(canvas);
+        graphics.canvas = canvas;
+        graphics.webgl = true;
+        delete graphics.device;
+        delete graphics.context;
+        this.recoveries++;
+        this.lost = false;
     }
 
     get phase(): Phase {
-        return this.current.phase;
+        if (this.stopped) return "disposed";
+        if (this.fatal) return "failed";
+        return this.replacing ?? this.current.phase;
     }
     get frames() {
         return this.current.frames;
     }
     /** What the running version threw, when its own code ended it. */
     get failure(): unknown {
-        return this.current.failure;
+        return this.fatal ?? this.current.failure;
     }
     get inputPaused() {
         return this.current.inputPaused;
@@ -150,21 +210,53 @@ export class LiveSession {
         return !!this.running;
     }
 
+    // One queue for the host, drafts and device loss. In particular an
+    // enter sent while a ready game is rebuilding must reach its successor.
+    private serial(run: () => Promise<void>) {
+        const task = (this.running ?? Promise.resolve()).then(() => {
+            if (this.stopped) throw new Error("RUNTIME_DISPOSED");
+            if (this.fatal) throw this.fatal;
+            return run();
+        });
+        this.running = task;
+        const finish = () => {
+            if (this.running !== task) return;
+            this.running = null;
+            this.next();
+        };
+        task.then(finish, finish);
+        return task;
+    }
+
     prepare() {
-        return this.current.prepare();
+        return this.serial(() => this.start());
     }
-    async enter(continuity: Continuity) {
-        this.continuity = JSON.parse(JSON.stringify(continuity));
-        await this.current.enter(continuity);
-        this.next();
+    enter(continuity: Continuity) {
+        const visit = JSON.parse(JSON.stringify(continuity));
+        return this.serial(() => this.start(visit));
     }
-    async suspend() {
-        await this.running;
-        return this.current.suspend();
+    private async start(visit?: Continuity) {
+        if (visit) this.continuity = visit;
+        if (!this.lost) {
+            this.building = this.current;
+            try {
+                if (visit) await this.current.enter(visit);
+                else await this.current.prepare();
+            } catch (error) {
+                if (!this.lost) throw error;
+            } finally {
+                this.building = null;
+            }
+        }
+        // No game state yet. Finish the host's original call with a new
+        // instance, replaying enter only if the visit has been received.
+        if (this.lost) await this.replace(false);
     }
-    async restore() {
-        await this.running;
-        return this.current.restore();
+    suspend() {
+        return this.serial(() => this.current.suspend());
+    }
+    restore() {
+        return this.serial(() => this.current.restore());
     }
     party(trip: Trip | null) {
         if (!this.running) this.current.party(trip);
@@ -173,8 +265,9 @@ export class LiveSession {
         this.paused = { paused, reason };
         this.current.setInputPaused(paused, reason);
     }
-    action(action: string, value = 1) {
-        if (!this.running) this.current.action(action, value);
+    /** `player`: someone beside the visitor, as in RuntimeSession.action. */
+    action(action: string, value = 1, player = "") {
+        if (!this.running) this.current.action(action, value, player);
     }
     delta(action: string, value: number) {
         if (!this.running) this.current.delta(action, value);
@@ -185,17 +278,21 @@ export class LiveSession {
     inspect() {
         return {
             ...(this.current.inspect() as object),
+            ...(this.fatal ? { hostPhase: this.phase } : {}),
             hostLiveVersion: this.version,
+            hostGraphicsRecoveries: this.recoveries,
         } as Json;
     }
     async dispose() {
+        this.stopped = true;
         this.waiting = null;
-        await this.running;
+        this.building?.interruptGraphics?.();
+        await this.running?.catch(() => undefined);
         return this.current.dispose();
     }
 
     tick(seconds: number) {
-        if (this.running) return;
+        if (this.running || this.stopped || this.fatal) return;
         try {
             this.current.tick(seconds);
         } catch (error) {
@@ -203,76 +300,117 @@ export class LiveSession {
             if (!trial || this.current.phase !== "failed") throw error;
             // A version on trial that throws goes; the one before comes back.
             this.trial = null;
-            this.running = this.rollback(trial, error).finally(() => {
-                this.running = null;
-                this.next();
-            });
+            this.serial(() => this.rollback(trial, error));
             return;
         }
         if (this.trial && --this.trial.left <= 0) this.trial = null;
     }
 
-    /**
-     * Run `factory` in place of the running version. Resolves when it is
-     * running, or when it has failed and the old one carries on; the
-     * outcome also goes to `onSwap`.
-     */
+    /** Queue a new version. The outcome goes to `onSwap`. */
     swap(factory: GameFactory, version: string) {
         this.waiting = { factory, version, at: Date.now() };
         this.next();
     }
 
     private next() {
-        if (this.running || !this.waiting) return;
+        if (this.running || this.stopped || this.fatal || !this.current) return;
+        const phase = this.current.phase;
+        if (this.lost && ["ready", "entered", "suspended"].includes(phase)) {
+            this.serial(() => this.replace(phase !== "ready"));
+            return;
+        }
         // Swapped only once the visit is under way; until then the new
         // version waits (and the newest of those wins).
-        if (
-            this.current.phase !== "entered" &&
-            this.current.phase !== "suspended"
-        )
+        if (!this.waiting || (phase !== "entered" && phase !== "suspended"))
             return;
         const job = this.waiting;
         this.waiting = null;
-        this.running = this.run(job).finally(() => {
-            this.running = null;
-            this.next();
-        });
+        this.serial(() => this.replace(true, job));
     }
 
     /** A session of `factory` in the state `state`, as `phase` was. */
     private async revive(
         factory: GameFactory,
-        state: Json,
-        suspended: boolean
+        state?: Json,
+        suspended = false
     ) {
-        const session = new RuntimeSession(factory, this.options);
-        try {
-            await session.prepare();
-            if (this.continuity) {
-                await session.enter(this.continuity);
-                await session.suspend();
-                await session.restore(state);
-                if (suspended) await session.suspend();
+        // If a replacement itself loses its device, keep the original
+        // snapshot. Its half-built replacement has nothing useful to save.
+        for (;;) {
+            if (this.stopped) throw new Error("RUNTIME_DISPOSED");
+            if (this.lost) this.replaceCanvas();
+            const session = this.make(factory);
+            this.building = session;
+            try {
+                if (!this.lost) await session.prepare();
+                if (this.continuity && !this.lost && !this.stopped) {
+                    await session.enter(this.continuity);
+                    if (state !== undefined && !this.lost && !this.stopped) {
+                        await session.suspend();
+                        await session.restore(state);
+                        if (suspended) await session.suspend();
+                    }
+                }
+                if (!this.lost && !this.stopped) {
+                    if (this.paused.paused)
+                        session.setInputPaused(true, this.paused.reason);
+                    return session;
+                }
+            } catch (error) {
+                if (!this.lost) {
+                    await session.dispose().catch(() => undefined);
+                    throw error;
+                }
+            } finally {
+                this.building = null;
             }
-            if (this.paused.paused)
-                session.setInputPaused(true, this.paused.reason);
-            return session;
-        } catch (error) {
             await session.dispose().catch(() => undefined);
-            throw error;
         }
     }
 
-    private async run(job: {
-        factory: GameFactory;
-        version: string;
-        at: number;
-    }) {
+    private async replace(entered: boolean, job?: Draft) {
         const old = this.current;
         const suspended = old.phase === "suspended";
-        if (!suspended) await old.suspend();
-        const state = old.savedState;
-        await old.dispose().catch(() => undefined);
+        this.replacing = entered ? old.phase : "preparing";
+        try {
+            // Some games can rebuild only their renderer, keeping even a
+            // running match and its connections. No second enter or pause.
+            if (entered && !job && old.rebuildGraphics) {
+                this.building = old;
+                old.clearInput();
+                while (this.lost && !this.stopped) {
+                    this.replaceCanvas();
+                    try {
+                        await old.rebuildGraphics();
+                    } catch (error) {
+                        if (!this.lost) throw error;
+                    }
+                }
+                return;
+            }
+            if (entered && !suspended) await old.suspend();
+            await old.dispose().catch(() => undefined);
+            if (job) await this.draft(job, old.savedState, suspended);
+            else
+                this.current = await this.revive(
+                    this.factory,
+                    entered ? old.savedState : undefined,
+                    suspended
+                );
+        } catch (error) {
+            if (!this.stopped) {
+                this.fatal = error;
+                await old.dispose().catch(() => undefined);
+                this.options.onError?.(error);
+            }
+            throw error;
+        } finally {
+            this.building = null;
+            this.replacing = null;
+        }
+    }
+
+    private async draft(job: Draft, state: Json, suspended: boolean) {
         const before = { factory: this.factory, version: this.version };
         try {
             this.current = await this.revive(job.factory, state, suspended);

@@ -27,6 +27,24 @@ hysteresis; model slots retain their source while admitted users still need it.
 Near animations advance every frame, distant animations at 20 Hz. Labels update
 at 10 Hz and only while near. Departures cancel queued work and release sources.
 
+The wardrobe Regulars share one of the sixteen model slots, one set of
+texture sheets and one baked animation. The [kit](../tasks/regulars/README.md)
+holds Summer's skeleton and all the wardrobe parts, including the staff
+uniforms and Pip. A row of a texture stores each look’s parts and sixteen
+dyes. The shader applies those dyes to the shared fabric. Each look keeps
+its own height. The five players from `tasks/regulars/players.mjs` have
+different bind poses and keep their own model files.
+
+The lobby draws one batch for each distinct set of parts. Visitors who
+differ only in colour share a batch. Each visitor costs about 4,500 to
+5,000 triangles. A second mode (`?regulars=one`) combines all looks into
+one draw but submits the entire 29,821-triangle kit for every visitor.
+In a WebGPU test of 30 visitors across 14 looks, the default used 149,554
+triangles per frame and the single draw used 899,568. See
+`frontend/features/regulars/switch.ts` for the default. When the kit fails
+to load or the URL includes `?regulars=files`, the lobby loads each
+individual model.
+
 These limits have visible tradeoffs: when model/mixer limits are exceeded, a
 shared default body keeps the visitor's name and portrait until a slot is free.
 If the device cannot batch even that body, remote native animation stays capped
@@ -148,7 +166,10 @@ NEXT_PUBLIC_LOBBY_REGIONS='[{"id":"local","httpUrl":"http://127.0.0.1:2568"}]'
 - `detailBudget=256` on the same fixture evaluates admission cost for 10,000 entries
   while rendering at most 256; that result must not be called 10,000 rendered avatars.
 - Native/modern WebGL/legacy WebGL comparisons remain explicit fixture controls.
-  Production returns 404 for both development pages.
+- `/dev/regulars` shows each wardrobe file beside its shared-kit rendering.
+  Try `?show=crowd&count=500` for batch, triangle and model counts, or choose
+  **Fall and hold** to compare still frames. This page joins no room.
+  All three development pages return 404 in production.
 
 Renderer measurements exclude loading and a three-second warmup; they sample 300
 settled frames and reset after pause/visibility changes. They are CPU submission

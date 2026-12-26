@@ -24,6 +24,12 @@ export interface RosterMember {
     state: "here" | "away";
     /** Arrival order; lower came first. */
     order: number;
+    /**
+     * Set for someone who plays on another member's computer, with a
+     * controller of their own: that member's id. They have no `session`;
+     * their packets come from the member they are with (`isLocal`).
+     */
+    with?: string;
 }
 export interface Roster {
     /** This client's member id; "" before the room has answered. */
@@ -80,7 +86,14 @@ export function readRoster(value: unknown): Roster {
             order: Number.isFinite(entry?.order)
                 ? Number(entry.order)
                 : members.length,
+            ...(text(entry?.with, 64) ? { with: text(entry.with, 64) } : {}),
         });
+    }
+    // Someone is only ever with a member who came on their own.
+    for (const member of members) {
+        if (member.with === undefined) continue;
+        const beside = members.find((m) => m.id === member.with);
+        if (!beside || beside === member || beside.with) delete member.with;
     }
     members.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
     const self = text(raw.self, 64);
@@ -139,6 +152,28 @@ export function rosterEvents(
 
 export const memberById = (roster: Roster, id: string) =>
     roster.members.find((m) => m.id === id) ?? null;
+/**
+ * True for this client's own member and for anyone playing beside them on
+ * the same computer: read their controls here (`readPad({ player: id })`),
+ * and never wait for a packet from them.
+ */
+export const isLocal = (roster: Roster, id: string) =>
+    !!id &&
+    (id === roster.self ||
+        (!!roster.self && memberById(roster, id)?.with === roster.self));
+/**
+ * What Start does to a match between `players`: "solo" when they are all on
+ * this computer, so the game stops for them (alone or side by side), and
+ * "multiplayer" when anyone plays elsewhere: a match never stops for other
+ * people. Give it to `sessionPausing` or `createPausing` as `mode`.
+ */
+export const pauseMode = (
+    roster: Roster,
+    players: readonly string[]
+): "solo" | "multiplayer" =>
+    players.some((id) => !!memberById(roster, id) && !isLocal(roster, id))
+        ? "multiplayer"
+        : "solo";
 export const isHost = (roster: Roster) =>
     Boolean(roster.self) && roster.self === roster.host;
 
@@ -164,19 +199,25 @@ export function assignSeats(
  * Which member runs a match between `players` (member ids): the host when
  * the host is playing, else the earliest arrival still here. Every member
  * computes the same answer from the same roster, and it moves when that
- * member drops, so a match always has exactly one authority.
+ * member drops, so a match always has exactly one authority. Never someone
+ * on another member's computer: that member runs it for both.
  */
 export function matchAuthority(
     roster: Roster,
     players: readonly string[]
 ): string {
+    const playing = new Set(
+        roster.members
+            .filter((m) => players.includes(m.id))
+            .map((m) => m.with ?? m.id)
+    );
     if (
-        players.includes(roster.host) &&
+        playing.has(roster.host) &&
         memberById(roster, roster.host)?.state === "here"
     )
         return roster.host;
     return (
-        roster.members.find((m) => m.state === "here" && players.includes(m.id))
+        roster.members.find((m) => m.state === "here" && playing.has(m.id))
             ?.id ?? ""
     );
 }

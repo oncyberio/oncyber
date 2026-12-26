@@ -70,8 +70,16 @@ Three things can hold a game, and they end in one place, the game's
 | Reason   | Comes from                                                                                         |
 | -------- | -------------------------------------------------------------------------------------------------- |
 | `hidden` | The game's own document (`visibilitychange`), through `bindPausing`                                |
-| `menu`   | The page's `pause` / `resume` messages (explicit pause), through `bindPausing`                        |
+| `menu`   | The page's `pause` / `resume` messages (explicit pause), through `bindPausing`                     |
 | `input`  | The page's input pause while the visitor types ([keys-focus.md](keys-focus.md)); the game's choice |
+
+**The Oncyber menu** sends `pause` as it opens, with Start on a controller
+([controllers.md](controllers.md#what-the-page-keeps)), O on a keyboard
+([keys-focus.md](keys-focus.md#o-opens-the-oncyber-menu)) or the page's own
+button. `resume` follows once the menu, and any panel it led to, is closed.
+Panels opened from the dock let the world run. For `mode`,
+`pauseMode(roster, players)` (`@oncyber/game-runtime/roster`) says "solo" when
+everyone in the match is on this computer, two controllers included.
 
 The page's input pause always stops the game's input. Whether it also
 holds the clock is the game's to say: a game that wants its solo play to
@@ -121,7 +129,7 @@ const pausing = sessionPausing(host.session, {
 bindPausing(pausing, { prefix: "garden:", document, window });
 ```
 
-The starter's host (`games/lantern-tag/src/host.js`) is the worked
+The starter's host (`games/empty-space/src/host.js`) is the worked
 example. Ace has its own renderer and host clock on the same lifecycle: `prepare()` ends on a drawn frame, the host then sends
 `first-frame` and `ready` (the lobby's reveal, `enter` and `entered`,
 comes after both), its resize redraw goes through `pageFrame.redraw()`
@@ -173,7 +181,7 @@ All are `oncyber:game:<kind>`, like the rest of the page bridge
 | game | `progress`         | `{ value, label }`      | 0..1 while preparing; never decreases; ten a second at most                  |
 | game | `first-frame`      | `{ ms, width, height }` | Once. A frame is drawn at this size; `ms` since the frame's document started |
 | game | `frame`            | `{ width, height }`     | Redrawn at a new size after a resize                                         |
-| page | `pause` / `resume` | `{ reason: "menu" }`    | An explicit pause was requested or released                            |
+| page | `pause` / `resume` | `{ reason: "menu" }`    | An explicit pause was requested or released                                  |
 
 The tab's visibility is not a message: the game's own document gets
 `visibilitychange`.

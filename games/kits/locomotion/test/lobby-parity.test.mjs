@@ -206,13 +206,17 @@ test("camera constants match createLobbyScene.tsx", () => {
         [CAMERA.lookHeight]
     );
     assert.deepEqual(
-        numbers(scene, /let pitch = (-[\d.]+);/, "the resting pitch"),
+        numbers(
+            scene,
+            /let pitch = props\.consoleWall \? -[\d.]+ : (-[\d.]+);/,
+            "the resting pitch outside the console wall"
+        ),
         [CAMERA.pitch]
     );
     assert.deepEqual(
         numbers(
             scene,
-            /const distance =\s*\(([\d.]+) \+ entrance/,
+            /const arm =\s*\(([\d.]+) \+ entrance/,
             "the follow distance"
         ),
         [CAMERA.distance]
@@ -234,10 +238,18 @@ test("camera constants match createLobbyScene.tsx", () => {
     assert.deepEqual(
         numbers(
             scene,
-            /targetPitch - dy \* ([\d.]+),\s*(-[\d.]+),\s*([\d.]+)\s*\)/,
-            "the drag pitch and its limits"
+            /targetPitch - dy \* ([\d.]+),\s*LOOK_DOWN,\s*LOOK_UP\s*\)/,
+            "the drag pitch"
         ),
-        [CAMERA.dragPitch, CAMERA.pitchMin, CAMERA.pitchMax]
+        [CAMERA.dragPitch]
+    );
+    assert.deepEqual(
+        numbers(
+            scene,
+            /const LOOK_DOWN = (-[\d.]+);\s*const LOOK_UP = ([\d.]+);\s*const CAMERA_FLOOR = ([\d.]+);/,
+            "how far the camera tilts, and its floor"
+        ),
+        [CAMERA.pitchMin, CAMERA.pitchMax, CAMERA.floor]
     );
     assert.deepEqual(
         numbers(
@@ -319,7 +331,7 @@ test("keys match lobbyControls.ts and createLobbyScene.tsx", () => {
 });
 
 test("both starters separate turn keys from strafing like the lobby", () => {
-    for (const dir of ["games/cli/starter/experience", "games/lantern-tag"]) {
+    for (const dir of ["games/cli/starter/experience", "games/empty-space"]) {
         const { input } = JSON.parse(read(dir + "/game.json")).runtime;
         for (const action of ["left", "right", "turnLeft", "turnRight"])
             assert.deepEqual(input[action].keyboard, KEYS[action]);

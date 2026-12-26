@@ -5,10 +5,10 @@ The rule, for anyone (person or coding agent) writing a game:
 > **A game takes input only as the actions it declares in `game.json`. It
 > never listens for keys itself, and never binds a key the page reserves.**
 
-The page around a game has chat and a sound switch. If a game
-reads the keyboard itself, typing "wasd" in chat walks the player and Enter
-starts a match. So the page owns a few keys, and tells the game when the
-visitor's attention is elsewhere. It takes no more than that: every other
+The page around a game has chat, a sound switch and the Oncyber menu. If a
+game reads the keyboard itself, typing "wasd" in chat walks the player and
+Enter starts a match. So the page owns a few keys, and tells the game when
+the visitor's attention is elsewhere. It takes no more than that: every other
 key is the game's.
 
 ## Optional first-visit movement hints
@@ -37,15 +37,17 @@ declared bindings.
 
 ## Keys the page reserves
 
-| Key (`KeyboardEvent.code`)          | The page does              |
-| ----------------------------------- | -------------------------- |
-| `Escape`                            | Releases pointer lock      |
-| `Enter`, `NumpadEnter`              | Focuses chat               |
-| `KeyM`, with or without Cmd or Ctrl | Turns the sound off and on |
+| Key (`KeyboardEvent.code`) | What happens                                                                                                               |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `Escape`                   | Releases pointer lock                                                                                                      |
+| `Enter`, `NumpadEnter`     | Focuses chat                                                                                                               |
+| `KeyM`                     | Toggles environment sound                                                                                                  |
+| Ctrl + `KeyM`              | Toggles the room microphone on the page. Inside the game it can only mute. In games without a voice dock it toggles sound. |
 
 M is Oncyber's sound key everywhere: in galleries, in the lobby and in
 every game, so a visitor learns it once. The first time a visitor hears a
-game, the page shows "Mute Sound" with the M key, once per place
+game with a keyboard, the page shows **M** followed by “Mute Sound” above the speaker
+button, once per place
 ([sound.md](sound.md)). A game that had a map or anything else on M moves
 it to another key.
 
@@ -59,6 +61,26 @@ with `tabShortcut` on `bindSessionKeys` or `bindPageKeys`. Return `"chat"`
 when page chat is available, `"action"` for a declared Tab binding or
 `undefined` for native focus. Only plain Tab on the world surface takes
 the shortcut. Keep Shift+Tab, dialogs and focused controls native.
+
+### O opens the Oncyber menu
+
+The menu is the same over every game, space and the home page: Resume, Back
+to Home, Party, Friends and Settings. O opens and closes it, as Start does on
+a controller. Unlike the keys above, O is only borrowed (`MENU_KEY`): bind
+`KeyO` in `game.json` and it is your game's. The page then shows no key for
+the menu, and its button beside the way back still opens it.
+
+Escape never opens the menu. It releases the pointer, and closes what is
+open.
+
+A game played alone stops while the menu is up, as it does for Start; a match
+with others goes on under it
+([loading-and-pausing.md](loading-and-pausing.md#one-pause)). Your game's own
+actions go in More, which is a row of the menu
+([contract.md](contract.md#game-actions-in-more)).
+
+On a controller the page keeps Start for the same menu, and d-pad down where
+the game leaves it free ([controllers.md](controllers.md#what-the-page-keeps)).
 
 ## Do
 
@@ -92,7 +114,7 @@ the shortcut. Keep Shift+Tab, dialogs and focused controls native.
 
     A game on the lifecycle calls
     `bindSessionKeys(session, { game, prefix, input })` instead (the starter
-    does, in `games/lantern-tag/src/host.js`): the actions are the ones `runtime.input`
+    does, in `games/empty-space/src/host.js`): the actions are the ones `runtime.input`
     declares, they go to the session, the session takes no action or delta
     from any device while input is paused, and the game may implement
     `inputPaused(paused, reason)`. A game whose interface is a nested frame
@@ -110,7 +132,9 @@ the shortcut. Keep Shift+Tab, dialogs and focused controls native.
 
 4. Take the pointer lock with `keys.lockPointer(element)`. The binder gives
    the lock up when input pauses and takes it back on the visitor's next
-   click after it resumes. Escape releases capture and play continues.
+   click after it resumes. A lock the browser dropped because the visitor
+   went to another tab comes back when they return, without a click.
+   Escape releases capture and play continues.
    When entering a cursor-driven activity, call `keys.unlockPointer()`.
    This also cancels automatic recapture, even if the browser has already
    released the pointer. Use `keys.lockPointer(element)` on a fresh canvas
@@ -135,26 +159,65 @@ the shortcut. Keep Shift+Tab, dialogs and focused controls native.
 -   Pauses the game while any text field of the page has focus (and, inside
     the lobby, any text field of the lobby). Page surfaces call `host.hold("reason")` and
     `host.release("reason")`.
--   Handles the reserved keys the same way whether the game or the page has
-    focus. Enter opens the page's chat (`GameChat`) and focuses its field,
+-   Enter opens the page's chat (`GameChat`) and focuses its field,
     the element marked `data-game-chat`. In a text
     field the keys are text, except Escape, which leaves the field and
     gives the game its focus back.
--   Cmd or Ctrl with M changes the page's one sound setting
-    (`gameAudio.ts`); the game hears it on the sound channel
-    ([sound.md](sound.md)).
+-   Plain M changes the page's sound setting (`gameAudio.ts`). The game
+    hears it on the [sound channel](sound.md).
+-   O and Start open the Oncyber menu (`frontend/features/oncyber-menu/`),
+    which has the keyboard and the controller while it is up: nothing pressed
+    there reaches the game. A message from a game can open the menu but never
+    close it, so a game can't take it away from the visitor. Closed, the
+    game's frame gets the focus back.
+-   It draws a shortcut beside an action only where the shortcut works. So it
+    asks the game which of the two it need not have, O and d-pad down, are
+    handed over (`ask`), and the binder answers (`hands`) and says so again
+    when a menu open in the game takes the d-pad. A build from before the
+    question says nothing, and the page shows neither.
+-   When the room has a microphone button, the page handles Ctrl+M through
+    that button's shortcut. A game can send `{ code: "KeyM", mod: true }`
+    to mute an active mic. Only the page can enable it, even if the browser
+    already has microphone permission.
 
 Messages, after the prefix (`oncyber:game:` for a game on the one contract,
 `<id>:` for an older build; the page answers in the form the game greeted
 in, see [contract.md](contract.md)):
 
-| From | Kind          | Meaning                                                                                                          |
-| ---- | ------------- | ---------------------------------------------------------------------------------------------------------------- |
-| game | `key`         | `{ code }`: a reserved key was pressed while the game had focus; `{ code, mod: true }`: one of the page's chords |
-| page | `input`       | `{ paused, reason }`: stop or resume all input                                                                   |
-| page | `muted`       | `{ muted }`: only for a build from before [sound.md](sound.md)                                                   |
-| page | `input-probe` | Checks only: asks for `input-state`                                                                              |
-| game | `input-state` | `{ paused, reason, held, delivered, locked, probe }`                                                             |
+| From | Kind          | Meaning                                                                                                                                                                            |
+| ---- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| game | `key`         | `{ code }`: a key of the page's was pressed while the game had focus; `{ code, mod: true }`: one of its chords; `{ hands }`: the answer to `ask`, a list of `KeyO` and `dpad-down` |
+| page | `input`       | `{ paused, reason }`: stop or resume all input; `ask: true` wants `hands` back, now and whenever it changes                                                                        |
+| page | `muted`       | `{ muted }`: only for a build from before [sound.md](sound.md)                                                                                                                     |
+| page | `input-probe` | Checks only: asks for `input-state`                                                                                                                                                |
+| game | `input-state` | `{ paused, reason, held, delivered, locked, probe }`                                                                                                                               |
+
+### Shortcuts on the page's own controls
+
+One component draws them over games and spaces and in the menu,
+`frontend/features/controller/Shortcut.tsx`:
+
+```tsx
+<button aria-keyshortcuts="P" onClick={openParty}>
+    Party <Shortcut keyboard="P" pad="button-select" />
+</button>
+```
+
+It shows a key cap to someone on a keyboard, and the button's own picture to
+someone holding an Xbox, PlayStation or other controller. It changes as they
+change device. On a screen that is only touched it shows nothing.
+`useShortcutDevice()` gives the same answer to code that needs it.
+
+It is a picture, not the shortcut. Three rules keep it honest:
+
+-   Something must answer the key or the button wherever the picture shows.
+    Add the shortcut, or leave the picture off (pass only `keyboard`, or only
+    `pad`).
+-   `keyboard` is written as in `aria-keyshortcuts` ("M", "Control+M"), and
+    the control itself carries that attribute with the same value. A Mac sees
+    ⌃M, everyone else Ctrl+M.
+-   For Enter and A, which press whatever has the focus, pass `focused`: the
+    picture then shows only on the control that has it.
 
 ## The check
 

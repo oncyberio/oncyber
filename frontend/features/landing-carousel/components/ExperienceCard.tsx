@@ -11,11 +11,17 @@ import { LandingCard } from "../types";
 import { creatorLabel, roomLabel } from "../data";
 import Icon from "./Icon";
 import { useActivitySignal } from "../activity";
-import { coverSources } from "../coverSources";
+import { consoleThumbnail, coverSources, retryOriginal } from "../coverSources";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import CollageCover from "./CollageCover";
 
-export function CoverImage({ card }: { card: LandingCard }) {
+export function CoverImage({
+    card,
+    onStage,
+}: {
+    card: LandingCard;
+    onStage?: boolean;
+}) {
     const [failed, setFailed] = useState<string[]>([]);
     const image = useRef<HTMLImageElement>(null);
     const signal = useActivitySignal();
@@ -23,6 +29,15 @@ export function CoverImage({ card }: { card: LandingCard }) {
     useEffect(() => {
         const element = image.current;
         if (!element || !url) return;
+        // A server-rendered image can fail before onError is attached.
+        if (
+            element.complete &&
+            !element.naturalWidth &&
+            !retryOriginal(element)
+        ) {
+            setFailed((previous) => [...previous, url]);
+            return;
+        }
         // Lazy images outside the viewport must not keep the logo running.
         const observer = new IntersectionObserver(([entry]) => {
             signal(entry.isIntersecting && !element.complete);
@@ -51,12 +66,14 @@ export function CoverImage({ card }: { card: LandingCard }) {
     return (
         <img
             ref={image}
+            {...(onStage && consoleThumbnail(url))}
             src={url}
             alt=""
             loading="lazy"
             decoding="async"
             onLoad={() => signal(false)}
-            onError={() => {
+            onError={({ currentTarget }) => {
+                if (retryOriginal(currentTarget)) return;
                 signal(false);
                 setFailed((previous) => [...previous, url]);
             }}

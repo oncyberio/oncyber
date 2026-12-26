@@ -10,6 +10,7 @@
         "strictNullChecks": false,
         "forceConsistentCasingInFileNames": true,
         "noEmit": true,
+        "allowImportingTsExtensions": true,
         "esModuleInterop": true,
         "moduleResolution": "node",
         "resolveJsonModule": true,
@@ -18,7 +19,12 @@
         "module": "ESNext",
         "baseUrl": ".",
         "paths": {
-            "three/webgpu": ["../node_modules/@types/three/build/three.webgpu.d.ts"],
+            "ox/tempo/*": [
+                "features/games/commerce/moments/sepolia/node_modules/viem/node_modules/ox/tempo/*/"
+            ],
+            "three/webgpu": [
+                "../node_modules/@types/three/build/three.webgpu.d.ts"
+            ],
             "three/tsl": ["../node_modules/@types/three/build/three.tsl.d.ts"],
             "@api/*": ["pages/api/_v2/*"],
             "@ui/*": ["ui/*"],

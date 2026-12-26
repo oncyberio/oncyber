@@ -1,14 +1,21 @@
+import {
+    dressedUrl,
+    guestOutfit,
+    shirtPath,
+    type ShirtSetting,
+} from "@features/avatar-picker/regularShirts";
 import { readTravelAvatar } from "@utils/travelAvatar";
 import { lobbyAvatarScale } from "@utils/avatarSize";
 import catalogue from "@components/_3DExhibit-v2/three/factory/player/vrms.json";
 import {
     defaultAvatarId,
+    hasAccount,
     GUEST_AVATAR_ID,
     pfpAvatarId,
 } from "@utils/defaultAvatar";
 
 export interface LobbyAvatarIdentity {
-    settings?: { vrm?: string; avatar_size?: number };
+    settings?: { vrm?: string; avatar_size?: number; vrmShirt?: ShirtSetting };
     avatarContractAddress?: string;
     walletId?: string;
     vrmUrl?: string;
@@ -38,23 +45,49 @@ export function validScale(scale?: number) {
 
 /** Read the same saved avatar selection used by the full Oncyber player. */
 export async function resolveLobbyAvatar(
-    identity?: LobbyAvatarIdentity
+    identity?: LobbyAvatarIdentity,
+    stage?: LobbyAvatarSource & { shirt?: number }
 ): Promise<LobbyAvatarSource> {
     // One size per visitor, the same as in spaces (utils/avatarSize).
     const scale = validScale(lobbyAvatarScale(identity?.settings));
+    if (stage) {
+        const character = catalogue[stage.id];
+        if (
+            character?.url.startsWith("/models/regulars/") &&
+            character.url === stage.url
+        )
+            return {
+                id: character.id,
+                name: character.name,
+                url:
+                    stage.shirt !== undefined
+                        ? shirtPath(character.id, stage.shirt) ?? character.url
+                        : dressedUrl(character, identity?.settings?.vrmShirt),
+                scale,
+            };
+    }
     const current = readTravelAvatar(identity);
     if (current) return { ...current, name: current.name || "Avatar", scale };
     const directUrl = identity?.vrmUrl || identity?.VRM;
     if (directUrl)
         return { id: directUrl, name: "Avatar", url: directUrl, scale };
 
-    let id = identity?.settings?.vrm;
+    const guest =
+        !identity?.settings?.vrm && !hasAccount(identity)
+            ? guestOutfit()
+            : undefined;
+    let id = identity?.settings?.vrm ?? guest?.id;
     if (!id) id = defaultAvatarId(identity);
     else if (id === "square" || id === "check") id = pfpAvatarId(identity);
     if (id === "square") return { ...fallback, scale };
     const builtin = Object.values(catalogue).find((avatar) => avatar.id === id);
     if (builtin)
-        return { id: builtin.id, name: builtin.name, url: builtin.url, scale };
+        return {
+            id: builtin.id,
+            name: builtin.name,
+            url: dressedUrl(builtin, guest ?? identity?.settings?.vrmShirt),
+            scale,
+        };
 
     // Only a custom selection needs the authenticated metadata API.
     if (identity?.walletId) {

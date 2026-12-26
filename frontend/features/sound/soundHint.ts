@@ -1,5 +1,5 @@
 /**
- * The "Mute Sound [M]" label: shown the first time a visitor hears sound in
+ * The "[M] Mute Sound" label appears the first time a visitor hears sound in
  * a place (a video or audio artwork in range, a game that starts playing),
  * once per place in this browser, so people learn the key where it helps.
  * Pressing M shows the new state for a moment ("Sound off" / "Sound on").

@@ -4,7 +4,6 @@ import { AuthServerSidePropsLite } from "./authServerSideProps";
 import { measureSsrStage } from "./serverside/ssrTiming";
 
 jest.mock("nookies", () => ({ __esModule: true, default: { get: jest.fn() } }));
-jest.mock("./middlewares/authMiddleware", () => ({ auth: jest.fn() }));
 jest.mock("./firebaseAdmin", () => ({ db: {} }));
 jest.mock("./analytics", () => ({ amplitude_logAnalyticsEvent: jest.fn() }));
 jest.mock("./autographAssets", () => ({ isAutographUser: jest.fn() }));

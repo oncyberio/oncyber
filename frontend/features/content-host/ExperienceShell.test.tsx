@@ -8,6 +8,16 @@ import ExperienceShell, {
 } from "./ExperienceShell";
 
 import { trackExperienceNavigation } from "@utils/experienceNavigation";
+import { setFramedWorldLock } from "@features/worlds/worldPointer";
+import {
+    heardSound,
+    resetSoundHint,
+    SOUND_STATE_MS,
+    SOUND_HINT_STORAGE_KEY,
+} from "@features/sound/soundHint";
+import { soundStore } from "@features/games/contract/gameAudio";
+import GameInputLayer from "@features/games/interface/GameInputLayer";
+import { GAME_MIC_KEY } from "@features/games/contract/gameInput";
 import {
     finishLobbyReturn,
     pendingLobbyReturn,
@@ -148,6 +158,23 @@ test("only a live microphone shows a dot, without replacing its accessible butto
     }
 });
 
+test("the world name and status sit directly on the scene without a shadow", () => {
+    for (const props of [
+        { connection: { state: "connected", count: 2 } },
+        { spaceId: "garden", status: "Ready to enter" },
+    ]) {
+        render(props);
+        const title = container.querySelector(".experience-title");
+        expect(title.querySelector("small, .presence-status")).not.toBeNull();
+        for (const part of [title, ...title.children]) {
+            const style = getComputedStyle(part);
+            expect(style.textShadow).toMatch(/^(none)?$/);
+            expect(style.backgroundColor).toMatch(/^(transparent)?$/);
+            expect(style.boxShadow).toMatch(/^(none)?$/);
+        }
+    }
+});
+
 test("the connection line sits under the title, in the lobby's words", () => {
     const title = () => container.querySelector(".experience-title");
     render();
@@ -238,16 +265,19 @@ test("games mount the lobby globe, conversation picker and composer in one measu
         surface.getAttribute("data-game-overlay-box")
     );
     expect(composer).toBe(
-        container.querySelector(".lobby-chat .chat-composer")
+        container.querySelector(".lobby-chat [data-chat-toggle]")
     );
+    click(composer as HTMLButtonElement);
+    expect(surface.getAttribute("data-game-overlay-box")).toBe(
+        ".chat-composer"
+    );
+    const bar = container.querySelector(".lobby-chat .chat-composer");
     const globe = button("Current conversation: Global. Choose conversation");
     expect(globe.querySelector(".chat-input-glyph svg")).not.toBeNull();
     expect(
-        composer
-            .querySelector("input[data-game-chat]")
-            .getAttribute("placeholder")
+        bar.querySelector("input[data-game-chat]").getAttribute("placeholder")
     ).toBe("Message everyone…");
-    expect(composer.querySelector("kbd").textContent).toBe("Tab");
+    expect(bar.querySelector("kbd").textContent).toBe("Tab");
     expect(button("Show chat history")).toBeNull();
     click(globe);
     click(button("Message Ada"));
@@ -390,6 +420,97 @@ test("utility glyphs retain their established SVG source and explicit sizing", (
     ).toBe("22px");
 });
 
+test("first sound and M share one tooltip directly over the speaker, pausing other hints", () => {
+    jest.useFakeTimers();
+    const place = "/games/guest-game";
+    const actions = [
+        { id: "voice", label: "Microphone", onClick: jest.fn() },
+        { id: "sound", label: "Turn sound off", onClick: jest.fn() },
+    ];
+    const hint = () => container.querySelector("[data-sound-hint]");
+    const pointer = () =>
+        container.querySelector('[data-game-overlay="pointer-hint"]');
+    try {
+        resetSoundHint();
+        soundStore().set({ muted: false });
+        setFramedWorldLock(true);
+        render({ actions });
+        expect(pointer()).not.toBeNull();
+        act(() => heardSound(place));
+        const speaker = button("Turn sound off").parentElement;
+        expect(hint()?.parentElement).toBe(speaker);
+        expect(hint()?.classList.contains("experience-tooltip")).toBe(true);
+        expect(hint()?.firstElementChild?.tagName).toBe("KBD");
+        expect(hint()?.firstElementChild?.textContent).toBe("M");
+        expect(hint()?.lastElementChild?.textContent).toBe("Mute Sound");
+        expect(pointer()).toBeNull();
+        expect(speaker.querySelectorAll(".experience-tooltip")).toHaveLength(1);
+        render({ actions, checkoutOpen: true });
+        expect(hint()).toBeNull();
+        render({ actions });
+        act(() => {
+            window.dispatchEvent(
+                new KeyboardEvent("keydown", { code: "KeyM" })
+            );
+        });
+        expect(hint()?.lastElementChild?.textContent).toBe("Sound off");
+        expect(hint()?.querySelector("kbd")?.getAttribute("aria-hidden")).toBe(
+            "true"
+        );
+        expect(hint()?.parentElement).toBe(speaker);
+        act(() => jest.advanceTimersByTime(SOUND_STATE_MS));
+        expect(hint()).toBeNull();
+        expect(speaker.querySelector(".experience-tooltip").textContent).toBe(
+            "Turn sound off"
+        );
+        expect(pointer()).not.toBeNull();
+        act(() => heardSound(place));
+        expect(hint()).toBeNull();
+    } finally {
+        act(() => setFramedWorldLock(false));
+        resetSoundHint();
+        soundStore().set({ muted: false });
+        localStorage.removeItem(SOUND_HINT_STORAGE_KEY);
+        jest.useRealTimers();
+    }
+});
+
+test("a framed gallery without a speaker puts its shortcut on the dock only while it is visible", () => {
+    const actions = [{ id: "more", label: "More", onClick: jest.fn() }];
+    const framedSound = { kind: "hint" };
+    render({ actions, framedSound });
+    expect(
+        container.querySelector(".experience-dock > [data-sound-hint]")
+    ).not.toBeNull();
+    render({ actions, framedSound, dockAway: true });
+    expect(container.querySelector("[data-sound-hint]")).toBeNull();
+    render({ framedSound });
+    expect(container.querySelector("[data-sound-hint]")).toBeNull();
+});
+
+test("checkout keeps the navbar in view until the sheet closes even if the frame still holds the pointer", async () => {
+    try {
+        setFramedWorldLock(true);
+        // Wait for the lazy account header on a cold mount.
+        await act(async () => {
+            render();
+        });
+        const header = container.querySelector("header");
+        const hint = () =>
+            container.querySelector('[data-game-overlay="pointer-hint"]');
+        expect(getComputedStyle(header).visibility).toBe("hidden");
+        expect(hint()).not.toBeNull();
+        render({ checkoutOpen: true });
+        expect(container.querySelector("header")).toBe(header);
+        expect(getComputedStyle(header).visibility).toBe("visible");
+        expect(hint()).toBeNull();
+        render({ checkoutOpen: false });
+        expect(getComputedStyle(header).visibility).toBe("hidden");
+    } finally {
+        act(() => setFramedWorldLock(false));
+    }
+});
+
 test("the home control opens the 3D lobby instead of invoking the runtime's 2D exit", async () => {
     const push = jest.fn().mockResolvedValue(true);
     const stop = trackExperienceNavigation({
@@ -458,12 +579,12 @@ test("on a phone the chat folds into a dock button beside the mic", () => {
         const ids = [
             ...container.querySelectorAll("[data-experience-action]"),
         ].map((item) => item.getAttribute("data-experience-action"));
-        expect(ids).toEqual(["voice", "chat", "sound"]);
+        expect(ids).toEqual(["chat", "voice", "sound"]);
         // Closed, the last lines still show above the dock.
         expect(container.querySelector('[role="log"]').textContent).toContain(
             "Hello"
         );
-        click(button("Open chat"));
+        click(button("Open chat, 2 here"));
         expect(surface.getAttribute("data-phone-chat")).toBe("open");
         expect(shell.hasAttribute("data-phone-chat-open")).toBe(true);
         expect(document.activeElement).toBe(container.querySelector("input"));
@@ -491,4 +612,100 @@ test("on a phone the chat folds into a dock button beside the mic", () => {
     } finally {
         window.matchMedia = matchMedia;
     }
+});
+
+test("game input yields Ctrl+M to the mic exactly once and keeps M for sound", async () => {
+    const sound = soundStore(),
+        toggle = jest.fn(),
+        muteOnly = jest.fn();
+    const frame = React.createRef<HTMLIFrameElement>();
+    const voice = {
+        id: "voice",
+        label: "Mute microphone",
+        active: true,
+        shortcut: GAME_MIC_KEY,
+        onClick: toggle,
+    };
+    const show = (room: boolean, disabled = false) =>
+        act(() =>
+            root.render(
+                <>
+                    <ExperienceShell
+                        title="Park"
+                        onExit={exit}
+                        soundKey={false}
+                        actions={room ? [{ ...voice, disabled }] : []}
+                    />
+                    <GameInputLayer
+                        game="park"
+                        send={jest.fn()}
+                        frame={frame}
+                        fromGame={() => true}
+                        muteMicrophone={room ? muteOnly : undefined}
+                    />
+                </>
+            )
+        );
+    const press = (
+        init: KeyboardEventInit,
+        target: EventTarget = document.body
+    ) => {
+        const event = new KeyboardEvent("keydown", {
+            code: "KeyM",
+            bubbles: true,
+            cancelable: true,
+            ...init,
+        });
+        act(() => {
+            target.dispatchEvent(event);
+        });
+        return event.defaultPrevented;
+    };
+    sound.set({ muted: false });
+    show(true);
+    await act(async () => {});
+    const chord = { ctrlKey: true };
+    expect(press(chord)).toBe(true);
+    expect(toggle).toHaveBeenCalledTimes(1);
+    expect(muteOnly).not.toHaveBeenCalled();
+    expect(sound.get().muted).toBe(false);
+    expect(press({})).toBe(true);
+    expect(sound.get().muted).toBe(true);
+    const input = document.createElement("input");
+    container.append(input);
+    expect(press(chord, input)).toBe(false);
+    press({ ...chord, repeat: true });
+    press({ ...chord, altKey: true });
+    press({ ...chord, shiftKey: true });
+    press({ ...chord, metaKey: true });
+    show(true, true);
+    press(chord);
+    expect(toggle).toHaveBeenCalledTimes(1);
+    expect(sound.get().muted).toBe(true);
+    show(false);
+    expect(press(chord)).toBe(true);
+    expect(sound.get().muted).toBe(false);
+    expect(toggle).toHaveBeenCalledTimes(1);
+    act(() => resetSoundHint());
+});
+
+test("an open party in the parent folds the room chat and preserves its draft", async () => {
+    const chat = makeChat();
+    act(() => root.render(<ChatShell chat={chat} />));
+    const toggle = container.querySelector<HTMLButtonElement>(
+        ".lobby-chat [data-chat-toggle]"
+    );
+    click(toggle);
+    type("Room draft");
+    try {
+        await act(async () => {
+            document.documentElement.setAttribute("data-party-chat-open", "");
+        });
+        expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    } finally {
+        document.documentElement.removeAttribute("data-party-chat-open");
+    }
+    click(toggle);
+    expect(container.querySelector("input").value).toBe("Room draft");
+    expect(chat.social.sendMessage).not.toHaveBeenCalled();
 });

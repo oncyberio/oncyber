@@ -1,3 +1,5 @@
+import type { GamePlay } from "@features/games/discovery/gamePlay";
+
 export type FeedCategory = "most-visited" | "latest" | "staff" | "oncyberlabs";
 
 /** A labelled part of the landing grid (see LandingCard.section). */
@@ -20,11 +22,18 @@ export interface LandingCard {
     artistAddresses?: string[];
     owner: string;
     room: string;
+    /** Published game metadata from the public registry. */
+    players?: { min: number; max: number };
+    /** A game's: who it is for, alone, with friends or against strangers. */
+    play?: GamePlay;
+    house?: boolean;
     visits: number;
     chains: string[];
     collections: string[];
     tags: string[];
     imageUrls: string[];
+    /** Unresized cover for the console screen, preferring Studio's wide capture. */
+    screenImageUrl?: string;
     /**
      * Several covers shown as one: a card that stands for many spaces draws
      * them as leaning strips. Falls back to `imageUrls` under two.
@@ -66,6 +75,8 @@ export interface LandingFeed {
 
 export interface LandingPageProps {
     initialFeed: LandingFeed;
+    /** Only the default home asks for the full public game shelf. */
+    consoleGames?: LandingCard[];
     initialFilters: DiscoveryFilters;
     /** Feed opened by a URL without a category (staff picks once there are 5+). */
     defaultCategory?: FeedCategory;

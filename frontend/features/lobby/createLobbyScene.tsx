@@ -1,11 +1,22 @@
+import { nearLobbyWall } from "./lobbyWall";
+import { createWorldPad } from "@features/controller/worldPad";
+import {
+    circleFeel,
+    createCirclePlayer,
+    createCuePlayer,
+    DEPARTURE_CUES,
+} from "@features/controller/travelHaptics";
+import { rumble } from "../../../games/runtime/src/rumble";
 import {
     TRAVEL_DEPARTURE_MS,
     TRAVEL_DISSOLVE_AT_MS,
 } from "./worldTravelTiming";
+import { consoleArrival, consoleResolution } from "./consoleArrival";
 import { getEmoteShortcutIndex } from "./emoteShortcuts";
 import {
     createTravelGlowTexture,
     sampleTravelGlowAngle,
+    sampleTravelGlowSpeed,
 } from "./travelGlowTexture";
 import { createTravelHaloText } from "./travelHaloText";
 import {
@@ -33,6 +44,7 @@ import type { LobbyAvatarCrowd } from "./webgpu/avatarCrowd";
 import type { LobbySceneProps } from "./sceneTypes";
 import { admitCrowd, crowdBudget } from "./crowdAdmission";
 import { FrameTimings } from "./frameTimings";
+import { lobbyPixelRatios } from "./lobbyPixelRatio";
 import { createFlashPresentation } from "./flashPresentation";
 import { TransitionFrameTimings } from "./transitionFrameTimings";
 import {
@@ -58,6 +70,14 @@ export interface LobbySceneBackend {
     three: typeof THREE;
     createAvatar: typeof NativeAvatarFactory;
     createAvatarReveal?: (root: THREE.Object3D) => (amount: number) => void;
+    createConsoleWall?: () => {
+        group: THREE.Group;
+        screen: THREE.Mesh;
+        anchorAt(x: number, z: number): void;
+        setCover(src: string, fallback: string, pixelated?: boolean): void;
+        setVisibility(amount: number): void;
+        dispose(): void;
+    };
     /** The round energy portal (?travel=portal); WebGPU backend only. */
     createStencilPortal?: () => {
         group: THREE.Object3D;
@@ -114,6 +134,10 @@ export interface LobbySceneBackend {
 }
 
 const LOOK_HEIGHT = 1.2;
+/** How far the camera tilts, in radians. Looking up, it comes in close. */
+const LOOK_DOWN = -0.9;
+const LOOK_UP = 0.4;
+const CAMERA_FLOOR = 0.35;
 /** Matches the local arrival (avatarRevealSeconds when landing in the lobby). */
 const REMOTE_ARRIVAL_REVEAL_SECONDS = 0.47;
 // Travellers walk back from the return line at this pace (m/s), at most this long.
@@ -212,8 +236,13 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                 const nativeProjection = new THREE.Matrix4();
                 const nativeSphere = new THREE.Sphere();
                 let entranceTime = 0;
+                // Capture the origin once. Direct links retain their normal approach.
+                const fromConsole = !!props.consoleEntrance;
                 let ready = false;
                 let compiling = 0;
+                // The screen-sized buffers were given back while a world or
+                // game is open over the lobby (see releaseScreenBuffers()).
+                let buffersReleased = false;
                 let width = 1;
                 let height = 1;
                 let lastMoveSent = 0;
@@ -234,7 +263,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                 let avatarRevealSeconds = 0.28;
                 let setAvatarReveal: ((amount: number) => void) | undefined;
                 let yaw = 0;
-                let pitch = -0.28;
+                let pitch = props.consoleWall ? -0.2 : -0.28;
                 let targetYaw = yaw;
                 let targetPitch = pitch;
                 // Use the same origin as prediction, including on renderer recovery.
@@ -253,6 +282,12 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                 const displayPosition = position.clone();
                 const keys = new Set<string>();
                 const touchMovement = new THREE.Vector2();
+                const worldPad = createWorldPad();
+                let cuesFor: number | undefined;
+                let departureCues: ((elapsedMs: number) => void) | undefined;
+                let circleHaptics:
+                    | ReturnType<typeof createCirclePlayer>
+                    | undefined;
                 const projected = new THREE.Vector3();
                 const reducedMotion = window.matchMedia(
                     "(prefers-reduced-motion: reduce)"
@@ -337,18 +372,22 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                 // avatar outlines, so supersample on top of it: 2x on 1x
                 // screens, 1.5x on Retina, capped at 3. Drops back to the
                 // native ratio if the frame rate can't keep up (see render()).
-                const nativePixelRatio = Math.min(
-                    window.devicePixelRatio || 1,
-                    2
-                );
+                const { nativePixelRatio, supersampledPixelRatio } =
+                    lobbyPixelRatios(
+                        window.devicePixelRatio,
+                        window.matchMedia("(pointer: coarse)").matches
+                    );
                 let supersampled = true;
                 let supersampleCheck = 0;
-                const supersampledPixelRatio = Math.min(
-                    nativePixelRatio * (nativePixelRatio < 1.5 ? 2 : 1.5),
-                    3
-                );
-                let currentPixelRatio = supersampledPixelRatio;
-                renderer.setPixelRatio(supersampledPixelRatio);
+                const resolution = props.consoleWall
+                    ? consoleResolution(
+                          nativePixelRatio,
+                          supersampledPixelRatio
+                      )
+                    : undefined;
+                let currentPixelRatio =
+                    resolution?.(0, false) ?? supersampledPixelRatio;
+                renderer.setPixelRatio(currentPixelRatio);
                 scene.add(
                     new THREE.AmbientLight(0xffffff, 0.42 * backend.lightScale)
                 );
@@ -443,6 +482,82 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                 floor.rotation.x = -Math.PI / 2;
                 floor.scale.set(600, 600, 1);
                 scene.add(floor);
+                const wall = props.consoleWall && backend.createConsoleWall?.();
+                const wallLabel = new THREE.Vector3();
+                if (wall) {
+                    wall.anchorAt(position.x, position.z);
+                    scene.add(wall.group);
+                }
+                let lastCover: string;
+                let lastFallback: string;
+                function updateWall(dissolve: number) {
+                    const feature = latest.current.consoleWall;
+                    if (!wall || !feature) return;
+                    if (
+                        feature.src !== lastCover ||
+                        feature.fallback !== lastFallback
+                    ) {
+                        lastCover = feature.src;
+                        lastFallback = feature.fallback;
+                        wall.setCover(
+                            feature.src,
+                            feature.fallback,
+                            feature.pixelated
+                        );
+                    }
+                    // The lobby remains walkable. Fade out before either the player
+                    // or the follow camera passes through the curved wall.
+                    const amount =
+                        (1 - dissolve) *
+                        THREE.MathUtils.smoothstep(
+                            Math.min(displayPosition.z, camera.position.z),
+                            wall.group.position.z - 2.6,
+                            wall.group.position.z - 0.5
+                        );
+                    wall.group.visible = amount > 0;
+                    wall.setVisibility(amount);
+                    const label = feature.prompt.current;
+                    if (!label) return;
+                    // Keep the prompt on the part of the wall in front of
+                    // this visitor, including off-centre portrait spawns.
+                    wallLabel
+                        .set(
+                            THREE.MathUtils.clamp(
+                                displayPosition.x,
+                                wall.group.position.x - 8,
+                                wall.group.position.x + 8
+                            ),
+                            2.8,
+                            wall.group.position.z - 5
+                        )
+                        .project(camera);
+                    const x = Math.round((wallLabel.x + 1) * width * 0.5);
+                    const y = Math.round((1 - wallLabel.y) * height * 0.5);
+                    const visible =
+                        amount > 0.8 &&
+                        wall.screen.visible &&
+                        wallLabel.z > 0 &&
+                        wallLabel.z < 1 &&
+                        x > 86 &&
+                        x < width - 86 &&
+                        y > 74 &&
+                        y < height - 120 &&
+                        (feature.proximity
+                            ? nearLobbyWall(
+                                  displayPosition.x - wall.group.position.x,
+                                  displayPosition.z - wall.group.position.z,
+                                  label.style.visibility === "visible"
+                              )
+                            : displayPosition.z - wall.group.position.z < 24);
+                    label.style.visibility = visible ? "visible" : "hidden";
+                    if (visible)
+                        label.style.transform =
+                            "translate(-50%, -50%) translate(" +
+                            x +
+                            "px, " +
+                            y +
+                            "px)";
+                }
                 const departureFloor = createLobbyFloorDissolve(
                     THREE,
                     material(backend.createFloorMaterial(displayPosition, true))
@@ -524,6 +639,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     url?: string;
                     scale?: number;
                     photo?: string;
+                    shirt?: string;
                     shadow?: THREE.Mesh;
                     request?: AbortController;
                     motion: LobbyMotionInput;
@@ -755,6 +871,30 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     portalEntered = true;
                     latest.current.onEnterPortal?.();
                 }
+                function pickWall(event: PointerEvent) {
+                    const browse = latest.current.consoleWall?.onBrowse;
+                    if (
+                        !browse ||
+                        !wall?.group.visible ||
+                        !wall.screen.visible ||
+                        latest.current.travel ||
+                        latest.current.groupFormation ||
+                        arrivalLocked ||
+                        latest.current.avatarPreview
+                    )
+                        return;
+                    const rect = canvas.getBoundingClientRect();
+                    if (!rect.width || !rect.height) return;
+                    pickRay.setFromCamera(
+                        new THREE.Vector2(
+                            ((event.clientX - rect.left) / rect.width) * 2 - 1,
+                            1 - ((event.clientY - rect.top) / rect.height) * 2
+                        ),
+                        camera
+                    );
+                    if (pickRay.intersectObject(wall.screen, false).length)
+                        browse();
+                }
                 function pickPortal(event: PointerEvent) {
                     if (
                         !portalKey ||
@@ -880,6 +1020,32 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             visitor.group.position.z
                         );
                 }
+                // A click or tap on a name tag opens that person. Runs on
+                // pointer up only, from the tags the last frame drew.
+                function pickNameTag(event: PointerEvent) {
+                    if (
+                        !nameTags ||
+                        !latest.current.onPickNameTag ||
+                        !latest.current.active ||
+                        !!latest.current.travel ||
+                        arrivalLocked ||
+                        !!latest.current.groupFormation ||
+                        latest.current.avatarPreview
+                    )
+                        return false;
+                    const rect = canvas.getBoundingClientRect();
+                    const id = nameTags.pick(
+                        camera,
+                        event.clientX - rect.left,
+                        event.clientY - rect.top,
+                        rect.width,
+                        rect.height,
+                        event.pointerType === "touch" ? 10 : 4
+                    );
+                    if (!id) return false;
+                    latest.current.onPickNameTag(id);
+                    return true;
+                }
                 function pickAvatar(event: PointerEvent) {
                     if (
                         !latest.current.onSelectAvatar ||
@@ -936,6 +1102,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             !contextLost
                         )
                             backend.render(renderer, scene, camera);
+                        return true;
                     }
                 }
 
@@ -1041,9 +1208,13 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     cinematic = false,
                     flashing = false
                 ) {
+                    const shirt = local
+                        ? latest.current.avatarShirt
+                        : undefined;
                     if (
                         !url ||
                         (visitor.url === url &&
+                            visitor.shirt === shirt &&
                             visitor.scale === scale &&
                             visitor.photo === photo &&
                             visitor.cinematic === cinematic &&
@@ -1056,6 +1227,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     visitor.url = url;
                     visitor.scale = scale;
                     visitor.photo = photo;
+                    visitor.shirt = shirt;
                     visitor.cinematic = cinematic;
                     visitor.flashing = flashing;
                     if (local && visitor.model) avatarRevealTarget = 0;
@@ -1084,6 +1256,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             signal: request.signal,
                             scale,
                             profilePhoto: photo,
+                            shirt,
                         })
                             .then(async (model) => {
                                 try {
@@ -1173,6 +1346,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                                     const arriving =
                                         !replacing &&
                                         !latest.current.travel &&
+                                        !latest.current.consoleEntrance &&
                                         !reducedMotion.matches;
                                     avatarRevealSeconds = arriving
                                         ? 0.47
@@ -1335,7 +1509,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             new Set(avatars.keys()),
                             budget,
                             DEFAULT_LOBBY_AVATAR_URL,
-                            new Set(admitted.map((item) => item.url))
+                            new Set(admitted.map((item) => item.url)),
+                            (url) => crowd.modelOf(url)
                         );
                         previousSource = rawSource;
                         lastAdmission = time;
@@ -1817,7 +1992,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     camera.aspect = width / height;
                     camera.fov = width < 600 ? 72 : 58;
                     camera.updateProjectionMatrix();
-                    renderer.setSize(width, height, false);
+                    if (!buffersReleased)
+                        renderer.setSize(width, height, false);
                     frameTimings.reset();
                 }
                 const observer = new ResizeObserver(resize);
@@ -1882,8 +2058,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     targetYaw -= dx * 0.0032;
                     targetPitch = THREE.MathUtils.clamp(
                         targetPitch - dy * 0.0025,
-                        -0.65,
-                        0.05
+                        LOOK_DOWN,
+                        LOOK_UP
                     );
                     drag.x = event.clientX;
                     drag.y = event.clientY;
@@ -1915,8 +2091,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     );
                     targetPitch = THREE.MathUtils.clamp(
                         targetPitch - delta * 0.0015,
-                        -0.65,
-                        0.05
+                        LOOK_DOWN,
+                        LOOK_UP
                     );
                 }
                 function onPointerUp(event: PointerEvent) {
@@ -1929,7 +2105,13 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             event.clientY - drag.startY
                         ) <= 6;
                     drag = null;
-                    if (clicked && !pickPortal(event)) pickAvatar(event);
+                    if (
+                        clicked &&
+                        !pickNameTag(event) &&
+                        !pickPortal(event) &&
+                        !pickAvatar(event)
+                    )
+                        pickWall(event);
                     if (canvas.hasPointerCapture(event.pointerId)) {
                         canvas.releasePointerCapture(event.pointerId);
                     }
@@ -2073,11 +2255,18 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         clearInput();
                         return;
                     }
+                    const interval = lastTime ? time - lastTime : 0;
                     const delta = lastTime
-                        ? Math.min((time - lastTime) / 1000, 0.05)
+                        ? Math.min(interval / 1000, 0.05)
                         : 1 / 60;
                     lastTime = time;
-                    entranceTime += delta;
+                    const holdingEntrance =
+                        latest.current.consoleEntrance === "hold";
+                    if (holdingEntrance) {
+                        entranceTime = 0;
+                        clearInput();
+                    } else
+                        entranceTime += fromConsole ? interval / 1000 : delta;
                     const travel = latest.current.travel;
                     const group = latest.current.groupFormation;
                     if (
@@ -2225,6 +2414,19 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         clearInput();
                         verticalSpeed = 0;
                     }
+                    if (
+                        travel &&
+                        !travel.viaPortal &&
+                        !travel.reducedMotion &&
+                        travel.phase !== "return"
+                    ) {
+                        if (cuesFor !== travel.startedAt) {
+                            cuesFor = travel.startedAt;
+                            departureCues = createCuePlayer(DEPARTURE_CUES);
+                            circleHaptics = createCirclePlayer();
+                        }
+                        departureCues?.(time - travel.startedAt);
+                    }
                     if (travel?.phase !== travelPhase) {
                         travelPhase = travel?.phase;
                         travelPhaseStartedAt = time;
@@ -2356,6 +2558,9 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         if (Number.isFinite(correction.rotation))
                             self.group.rotation.y += correction.rotation;
                         if (correction.hardSnap) {
+                            // A late lobby welcome replaces the provisional spawn.
+                            // Walking and normal prediction updates never move the wall.
+                            wall?.anchorAt(position.x, position.z);
                             velocity.set(0, 0);
                             verticalSpeed = 0;
                         }
@@ -2377,9 +2582,26 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                           (Number(previewing) - previewMix) *
                               (1 - Math.exp(-10 * delta));
                     const keyboard = readLobbyKeyboard(keys, delta);
-                    const strafe = keyboard.strafe + touchMovement.x;
-                    const forward = keyboard.forward + touchMovement.y;
-                    if (!previewing && !travel && !group && !arrivalLocked) {
+                    // Home owns the controller while the lobby prepares behind it.
+                    const pad = holdingEntrance ? null : worldPad.read(delta);
+                    const strafe =
+                        keyboard.strafe + touchMovement.x + (pad?.strafe ?? 0);
+                    const forward =
+                        keyboard.forward +
+                        touchMovement.y +
+                        (pad?.forward ?? 0);
+                    const running =
+                        keys.has("ShiftLeft") ||
+                        keys.has("ShiftRight") ||
+                        !!pad?.run;
+                    if (previewing && pad) previewYaw += pad.turn;
+                    if (
+                        pad &&
+                        !previewing &&
+                        !travel &&
+                        !group &&
+                        !arrivalLocked
+                    ) {
                         // A finger dragging the world steers the camera itself.
                         const turn =
                             keyboard.turn +
@@ -2392,6 +2614,18 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                                   ));
                         targetYaw += turn;
                         yaw += turn;
+                        targetYaw += pad.turn;
+                        targetPitch = THREE.MathUtils.clamp(
+                            targetPitch + pad.pitch,
+                            LOOK_DOWN,
+                            LOOK_UP
+                        );
+                        if (pad.jump) {
+                            jumpInput.queue();
+                            dismissLocalFlash();
+                            emoteIndex = -1;
+                            void rumble("jump");
+                        }
                     }
                     const jump = jumpInput.read(delta);
                     const ease = 1 - Math.exp(-12 * delta);
@@ -2420,11 +2654,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                                 ? 0
                                 : forward,
                         yaw,
-                        running:
-                            !travel &&
-                            !arrivalLocked &&
-                            !group &&
-                            (keys.has("ShiftLeft") || keys.has("ShiftRight")),
+                        running: !travel && !arrivalLocked && !group && running,
                         jump:
                             !travel &&
                             !arrivalLocked &&
@@ -2463,7 +2693,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             planarVelocity,
                             strafe,
                             forward,
-                            keys.has("ShiftLeft") || keys.has("ShiftRight"),
+                            running,
                             delta
                         );
                         velocity.set(planarVelocity.vx, planarVelocity.vz);
@@ -2529,9 +2759,10 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         else displayPosition.copy(gather.origin);
                         self.group.scale.setScalar(teleport.scale);
                     }
-                    const entrance = reducedMotion.matches
-                        ? 0
-                        : Math.pow(1 - Math.min(entranceTime / 1.65, 1), 3);
+                    const entrance =
+                        reducedMotion.matches || fromConsole
+                            ? 0
+                            : Math.pow(1 - Math.min(entranceTime / 1.65, 1), 3);
                     if (
                         latest.current.flash &&
                         (!localFlashAllowed() ||
@@ -2578,17 +2809,61 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     portalCameraMix +=
                         (portalCameraTarget - portalCameraMix) *
                         (reducedMotion.matches ? 1 : 1 - Math.exp(-7 * delta));
-                    const distance =
+                    const arm =
                         (5 + entrance * 1.5 - flashMix * 1.6) *
                         (1 - 0.3 * portalCameraMix) *
                         cameraDistanceScale();
-                    const horizontalDistance = Math.cos(pitch) * distance;
+                    const opening =
+                        fromConsole &&
+                        !reducedMotion.matches &&
+                        entranceTime < 1.18 &&
+                        !travel &&
+                        !group &&
+                        !latest.current.avatarPreview
+                            ? consoleArrival(
+                                  entranceTime,
+                                  self.model?.height,
+                                  camera.fov,
+                                  width < height
+                              )
+                            : undefined;
+                    const followMix = 1 - (opening?.blend ?? 0);
+                    const followPitch = pitch * followMix;
+                    const followYaw = opening
+                        ? yaw +
+                          opening.blend *
+                              Math.atan2(
+                                  Math.sin(self.group.rotation.y - yaw),
+                                  Math.cos(self.group.rotation.y - yaw)
+                              )
+                        : yaw;
+                    const reach = opening
+                        ? arm + (opening.distance - arm) * opening.blend
+                        : arm;
+                    const focusHeight = opening
+                        ? LOOK_HEIGHT +
+                          (opening.focus - LOOK_HEIGHT) * opening.blend
+                        : LOOK_HEIGHT;
+                    // Ease in the clearance as well: a short avatar's opening
+                    // focus can start below the usual camera floor.
+                    const followDistance =
+                        followPitch > 0
+                            ? Math.min(
+                                  reach,
+                                  (focusHeight - CAMERA_FLOOR * followMix) /
+                                      Math.sin(followPitch)
+                              )
+                            : reach;
+                    const horizontalDistance =
+                        Math.cos(followPitch) * followDistance;
                     camera.position.set(
-                        displayPosition.x + Math.sin(yaw) * horizontalDistance,
-                        LOOK_HEIGHT - Math.sin(pitch) * distance,
-                        displayPosition.z + Math.cos(yaw) * horizontalDistance
+                        displayPosition.x +
+                            Math.sin(followYaw) * horizontalDistance,
+                        focusHeight - Math.sin(followPitch) * followDistance,
+                        displayPosition.z +
+                            Math.cos(followYaw) * horizontalDistance
                     );
-                    camera.rotation.set(pitch, yaw, 0, "YXZ");
+                    camera.rotation.set(followPitch, followYaw, 0, "YXZ");
                     camera.updateMatrixWorld();
 
                     self.group.position.copy(displayPosition);
@@ -2632,7 +2907,10 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     self.motion.stopDistance = movingInput
                         ? undefined
                         : self.motion.speed / 28;
+                    const wasAirborne = !self.motion.grounded;
                     self.motion.grounded = position.y <= 0;
+                    if (wasAirborne && self.motion.grounded && !travelVisual)
+                        void rumble("land");
                     self.motion.height = position.y;
                     self.motion.verticalVelocity = verticalSpeed;
                     self.motion.jumpCount = jumpCount;
@@ -2702,6 +2980,10 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         Math.sin(yaw + Math.PI - self.group.rotation.y),
                         Math.cos(yaw + Math.PI - self.group.rotation.y)
                     );
+                    // During the orbit the home stage still draws this visitor.
+                    // Render the room behind it without a second body or shadow.
+                    presentation.visible = self.shadow.visible =
+                        latest.current.consoleEntrance !== "hold";
                     presentation.scale.setScalar(
                         returnView?.cameraMode === "first-person" &&
                             travel?.phase === "return"
@@ -2823,7 +3105,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                                     sourcePitch + (-pitch - sourcePitch) * mix;
                                 const radius =
                                     sourceOrbit.length() +
-                                    (distance - sourceOrbit.length()) * mix;
+                                    (followDistance - sourceOrbit.length()) *
+                                        mix;
                                 travelFocus.set(
                                     displayPosition.x +
                                         sourceTarget.x * (1 - mix),
@@ -2965,6 +3248,11 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         scene.background = departureBackdrop;
                         setFog(dissolve === 0);
                     }
+                    updateWall(
+                        latest.current.worldRevealPreview
+                            ? 1
+                            : travelVisual?.dissolve ?? 0
+                    );
                     host.dataset.worldDissolve = String(
                         travelVisual?.dissolve ?? 0
                     );
@@ -3011,6 +3299,19 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         haloActive && !staticHalo
                             ? sampleTravelGlowAngle(haloElapsed)
                             : 0;
+                    if (haloActive && !staticHalo && travelHalo.visible)
+                        circleHaptics?.(haloElapsed, () => {
+                            const angle = travelGlow.rotation.z;
+                            const right = camera.matrixWorld.elements;
+                            return circleFeel(
+                                // The avatar faces -Z at rotation 0.
+                                angle - self.group.rotation.y - Math.PI / 2,
+                                sampleTravelGlowSpeed(haloElapsed),
+                                Math.cos(angle) * right[0] -
+                                    Math.sin(angle) * right[2],
+                                haloElapsed
+                            );
+                        });
                     travelHalo.position.set(
                         displayPosition.x,
                         0.026,
@@ -3188,7 +3489,9 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         portalLive = live;
                         stencilPortal.setLive(live);
                     }
-                    if (!compiling) {
+                    // The console covers the scene until the visitor has
+                    // loaded. Avoid rendering a full room behind that canvas.
+                    if (!compiling && (ready || self.model || !fromConsole)) {
                         camera.updateMatrixWorld();
                         speechBubbles.update(
                             latest.current.travel ||
@@ -3306,10 +3609,22 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         !latest.current.worldRevealPreview &&
                         (travel.reducedMotion ||
                             time - travel.startedAt >= TRAVEL_DEPARTURE_MS);
-                    const pixelRatio =
+                    const targetRatio =
                         supersampled && !coveredHold
                             ? supersampledPixelRatio
                             : nativePixelRatio;
+                    const pixelRatio = resolution
+                        ? Math.min(
+                              targetRatio,
+                              resolution(
+                                  interval,
+                                  ready &&
+                                      !latest.current.consoleEntrance &&
+                                      !travel &&
+                                      !compiling
+                              )
+                          )
+                        : targetRatio;
                     if (currentPixelRatio !== pixelRatio) {
                         currentPixelRatio = pixelRatio;
                         renderer.setPixelRatio(pixelRatio);
@@ -3323,11 +3638,6 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             timing.frameIntervalMs.p50 > 22
                         ) {
                             supersampled = false;
-                            if (currentPixelRatio !== nativePixelRatio) {
-                                currentPixelRatio = nativePixelRatio;
-                                renderer.setPixelRatio(nativePixelRatio);
-                                resize();
-                            }
                         }
                     }
                     frame = requestAnimationFrame(render);
@@ -3341,6 +3651,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     )
                         publishTransitionTimings(performance.now(), true);
                     if (!latest.current.active || document.hidden) {
+                        releaseScreenBuffers();
                         clearFlashes();
                         if (frame) cancelAnimationFrame(frame);
                         frame = 0;
@@ -3349,8 +3660,41 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                         clearInput();
                         return;
                     }
+                    if (buffersReleased) {
+                        buffersReleased = false;
+                        renderer.setPixelRatio(currentPixelRatio);
+                        resize();
+                    }
                     if (!disposed && !contextLost && !frame) {
                         frame = requestAnimationFrame(render);
+                    }
+                }
+                /**
+                 * A world or game is open over the lobby: give back its
+                 * screen-sized buffers, well over 100 MB on a phone, until it
+                 * shows again. Not before the world has finished arriving,
+                 * and never from a paused lobby that is still on screen.
+                 */
+                function releaseScreenBuffers() {
+                    if (
+                        buffersReleased ||
+                        disposed ||
+                        contextLost ||
+                        compiling ||
+                        latest.current.active ||
+                        latest.current.travel ||
+                        getComputedStyle(host).visibility !== "hidden"
+                    )
+                        return;
+                    buffersReleased = true;
+                    renderer.setPixelRatio(1);
+                    renderer.setSize(1, 1, false);
+                    // Render targets reallocate on their next use, so draw
+                    // once at the new size to free the old ones now.
+                    try {
+                        backend.render(renderer, scene, camera);
+                    } catch {
+                        // The next active frame reports a lost context.
                     }
                 }
                 function onContextLost(event: Event) {
@@ -3393,6 +3737,7 @@ export function createLobbyScene(backend: LobbySceneBackend) {
 
                 return () => {
                     disposed = true;
+                    wall?.dispose();
                     stencilPortal?.dispose();
                     wakeRef.current = () => undefined;
                     cancelAnimationFrame(frame);

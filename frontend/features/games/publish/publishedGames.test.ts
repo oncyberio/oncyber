@@ -170,7 +170,7 @@ describe("ids", () => {
         ["my-game-", /single dashes/],
         // Ids of the catalog: a registered game never takes one.
         ["ace", /catalog/],
-        ["lantern-tag", /catalog/],
+        ["tile-rush", /catalog/],
         ["garden", /catalog/],
         // Another game's party rooms are `oncyber-<id>-party-<party>`.
         ["ace-party-abc", /party rooms/],
@@ -385,6 +385,22 @@ describe("what begin takes", () => {
                 entry: { ...entry, room: 12, media: "face", peers: "many" },
             }).success
         ).toBe(true);
+    });
+
+    test("whether strangers can find a match is kept, and never guessed", () => {
+        const kept = (matchmaking: unknown) =>
+            publishBeginSchema.parse({
+                ...input,
+                entry: { ...entry, matchmaking },
+            }).entry;
+        expect(kept(true).matchmaking).toBe(true);
+        // An older command sends nothing, and its record says nothing.
+        for (const other of [undefined, false, "yes"])
+            expect("matchmaking" in kept(other)).toBe(false);
+        expect(
+            registeredGameEntry(record({ entry: kept(true) })).matchmaking
+        ).toBe(true);
+        expect("matchmaking" in registeredGameEntry(record())).toBe(false);
     });
 
     test("the listing is tidied", () => {

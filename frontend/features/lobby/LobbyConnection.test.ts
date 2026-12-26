@@ -391,6 +391,47 @@ describe("landing lobby social lifecycle", () => {
         expect(voice.leave).toHaveBeenCalled();
     });
 
+    test("returning to console chat stops a late microphone grant on the same socket", async () => {
+        const permission = deferred<MediaStream>();
+        media.mockReturnValue(permission.promise);
+        const connection = createConnection(identity, jest.fn());
+        await connection.connect();
+        const enabling = connection.toggleVoice();
+        await flush();
+        expect(media).toHaveBeenCalledTimes(1);
+
+        connection.setLobbyPresence(false);
+        connection.setLobbyPresence(true);
+        const track = { stop: jest.fn() };
+        permission.resolve({ getTracks: () => [track] } as any);
+        await enabling;
+
+        expect(track.stop).toHaveBeenCalledTimes(1);
+        expect(voice.publish).not.toHaveBeenCalled();
+        expect(connection.snapshot.voiceState).toBe("off");
+        expect(connection.sendMessage("Still here")).toBe(true);
+    });
+
+    test("leaving during voice setup cancels the microphone prompt even after re-entry", async () => {
+        const startup = deferred<void>();
+        voice.init.mockReturnValueOnce(startup.promise);
+        const connection = createConnection(identity, jest.fn());
+        await connection.connect();
+        const enabling = connection.toggleVoice();
+        await flush();
+        expect(voice.init).toHaveBeenCalledTimes(1);
+
+        connection.setLobbyPresence(false);
+        connection.setLobbyPresence(true);
+        startup.resolve();
+        await enabling;
+
+        expect(media).not.toHaveBeenCalled();
+        expect(connection.snapshot.voiceState).toBe("off");
+        await connection.listen();
+        expect(connection.snapshot.voiceState).toBe("muted");
+    });
+
     test("disconnection clears live presence and releases voice and microphone", async () => {
         const track = {
             stop: jest.fn(),
@@ -959,11 +1000,21 @@ describe("landing lobby social lifecycle", () => {
         await connection.connect();
         room.disconnect();
         await flush();
-        expect(connection.snapshot.status).toBe("offline");
+        expect(connection.snapshot).toMatchObject({
+            status: "offline",
+            retrying: true,
+        });
         jest.advanceTimersByTime(1000);
+        expect(connection.snapshot).toMatchObject({
+            status: "connecting",
+            retrying: true,
+        });
         await flush();
         expect(consume).toHaveBeenCalledTimes(2);
-        expect(connection.snapshot.status).toBe("connected");
+        expect(connection.snapshot).toMatchObject({
+            status: "connected",
+            retrying: false,
+        });
         expect(media).not.toHaveBeenCalled();
         room.disconnect();
         await flush();
@@ -1214,6 +1265,7 @@ describe("landing lobby social lifecycle", () => {
         const connection = createConnection(identity, jest.fn());
         await connection.connect();
         for (let attempt = 0; attempt < 8; attempt++) {
+            expect(connection.snapshot.retrying).toBe(true);
             jest.advanceTimersByTime(40000);
             await flush();
         }
@@ -1223,6 +1275,7 @@ describe("landing lobby social lifecycle", () => {
         expect(fetch).toHaveBeenCalledTimes(9);
         expect(connection.snapshot).toMatchObject({
             status: "offline",
+            retrying: false,
             error: "You’re exploring solo. Reconnect to join everyone.",
         });
         await connection.close();
@@ -1268,6 +1321,7 @@ describe("landing lobby social lifecycle", () => {
         expect(consume).toHaveBeenCalledTimes(1);
         const replaced = {
             status: "offline",
+            retrying: false,
             stopped: "replaced",
             error: "You joined the lobby somewhere else. Reconnect to play here.",
         };
@@ -1293,6 +1347,7 @@ describe("landing lobby social lifecycle", () => {
         // They are told they are on their own, without an invitation back.
         expect(connection.snapshot).toMatchObject({
             status: "offline",
+            retrying: false,
             stopped: "removed",
             error: "You’re exploring solo.",
         });

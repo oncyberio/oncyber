@@ -1,5 +1,5 @@
 {
-    "total": 402,
+    "total": 401,
     "errors": {
         "components/DesignSystem/menus/tabs.tsx TS2339": 6,
         "components/DesignSystem/menus/tabs.tsx TS2769": 1,
@@ -211,7 +211,6 @@
         "ui/components/Switch/styles.ts TS2339": 1,
         "ui/icons/files/Glb.tsx TS2322": 1,
         "utils/analytics.ts TS2339": 1,
-        "utils/auth/loginNonce.ts TS2345": 1,
         "utils/auth/tezosLogin.test.ts TS2345": 1,
         "utils/authServerSideProps.ts TS2339": 1,
         "utils/authServerSideProps.ts TS2345": 1,

@@ -69,6 +69,32 @@ audio.onChange(() => (label.textContent = audio.muted ? "Off" : "On"));
 -   Don't use the keys binder's `muted` callback or a saved `muted` value:
     they are from before this channel.
 
+## Quiet is fine, a hiss is not
+
+Nothing has to play all the time. Between two events a game may be silent,
+and the check passes it.
+
+**No sound made of noise goes on and on.** A crowd, a room, a wind or a
+cymbal made of filtered noise and left on is heard as white noise behind the
+game, and it is the first thing people ask to have taken out. Noise is for a
+blow: a kick, a step, a net, over within the second. In place of a bed:
+
+-   **A crowd** is voices. It speaks up when there is something to cheer (a
+    goal, a save, a near miss) and is quiet in between. Many short yells of
+    different people, each at their own pitch and in their own time, sound
+    like a crowd; one long note that everybody slides along sounds like a
+    siren.
+-   **Wind and sea** stay low, under 300 Hz with a steep filter (two
+    lowpass filters in a row or more), and swell and die away.
+-   **A band** gets its hats from a short tone, or from a few hundredths of
+    a second of noise with silence behind it.
+-   **A room** is an echo on the sounds the game makes, not a sound of its
+    own.
+
+To see what a visitor hears, read `audioHiss` in the output's `inspect()`
+while the page probes it: how loud a hiss is that has not stopped for three
+seconds, in decibels under full scale, or null for none.
+
 ## The check
 
 `pnpm games:check <id>` runs a `sound` stage on the game the scenario
@@ -85,28 +111,33 @@ the game greeted in, and asserts on the output's `inspect()` facts:
 | `SOUND_DUCK`          | The game did not drop while someone speaks, or did not come back. |
 | `SOUND_BYPASS`        | A node was connected to a destination, or a media element played. |
 
-So a game with sound must be making some within a few seconds of loading
-(music, an ambient bed). Every later step reads the level at one moment
-too, so short one-shot sounds alone do not pass, however many there are:
-Padel, whose sound is all Foley, added a very quiet open-air bed for this.
+It also warns, and never blocks, with `SOUND_HISS`: something made of noise
+plays under the game all the time ([above](#quiet-is-fine-a-hiss-is-not)).
+
+A game may be quiet while the check listens. It is enough that something of
+the game's is connected to `audio.output` by then; to mute and to lower
+something, the check asks the output for a plain tone of its own (`tone`
+below). A build with an SDK from before that has to be making sound within a
+few seconds of loading, as before: music will do, a bed of noise will not.
 A game that never answers is reported as `skipped` unless it declares
 `audio`; a silent game is fine.
 
 The stage has its own test against small fixture games, in headless
 Chromium: `node --test scripts/games/sound-check.test.mjs`.
 
-The facts (`audioState`, `audioRouted`, `audioBypass`, `audioMuted`,
-`audioVolume`, `audioDucked`, `audioSuspended`, `audioGain`, `audioInput`,
-`audioLevel`) are also there for a scenario to assert on.
+The facts (`audioState`, `audioRouted`, `audioWired`, `audioBypass`,
+`audioMuted`, `audioVolume`, `audioDucked`, `audioSuspended`, `audioGain`,
+`audioInput`, `audioLevel`, `audioHiss`) are also there for a scenario to
+assert on.
 
 ## How it works
 
-| From | Kind          | Meaning                                                                                                                                             |
-| ---- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| page | `audio`       | Any of `{ volume, muted, speaking, gesture, probe }`. Sent after `hello`, on every change, and on a trusted gesture on the page (`gesture: true`).  |
-| game | `audio`       | `{ hello: true }` when the output is created, or `{ muted }` when the game's own control asks. The page saves the setting and answers with `audio`. |
-| game | `audio`       | `{ sounding: true }` the first time the game is heard (see below). The page shows "Mute Sound" with the M key, once per place.                      |
-| game | `audio-state` | The output's facts, in answer to `probe: true`.                                                                                                     |
+| From | Kind          | Meaning                                                                                                                                                                                                                             |
+| ---- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| page | `audio`       | Any of `{ volume, muted, speaking, gesture, probe, tone }`. Sent after `hello`, on every change, and on a trusted gesture on the page (`gesture: true`). `probe` and `tone` are the check's: the facts, and a plain tone on or off. |
+| game | `audio`       | `{ hello: true }` when the output is created, or `{ muted }` when the game's own control asks. The page saves the setting and answers with `audio`.                                                                                 |
+| game | `audio`       | `{ sounding: true }` the first time the game is heard (see below). The page shows "Mute Sound" with the M key, once per place.                                                                                                      |
+| game | `audio-state` | The output's facts, in answer to `probe: true`.                                                                                                                                                                                     |
 
 -   Game side: `games/runtime/src/audio.ts` (the output, no DOM) and
     `audio-browser.ts` (messages, gestures, tab visibility, the bypass count).

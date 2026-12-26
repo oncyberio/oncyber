@@ -28,6 +28,7 @@ import { pinataSigner, pinnedUploadsConfig } from "./pinnedUploads";
 import {
     PUBLISH_MAX_GAMES,
     PUBLISH_MAX_RELEASES_PER_DAY,
+    PUBLISH_MAX_UPLOADS_PER_DAY,
     PUBLISH_THUMBNAIL_MAX,
     PUBLISH_UPLOAD_TTL_MS,
     publishBeginSchema,
@@ -46,11 +47,13 @@ import {
     loadRegisteredGame,
     loadRegisteredGameBySlug,
     minePublished,
+    publishedNpcCast,
     publishedSavedKeys,
     recordsResults,
     setGameLink,
     unpublishGame,
 } from "./publishedGamesServer";
+import { PARK } from "../townsfolk/npcCast";
 import { publishedGameHoldsLink } from "../gameSlugServer";
 import { searchUrl } from "@utils/siteUrl";
 import { ADMINS } from "@utils/siteAdmins";
@@ -169,8 +172,16 @@ const send = (
     });
 
 /** begin, every file, finish: as the command does. */
-async function publish(owner: string, id: string, build = BUILD, now = NOW) {
-    const begun = await beginPublish(owner, inputFor(id, build), { now });
+async function publish(
+    owner: string,
+    id: string,
+    build = BUILD,
+    now = NOW,
+    manifest = {}
+) {
+    const input = inputFor(id, build);
+    Object.assign(input.manifest, manifest);
+    const begun = await beginPublish(owner, input, { now });
     for (const [path, text] of Object.entries(build))
         expect(
             (
@@ -256,6 +267,15 @@ describe("mode site, end to end", () => {
             }
         }
     );
+    test("the server independently checks a product image before creating an upload", async () => {
+        const input = inputFor("toy-shop");
+        const toy = { name: "Toy", cents: 1, image: "img/toy.png" };
+        input.manifest.commerce = { products: { toy } };
+        await expect(
+            beginPublish("user-a", input, { now: NOW })
+        ).rejects.toThrow(/commerce\.products\.toy\.image.*img\/toy\.png/);
+        expect(memoryDocs.size).toBe(0);
+    });
 
     test("begin, upload, finish: the release is stored whole and the game registered", async () => {
         const begun = await beginPublish("user-a", inputFor("my-game"), {
@@ -761,6 +781,64 @@ describe("ids, ownership and limits", () => {
         });
     });
 
+    test("only an existing house game on dev can use the rest of the daily upload allowance", async () => {
+        const admin = ADMINS[0];
+        const path = `gamePublishers/${admin}`;
+        process.env.VERCEL_ENV = "preview";
+        process.env.VERCEL_GIT_COMMIT_REF = "dev";
+        await publish(admin, "house-game");
+        const spent = {
+            games: ["house-game"],
+            day: "2026-11-17",
+            releases: PUBLISH_MAX_RELEASES_PER_DAY,
+            uploads: PUBLISH_MAX_RELEASES_PER_DAY,
+        };
+        memoryDocs.set(path, spent);
+        await expect(publish(admin, "new-title")).rejects.toThrow(
+            /20 releases/
+        );
+        await expect(publish("user-a", "house-game")).rejects.toThrow(
+            /another account/
+        );
+        await publish("user-a", "my-game");
+        memoryDocs.set("gamePublishers/user-a", {
+            ...spent,
+            games: ["my-game"],
+        });
+        await expect(publish("user-a", "my-game")).rejects.toThrow(
+            /20 releases/
+        );
+        await publish(admin, "house-game", { ...BUILD, "credits.json": "[]" });
+        expect(memoryDocs.get(path)).toMatchObject({
+            releases: 21,
+            uploads: 21,
+        });
+        process.env.VERCEL_GIT_COMMIT_REF = "other";
+        await expect(publish(admin, "house-game")).rejects.toThrow(
+            /20 releases/
+        );
+        process.env.VERCEL_GIT_COMMIT_REF = "dev";
+        process.env.VERCEL_ENV = "production";
+        await expect(publish(admin, "house-game")).rejects.toThrow(
+            /20 releases/
+        );
+        process.env.VERCEL_ENV = "preview";
+        memoryDocs.set(path, {
+            ...spent,
+            uploads: PUBLISH_MAX_UPLOADS_PER_DAY,
+        });
+        await expect(publish(admin, "house-game")).rejects.toThrow(
+            /Too many uploads/
+        );
+        memoryDocs.set(path, {
+            ...spent,
+            releases: PUBLISH_MAX_UPLOADS_PER_DAY,
+        });
+        await expect(publish(admin, "house-game")).rejects.toThrow(
+            /60 releases/
+        );
+    });
+
     test("uploads nobody finished are cleared away", async () => {
         const old = await beginPublish("user-a", inputFor("my-game"), {
             now: NOW,
@@ -779,15 +857,23 @@ describe("editable game versions", () => {
     const id = "branch-game",
         owner = "creator";
     const bytes = Buffer.from("owner-only source");
+    const guide = {
+        id: "guide",
+        name: "Mira",
+        personality: "A patient librarian who enjoys puzzles.",
+        knowledge: "The library closes at sunset. The key is by the sundial.",
+    };
     async function prepareVersion(
         release: string,
         value = "2",
-        branch = "effects"
+        branch = "effects",
+        npcs: unknown = [guide]
     ) {
         const build = { ...BUILD, "assets/a.js": "export default " + value };
         const input = inputFor(id, build);
         input.entry.title = "Preview " + value;
         input.manifest.hostFeatures = ["commerce", "moments"];
+        input.manifest.npcs = npcs;
         const begun = await beginPublish(owner, {
             ...input,
             version: {
@@ -807,6 +893,46 @@ describe("editable game versions", () => {
             }
         return { uploadId: begun.uploadId };
     }
+    test("direct publishing replaces and clears the cast even for identical files", async () => {
+        await publish(owner, id, BUILD, NOW, { npcs: [guide] });
+        const first = (await loadRegisteredGame(id))!.frame.npcCast!;
+        expect(first.revision).toMatch(/^[a-f0-9]{32}$/);
+        expect(await publishedNpcCast(id, first.revision)).toEqual([guide]);
+        expect(await publishedNpcCast(id, 1)).toBeNull();
+        expect(
+            (await loadRegisteredGame(id, "1"))!.frame.npcCast
+        ).toBeUndefined();
+        expect(JSON.stringify(await minePublished(owner, NOW))).not.toContain(
+            guide.knowledge
+        );
+
+        const replacement = { ...guide, name: "Emil" };
+        await publish(owner, id, BUILD, NOW, { npcs: [replacement] });
+        const second = (await loadRegisteredGame(id))!.frame.npcCast!;
+        expect(second.revision).not.toBe(first.revision);
+        expect(await publishedNpcCast(id, first.revision)).toBeNull();
+        expect(await publishedNpcCast(id, second.revision)).toEqual([
+            replacement,
+        ]);
+        await publish(owner, id);
+        expect((await loadRegisteredGame(id))!.frame.npcCast).toBeUndefined();
+        expect(await publishedNpcCast(id, second.revision)).toBeNull();
+    });
+    test("publishing refuses malformed casts and reserves Luna's cast", async () => {
+        const original = await publish(owner, id);
+        const input = inputFor(id);
+        input.manifest.npcs = "not a cast";
+        await expect(beginPublish(owner, input)).rejects.toThrow(/npcs/);
+        await expect(
+            prepareVersion(original.release, "2", "effects", [
+                { ...guide, id: "" },
+            ])
+        ).rejects.toThrow(/npcs/);
+        input.manifest.npcs = [guide];
+        await expect(
+            beginPublish(owner, { ...input, id: PARK })
+        ).rejects.toThrow(/park/);
+    });
     test("private parts fail closed, checked previews leave live alone and promotion restores metadata", async () => {
         const original = await publish(owner, id);
         const upload = await prepareVersion(original.release);
@@ -821,6 +947,7 @@ describe("editable game versions", () => {
         await writePart(owner, put);
         const ready = await finishPublish(owner, upload);
         expect(ready.url).toBe("/games/branch-game?version=2");
+        expect(await publishedNpcCast(id, 2)).toBeNull();
         expect((await loadRegisteredGame(id))?.frame.release).toBe(
             original.release
         );
@@ -833,6 +960,7 @@ describe("editable game versions", () => {
             preview: 2,
         });
         expect(preview.props.frame.hostFeatures).toBeUndefined();
+        expect(preview.props.frame.npcCast).toBeUndefined();
         expect(preview.props.game.title).toBe("Preview 2");
         expect(preview.props.game.socialRoom).toBeUndefined();
         expect(preview.props.game.saved).toBeUndefined();
@@ -866,6 +994,15 @@ describe("editable game versions", () => {
             "commerce",
             "moments",
         ]);
+        expect((await loadRegisteredGame(id))?.frame.npcCast).toMatchObject({
+            revision: 2,
+            npcs: [guide],
+        });
+        expect(await publishedNpcCast(id, 2)).toMatchObject([guide]);
+        expect(await publishedNpcCast(id, 3)).toBeNull();
+        expect(
+            (await loadRegisteredGame(id, "2"))?.frame.npcCast
+        ).toBeUndefined();
         expect(
             (await loadRegisteredGame(id, "2"))?.frame.hostFeatures
         ).toBeUndefined();
@@ -880,6 +1017,8 @@ describe("editable game versions", () => {
         });
         expect(again.live).toBe(1);
         expect(again.heads.effects).toBe(2);
+        expect((await loadRegisteredGame(id))?.frame.npcCast).toBeUndefined();
+        expect(await publishedNpcCast(id, 2)).toBeNull();
         expect(
             (await loadRegisteredGame(id))?.frame.hostFeatures
         ).toBeUndefined();
@@ -981,6 +1120,70 @@ describe("editable game versions", () => {
         expect((await promote(3)).live).toBe(3);
     });
 
+    test("the direct cast moves to revision 1 and comes back on rollback", async () => {
+        const npcs = [{ ...guide, name: "Marin" }];
+        const original = await publish(owner, id, BUILD, NOW, { npcs });
+        const direct = (await loadRegisteredGame(id))!.frame.npcCast!;
+        const upload = await prepareVersion(original.release);
+        await writePart(owner, {
+            ...upload,
+            index: 0,
+            bytes: bytes.toString("base64"),
+        });
+        await finishPublish(owner, upload);
+        expect(memoryDocs.get("publishedGames/" + id)?.npcCast).toBeUndefined();
+        expect((await loadRegisteredGame(id))!.frame.npcCast).toEqual(direct);
+        expect(await publishedNpcCast(id, direct.revision)).toEqual(npcs);
+        expect(await publishedNpcCast(id, 1)).toBeNull();
+        const live = await changeVersion(owner, {
+            id,
+            revision: 2,
+            generation: 1,
+            action: "promote",
+        });
+        expect(await publishedNpcCast(id, direct.revision)).toBeNull();
+        expect(await publishedNpcCast(id, 1)).toBeNull();
+        expect(await publishedNpcCast(id, 2)).toEqual([guide]);
+        await changeVersion(owner, {
+            id,
+            revision: 1,
+            generation: live.generation,
+            action: "rollback",
+        });
+        expect((await loadRegisteredGame(id))!.frame.npcCast).toEqual(direct);
+        expect(await publishedNpcCast(id, direct.revision)).toEqual(npcs);
+    });
+    test("NPC replies see pauses and takedowns even with a cached game page", async () => {
+        const { release } = await publish(owner, id, BUILD, NOW, {
+            npcs: [guide],
+        });
+        const { revision } = (await loadRegisteredGame(id))!.frame.npcCast!;
+        process.env.GAMES_DISABLED = id + "@" + release;
+        expect(await publishedNpcCast(id, revision)).toBeNull();
+        delete process.env.GAMES_DISABLED;
+        expect(await publishedNpcCast(id, revision)).toEqual([guide]);
+
+        // A store can reorder fields. A different cast needs a new revision.
+        const path = "publishedGames/" + id;
+        const live = memoryDocs.get(path)!;
+        const reordered = Object.fromEntries(Object.entries(guide).reverse());
+        memoryDocs.set(path, {
+            ...live,
+            npcCast: { revision, npcs: [reordered] },
+        });
+        expect(await publishedNpcCast(id, revision)).toEqual([guide]);
+        memoryDocs.set(path, {
+            ...live,
+            npcCast: { revision, npcs: [{ ...guide, name: "Other" }] },
+        });
+        expect(await publishedNpcCast(id, revision)).toBeNull();
+
+        // A different server takes the game down without touching our cache.
+        memoryDocs.set(path, { ...live, status: "unpublished" });
+        expect(await publishedNpcCast(id, revision)).toBeNull();
+        memoryDocs.set("publishedGames/" + PARK, { ...live, id: PARK });
+        expect(await publishedNpcCast(PARK, revision)).toBeNull();
+    });
     test("two agents start from the same checkout, only the first can finish on that branch", async () => {
         const initial = await publish(owner, id);
         const first = await prepareVersion(initial.release);
@@ -1318,9 +1521,7 @@ describe("the page and the releases route", () => {
         forgetPublishedGames();
         expect(await page("nobody-published-this")).toEqual({ notFound: true });
         // A catalogued game is still the catalog's.
-        expect(
-            (await page("lantern-tag")).props.game.registered
-        ).toBeUndefined();
+        expect((await page("padel")).props.game.registered).toBeUndefined();
     });
 
     test("a game of the site's own keeps its room and has its results recorded; anyone else's does not", async () => {
@@ -1383,7 +1584,7 @@ describe("the page and the releases route", () => {
         expect("saved" in (await page("my-game")).props.game).toBe(false);
         expect(await publishedSavedKeys("my-game")).toBeNull();
         expect(await publishedSavedKeys("nobody-published-this")).toBeNull();
-        expect(await publishedSavedKeys("lantern-tag")).toBeNull();
+        expect(await publishedSavedKeys("padel")).toBeNull();
     });
 
     test("its release is served with the release headers, from the local folder", async () => {

@@ -1,8 +1,16 @@
 import ImmersiveViewportStyle from "./ImmersiveViewportStyle";
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, {
+    useEffect,
+    useId,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
 import { flushSync } from "react-dom";
 import { useMediaQuery } from "@components/hooks/useMediaQuery";
-import LobbyChat from "@features/lobby/LobbyChat";
+import { ChatButton } from "@features/social/ChatButton";
+import { chatPresence, type ChatPresence } from "@features/social/chatPresence";
+import LobbyChat, { roomLiveCount } from "@features/lobby/LobbyChat";
 import LobbyConversationSurface from "@features/lobby/LobbyConversationSurface";
 import styled from "styled-components";
 import dynamic from "next/dynamic";
@@ -17,9 +25,19 @@ import ExperienceControlIcon, {
 import { brandFoundation } from "@styles/brand";
 import { baseTokens, lobbyTokens } from "@styles/tokens";
 import { goToLobby, goToPreviousExperience } from "@utils/experienceNavigation";
+import { returnWithParty } from "@features/party/partyLine";
+import { isLobbyDestination } from "@utils/lobbyDestinationBridge";
 import { useIsWorldDocument } from "@features/worlds/worldDocument";
 import { useWorldDock } from "@features/worlds/useWorldDock";
 import { isTypingTarget } from "@features/games/contract/gameInput";
+import Shortcut, {
+    useShortcutDevice,
+    type ShortcutProps,
+} from "@features/controller/Shortcut";
+import MenuButton from "@features/oncyber-menu/MenuButton";
+import { useMenuPlace, type MenuPlace } from "@features/oncyber-menu/menuPlace";
+import { useWorldMenu } from "@features/oncyber-menu/worldMenu";
+import type { WalletActivity } from "@features/games/commerce/mainnet/WalletActivity";
 import {
     aboveDockBottom,
     experienceControl,
@@ -31,7 +49,12 @@ import {
     phoneHeaderRight,
 } from "./experienceChrome";
 import PointerLockHint, { usePointerLocked } from "./PointerLockHint";
-import SoundHint from "@features/sound/SoundHint";
+import {
+    subscribeSoundHint,
+    soundHintState,
+    type SoundHintState,
+} from "@features/sound/soundHint";
+import SoundTooltip from "@features/sound/SoundTooltip";
 import { watchMuteSoundKey } from "@features/sound/soundKey";
 // The site's header, with its account menu. It is drawn by the page: in a
 // framed world it is never rendered, and so never fetched.
@@ -49,6 +72,7 @@ export interface ExperienceShellAction {
     id: string;
     label: string;
     icon?: string;
+    presence?: ChatPresence;
     active?: boolean;
     expanded?: boolean;
     controls?: string;
@@ -62,12 +86,26 @@ export interface ExperienceShellAction {
      * action. Only ever with the modifier: a key on its own is the world's.
      */
     shortcut?: string;
+    /**
+     * A shortcut that something else here answers (M for the sound, a
+     * controller's button for the emotes), drawn beside the label. Only one
+     * that works in this place.
+     */
+    keys?: Pick<ShortcutProps, "keyboard" | "pad">;
     onClick(): void;
     buttonRef?: React.Ref<HTMLButtonElement>;
 }
 
-/** The key of a shortcut as people read it: `KeyM` is M. */
-const shortcutKey = (code: string) => code.replace(/^(Key|Digit)/, "");
+/** What an action's label says: its chord with Control, else its own keys. */
+const actionKeys = ({ shortcut, keys }: ExperienceShellAction) =>
+    shortcut
+        ? {
+              ...keys,
+              // Control on a Mac too: with Command some letters are the
+              // system's own (⌘M puts the window away).
+              keyboard: `Control+${shortcut.replace(/^(Key|Digit)/, "")}`,
+          }
+        : keys;
 
 /**
  * Why the last dock action did not go through, said just above the dock
@@ -117,11 +155,16 @@ export interface ExperienceShellProps {
     chat?: ExperienceShellChat;
     children?: React.ReactNode;
     showHeader?: boolean;
+    walletActivity?: WalletActivity;
+    /** Keep the real account and balance visible through the payment sheet. */
+    checkoutOpen?: boolean;
     /**
      * M turns the place's sound off and on (features/sound). A page that
      * takes M through its own key handling (a game) passes false.
      */
     soundKey?: boolean;
+    /** Only the page renders the framed world's dock. */
+    framedSound?: SoundHintState;
     /**
      * The space connection machine's own state (multiplayerConnection.ts),
      * shown as `data-state` for browser tests and agents to wait on.
@@ -138,6 +181,11 @@ export interface ExperienceShellProps {
      * picker), so the dock steps out of its way, as it does unframed.
      */
     dockAway?: boolean;
+    /**
+     * What the Oncyber menu knows of this place beside its name and its way
+     * out, which the shell tells it (features/oncyber-menu).
+     */
+    menu?: Omit<MenuPlace, "title" | "leave">;
     onConnected?: (
         userData: any,
         account: string,
@@ -187,12 +235,16 @@ export default function ExperienceShell({
     chat,
     children,
     showHeader = true,
+    walletActivity,
+    checkoutOpen = false,
     soundKey,
+    framedSound,
     connectionState,
     spaceId,
     onTitleClick,
     lookHint = false,
     dockAway = false,
+    menu,
     onConnected,
 }: ExperienceShellProps) {
     const locked = usePointerLocked();
@@ -200,6 +252,29 @@ export default function ExperienceShell({
     // Inside the site's frame the page draws the header, the title and
     // Back; the world keeps only its own controls (features/worlds).
     const framedWorld = useIsWorldDocument();
+    const leaveForLobby = () => {
+        returnWithParty("lobby");
+        goToLobby(onExit);
+    };
+    const leaveForHome = () => {
+        returnWithParty("home");
+        (onHome ?? onExit)();
+    };
+    const place: MenuPlace = {
+        title,
+        sound: true,
+        keyboard: true,
+        // Home, by the page's own way out: never the world before this one.
+        leave: () =>
+            onBack
+                ? onBack()
+                : isLobbyDestination()
+                ? leaveForLobby()
+                : leaveForHome(),
+        ...menu,
+    };
+    useMenuPlace(framedWorld ? null : place);
+    useWorldMenu(framedWorld);
     // On a phone the chat is a dock button, as in the lobby and spaces:
     // closed, its lines sit above the dock and the composer is away; open,
     // the composer takes the dock's row beside the mic and close buttons.
@@ -212,6 +287,7 @@ export default function ExperienceShell({
     if (foldChat)
         actions = withPhoneChat(actions, {
             open: phoneChatOpen,
+            presence: chatPresence(chat.social, roomLiveCount(chat.social)),
             controls: chatId,
             buttonRef: chatButton,
             onClick: () => {
@@ -225,10 +301,8 @@ export default function ExperienceShell({
     // on its own, and never while the visitor types.
     const shortcuts = useRef(actions);
     shortcuts.current = actions;
-    const [mac, setMac] = useState(false);
     useEffect(() => {
         const onMac = /Mac|iPhone|iPad/.test(navigator.platform);
-        setMac(onMac);
         const key = (event: KeyboardEvent) => {
             if (
                 // Control on a Mac, as the tooltip says: Command with some
@@ -245,6 +319,9 @@ export default function ExperienceShell({
                 (candidate) => candidate.shortcut === event.code
             );
             if (!action || action.disabled || action.concealed) return;
+            // Only the advertised chord may turn on a microphone.
+            if (action.id === "voice" && (event.shiftKey || event.metaKey))
+                return;
             event.preventDefault();
             action.onClick();
         };
@@ -254,7 +331,32 @@ export default function ExperienceShell({
     // Framed, the dock: its buttons are drawn by the page, in this place,
     // and a press comes back here. The world's own stays laid out, unseen,
     // so what opens from a button still opens beside it.
-    useWorldDock(framedWorld ? actions : null, connection);
+    const localSound = useSyncExternalStore(
+        subscribeSoundHint,
+        soundHintState,
+        () => null
+    );
+    useWorldDock(framedWorld ? actions : null, connection, localSound);
+    const soundButton = actions.find((action) => action.id === "sound");
+    const hiddenHints =
+        checkoutOpen ||
+        !!chat?.open ||
+        actions.some((action) => action.expanded) ||
+        dockAway ||
+        !!notice?.message;
+    const soundNow = localSound ?? framedSound;
+    const typed = useShortcutDevice() === "keyboard";
+    const sound =
+        !hiddenHints &&
+        !framedWorld &&
+        !phone &&
+        // The first hint is about a key: only for who has keys.
+        (typed || soundNow?.kind !== "hint") &&
+        actions.length &&
+        !soundButton?.concealed &&
+        !soundButton?.disabled
+            ? soundNow
+            : null;
     useEffect(
         () => (soundKey === false ? undefined : watchMuteSoundKey()),
         [soundKey]
@@ -264,7 +366,10 @@ export default function ExperienceShell({
             data-experience-chrome
             data-phone-chat-open={phoneChatOpen || undefined}
             aria-label="Oncyber world controls"
-            data-pointer-locked={locked || undefined}
+            // A camera lock can outlive the frame's input switch. The
+            // profile must stay visible while the host owns checkout.
+            data-pointer-locked={(locked && !checkoutOpen) || undefined}
+            data-wallet-activity={!!walletActivity || undefined}
         >
             <ImmersiveViewportStyle />
             {showHeader && !framedWorld && (
@@ -272,7 +377,8 @@ export default function ExperienceShell({
                     menu={null}
                     search={null}
                     immersive
-                    onHome={() => goToLobby(onExit)}
+                    walletActivity={walletActivity}
+                    onHome={leaveForLobby}
                     onConnected={onConnected}
                 />
             )}
@@ -292,13 +398,15 @@ export default function ExperienceShell({
                             : // Back to the 3D lobby only for a visitor who
                               // came from it; otherwise to the 2D main page.
                               goToPreviousExperience(
-                                  () => goToLobby(onExit),
-                                  onHome ?? onExit
+                                  leaveForLobby,
+                                  leaveForHome,
+                                  () => returnWithParty("home")
                               )
                     }
                 >
                     <Icon name="back" size={17} />
                 </button>
+                <MenuButton keyboard={place.keyboard} />
                 <div
                     className="experience-title"
                     data-machine={connectionState && "space-connection"}
@@ -361,9 +469,17 @@ export default function ExperienceShell({
                     data-hidden={chat.hidden || undefined}
                     data-game-overlay="chat"
                     data-game-overlay-edge="bottom"
-                    data-game-overlay-box=".chat-composer"
+                    data-game-overlay-box={
+                        chat.open || foldChat
+                            ? ".chat-composer"
+                            : "[data-chat-toggle]"
+                    }
                 >
-                    <LobbyChat {...chat} buttonRef={switcher} />
+                    <LobbyChat
+                        {...chat}
+                        dockToggle={foldChat}
+                        buttonRef={switcher}
+                    />
                 </LobbyConversationSurface>
             )}
             {notice?.message && (
@@ -396,59 +512,72 @@ export default function ExperienceShell({
                             data-experience-action={action.id}
                             aria-hidden={action.concealed || undefined}
                         >
-                            <span
-                                className="experience-tooltip"
-                                aria-hidden="true"
-                            >
-                                {action.label}
-                                {/* On a Mac the key shown is Control:
-                                    with Command, some letters are the
-                                    system's own (⌘M puts the window
-                                    away) and never reach the page. */}
-                                {action.shortcut &&
-                                    ` · ${mac ? "⌃" : "Ctrl+"}${shortcutKey(
-                                        action.shortcut
-                                    )}`}
-                            </span>
-                            <button
-                                type="button"
-                                ref={action.buttonRef}
-                                aria-label={action.label}
-                                aria-keyshortcuts={
-                                    action.shortcut
-                                        ? `Control+${shortcutKey(
-                                              action.shortcut
-                                          )}`
-                                        : undefined
-                                }
-                                aria-pressed={
-                                    action.expanded == null
-                                        ? action.active
-                                        : undefined
-                                }
-                                aria-expanded={action.expanded}
-                                aria-controls={action.controls}
-                                disabled={action.disabled || action.concealed}
-                                tabIndex={action.concealed ? -1 : undefined}
-                                onClick={action.onClick}
-                            >
-                                {action.icon ? (
-                                    <ExperienceIcon name={action.icon} />
-                                ) : (
-                                    <span aria-hidden="true">
-                                        {action.label.slice(0, 1)}
-                                    </span>
-                                )}
-                                {/* Only a live mic gets a dot (green);
+                            {action === soundButton && sound ? (
+                                <SoundTooltip state={sound} />
+                            ) : (
+                                <span
+                                    className="experience-tooltip"
+                                    aria-hidden="true"
+                                >
+                                    {action.label}
+                                    <Shortcut {...actionKeys(action)} />
+                                </span>
+                            )}
+                            {action.id === "chat" ? (
+                                <ChatButton
+                                    ref={action.buttonRef}
+                                    presence={action.presence}
+                                    open={!!action.expanded}
+                                    data-dock-action="chat"
+                                    aria-keyshortcuts={
+                                        actionKeys(action)?.keyboard
+                                    }
+                                    aria-controls={action.controls}
+                                    disabled={
+                                        action.disabled || action.concealed
+                                    }
+                                    onClick={action.onClick}
+                                />
+                            ) : (
+                                <button
+                                    type="button"
+                                    ref={action.buttonRef}
+                                    aria-label={action.label}
+                                    data-dock-action={action.id}
+                                    aria-keyshortcuts={
+                                        actionKeys(action)?.keyboard
+                                    }
+                                    aria-pressed={
+                                        action.expanded == null
+                                            ? action.active
+                                            : undefined
+                                    }
+                                    aria-expanded={action.expanded}
+                                    aria-controls={action.controls}
+                                    disabled={
+                                        action.disabled || action.concealed
+                                    }
+                                    tabIndex={action.concealed ? -1 : undefined}
+                                    onClick={action.onClick}
+                                >
+                                    {action.icon ? (
+                                        <ExperienceIcon name={action.icon} />
+                                    ) : (
+                                        <span aria-hidden="true">
+                                            {action.label.slice(0, 1)}
+                                        </span>
+                                    )}
+                                    {/* Only a live mic gets a dot (green);
                                     off or waiting shows none (Rayan,
                                     2026-12-19). */}
-                                {action.micStatus === "live" && (
-                                    <span
-                                        aria-hidden="true"
-                                        data-mic-status={action.micStatus}
-                                    />
-                                )}
-                            </button>
+                                    {action.micStatus === "live" && (
+                                        <span
+                                            aria-hidden="true"
+                                            data-mic-status={action.micStatus}
+                                        />
+                                    )}
+                                </button>
+                            )}
                             {action.badge != null && (
                                 <span
                                     className="experience-badge"
@@ -466,29 +595,27 @@ export default function ExperienceShell({
                             )}
                         </div>
                     ))}
+                    {!soundButton && sound && <SoundTooltip state={sound} />}
                 </div>
             )}
             <PointerLockHint
                 locked={locked}
                 lookHint={lookHint}
-                paused={
-                    !!chat?.open || actions.some((action) => action.expanded)
-                }
+                paused={hiddenHints || !!sound}
             />
-            <SoundHint />
             {children}
         </Shell>
     );
 }
 
 /**
- * The dock with the chat folded into it on a phone: a chat button after the
- * mic, and while it's open every other button steps aside.
+ * The dock with the chat folded into it on a phone: chat first, and while it's open every other button steps aside.
  */
 export function withPhoneChat(
     actions: ExperienceShellAction[],
     chat: {
         open: boolean;
+        presence?: ChatPresence;
         controls: string;
         buttonRef: React.Ref<HTMLButtonElement>;
         onClick(): void;
@@ -496,19 +623,20 @@ export function withPhoneChat(
 ): ExperienceShellAction[] {
     const button: ExperienceShellAction = {
         id: "chat",
+        presence: chat.presence,
         label: chat.open ? "Close chat" : "Open chat",
         icon: chat.open ? "x" : "message-circle",
+        // From the world: with the chat open, Enter sends.
+        keys: chat.open ? undefined : { keyboard: "Enter" },
         expanded: chat.open,
         controls: chat.controls,
         buttonRef: chat.buttonRef,
         onClick: chat.onClick,
     };
-    const at = actions.findIndex((action) => action.id === "voice") + 1;
-    return [...actions.slice(0, at), button, ...actions.slice(at)].map(
-        (action) =>
-            chat.open && !["voice", "chat"].includes(action.id)
-                ? { ...action, concealed: true }
-                : action
+    return [button, ...actions].map((action) =>
+        chat.open && !["voice", "chat"].includes(action.id)
+            ? { ...action, concealed: true }
+            : action
     );
 }
 
@@ -571,10 +699,11 @@ const Shell = styled.div`
     z-index: 10010;
     pointer-events: none;
     color: #e8e9ec;
-    --landing-header-height: 88px;
+    --landing-header-height: ${lobbyTokens.header.experienceHeight}px;
+    --dock-label-gap: 12px;
     --accent: #d3ec42;
     > header {
-        margin: 0 24px;
+        margin: 0 ${lobbyTokens.header.experienceGutter}px;
         pointer-events: none;
     }
     /* While looking around, the top bar steps aside until Esc. */
@@ -582,7 +711,9 @@ const Shell = styled.div`
     .experience-place {
         transition: opacity 180ms ease, transform 180ms ease;
     }
-    &[data-pointer-locked] > header,
+    /* A repeat purchase can settle while the game still owns the pointer. */
+    &[data-pointer-locked]:not([data-wallet-activity]) > header,
+    &[data-pointer-locked][data-wallet-activity] > header .brand,
     &[data-pointer-locked] .experience-place {
         opacity: 0;
         transform: translateY(-8px);
@@ -625,12 +756,25 @@ const Shell = styled.div`
         max-width: calc(50% - 110px);
         pointer-events: auto;
     }
-    .experience-back {
+    .experience-back,
+    .experience-menu > button {
         ${experienceControl}
+    }
+    .experience-menu {
+        position: relative;
+        .pad-glyph {
+            display: inline-flex;
+            font-size: 24px;
+        }
+        .experience-tooltip {
+            top: calc(100% + 8px);
+            bottom: auto;
+            left: 0;
+            transform: none;
+        }
     }
     .experience-title {
         min-width: 0;
-        text-shadow: ${lobbyTokens.header.textShadow};
         font-size: 14px;
         font-weight: 400;
         /* Even line boxes stay on whole pixels beside the 40/44px controls. */
@@ -734,18 +878,42 @@ const Shell = styled.div`
         ${experienceDockControl}
     }
     .experience-tooltip {
-        ${experienceDockLabel}
+        &:not([data-sound-hint]) {
+            ${experienceDockLabel}
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
         position: absolute;
-        bottom: calc(100% + 12px);
+        bottom: calc(100% + var(--dock-label-gap));
         left: 50%;
         transform: translateX(-50%);
         opacity: 0;
         visibility: hidden;
     }
+    .experience-tooltip[data-sound-hint] {
+        opacity: 1;
+        visibility: visible;
+        @media (hover: none) and (pointer: coarse) {
+            display: none;
+        }
+    }
+    /* A neighbouring button's label takes precedence in this one row. */
+    .experience-dock:has(
+            .experience-dock-item:not([data-experience-action="sound"]):hover,
+            .experience-dock-item:not([data-experience-action="sound"])
+                :focus-visible
+        )
+        [data-sound-hint] {
+        visibility: hidden;
+    }
     /* Show on hover or keyboard focus only (a clicked button keeps focus, so
        :focus-within left labels stuck), and fade out after a few seconds. */
-    .experience-dock-item:hover .experience-tooltip,
-    .experience-dock-item:has(:focus-visible) .experience-tooltip {
+    .experience-menu:hover .experience-tooltip,
+    .experience-menu:has(:focus-visible) .experience-tooltip,
+    .experience-dock-item:hover .experience-tooltip:not([data-sound-hint]),
+    .experience-dock-item:has(:focus-visible)
+        .experience-tooltip:not([data-sound-hint]) {
         animation: experience-tooltip-life 2.6s ease forwards;
     }
     @keyframes experience-tooltip-life {
@@ -818,7 +986,8 @@ const Shell = styled.div`
         background: #ff6161;
     }
     /* The parent lobby puts its party conversation in this same spot. */
-    html[data-party-chat-open] & .experience-chat {
+    html[data-party-chat-open] & .experience-chat,
+    html[data-party-chat-open] & [data-experience-action="chat"] {
         display: none;
     }
     /* Keep the composer on the lobby baseline, even when the parent
@@ -838,9 +1007,10 @@ const Shell = styled.div`
         .experience-place {
             top: 22px;
             left: ${phoneHeaderLeft};
-            /* Stop short of the centred logo (about 40px wide). */
-            max-width: calc(50% - 52px);
-            gap: 8px;
+            /* Stop short of the centred logo (about 40px wide). The menu
+               says the whole name. */
+            max-width: calc(50% - 38px);
+            gap: 6px;
         }
         .experience-title {
             font-size: 12px;

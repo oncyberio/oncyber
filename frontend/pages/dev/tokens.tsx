@@ -151,7 +151,7 @@ export default function TokensPreview() {
             <EmptyStateSamples />
             <TokenSet name="Landing (2D)" tokens={landingTokens}>
                 <Samples>
-                    <button className="landing-action">Jump In</button>
+                    <button className="landing-action">Sign in</button>
                     <div className="paper">Paper card</div>
                 </Samples>
             </TokenSet>

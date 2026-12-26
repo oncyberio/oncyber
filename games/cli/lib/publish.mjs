@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { sdk } from "./paths.mjs";
+import { PACKED, sdk } from "./paths.mjs";
 import { SiteError } from "./site.mjs";
 
 /** The contract's limits on a release. */
@@ -25,7 +25,12 @@ export const MAX_THUMBNAIL_BYTES = 512 * 1024;
 /** Mode `storage`: files on their way to the site's storage at once. */
 export const STORAGE_CONCURRENCY = 4;
 
-const load = (path) => import(pathToFileURL(sdk(path)).href);
+/** A script of the SDK. They read its TypeScript, which Node leaves alone in
+ * an installed package (ts-hook.mjs). */
+const load = async (path) => {
+    if (PACKED) await import("./register.mjs");
+    return import(pathToFileURL(sdk(path)).href);
+};
 const storage = () => load("scripts/games/releases/storage.mjs");
 const listing = () => load("scripts/games/listing.mjs");
 
@@ -100,7 +105,7 @@ export async function describeRelease({ id, out, manifest }) {
         );
     let entry;
     try {
-        entry = catalogEntry(id, manifest);
+        entry = catalogEntry(id, manifest, files);
     } catch (error) {
         // catalogEntry names the file as the repository would.
         throw new Error(String(error.message).replace(`games/${id}/`, ""));
@@ -232,14 +237,18 @@ export async function passedCheckStands(project) {
 
 /**
  * What the last check advised and did not block on: the scene profile's
- * numbers over budget (docs/games/scene-profile.md), menus off the UI kit.
+ * numbers over budget (docs/games/scene-profile.md), menus off the UI kit,
+ * a controller layout the game doesn't have yet (docs/games/controllers.md).
  */
 export function readAdvice({ reports }) {
     try {
         const report = JSON.parse(
             readFileSync(join(reports, "check.json"), "utf8")
         );
-        return (report.warnings ?? []).filter(
+        const controller = (report.devices?.notes ?? []).filter((one) =>
+            /^(CONTROLLER|UI)_/.test(String(one?.code))
+        );
+        return [...(report.warnings ?? []), ...controller].filter(
             (one) => one && typeof one.code === "string"
         );
     } catch {

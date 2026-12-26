@@ -2,11 +2,15 @@
 # credentials: the server the arena VM runs. Rooms live in process memory
 # (LocalPresence), so this stays one machine.
 # Secrets (fly secrets set -a oncyber-arena ...): SECRET_JWT_KEY,
+# SESSION_JWT_KEY + SESSION_JWT_ROTATE_AT (optional rotation, see README),
 # LOBBY_IDENTITY_SECRET, FIREBASE_ADMIN_PROJECT_ID, FIREBASE_ADMIN_CLIENT_EMAIL,
 # FIREBASE_ADMIN_PRIVATE_KEY, MONITOR_PASSWORD,
 # CLOUDFLARE_TURN_KEY_ID + CLOUDFLARE_TURN_API_TOKEN (voice relay; or coturn's
 # TURN_SECRET + TURN_HOST),
 # VERCEL_PROTECTION_BYPASS (optional), WORLD_ACCESS_SECRET (optional).
+# Matches from player to player are on by default (docs/games/direct.md). To put
+# them all back on the room: fly secrets set GAME_DIRECT=0 -a oncyber-arena
+# Tables between strangers: GAME_DIRECT_STRANGERS=relay (default), direct or off.
 app = "oncyber-arena"
 primary_region = "cdg"
 kill_signal = "SIGTERM"
@@ -19,6 +23,9 @@ kill_timeout = "15s"
   # The VM ran with 200; unset, rooms get maxPlayers NaN.
   MAX_PLAYERS = "200"
   NODE_ENV = "production"
+  # Lets matches set up direct links (docs/games/direct.md). The site says
+  # which games use them; without this they all play through the room.
+  GAME_DIRECT = "1"
   # Password worlds and moderator checks call the new site's API.
   ONCYBER_API_URL = "https://oncyber-two.vercel.app/api"
 

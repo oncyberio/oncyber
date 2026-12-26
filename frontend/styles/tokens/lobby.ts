@@ -29,6 +29,8 @@ export const lobbyTokens = {
     glass: {
         fallback: "#282624",
         tint: "rgba(40, 38, 36, 0.6)",
+        profileWash: "rgba(40, 38, 36, 0.52)",
+        profileFade: "rgba(40, 38, 36, 0.16)",
         sheen: "linear-gradient(135deg, #ffffff0e, #ffffff02 38%, transparent 62%, #bddbff08)",
         blur: 8,
         panelBlur: 4,
@@ -44,15 +46,24 @@ export const lobbyTokens = {
     },
     /** The top bar over the lobby and spaces. */
     header: {
+        /** The immersive navbar and the checkout directly beneath it. */
+        experienceHeight: 88,
+        experienceGutter: 24,
         /** A phone's left and right gutter, slim so the row spreads wide
          * (Rayan, 2026-12-04); the notch's safe area still wins. */
         phoneGutter: 10,
-        /** The place's name and head count sit straight on the world;
-         * this keeps them readable over bright sky. */
+        /** Contrast for floating account details and activity over bright sky. */
         textShadow: "0 1px 3px #000000b3, 0 0 12px #00000080",
     },
     /** Chat floats over the world without a panel behind it. */
     chat: {
+        menu: "linear-gradient(155deg, #ffffff0e, transparent 60%), #121216ed",
+        disc: 38,
+        touchDisc: 40,
+        bar: 264,
+        touchBar: 250,
+        tint: "linear-gradient(155deg, #ffffff26, #ffffff05 52%, #ffffff14), #121216ca",
+        rim: "inset 0 0 0 1px #ffffff66, inset 0 2px 4px #ffffff26, inset 0 -2px 4px #ffffff12, 0 2px 7px #00000026",
         /** Desktop width of the chat column, in the lobby and in spaces. */
         width: 280,
         /** A phone on its side: narrower, so the joystick fits above it
@@ -62,9 +73,10 @@ export const lobbyTokens = {
          * buttons, an easy target for a thumb (Rayan, 2026-12-11). */
         phoneComposerHeight: 50,
         /** Soft lift for lines over the world; not an outline. */
-        textShadow: "0 1px 2px #00000073",
-        /** Faint dark wash behind the lines above the input. */
-        scrim: "linear-gradient(to top, #00000047, #00000024 55%, transparent)",
+        textShadow:
+            "0 1px 2px #000000e6, 0 0 4px #000000d9, 0 0 10px #000000ab",
+        /** Shaded wash behind the lines above the input. */
+        scrim: "linear-gradient(to top, #0000008c, #00000070 72%, #00000020)",
         /** Fades the wash out at its sides so it has no edge. */
         scrimMask:
             "linear-gradient(to right, transparent, #000 16%, #000 84%, transparent)",

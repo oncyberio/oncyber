@@ -2,6 +2,10 @@ import React, { AnchorHTMLAttributes, forwardRef, useRef } from "react";
 import { useRouter } from "next/router";
 import { prepareNavigation } from "@utils/navigationSaves";
 import { showError } from "@components/Dialogs";
+import {
+    consoleTravelReady,
+    launchConsoleGame,
+} from "@utils/consoleGameTravel";
 import { beginSpaceEntrance, SpaceEntrance } from "@utils/spaceEntrance";
 
 type Props = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> & {
@@ -60,32 +64,51 @@ const InAppLink = forwardRef<HTMLAnchorElement, Props>(function InAppLink(
         // A second activation must not cancel the route already loading.
         if (navigating.current) return;
         navigating.current = true;
+        // Both Home travel paths begin on this press, before navigation awaits.
+        spaceEntrance?.onStart?.();
         const sourcePath = router.asPath;
         let cancelled = false;
-        const entrance = spaceEntrance
-            ? beginSpaceEntrance(anchor, spaceEntrance, () => {
-                  cancelled = true;
-                  void router
-                      .replace(sourcePath, undefined, {
-                          shallow: true,
-                          scroll: false,
-                      })
-                      .catch(() => {});
-              })
-            : undefined;
+        let routing = false;
+        const gameTrip =
+            consoleTravelReady() &&
+            !!spaceEntrance?.departure &&
+            /^\/games\//.test(href);
+        const entrance =
+            spaceEntrance && !gameTrip
+                ? beginSpaceEntrance(anchor, spaceEntrance, () => {
+                      cancelled = true;
+                      if (!routing) return;
+                      void router
+                          .replace(sourcePath, undefined, {
+                              shallow: true,
+                              scroll: false,
+                          })
+                          .catch(() => {});
+                  })
+                : undefined;
         const popstate = () => {
             cancelled = true;
         };
         window.addEventListener("popstate", popstate);
         void prepareNavigation()
-            .then(() =>
-                cancelled
-                    ? false
-                    : router[replace ? "replace" : "push"](href, undefined, {
-                          scroll,
-                          shallow,
-                      })
-            )
+            .then(async () => {
+                if (cancelled) return false;
+                if (entrance?.departing) {
+                    // Fetch the route during the camera move, only on activation.
+                    void router.prefetch(href).catch(() => {});
+                    if (!(await entrance.departing) || cancelled) return false;
+                }
+                routing = true;
+                const navigate = () =>
+                    router[replace ? "replace" : "push"](href, undefined, {
+                        scroll,
+                        shallow,
+                    });
+                return (
+                    (gameTrip && launchConsoleGame(href, navigate)) ||
+                    navigate()
+                );
+            })
             .then((completed) => {
                 // Next returns false when another navigation wins. It is not a load error.
                 if (!completed) entrance?.cancel();

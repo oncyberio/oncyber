@@ -2,8 +2,11 @@
 
 A place to be together (a hangout, a gallery, a show, a toy) is published
 like a game and gets the same page: avatars, parties, voice, chat, the dock.
-Start it with `npx oncyber new <id> --experience`, which passes the check as
-created. What makes it an experience is in `game.json`:
+The empty space `npx oncyber new <id>` makes already is one: everyone at the
+link is in it together, and there is nothing to win. To start from a
+furnished one, a rooftop at sunset with a title card, sounds and a model, add
+`--experience`. Both pass the check as created. What makes them an experience
+is in `game.json` (this is the rooftop's):
 
 ```json
 "format": "world",
@@ -35,9 +38,9 @@ created. What makes it an experience is in `game.json`:
 -   **Check visibility before publishing.** Open the same world in two
     separate browser profiles without forming a party. In one profile,
     block the other visitor's avatar download before they join. Walk both
-    visitors into view. Each should see the other move, including a moving
-    stand-in with a name tag in the profile that blocked the download.
-    Let the kit replace the stand-in when the model loads.
+    visitors into view. Each should see the other move: in the profile that
+    blocked the download, as Oncyber's guest avatar with a name tag. The kit
+    does this by itself.
 -   **How friends get there.** A published experience has no card in the
     lobby yet, so it is reached by its link (and from the homepage, if
     Oncyber's staff pick it). Send your friends the link: everyone who
@@ -46,7 +49,7 @@ created. What makes it an experience is in `game.json`:
     a loop) comes from the wall clock: `Date.now()` modulo the cycle. Clocks
     agree to within a second or so, and nothing is sent. Gameplay timing
     still counts `update(seconds)`.
--   **Your models**: put `.glb` files in `public/models/` and see `docs/games/models.md`. The starter loads one that way.
+-   **Your models**: put `.glb` files in `public/models/` and see `docs/games/models.md`. The rooftop loads one that way.
 -   `bot.json` walks around and `scenario.json` checks the arrival: keep
     both true to what the place does (the starter's are examples).
 
@@ -61,7 +64,7 @@ choice across temporary ride views. A dedicated first-person scene can
 start in that view after arrival and offer the same switch back to follow.
 
 For an existing world, copy the `camera` binding from `game.json` and the
-`connectGameMenu` registration from the experience starter's `src/host.js`.
+`connectGameMenu` registration from the starter's `src/host.js`.
 Use [playerView and avatarMotion](locomotion.md#switchable-walking-camera)
 in the walking update. Keep [lobby clips](avatar-kit.md#animations) wired
 through `services.motion`. The game owns its camera, so an existing build

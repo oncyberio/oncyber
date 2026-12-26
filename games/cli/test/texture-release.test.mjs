@@ -33,8 +33,8 @@ function field(gray) {
 test("a guarded preview publishes both texture variants but snapshots only original inputs", async (t) => {
     const dir = mkdtempSync(join(PACKAGE, ".texture-release-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
-    const id = "lantern-tag";
-    copyFileSync(sdk("games/lantern-tag/game.json"), join(dir, "game.json"));
+    const id = "empty-space";
+    copyFileSync(sdk("games/empty-space/game.json"), join(dir, "game.json"));
     writeFileSync(
         join(dir, "package.json"),
         JSON.stringify({ oncyber: { id } })

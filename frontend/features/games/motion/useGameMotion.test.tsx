@@ -5,7 +5,12 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { loadDefaultMotion } from "../../lobby/optionalMotionPack";
 import { KIT_LOCOMOTION, LOBBY_MOTION_FILES, MOTION_SETS } from "./lobbyClips";
-import { loadLobbyMotion, MOTION_KIND, useGameMotion } from "./useGameMotion";
+import {
+    loadLobbyMotion,
+    MOTION_KIND,
+    useGameMotion,
+    warmGameMotion,
+} from "./useGameMotion";
 
 // jsdom has no TextDecoder; the pack decoder reads its header with one.
 (globalThis as any).TextDecoder ??= require("util").TextDecoder;
@@ -87,6 +92,59 @@ test("a file the site cannot serve fails the load", async () => {
             async () => ({ ok: false, status: 404 } as Response)
         )
     ).rejects.toThrow("MOTION_HTTP_404");
+});
+
+describe("Home's idle warmup", () => {
+    const original = globalThis.fetch;
+    const site = jest.fn((url: string, _options?: RequestInit) =>
+        fetchFile(url)
+    );
+    beforeEach(() => {
+        jest.useFakeTimers();
+        site.mockClear();
+        globalThis.fetch = site;
+    });
+    afterEach(() => {
+        jest.runOnlyPendingTimers();
+        jest.useRealTimers();
+        globalThis.fetch = original;
+    });
+
+    test("a game joins the pending load, then reuses the decoded set for a minute", async () => {
+        const warm = warmGameMotion();
+        const first = loadLobbyMotion("locomotion");
+        await Promise.all([warm, warmGameMotion()]);
+        const clips = await first;
+        expect(clips.RUN.tracks.length).toBeGreaterThan(0);
+        expect(await loadLobbyMotion("locomotion")).toBe(clips);
+        expect(site.mock.calls.map(([url]) => url).sort()).toEqual(
+            [...LOBBY_MOTION_FILES.packs, LOBBY_MOTION_FILES.native].sort()
+        );
+        // A custom source never reads or overwrites the shared set.
+        expect(await loadLobbyMotion("locomotion", fetchFile)).not.toBe(clips);
+        expect(await loadLobbyMotion("locomotion")).toBe(clips);
+        jest.advanceTimersByTime(60_000);
+        expect(await loadLobbyMotion("locomotion")).not.toBe(clips);
+        expect(site).toHaveBeenCalledTimes(6);
+    });
+
+    test("a failed warmup is silent and a game can try again", async () => {
+        site.mockResolvedValueOnce({ ok: false, status: 503 } as Response);
+        await warmGameMotion();
+        expect((await loadLobbyMotion("locomotion")).WALK).toBeDefined();
+        expect(site).toHaveBeenCalledTimes(6);
+    });
+
+    test("a stalled warmup is aborted before the game gives up", async () => {
+        site.mockImplementationOnce(() => new Promise(() => {}));
+        const pending = warmGameMotion();
+        const { signal } = site.mock.calls[0][1];
+        jest.advanceTimersByTime(7_999);
+        await pending;
+        expect(signal.aborted).toBe(true);
+        expect((await loadLobbyMotion("locomotion")).IDLE).toBeDefined();
+        expect(site).toHaveBeenCalledTimes(6);
+    });
 });
 
 describe("the page's answer to a game", () => {

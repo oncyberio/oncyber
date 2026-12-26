@@ -1,0 +1,34 @@
+{
+    "patch": "784bddc0b5303d1a97790793b596dc0970a3ea02cbe022dd9651a7357c30592e",
+    "network": "622bc8f2d2734dc0a5c2795529e550d4a01736c6d92ddb5d3a82dd6d682cd993",
+    "files": [
+        {
+            "name": "index.html",
+            "from": "index.html",
+            "before": "3a34227ac243f1727f6fd52312d422e8f5761dde385a1786702d60a5ce91f9cf",
+            "to": "index.html",
+            "after": "3605647908ebafa3dfffb9b3a66b5ee541300b1c65353f8e54a1efb748312682"
+        },
+        {
+            "name": "index.js",
+            "from": "assets/index-CHdoeG7J.js",
+            "before": "98afb2b5549822c2f79d10725601b167ca5bc67f5a1021dd227cd3618d814642",
+            "to": "assets/index-BxN9NzKY.js",
+            "after": "4658c18eaf6f5d2a2f64f982a9c04b2a9d081fabfe3a235e301823333325c84e"
+        },
+        {
+            "name": "index.css",
+            "from": "assets/index-IuJpH7_X.css",
+            "before": "1d1672842cf09e9cd9d84e6f7d68c199eca2364ee53004cfae5fe2c27959348e",
+            "to": "assets/index-3oXD0g7G.css",
+            "after": "dcd58c1b8f862841c3619444a64d7f103314ba9cc870b779464688b804ebc260"
+        },
+        {
+            "name": "capture.js",
+            "from": "assets/capture-BFebcFFQ.js",
+            "before": "fe2993b95b5a6b114d7c14f01eeda11d946c92234585d2b225914af66d429684",
+            "to": "assets/capture-oMM1Imzc.js",
+            "after": "5e45239b13a50693612cc3b36c21b5b8a5bb6b30140e646f37c749fa8f38b283"
+        }
+    ]
+}

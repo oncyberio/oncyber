@@ -29,9 +29,23 @@ export const SCENE_BUDGETS = {
     triangles: 700_000,
     /** ... and where desktops change sharply. */
     heavyTriangles: 1_500_000,
+    /** A pass this small is a visitor or two: drawing it again is nothing. */
+    smallPass: 10_000,
     /** A phone's canvas is drawn at no more than this many pixels per point. */
     phonePixelRatio: 2,
+    /**
+     * Bytes a pass of the game's own writes for every pixel of the screen
+     * and nothing reads again: one flag loses them.
+     */
+    unreadBytes: 15,
+    /**
+     * ... and with what three.js keeps by itself, which is 48 when a scene
+     * is drawn straight to an antialiased screen and has no switch.
+     */
+    unreadBytesInAll: 56,
 };
+/** The screen the bytes above are told for: a laptop's, full. */
+const LAPTOP = 2560 * 1440;
 
 /**
  * Share of 20-second samples under 30 frames a second, in Oncyber worlds,
@@ -165,12 +179,34 @@ export function heavyFiles(files = []) {
 /**
  * How many times a frame draws the scene: the passes that draw at least
  * half of what the largest one does. A mirror, water or a shadow map each
- * add one; a full-screen effect (two triangles) does not.
+ * add one; a full-screen effect (two triangles) does not, and nor does the
+ * shadow of a visitor in an empty space.
  */
 export function sceneDraws(passes) {
     const largest = Math.max(0, ...passes.map((pass) => pass.triangles));
-    if (largest < 1000) return passes.length ? 1 : 0;
+    if (largest < SCENE_BUDGETS.smallPass) return passes.length ? 1 : 0;
     return passes.filter((pass) => pass.triangles >= largest / 2).length;
+}
+
+/**
+ * What a frame writes to the card's memory and nothing reads again, for
+ * every pixel of the screen: in all, by passes the game made itself, and
+ * which passes keep it.
+ */
+export function unreadBytes({ unread, passes, canvas }) {
+    const pixels = (canvas?.width ?? 0) * (canvas?.height ?? 0);
+    if (!unread || !pixels) return { perPixel: 0, own: 0, passes: [] };
+    const each = (bytes = 0) => Math.round(bytes / pixels);
+    const keep = passes.filter((pass) => pass.unread);
+    return {
+        perPixel: each(unread.usual),
+        own: keep.reduce((sum, pass) => sum + each(pass.named), 0),
+        passes: keep.map((pass) => ({
+            perPixel: each(pass.unread),
+            screen: pass.screen,
+            triangles: pass.triangles,
+        })),
+    };
 }
 
 /**
@@ -222,6 +258,7 @@ export function sceneProfile({
             calls: drawn.calls,
             passes: drawn.passes,
             sceneDraws: sceneDraws(drawn.passes),
+            unread: unreadBytes(drawn),
             textures: drawn.textures,
         };
         if (drawn.frames < MIN_FRAMES)
@@ -357,6 +394,28 @@ export function sceneWarnings({ start, frame, phoneCanvas, heavy = [] }) {
                     FIELD.desktopSlowNoReflector
                 }%). Leave the extra pass out on a phone, or draw fewer things into it.`
             );
+        const { perPixel = 0, own = 0, passes = [] } = frame.unread ?? {};
+        if (
+            own > SCENE_BUDGETS.unreadBytes ||
+            perPixel > SCENE_BUDGETS.unreadBytesInAll
+        )
+            warn(
+                "SCENE_SAMPLES_KEPT",
+                `a frame writes ${perPixel} bytes for every pixel of the screen that nothing reads again, about ${mib(
+                    perPixel * LAPTOP
+                )} a frame on a laptop's full screen: the samples that smooth the edges, kept after they have become one picture (${passes
+                    .map(
+                        (pass) =>
+                            `${pass.perPixel} where ${count(
+                                pass.triangles
+                            )} triangles are drawn to ${
+                                pass.screen ? "the screen" : "a texture"
+                            }`
+                    )
+                    .join(
+                        ", "
+                    )}). It shows nowhere but in a machine that gets hot and then slows down. Draw the scene with pass(scene, camera, { samples: 4, storeMultisampledColorBuffer: false }), and add storeMultisampledDepthBuffer: false when no effect reads its depth (docs/games/performance.md).`
+            );
     }
     if (
         phoneCanvas &&
@@ -410,6 +469,9 @@ export function describeScene(profile, { warnings = true } = {}) {
             )} on the card` +
                 (frame.textures.largest
                     ? `, the largest ${frame.textures.largest.width} x ${frame.textures.largest.height}`
+                    : "") +
+                (frame.unread?.perPixel
+                    ? ` · ${frame.unread.perPixel} bytes a pixel kept that nothing reads`
                     : "") +
                 ` · ${frame.api}`
         );

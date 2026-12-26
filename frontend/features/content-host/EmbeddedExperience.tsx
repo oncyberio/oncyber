@@ -22,6 +22,11 @@ import {
 import ExperienceShell, { ExperiencePanel } from "./ExperienceShell";
 import { WorldStars } from "@features/worlds/WorldStars";
 import {
+    controllerPanelOpen,
+    openOncyberMenu,
+} from "@features/controller/controllerStore";
+import { askForMenu, claimPad } from "@features/controller/pagePad";
+import {
     CONTENT_SANDBOX,
     sandboxFor,
     frameOrigin,
@@ -96,7 +101,11 @@ function ContentDocument({
     const [password, setPassword] = useState("");
     const [submittedPassword, setSubmittedPassword] = useState("");
     const [permissionsOpen, setPermissionsOpen] = useState(false);
-    const [menuOpen, setMenuOpen] = useState(false);
+    // The controller is the world's. The page keeps Start, for its menu.
+    useEffect(() => claimPad({ game: true }), []);
+    // The world paused itself and asked for the menu (`openMenu`): it is
+    // told when the visitor comes back from it.
+    const askedForMenu = useRef(false);
     const [pending, setPending] = useState<Pending>(null);
     const [remember, setRemember] = useState(false);
     const [dismissed, setDismissed] = useState(false);
@@ -123,6 +132,18 @@ function ContentDocument({
     );
     const identityRef = useRef(identity);
     identityRef.current = identity;
+    /** The world's SDK hands this to its onResume listeners. */
+    const tellResumed = useCallback(() => {
+        if (askedForMenu.current)
+            frame.current?.contentWindow?.postMessage(
+                createContentEvent(
+                    session.current,
+                    CONTENT_PROTOCOL.events.resume
+                ),
+                "*"
+            );
+        askedForMenu.current = false;
+    }, []);
     const revokeDocument = useCallback(() => {
         generation.current++;
         gate.current = null;
@@ -335,9 +356,12 @@ function ContentDocument({
             }
             if (request.method === CONTENT_PROTOCOL.methods.menu) {
                 event.ports?.forEach((port) => port.close());
-                document.exitPointerLock?.();
-                setMenuOpen(true);
+                askForMenu();
                 reply(request, {});
+                askedForMenu.current = true;
+                // Something on the page wants its own answer first: the world
+                // isn't left waiting for a menu that didn't come.
+                if (!controllerPanelOpen()) tellResumed();
                 return;
             }
             const reject = (code: string) => {
@@ -387,20 +411,15 @@ function ContentDocument({
     }, [runtime, reply, permissionStore]);
 
     const resume = useCallback(() => {
-        setMenuOpen(false);
-        // The world's SDK hands this to its onResume listeners.
-        frame.current?.contentWindow?.postMessage(
-            createContentEvent(session.current, CONTENT_PROTOCOL.events.resume),
-            "*"
-        );
+        tellResumed();
         frame.current?.focus();
-    }, []);
+    }, [tellResumed]);
     const onLoad = useCallback(() => {
         generation.current++;
         pendingRef.current?.port.close();
         pendingRef.current = null;
         setPending(null);
-        setMenuOpen(false);
+        askedForMenu.current = false;
         session.current = createContentSession();
         gate.current = new ContentMessageGate(
             session.current,
@@ -540,6 +559,19 @@ function ContentDocument({
                         ? "External content"
                         : "Unregistered preview"
                 }
+                menu={{
+                    // This world keeps the keyboard and plays its own sound.
+                    keyboard: false,
+                    sound: false,
+                    resume,
+                    settingsRows: [
+                        {
+                            id: "permissions",
+                            label: "Content permissions",
+                            run: () => setPermissionsOpen(true),
+                        },
+                    ],
+                }}
                 actions={[
                     {
                         id: "permissions",
@@ -559,20 +591,6 @@ function ContentDocument({
                     },
                 ]}
             >
-                {menuOpen && !permissionsOpen && (
-                    <ExperiencePanel role="region" aria-label="World menu">
-                        <h2>{title}</h2>
-                        <button onClick={resume}>Resume</button>
-                        <button
-                            onClick={() => {
-                                setPermissionsOpen(true);
-                            }}
-                        >
-                            Content permissions
-                        </button>
-                        <button onClick={leave}>Back to exploring</button>
-                    </ExperiencePanel>
-                )}
                 {permissionsOpen && (
                     <ExperiencePanel
                         role="region"
@@ -610,7 +628,13 @@ function ContentDocument({
                                 The permission explanation will appear again.
                             </p>
                         )}
-                        <button onClick={() => setPermissionsOpen(false)}>
+                        <button
+                            onClick={() => {
+                                setPermissionsOpen(false);
+                                // Still paused, as the world left it.
+                                if (askedForMenu.current) openOncyberMenu();
+                            }}
+                        >
                             Close
                         </button>
                     </ExperiencePanel>

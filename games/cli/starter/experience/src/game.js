@@ -1,6 +1,8 @@
 // %NAME%: a hangout, not a game. Visitors arrive on a rooftop at sunset as
 // their Oncyber avatars, walk around a sculpture, and watch the golden
-// hour run down. There are no rounds and no results ("format": "world").
+// hour run down. The sun follows the wall clock, so everyone sees the same
+// sky without sending anything. There are no rounds and no results
+// ("format": "world"). The lifecycle: docs/games/contract.md.
 import * as THREE from "three";
 import { MToonNodeMaterial } from "@pixiv/three-vrm/nodes";
 import { createModelLoader } from "@oncyber/kit-models";
@@ -28,13 +30,14 @@ import {
 } from "@oncyber/kit-locomotion";
 import { describeArrival } from "@oncyber/game-runtime/arrival";
 import { kept } from "@oncyber/game-runtime/live";
+import { lookStick } from "@oncyber/game-runtime/pad";
 import manifest from "../game.json";
-import { createMotion } from "./motion.js";
+import { createLeaving } from "./leaving.js";
 import { createRenderer } from "./renderer.js";
-import { keepOnRoof } from "./rules.js";
+import { SPAWN, keepOnRoof } from "./rules.js";
 import { createSound } from "./sound.js";
 import { createUi } from "./ui.js";
-import { createFigure, createWorld } from "./world.js";
+import { createWorld } from "./world.js";
 
 export const bridge = kept("bridge", () => ({
     link: null,
@@ -42,11 +45,8 @@ export const bridge = kept("bridge", () => ({
     config: {},
 }));
 
+/** How tall an avatar stands here, in metres. */
 const HEIGHT = 1.75;
-const SPAWN = { x: 0, z: 9 };
-const FACING = 0; // walking "up" heads to -z, toward the sculpture
-const FADE_SECONDS = 0.4;
-const AVATAR_LAYER = 1;
 /** A golden hour, then a short dusk, then the sun comes round again. */
 const GOLDEN = 240;
 const DUSK = 60;
@@ -71,7 +71,6 @@ export default function createGame(context) {
     const size = { w: 0, h: 0 };
 
     let world = null,
-        figure = null,
         kit = null,
         sound = null,
         models = null,
@@ -79,13 +78,13 @@ export default function createGame(context) {
         booted = false,
         trip = null,
         follow = createFollowCamera({
-            yaw: FACING,
+            yaw: SPAWN.facing,
             scale: HEIGHT / 1.8,
             phone: phoneView(),
         });
     const player = new THREE.Group();
     const walker = createWalker(
-        { ...SPAWN, rotation: FACING },
+        { x: SPAWN.x, z: SPAWN.z, rotation: SPAWN.facing },
         { scale: HEIGHT / 1.8, constrain: keepOnRoof }
     );
     const jump = createJumpInput();
@@ -100,7 +99,15 @@ export default function createGame(context) {
         firstPerson: false,
         night: false,
     };
-    const leaving = { active: false, t: 0, done: null, marked: false };
+    const leaving = createLeaving({
+        renderer,
+        scene,
+        camera,
+        player,
+        body: () => (kit.self.kind === "vrm" ? kit.self.root : null),
+        yaw: () => walker.state.rotation,
+        height: HEIGHT,
+    });
 
     const ui = createUi({
         signal,
@@ -137,15 +144,16 @@ export default function createGame(context) {
     }
 
     function goArrival(view) {
+        const at = { x: SPAWN.x, z: SPAWN.z };
         const arrived = arrival(view, {
-            at: SPAWN,
-            facing: FACING,
+            at,
+            facing: SPAWN.facing,
             avatarHeight: HEIGHT,
             phone: phoneView(),
         });
         follow = arrived.camera;
         walker.scale = arrived.scale;
-        walker.place({ ...SPAWN, y: 0, rotation: arrived.avatarRotation });
+        walker.place({ ...at, y: 0, rotation: arrived.avatarRotation });
         jump.clear();
         kit.arrival.stage(view);
         kit.self.motion = {};
@@ -198,77 +206,11 @@ export default function createGame(context) {
         player.rotation.y = pose.rotation + Math.PI;
     }
 
-    const veil = new THREE.Mesh(
-        new THREE.PlaneGeometry(2, 2),
-        new THREE.MeshBasicMaterial({
-            color: 0x000000,
-            transparent: true,
-            depthTest: false,
-            depthWrite: false,
-            fog: false,
-        })
-    );
-    veil.frustumCulled = false;
-    const veilScene = new THREE.Scene();
-    veilScene.add(veil);
-    const veilCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const render = () => renderer.render(scene, camera);
 
-    function render() {
-        if (!leaving.active) return renderer.render(scene, camera);
-        const t = Math.max(0, Math.min(1, leaving.t / FADE_SECONDS));
-        const fade = t * t * (3 - 2 * t);
-        if (!leaving.marked) {
-            leaving.marked = true;
-            player.traverse((o) => o.layers.enable(AVATAR_LAYER));
-            scene.traverse((o) => o.isLight && o.layers.enable(AVATAR_LAYER));
-        }
-        const { background } = scene;
-        renderer.autoClear = true;
-        if (fade < 1) {
-            renderer.render(scene, camera);
-            renderer.autoClear = false;
-            veil.material.opacity = fade;
-            renderer.render(veilScene, veilCamera);
-            renderer.clearDepth();
-        } else renderer.setClearColor(0x000000, 1);
-        scene.background = null;
-        camera.layers.set(AVATAR_LAYER);
-        renderer.render(scene, camera);
-        camera.layers.set(0);
-        scene.background = background;
-        renderer.autoClear = true;
-        if (fade >= 1 && leaving.done) {
-            const done = leaving.done;
-            leaving.done = null;
-            done(departureShot());
-        }
-    }
-
-    function visibleHeight() {
-        if (kit.self.kind !== "vrm") return HEIGHT;
-        const box = new THREE.Box3().setFromObject(kit.self.root);
-        const height = box.max.y - player.position.y;
-        return height >= 0.5 && height <= 4 ? height : HEIGHT;
-    }
-    function departureShot() {
-        const target = new THREE.Vector3();
-        camera.getWorldDirection(target).multiplyScalar(5).add(camera.position);
-        const p = (v) => ({ x: v.x, y: v.y, z: v.z });
-        return {
-            camera: {
-                position: p(camera.position),
-                target: p(target),
-                fov: camera.fov,
-            },
-            avatar: {
-                feet: { x: player.position.x, y: 0, z: player.position.z },
-                yaw: walker.state.rotation,
-                height: visibleHeight(),
-            },
-        };
-    }
+    /** Back to the lobby: stand still in third person, then fade. */
     function stageDeparture() {
-        if (leaving.active) return Promise.resolve(departureShot());
+        if (leaving.active) return leaving.start();
         setScreen("arrival");
         state.firstPerson = false;
         walker.place({ y: 0 });
@@ -283,23 +225,15 @@ export default function createGame(context) {
         resize();
         placePlayer(walker.state);
         placeCamera();
+        // One step of the body so it stands at rest, then it holds still.
         kit.update(0.3, camera);
-        figure.update(0, kit.self.motion, 0);
-        leaving.active = true;
-        leaving.t = 0;
-        return new Promise((resolve) => {
-            leaving.done = resolve;
-            render();
-        });
+        return leaving.start();
     }
 
     function update(seconds) {
         state.clock += seconds;
         resize();
-        if (leaving.active) {
-            leaving.t += seconds;
-            return render();
-        }
+        if (leaving.active) return leaving.update(seconds);
         const { input, pressed, deltas } = context;
         const still = kit.arrival.crouch > 0 || state.inputPaused;
         const walking = state.screen === "arrival" && !still;
@@ -317,11 +251,13 @@ export default function createGame(context) {
             );
             if (deltas.lookX || deltas.lookY)
                 dragLook(follow, deltas.lookX * 100, deltas.lookY * 100);
-            if (input.lookX || input.lookY)
+            // The right stick: up looks up, unless the visitor inverts it.
+            const look = lookStick({ x: input.lookX, y: input.lookY });
+            if (look.x || look.y)
                 turnLook(
                     follow,
-                    -input.lookX * GAMEPAD.lookYawRate * seconds,
-                    input.lookY * GAMEPAD.lookPitchRate * seconds
+                    -look.x * GAMEPAD.lookYawRate * seconds,
+                    look.y * GAMEPAD.lookPitchRate * seconds
                 );
             if (pressed.camera) switchCamera();
             if (pressed.jump) jump.queue();
@@ -357,8 +293,6 @@ export default function createGame(context) {
 
         placeCamera();
         kit.update(seconds, camera);
-        figure.root.visible = kit.self.kind !== "vrm";
-        figure.update(kit.arrival.crouch, kit.self.motion, seconds);
 
         sendPose(kit.pose(pose, pose.rotation));
         render();
@@ -388,7 +322,6 @@ export default function createGame(context) {
         ({ scene: sculpture } = await models.parse(bytes));
         scene.add(sculpture);
         progress(0.4, "Watching the sun…");
-        figure = createFigure(HEIGHT);
         kit = createAvatarKit({
             services,
             // The batched name tags use a WebGL-only shader.
@@ -396,12 +329,8 @@ export default function createGame(context) {
             // Preview each choice while the picker still holds the clock.
             onWear() {
                 if (!booted || leaving.active) return;
-                figure.root.visible = false;
                 render();
             },
-            // The lobby's own clips come from the page (`services.motion`,
-            // host.js); these made in code only stand in where it has none.
-            motion: async () => createMotion(),
             load: (bytes) =>
                 loadVRM(bytes, {
                     ktx2: models.ktx2,
@@ -409,10 +338,11 @@ export default function createGame(context) {
                 }),
             height: HEIGHT,
             heading: Math.PI,
-            standIn: false,
+            speech: bridge.speech,
+            selfId: () => bridge.self?.(),
             signal,
         });
-        player.add(kit.self.root, figure.root);
+        player.add(kit.self.root);
         scene.add(player, kit.group);
         sound = createSound(context.audio);
         setScreen("boot");
@@ -427,7 +357,6 @@ export default function createGame(context) {
         ]);
         progress(1, "Ready");
         booted = true;
-        figure.root.visible = kit.self.kind !== "vrm";
         world.update(golden().set);
         render();
     }
@@ -472,10 +401,12 @@ export default function createGame(context) {
     bridge.menuReady = updateMenu;
     bridge.entered = () => kit?.arrival.enter();
     bridge.stageDeparture = stageDeparture;
+    bridge.resumeDeparture = leaving.resume;
     bridge.redraw = () => {
-        if (!booted) return;
+        if (!booted || leaving.active) return;
         resize();
         placeCamera();
+        kit.placeSpeech(camera);
         render();
     };
     bridge.versus = () => false;
@@ -497,6 +428,8 @@ export default function createGame(context) {
         if (state.screen === "title" && saved.screen !== "title")
             goArrival(null);
         if (state.screen !== "arrival") return;
+        // They stood up long ago, in the version before this one.
+        kit.arrival.stage(null);
         state.firstPerson = saved.firstPerson === true;
         walker.place({ x: at.x, z: at.z, rotation: at.rotation });
         follow = createFollowCamera({
@@ -518,9 +451,6 @@ export default function createGame(context) {
     function inspect() {
         const facts = kit ? kit.inspect() : {};
         const feet = walker.state;
-        const middle = new THREE.Vector3(feet.x, HEIGHT * 0.5, feet.z).project(
-            camera
-        );
         const sun = golden();
         return {
             booted,
@@ -558,15 +488,7 @@ export default function createGame(context) {
             sculpture: sculpture?.parent === scene,
             leaving: leaving.active,
             ...facts,
-            avatarSelf:
-                facts.avatarSelf === "none" ? "stand-in" : facts.avatarSelf,
-            avatarSelfInFrame:
-                player.visible &&
-                (facts.avatarSelf === "none"
-                    ? Math.abs(middle.x) <= 1 &&
-                      Math.abs(middle.y) <= 1 &&
-                      middle.z < 1
-                    : facts.avatarSelfInFrame),
+            avatarSelfInFrame: player.visible && facts.avatarSelfInFrame,
         };
     }
 
@@ -574,11 +496,9 @@ export default function createGame(context) {
         ui.dispose();
         sound?.dispose();
         kit?.dispose();
-        figure?.dispose();
         world?.dispose();
         models?.dispose();
-        veil.geometry.dispose();
-        veil.material.dispose();
+        leaving.dispose();
         renderer.dispose();
         for (const key of [
             "peers",
@@ -587,6 +507,7 @@ export default function createGame(context) {
             "wear",
             "entered",
             "stageDeparture",
+            "resumeDeparture",
             "redraw",
             "versus",
             "soloMatch",

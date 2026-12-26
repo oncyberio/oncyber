@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { describeDevices } from "../../games/runtime/src/devices.ts";
-import { deviceResults, gamepadScenario, phoneFrameScale } from "./devices.mjs";
+import {
+    deviceResults,
+    graphicsRecovery,
+    gamepadScenario,
+    phoneFrameScale,
+    touchAdvice,
+    touchGeometry,
+} from "./devices.mjs";
 
 const passed = () => ({ status: "passed", findings: [] });
 const failed = (code) => ({
@@ -13,6 +20,25 @@ const jump = { jump: { gamepad: "button-a", touch: "button" } };
 const press = { type: "action", action: "jump" };
 const release = { ...press, value: 0 };
 const log = { jump: { device: "gamepad", value: 0, count: 2 } };
+
+test("device loss is advisory and an older build is never interrupted", async () => {
+    const skipped = await graphicsRecovery({ evaluate: async () => null });
+    assert.equal(skipped.status, "skipped");
+    const check = await graphicsRecovery({
+        evaluate: async () => ({ count: 0, api: "webgpu" }),
+        waitForFunction: async () => {
+            throw new Error("No more frames");
+        },
+    });
+    assert.equal(check.status, "failed");
+    const issue = { code: "GRAPHICS_RECOVERY", message: check.message };
+    const result = deviceResults(
+        describeDevices({ devices: ["phone"], runtime: { input: jump } }),
+        { phone: { ...passed(), advice: [issue] } }
+    );
+    assert.deepEqual(result.blocking, []);
+    assert.deepEqual(result.warnings, [issue]);
+});
 
 test("correct only an iframe sized twice by the emulated device scale", () => {
     const phone = { width: 412, height: 839 };
@@ -147,7 +173,101 @@ test("unclaimed profiles are advice even when bindings or visits fail", () => {
     );
 });
 
-for (const starter of ["lantern-tag", "cli/starter/experience"]) {
+/** What the check reads in the game's frame on a phone, 412 x 839 px. */
+const seen = (boxes, { hud = [], width = 412, height = 839 } = {}) => {
+    const box = ([x, y, size, round = true]) => ({
+        x,
+        y,
+        width: size,
+        height: size,
+        shown: true,
+        round,
+    });
+    const { stick, ...buttons } = boxes;
+    return {
+        viewport: { width, height },
+        stickZone: stick ? { ...box(stick), round: false } : null,
+        stickBase: stick ? box(stick) : null,
+        hud: hud.map(([name, x, y, w, h]) => ({
+            name,
+            box: { x, y, width: w, height: h, shown: true, round: false },
+        })),
+        buttons: Object.entries(buttons).map(([action, one]) => ({
+            action,
+            box: box(one),
+        })),
+    };
+};
+const codes = (list) => list.map((f) => f.code);
+
+test("round buttons in an arc may come closer than their squares do", () => {
+    // Across the corner of a big one: 7 by 9 px of their squares, not of them.
+    const arc = { shoot: [320, 745, 82], through: [264, 688, 64] };
+    assert.deepEqual(touchGeometry(seen(arc)), []);
+    const square = { shoot: [320, 745, 82, false], through: [264, 688, 64] };
+    assert.deepEqual(codes(touchGeometry(seen(square))), [
+        "TOUCH_CONTROLS_OVERLAP",
+    ]);
+    const close = { shoot: [320, 745, 82], through: [284, 708, 64] };
+    assert.deepEqual(codes(touchGeometry(seen(close))), [
+        "TOUCH_CONTROLS_OVERLAP",
+    ]);
+});
+
+test("controls far up the screen are out of a resting thumb's reach", () => {
+    const high = { stick: [22, 567, 88], go: [318, 583, 72] };
+    const advice = touchAdvice(seen(high));
+    assert.deepEqual(codes(advice), [
+        "TOUCH_CONTROLS_HIGH",
+        "TOUCH_CONTROLS_HIGH",
+    ]);
+    assert.match(advice[0].message, /stick is 184 px/);
+    // The lowest button counts: others may stand in an arc above it.
+    const low = {
+        stick: [22, 729, 88],
+        go: [318, 745, 72],
+        up: [318, 560, 56],
+    };
+    assert.deepEqual(touchAdvice(seen(low)), []);
+    // On its side there is less of it.
+    const side = { stick: [22, 412 - 88 - 105, 88] };
+    assert.deepEqual(
+        codes(touchAdvice(seen(side, { width: 839, height: 412 }))),
+        ["TOUCH_CONTROLS_HIGH"]
+    );
+});
+
+test("a control on top of the game's own HUD is named", () => {
+    const advice = touchAdvice(
+        seen(
+            { stick: [22, 729, 88], go: [318, 745, 72] },
+            {
+                hud: [
+                    ["score", 160, 20, 90, 40],
+                    ["goal", 90, 780, 240, 40],
+                ],
+            }
+        )
+    );
+    assert.deepEqual(codes(advice), [
+        "TOUCH_CONTROLS_COVER",
+        "TOUCH_CONTROLS_COVER",
+    ]);
+    assert.match(advice[0].message, /stick lies on .*"goal"/);
+});
+
+test("advice about a phone warns a game that claims one, and never fails it", () => {
+    const advice = [{ code: "TOUCH_CONTROLS_HIGH", message: "up there" }];
+    const result = (devices) =>
+        deviceResults(describeDevices({ devices, runtime: { input: jump } }), {
+            phone: { ...passed(), advice },
+        });
+    assert.deepEqual(result(["phone"]).warnings, advice);
+    assert.deepEqual(result(["phone"]).blocking, []);
+    assert.deepEqual(result(["desktop"]).warnings, []);
+});
+
+for (const starter of ["empty-space", "cli/starter/experience"]) {
     test(`${starter} binds every scenario action to a controller`, () => {
         const read = (name) =>
             JSON.parse(

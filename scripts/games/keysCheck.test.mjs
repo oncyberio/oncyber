@@ -13,6 +13,7 @@ import {
     scanText,
     stripComments,
 } from "./keysCheck.mjs";
+import { STARTER_ID } from "./layout.mjs";
 import { browserForTests, inCi } from "./test/browser.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -83,14 +84,12 @@ test("reports the file and line, and leaves comments and other events alone", ()
 });
 
 test("the starter takes keys only as declared actions", async () => {
-    for (const id of ["lantern-tag"]) {
-        const manifest = JSON.parse(
-            readFileSync(join(root, "games", id, "game.json"), "utf8")
-        );
-        const scan = await keysScan({ id, manifest });
-        assert.deepEqual(scan.findings, [], id);
-        assert.equal(scan.legacy, false);
-    }
+    const manifest = JSON.parse(
+        readFileSync(join(root, "games", STARTER_ID, "game.json"), "utf8")
+    );
+    const scan = await keysScan({ id: STARTER_ID, manifest });
+    assert.deepEqual(scan.findings, []);
+    assert.equal(scan.legacy, false);
 });
 
 test("reserved bindings in game.json are findings; a legacy game's are warnings", async () => {
@@ -134,21 +133,35 @@ async function withFixture(query, run) {
                 JSON.stringify(query)
             ),
         ],
-        "/game-builds/fixture/keysBrowser.ts": [
-            "text/javascript",
-            stripTypeScriptTypes(
-                readFileSync(
-                    join(root, "games/runtime/src/keysBrowser.ts"),
-                    "utf8"
-                )
-            ),
-        ],
-        "/game-builds/fixture/keys.ts": [
-            "text/javascript",
-            stripTypeScriptTypes(
-                readFileSync(join(root, "games/runtime/src/keys.ts"), "utf8")
-            ),
-        ],
+        // The key binder and every runtime file it imports.
+        ...Object.fromEntries(
+            [
+                "keysBrowser",
+                "keys",
+                "pad",
+                "padMenu",
+                "rumble",
+                "motorState",
+                "devices",
+                "uiControls",
+                "padGlyphs",
+                "padHold",
+                "padLayout",
+                "padLink",
+                "players",
+            ].map((name) => [
+                `/game-builds/fixture/${name}.ts`,
+                [
+                    "text/javascript",
+                    stripTypeScriptTypes(
+                        readFileSync(
+                            join(root, `games/runtime/src/${name}.ts`),
+                            "utf8"
+                        )
+                    ),
+                ],
+            ])
+        ),
     };
     const server = createServer((req, res) => {
         const file = files[new URL(req.url, "http://x").pathname];

@@ -48,7 +48,6 @@ export { selectIsSignedIn } from "./isSignedIn";
 
 import AccountsApi from "@api/accounts/_api";
 
-import { getAnonExhibit } from "@utils/anon";
 import { getDefaultWallet, getLinkedWallets } from "@features/studio/utils";
 
 // Firebase Auth (and, on phones and Safari, the iframe and Google script it
@@ -682,6 +681,7 @@ export const UserProvider: React.FunctionComponent<UserProviderProps> = ({
             let nextDestination = destination;
             if (isAnonymous) {
                 await waitForNavigationSaves();
+                const { getAnonExhibit } = await import("@utils/anon");
                 if (cancelled) return;
                 nextExhibit = await getAnonExhibit(exhibit);
                 if (cancelled) return;

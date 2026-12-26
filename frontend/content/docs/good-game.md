@@ -32,7 +32,8 @@ done:
     nobody. Shape each thing until its sheet (`npx oncyber look`) reads as
     what it is from every side, at the size a visitor meets it.
 -   Give the interface the same care: its own colours, type, icon and
-    motion. A game that still looks like the starter is not finished.
+    motion. A game that still looks like the starter is not finished: the
+    empty grid floor is where you start, not a look.
 -   Give a round a reason to be played twice: rising pace, a risk, a score
     worth beating.
 -   Look at the check's screenshots in `.check/` in the game's folder
@@ -41,11 +42,12 @@ done:
 
 ## Before you build
 
-1. `pnpm games:new <id>` creates `games/<id>/` from Lantern Tag (the
-   starter: a small game on the current contract and every kit) with a
-   brief, a manifest, a bot stub and a scenario stub, declares its saved
-   keys to the page and adds the game to the catalog. The copy passes the
-   contract, keys and manifest checks as it is.
+1. `pnpm games:new <id>` copies the starter to `games/<id>/`
+   (`games/empty-space`: a grid floor under a black sky where people walk
+   as their avatars and see each other) with a brief to fill in, and adds
+   the game to the catalog. The copy passes every check except the
+   brief's. For a start, a score and a winner, add a working round to it
+   (`docs/games/rounds.md`).
 2. Fill in `games/<id>/BRIEF.md` (template (`games/BRIEF.md`)):
    players, formats, arrival, devices, the interface, kits, sound and
    pausing, leaving and results, saved data, what the bot can inspect, how
@@ -61,6 +63,9 @@ done:
    Keep the starter's `three/webgpu` setup and use TSL for custom effects.
    Port existing WebGL before publishing. The check watches what draws
    to the canvas, including when the renderer falls back to WebGL.
+   Recover from graphics loss (`docs/games/contract.md#recovering-from-graphics-loss`)
+   without reloading the frame. A phone that loses its device should
+   resume the same visit and round. The phone check exercises this.
 5. Build, then run `pnpm games:check <id>` until it passes.
 
 A game is a lifecycle (`docs/games/contract.md`): `prepare`, `enter`,
@@ -85,8 +90,9 @@ warns (`CONTRACT_LEGACY_PREFIX`). A new game speaks the contract.
     in `game.json`; a game with matches sets `"format": "match"`. The first
     rule applies to both.
 -   In a shared world (`docs/games/experience.md`), visitors who arrive separately
-    should see each other move even if an avatar download fails. Leave
-    the avatar kit's stand-in and name tag visible while the model loads.
+    should see each other move even if an avatar download fails. The
+    avatar kit puts Oncyber's guest avatar on whoever has none, or whose own
+    will not load: never draw a made-up figure in a person's place.
 
 How the visitor came is in `enter()`'s data: `continuity.arrival` is
 `{ from: "lobby", view }` or `{ from: "direct", view: null }`
@@ -137,8 +143,14 @@ lens. The avatar stage checks the same pose with a party of two
 
 **Use the runtime's phone controls.** Bind `jump` and `run` to
 `button:Jump` and `button:Run`. The SDK supplies their dock icons and
-names. Keep room for these buttons when displaying a game action.
-See Phones and gamepads (`docs/games/devices.md`).
+names, and puts the controls low, under resting thumbs. Keep room for these
+buttons when displaying a game action, and keep the score and the prompts
+out from under them. Buttons that mean something else for a while change
+their name with it (`showButtons`): Shoot with the ball, Tackle without it.
+Held upright, the camera steps back until the player sees what they choose
+from. See Phones and gamepads (`docs/games/devices.md`). Check: devices
+(`TOUCH_CONTROLS_HIGH`, `TOUCH_CONTROLS_COVER`) and safe area
+(`SAFE_AREA_NOTCH`).
 
 **An Oncyber avatar moves with the lobby's own animations.** The walk, run,
 jump, wave and emotes are Oncyber's files; the page hands them to the game
@@ -161,16 +173,38 @@ avatar kit (`docs/games/avatar-kit.md`) expands it smoothly and holds through wo
 breaks. A custom renderer uses the same `tag.wave` for the bars and width.
 The avatar check sends a speaking peer and checks `avatarVoiceWaves`.
 
-For a nearby character (`docs/games/voice-chat.md#talking-with-a-character`), use
-`createCharacterTag` from the avatar kit. Check the single chat target at both
+For a nearby character (`docs/games/voice-chat.md#talking-with-a-character`), declare
+`npcs` in `game.json`. Use one `npc` or `npcs` connection per scene.
+Give guests useful written directions and test the private recipient when
+the visitor changes focus. Dispose of the connection on exit. For a custom
+label use `createCharacterTag` from the avatar kit. Check the single chat target at both
 pointer sizes. The label stays still when the visitor hovers or taps.
 Hide it while the character's reply bubble is visible.
 
-What a visitor writes in the chat stands over their avatar, as in the lobby.
-A game with name tags reports them with `connectSpeech` from
-`@oncyber/game-runtime/speech` and hides the tag of whoever is speaking; the
-page draws the line and never hands the game the text
-(chat lines over avatars (`docs/games/voice-chat.md#chat-lines-over-avatars`)).
+What a visitor writes in the chat stands over their avatar, as in the lobby,
+their own line over their own body too. Give the avatar kit `speech`
+(`connectSpeech` from `@oncyber/game-runtime/speech`) and `selfId`
+(`page.selfId`): it says where each speaker's name tag is and hides the tag
+meanwhile. A game with name tags of its own reports them with the same
+helper. The page draws the line and never hands the game the text
+(chat lines over avatars (`docs/games/voice-chat.md#chat-lines-over-avatars`)). The
+avatar check asks for both positions. Set `"speech": "lines"` under
+`avatars` in `game.json` to make missing positions fail the check
+(`AVATAR_SPEECH`). Older games get a warning.
+
+A swing, a kick or a tackle of your own has to move like a body too: carry
+each movement into the next with `createCarry`, turn a body over several
+pictures, keep a foot that is down where it is, and tell the kit how fast
+it really goes (`docs/games/bodies.md`). The check watches everybody while
+the bot plays and warns when a joint leaps from one picture to the next
+(`BODY_LEAPS`), a body slides without a planted foot (`BODY_GLIDES`), or a
+runner folds at the waist (`BODY_FOLDS`).
+
+Smooth in the first match is not enough: a chip that is busy all along
+gets hot and lags in the third. Aim for half the time there is for a
+picture, keep no samples nobody reads, and let `createPace`
+(`@oncyber/game-runtime/pace`) keep the pictures even
+(`docs/games/performance.md`).
 
 Use the host pixel ratio once. Avoid a second adaptive downscaler.
 Test the widest view (`docs/games/world-design.md#profile-the-widest-view`) as well as
@@ -313,22 +347,27 @@ times longer.
 
 ### The rest, one line each
 
-| Area                | Rule                                                                                                                                                                                                                                                                                                                | More                                |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| Contract            | One lifecycle behind `connectPage()`; every message is `oncyber:game:<kind>`; the visit (arrival and trip) comes in `enter()`.                                                                                                                                                                                      | `docs/games/contract.md`            |
-| Chat and voice      | The host provides the lobby chat input, including Global and direct messages. Leave Enter to the SDK. Send the first pose once the player is placed so peers can draw them.                                                                                                                                         | `docs/games/voice-chat.md`          |
-| Keys                | Declare actions in `game.json` and use the SDK. Escape releases pointer lock. Enter focuses chat. Call `keys.unlockPointer()` before a cursor-driven activity. Teach movement when controls change. Use `page.movementHint` if the keys match.                                                                      | `docs/games/keys-focus.md`          |
-| Screen space        | Keep the HUD inside the page's safe areas (`--oncyber-safe-*`), on every screen size.                                                                                                                                                                                                                               | `docs/games/safe-area.md`           |
-| Avatars             | Draw each visitor as the avatar they arrived with, through the avatar kit, at its real proportions. No picker of your own: ask the page's. Keep the camera and music running during avatar changes. Name tags hide behind walls; double jumps, falls and sits blend from the lobby's clips, never through a T-pose. | `docs/games/avatar-kit.md`          |
-| Movement            | Walk, run and jump with the locomotion kit, so travelling doesn't change how a body feels.                                                                                                                                                                                                                          | `docs/games/locomotion.md`          |
-| Interface           | The title, menus, HUD and round-over screen are the game's own, drawn from its world (palette, typeface, icon, motion): never the starter's look or Oncyber's plain one. Every device works, and focus is visible.                                                                                                  | `docs/games/interface.md`           |
-| Devices             | Claim `desktop`, `phone`, `gamepad` and give each action its keyboard, touch and gamepad binding; never read touch or gamepad events.                                                                                                                                                                               | `docs/games/devices.md`             |
+The page shows verified purchase receipts below the player's profile and
+animates the balance alongside them. Leave that space clear in the game.
+
+| Area                | Rule                                                                                                                                                                                                                                                                                                                | More                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Contract            | One lifecycle behind `connectPage()`; every message is `oncyber:game:<kind>`; the visit (arrival and trip) comes in `enter()`.                                                                                                                                                                                      | `docs/games/contract.md`                       |
+| Chat and voice      | The host provides the lobby chat input, including Global and direct messages. Leave Enter to the SDK. Send the first pose once the player is placed so peers can draw them.                                                                                                                                         | `docs/games/voice-chat.md`                   |
+| Keys                | Declare actions in `game.json` and use the SDK. Escape releases pointer lock. Enter focuses chat. Call `keys.unlockPointer()` before a cursor-driven activity. Teach movement when controls change. Use `page.movementHint` if the keys match.                                                                      | `docs/games/keys-focus.md`                   |
+| Screen space        | Keep the HUD inside the page's safe areas (`--oncyber-safe-*`), on every screen size.                                                                                                                                                                                                                               | `docs/games/safe-area.md`                     |
+| Avatars             | Draw each visitor as the avatar they arrived with, through the avatar kit, at its real proportions. No picker of your own: ask the page's. Keep the camera and music running during avatar changes. Name tags hide behind walls; double jumps, falls and sits blend from the lobby's clips, never through a T-pose. | `docs/games/avatar-kit.md`                   |
+| Bodies              | Nothing leaps from one picture to the next and a foot that is down stays: `createCarry` between poses of your own, true speeds for the kit.                                                                                                                                                                         | `docs/games/bodies.md`                           |
+| Movement            | Walk, run and jump with the locomotion kit, so travelling doesn't change how a body feels.                                                                                                                                                                                                                          | `docs/games/locomotion.md`                   |
+| Interface           | The title, menus, HUD and round-over screen are the game's own, drawn from its world (palette, typeface, icon, motion): never the starter's look or Oncyber's plain one. Every device works, and focus is visible.                                                                                                  | `docs/games/interface.md`                     |
+| Devices             | Claim `desktop`, `phone`, `gamepad` and give each action its keyboard, touch and gamepad binding; never read touch or gamepad events.                                                                                                                                                                               | `docs/games/devices.md`                         |
+| Controller          | Ask the developer to agree the buttons `npx oncyber controller` suggests, rumble on contacts and landings only through `rumble` and `rumblePattern` (they always stop; never drive the motors yourself), show the button names of the controller in hand, and leave Start to the page.                              | `docs/games/controllers.md`                 |
 | Loading and pausing | Use `connectPage` so a guest fallback still greets a late host. Report progress and never draw a loading screen of your own (unless your person asked for one), signal the first frame before `ready`, redraw on resize; one pause path: solo suspends, a match between people never does.                          | `docs/games/loading-and-pausing.md` |
-| Sound               | Route all sound through the SDK's one output; the page owns volume, mute and the first gesture. Never keep a private mute.                                                                                                                                                                                          | `docs/games/sound.md`               |
-| Leaving             | Every way out goes through the departure: back to the arrival state, then the lobby's first frame matches the game's last.                                                                                                                                                                                          | `docs/games/departure.md`           |
-| Parties             | Read who is there from the trip's roster; play each other over the match channel; say what late, dropped and extra players get.                                                                                                                                                                                     | `docs/games/party.md`               |
-| Results             | Every finished match reports exactly one result; a match left early reports none.                                                                                                                                                                                                                                   | `docs/games/results.md`             |
-| Saved data          | Declare every saved key in `game.json` with a scope and a version; never save sound settings or results. A published game keeps each visitor's own keys only (`visitor` scope).                                                                                                                                     | `docs/games/saved-data.md`          |
+| Sound               | Route all sound through the SDK's one output; the page owns volume, mute and the first gesture. Never keep a private mute. Quiet is fine; no crowd, wind or room made of noise that never stops: people hear white noise.                                                                                           | `docs/games/sound.md`                             |
+| Leaving             | Every way out goes through the departure: back to the arrival state, then the lobby's first frame matches the game's last. A trip that does not happen gives the game back (`resume`). Inside a scene with its own way out, back leaves the scene first (`createScenes`).                                           | `docs/games/departure.md`           |
+| Parties             | Read who is there from the trip's roster; play each other over the match channel; say what late, dropped and extra players get.                                                                                                                                                                                     | `docs/games/party.md`                             |
+| Results             | Every finished match reports exactly one result; a match left early reports none.                                                                                                                                                                                                                                   | `docs/games/results.md`                         |
+| Saved data          | Declare every saved key in `game.json` with a scope and a version; never save sound settings or results. A published game keeps each visitor's own keys only (`visitor` scope).                                                                                                                                     | `docs/games/saved-data.md`                   |
 
 ## Done
 
@@ -361,7 +400,7 @@ each after its own long wait:
 
 ```
 moon-yard: failed. The game threw while the scenario played it:
-  ReferenceError: lanternGlow is not defined
+  ReferenceError: tileGlow is not defined
       at src/game.js:520:30
       at src/host.js:421:13
   Nothing after it was checked: every stage after it fails for this one reason.
@@ -384,34 +423,34 @@ passed, failed or skipped from the last report (`check.json`). A stage a
 game has not asked for (no `departure`, `locomotion` or `saved` in
 `game.json`) is left out.
 
-| Stage              | Passes when                                                                                                | Fails with                                                                                                                                                                                                          | More                                                             |
-| ------------------ | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| contract           | a listed game has the lifecycle and a scenario, and `enter()` got the visit staged                         | `CONTRACT_NO_LIFECYCLE`, `CONTRACT_NO_SCENARIO`, `CONTRACT_VERSION`, `CONTRACT_ENTER_*`, `SCENARIO_*`                                                                                                               | `docs/games/contract.md`                                         |
-| bundle             | the build is under 30 MiB with every declared file present                                                 | `BUNDLE_LARGE`, `ASSET_MISSING`, `ENTRY_MISSING`                                                                                                                                                                    | `docs/games.md`                                                  |
-| boot               | the game loads, says `ready` and is entered                                                                | `STAGE_BOOT`, `GAME_THREW`, `GAME_SILENT`, `GAME_FAILED`, `PAGE_ERROR`                                                                                                                                              | `docs/games.md`                                                  |
-| scenario           | `scenario.json` plays through                                                                              | `STAGE_SCENARIO`                                                                                                                                                                                                    | `docs/games/contract.md`                                         |
-| lifecycle          | the game suspends and restores to the same state                                                           | `STAGE_LIFECYCLE`                                                                                                                                                                                                   | `docs/games/contract.md`                                         |
-| frames             | 180 frames are measured                                                                                    | `STAGE_FRAMES`                                                                                                                                                                                                      | `docs/games.md`                                                  |
-| sound              | sound is routed through the SDK's output and follows the page's mute and ducking                           | `STAGE_SOUND` (`SOUND_NOT_ROUTED`, `SOUND_LOCKED`, `SOUND_MUTE`, `SOUND_UNMUTE`, `SOUND_DUCK`, `SOUND_DUCK_RELEASE`)                                                                                                | `docs/games/sound.md`                                            |
-| loading            | progress, then a first frame in time, a redraw on resize, and state held across a pause                    | `PROGRESS_*`, `LOADING_OWN_SCREEN`, `FIRST_FRAME_*`, `READY_BEFORE_FIRST_FRAME`, `RESIZE_*`, `PAUSE_*`, `PAUSING_MISSING`, `RESUME_STUCK`, `MATCH_*`                                                                | `docs/games/loading-and-pausing.md`                              |
-| departure          | (`"departure": "matched"`) the last game frame matches the lobby's first                                   | `STAGE_DEPARTURE` (`DEPARTURE_*`)                                                                                                                                                                                   | `docs/games/departure.md`                                        |
-| results            | every finished match posted exactly one valid result                                                       | `RESULTS` (`RESULT_*`)                                                                                                                                                                                              | `docs/games/results.md`                                          |
-| social             | two visitors from a lobby keep their chat and voice in the game                                            | `STAGE_SOCIAL`, `SOCIAL_OWN_VOICE`                                                                                                                                                                                  | `docs/games/voice-chat.md`                                       |
-| keys               | no raw listeners, and the page's keys and typing never reach the game                                      | `RAW_KEY_LISTENER`, `RAW_KEYBOARD_LOCK`, `RAW_POINTER_LOCK`, `KEYS_*`                                                                                                                                               | `docs/games/keys-focus.md`                                       |
-| safe area          | the HUD sits under no page overlay at desktop and phone sizes                                              | `SAFE_AREA_BOOT`, `SAFE_AREA_EMPTY`, `SAFE_AREA_IGNORED`, `SAFE_AREA_OVERLAP`                                                                                                                                       | `docs/games/safe-area.md`                                        |
+| Stage              | Passes when                                                                                                | Fails with                                                                                                                                                                                                          | More                                                 |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| contract           | a listed game has the lifecycle and a scenario, and `enter()` got the visit staged                         | `CONTRACT_NO_LIFECYCLE`, `CONTRACT_NO_SCENARIO`, `CONTRACT_VERSION`, `CONTRACT_ENTER_*`, `SCENARIO_*`                                                                                                               | `docs/games/contract.md`                           |
+| bundle             | the build is under 30 MiB with every declared file present                                                 | `BUNDLE_LARGE`, `ASSET_MISSING`, `ENTRY_MISSING`                                                                                                                                                                    | `docs/games.md`                           |
+| boot               | the game loads, says `ready` and is entered                                                                | `STAGE_BOOT`, `GAME_THREW`, `GAME_SILENT`, `GAME_FAILED`, `PAGE_ERROR`                                                                                                                                              | `docs/games.md`                           |
+| scenario           | `scenario.json` plays through                                                                              | `STAGE_SCENARIO`                                                                                                                                                                                                    | `docs/games/contract.md`                           |
+| lifecycle          | the game suspends and restores to the same state                                                           | `STAGE_LIFECYCLE`                                                                                                                                                                                                   | `docs/games/contract.md`                           |
+| frames             | 180 frames are measured                                                                                    | `STAGE_FRAMES`                                                                                                                                                                                                      | `docs/games.md`                           |
+| sound              | sound is routed through the SDK's output and follows the page's mute and ducking                           | `STAGE_SOUND` (`SOUND_NOT_ROUTED`, `SOUND_LOCKED`, `SOUND_MUTE`, `SOUND_UNMUTE`, `SOUND_DUCK`, `SOUND_DUCK_RELEASE`)                                                                                                | `docs/games/sound.md`                                 |
+| loading            | progress, then a first frame in time, a redraw on resize, and state held across a pause                    | `PROGRESS_*`, `LOADING_OWN_SCREEN`, `FIRST_FRAME_*`, `READY_BEFORE_FIRST_FRAME`, `RESIZE_*`, `PAUSE_*`, `PAUSING_MISSING`, `RESUME_STUCK`, `MATCH_*`                                                                | `docs/games/loading-and-pausing.md`     |
+| departure          | (`"departure": "matched"`) the last game frame matches the lobby's first                                   | `STAGE_DEPARTURE` (`DEPARTURE_*`)                                                                                                                                                                                   | `docs/games/departure.md`                         |
+| results            | every finished match posted exactly one valid result                                                       | `RESULTS` (`RESULT_*`)                                                                                                                                                                                              | `docs/games/results.md`                             |
+| social             | two visitors from a lobby keep their chat and voice in the game                                            | `STAGE_SOCIAL`, `SOCIAL_OWN_VOICE`                                                                                                                                                                                  | `docs/games/voice-chat.md`                       |
+| keys               | no raw listeners, and the page's keys and typing never reach the game                                      | `RAW_KEY_LISTENER`, `RAW_KEYBOARD_LOCK`, `RAW_POINTER_LOCK`, `KEYS_*`                                                                                                                                               | `docs/games/keys-focus.md`                       |
+| safe area          | the HUD sits under no page overlay at desktop and phone sizes                                              | `SAFE_AREA_BOOT`, `SAFE_AREA_EMPTY`, `SAFE_AREA_IGNORED`, `SAFE_AREA_OVERLAP`                                                                                                                                       | `docs/games/safe-area.md`                         |
 | gameplay           | a real rule responds to input without a browser and survives JSON restore                                  | `GAME_PORTABILITY`, `UI_SEPARATION`, `GAMEPLAY_FAILED`                                                                                                                                                              | contract.md (`docs/games/contract.md#keeping-gameplay-portable`) |
-| devices            | every claimed device plays the scenario through its own controls                                           | `PHONE_FAILED`, `GAMEPAD_FAILED`, `NO_DEVICE_LAYER`, `NO_TOUCH_CONTROLS`, `NO_GAMEPAD_BINDINGS`, `CONTROL_*`, `TOUCH_*`, `PROFILE_CRASHED`                                                                          | `docs/games/devices.md`                                          |
-| locomotion         | (`"locomotion": "lobby"`) forward held for two seconds covers the lobby's distance                         | `STAGE_LOCOMOTION`                                                                                                                                                                                                  | `docs/games/locomotion.md`                                       |
-| avatars            | others are drawn as their avatars, the visitor arrives in the arrival pose and moves on the lobby's clips  | `AVATAR_CAMERA`, `AVATAR_DOUBLE_JUMP`, `AVATAR_IDLE`, `AVATAR_RULE`, `AVATAR_BOOT`, `AVATAR_INSPECT`, `AVATAR_OTHERS`, `AVATAR_ARRIVAL`, `AVATAR_ENTERED`, `AVATAR_MOTION`, `AVATAR_GPU_LOST`, `TAGS_THROUGH_WALLS` | `docs/games/avatar-kit.md`                                       |
-| party              | the game offers what its statement says at each size, and a dropped member doesn't stop a match            | `PARTY_STATEMENT`, `PARTY_OPTIONS`, `PARTY_OPTIONS_SAME`, `PARTY_NO_SOLO`, `PARTY_MATCH_LIMIT`, `PARTY_CHECK`                                                                                                       | `docs/games/party.md`                                            |
-| saved data         | (`saved` in `game.json`) each key saves, reloads and survives old, unreadable and future saves             | `SAVED_DECLARATION`, `SAVED_NOT_SYNCED`, `SAVED_NOT_KEPT`, `SAVED_BOOT`, `SAVED_ROUND_TRIP`, `SAVED_LIMIT`, `SAVED_COMPARE_AND_SET`, `SAVED_*`                                                                      | `docs/games/saved-data.md`                                       |
-| process: `brief`   | `BRIEF.md` is filled in, and the game reports every fact its Inspect section lists                         | `BRIEF_MISSING`, `BRIEF_INCOMPLETE`, `BRIEF_INSPECT`                                                                                                                                                                | this page                                                        |
-| process: `offer`   | `game.json` offers every party size from 1 to 8 a format and says what late, dropped and extra players get | `PARTY_UNDECLARED`                                                                                                                                                                                                  | rule 3                                                           |
-| process: `solo`    | the solo format is offered at every size                                                                   | `SOLO_PATH`                                                                                                                                                                                                         | rule 4                                                           |
-| process: `bot`     | `bot.json` uses only declared input and plays to a result                                                  | `BOT_*`                                                                                                                                                                                                             | rule 5                                                           |
-| process: `arrival` | a lobby visitor lands in a walkable arrival, starts by choice and returns there after                      | `ARRIVAL_*`, `LEAVE_NOT_ARRIVAL`                                                                                                                                                                                    | rule 1                                                           |
-| process: `handoff` | the first frame matches the lobby's last: camera, lens, crouch, empty hands                                | `HANDOFF_*`                                                                                                                                                                                                         | rule 2                                                           |
-| process: `video`   | with `--video`: the bot's run was recorded for review (skipped otherwise)                                  | `VIDEO_MISSING`                                                                                                                                                                                                     | rule 5                                                           |
+| devices            | every claimed device plays the scenario through its own controls                                           | `PHONE_FAILED`, `GAMEPAD_FAILED`, `NO_DEVICE_LAYER`, `NO_TOUCH_CONTROLS`, `NO_GAMEPAD_BINDINGS`, `CONTROL_*`, `TOUCH_*`, `PROFILE_CRASHED`                                                                          | `docs/games/devices.md`                             |
+| locomotion         | (`"locomotion": "lobby"`) forward held for two seconds covers the lobby's distance                         | `STAGE_LOCOMOTION`                                                                                                                                                                                                  | `docs/games/locomotion.md`                       |
+| avatars            | others are drawn as their avatars, the visitor arrives in the arrival pose and moves on the lobby's clips  | `AVATAR_CAMERA`, `AVATAR_DOUBLE_JUMP`, `AVATAR_IDLE`, `AVATAR_RULE`, `AVATAR_BOOT`, `AVATAR_INSPECT`, `AVATAR_OTHERS`, `AVATAR_ARRIVAL`, `AVATAR_ENTERED`, `AVATAR_MOTION`, `AVATAR_GPU_LOST`, `TAGS_THROUGH_WALLS` | `docs/games/avatar-kit.md`                       |
+| party              | the game offers what its statement says at each size, and a dropped member doesn't stop a match            | `PARTY_STATEMENT`, `PARTY_OPTIONS`, `PARTY_OPTIONS_SAME`, `PARTY_NO_SOLO`, `PARTY_MATCH_LIMIT`, `PARTY_CHECK`                                                                                                       | `docs/games/party.md`                                 |
+| saved data         | (`saved` in `game.json`) each key saves, reloads and survives old, unreadable and future saves             | `SAVED_DECLARATION`, `SAVED_NOT_SYNCED`, `SAVED_NOT_KEPT`, `SAVED_BOOT`, `SAVED_ROUND_TRIP`, `SAVED_LIMIT`, `SAVED_COMPARE_AND_SET`, `SAVED_*`                                                                      | `docs/games/saved-data.md`                       |
+| process: `brief`   | `BRIEF.md` is filled in, and the game reports every fact its Inspect section lists                         | `BRIEF_MISSING`, `BRIEF_INCOMPLETE`, `BRIEF_INSPECT`                                                                                                                                                                | this page                                            |
+| process: `offer`   | `game.json` offers every party size from 1 to 8 a format and says what late, dropped and extra players get | `PARTY_UNDECLARED`                                                                                                                                                                                                  | rule 3                                               |
+| process: `solo`    | the solo format is offered at every size                                                                   | `SOLO_PATH`                                                                                                                                                                                                         | rule 4                                               |
+| process: `bot`     | `bot.json` uses only declared input and plays to a result                                                  | `BOT_*`                                                                                                                                                                                                             | rule 5                                               |
+| process: `arrival` | a lobby visitor lands in a walkable arrival, starts by choice and returns there after                      | `ARRIVAL_*`, `LEAVE_NOT_ARRIVAL`                                                                                                                                                                                    | rule 1                                               |
+| process: `handoff` | the first frame matches the lobby's last: camera, lens, crouch, empty hands                                | `HANDOFF_*`                                                                                                                                                                                                         | rule 2                                               |
+| process: `video`   | with `--video`: the bot's run was recorded for review (skipped otherwise)                                  | `VIDEO_MISSING`                                                                                                                                                                                                     | rule 5                                               |
 
 Publishing requires `uiSeparation` and `gameplay` to pass. The first
 checks source boundaries. The second replays a rule without a browser.
@@ -420,8 +459,9 @@ state in the game. The design warnings (`docs/games/interface.md#the-check`)
 `UI_STARTER` and `UI_PLAIN` remain advisory.
 
 Other warnings include a greeting with the game's old prefix
-(`CONTRACT_LEGACY_PREFIX`) and a brief that still carries the starter's
-note (`BRIEF_STARTER`). Rewrite the brief and delete the note.
+(`CONTRACT_LEGACY_PREFIX`), bodies that leap, glide or fold while the bot plays
+(`BODY_LEAPS`, `BODY_GLIDES`, `BODY_FOLDS`, `docs/games/bodies.md`) and a brief that
+still carries the starter's note (`BRIEF_STARTER`). Rewrite the brief and delete the note.
 `BRIEF_INSPECT` names the keys the brief promises that the game never
 reported, then the ones it did report: a renamed key is the usual cause.
 

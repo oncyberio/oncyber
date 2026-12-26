@@ -51,6 +51,15 @@ test("party sizes are a range within 1 to 8 and every size has a format", () => 
     );
 });
 
+test("whether strangers can find a match is said with a yes or a no", () => {
+    for (const matchmaking of [true, false])
+        assert.deepEqual(validateParty({ ...party, matchmaking }), []);
+    assert.match(
+        validateParty({ ...party, matchmaking: "yes" })[0],
+        /party\.matchmaking/
+    );
+});
+
 test("formats need distinct ids, a label and distinct sizes", () => {
     const bad = validateParty({
         sizes: [1, 2],
@@ -108,7 +117,7 @@ test("formats for a party follow the manifest's order", () => {
     assert.deepEqual(formatsForParty(party, 7), []);
 });
 
-for (const id of ["lantern-tag"])
+for (const id of ["empty-space", "cli/starter/experience"])
     test(`${id}'s game.json meets the contract`, () => {
         const json = JSON.parse(
             readFileSync(

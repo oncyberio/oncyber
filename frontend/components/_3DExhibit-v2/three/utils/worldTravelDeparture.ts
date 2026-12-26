@@ -1,3 +1,4 @@
+import { createCuePlayer, DEPARTURE_CUES } from "@features/controller/travelHaptics";
 import * as THREE from "three";
 import {
     WORLD_TRAVEL_CAMERA_MS,
@@ -162,6 +163,7 @@ export function createWorldTravelDeparture(options: {
     let withoutRig = false;
     let disposed = false;
     let mix = 0;
+    const departureCues = createCuePlayer(DEPARTURE_CUES);
     let last = sample(0);
     const heldOthers = new Map<
         any,
@@ -233,6 +235,7 @@ export function createWorldTravelDeparture(options: {
             );
             camera.updateMatrixWorld(true);
             const playing = rig?.active && rigAt !== undefined && !withoutRig;
+            if (playing) departureCues(now - rigAt);
             // On the visitor's clock; idle until it starts, or throughout
             // when no rig could be made (nobody claps without the visitor).
             if (party.length)

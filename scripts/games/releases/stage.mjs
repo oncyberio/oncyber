@@ -8,6 +8,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { GUEST_AVATAR_PATH } from "../../../games/runtime/src/avatar.ts";
 import { launchBrowser } from "../stages.mjs";
 import { currentRelease, readPointers } from "./pointer.mjs";
 import { publishRelease } from "./publish.mjs";
@@ -176,6 +177,10 @@ export async function hostedReleaseStage({
                     url.pathname !== "/favicon.ico" &&
                     // The browser's own report of a blocked load.
                     url.pathname !== reportUri &&
+                    // The site's own avatar for a visitor who has none: the
+                    // runtime asks for it, and every site that serves games
+                    // answers (serve.mjs does here).
+                    url.pathname !== GUEST_AVATAR_PATH &&
                     !url.pathname.startsWith(base)
                 )
                     outside.push(url.pathname);

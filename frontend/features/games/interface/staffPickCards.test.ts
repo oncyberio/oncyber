@@ -33,3 +33,34 @@ test("picked games become landing cards; anything malformed is left out", () => 
     });
     expect(staffPickGameCards(undefined)).toEqual([]);
 });
+
+test("a cached feed cannot reintroduce retired game cards", () => {
+    const cards = staffPickGameCards([
+        { id: "party-plaza", title: "Party Plaza" },
+        { id: "wonder-pier", title: "Wonder Pier" },
+        { id: "wonder-pier-race", title: "Another game" },
+    ]);
+    expect(cards.map((card) => card.id)).toEqual(["game-wonder-pier-race"]);
+});
+
+test("incomplete game metadata cannot break the rest of a feed", () => {
+    const [first, second] = staffPickGameCards([
+        {
+            id: "sky",
+            title: "Sky",
+            players: null,
+            tags: {},
+            description: {},
+            thumbnail: {},
+        },
+        { id: "pond", title: "Pond", tags: ["fishing"] },
+    ]);
+    expect(first).toMatchObject({
+        title: "Sky",
+        description: "",
+        imageUrls: [],
+        tags: ["game"],
+    });
+    expect(first.players).toBeUndefined();
+    expect(second.tags).toEqual(["game", "fishing"]);
+});

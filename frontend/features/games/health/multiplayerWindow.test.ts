@@ -133,6 +133,12 @@ test("dev-only personless capture omits account metadata and exception text", as
         capturePreviewHealth(e, "test-visit");
         expect(global.fetch).not.toHaveBeenCalled();
         process.env.NEXT_PUBLIC_VERCEL_ENV = "preview";
+        for (const ref of ["dev-commerce", "feature", ""]) {
+            process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF = ref;
+            capturePreviewHealth(e, "test-visit");
+        }
+        expect(global.fetch).not.toHaveBeenCalled();
+        process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF = "dev";
         capturePreviewHealth(e, "test-visit");
         const [url, init] = (global.fetch as unknown as jest.Mock).mock
             .calls[0];

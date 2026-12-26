@@ -1,7 +1,9 @@
+import { dressedUrl } from "@features/avatar-picker/regularShirts";
 import { readTravelAvatar, rememberTravelAvatar } from "@utils/travelAvatar";
 import { adoptsOwnedAvatar } from "./ownedAvatarChoice";
 import {
     AVATAR_SIZE_SETTING,
+    pickedAvatarSize,
     savesPickedSize,
     spaceAvatarSize,
 } from "@utils/avatarSize";
@@ -550,6 +552,11 @@ function VrmProvider_Child({ children, isSceneLoaded, vrmUrl }) {
                 });
             }
 
+            if (avatar && !travellingAvatar) {
+                const url = dressedUrl(avatar, userData?.settings?.vrmShirt);
+                if (url !== avatar.url)
+                    avatar = { ...avatar, url, urlCompressed: url };
+            }
             if (vrmUrl?.current) {
                 vrmUrl.current = avatar.url;
             }
@@ -746,10 +753,22 @@ function VrmProvider_Child({ children, isSceneLoaded, vrmUrl }) {
                     await _handleSaveSettings?.current("vrm", selectedVrm.id);
                 }
 
+                if (selectedVrm && type === "DEFAULT") {
+                    const url = dressedUrl(
+                        selectedVrm,
+                        latestUserData.current?.settings?.vrmShirt
+                    );
+                    if (url !== selectedVrm.url)
+                        selectedVrm = {
+                            ...selectedVrm,
+                            url,
+                            urlCompressed: url,
+                        };
+                }
                 if (selectedVrm?.id) wantedVrmId.current = selectedVrm.id;
                 setActiveVrm(selectedVrm);
                 // The size travels in the visitor's settings, not with the avatar.
-                rememberTravelAvatar(userData, {
+                rememberTravelAvatar(latestUserData.current, {
                     id: selectedVrm?.id,
                     name: selectedVrm?.name,
                     url: selectedVrm?.url,
@@ -909,7 +928,8 @@ function VrmProvider_Child({ children, isSceneLoaded, vrmUrl }) {
     // avatarScale): the slider changes it here and in the room at once. It
     // is saved to their settings, uploads included, unless this space sets
     // its own size: there it lasts for this visit (utils/avatarSize).
-    const saveVisitorScale = (scale: number) => {
+    const saveVisitorScale = (value: number) => {
+        const scale = pickedAvatarSize(value);
         setDefaultScale(scale);
 
         const saves = savesPickedSize(

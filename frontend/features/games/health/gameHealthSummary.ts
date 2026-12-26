@@ -10,6 +10,16 @@
  * Server-side only.
  */
 import type { GameHealthEvent } from "./gameHealth";
+import {
+    USAGE_KINDS,
+    USAGE_NUMBERS,
+    USAGE_TEXTS,
+    readUsageEvent,
+    summarizeUsage,
+    type UsageEvent,
+    type UsageSummary,
+} from "./usageSummary";
+import { readTransportWindow } from "./transportHealth";
 
 export interface ReleaseHealth {
     release: string;
@@ -37,6 +47,8 @@ export interface ReleaseHealth {
         recoveries: number;
         recoveryMaxMs: number | null;
     };
+    /** What sampled visits used: missing when none reported. */
+    usage?: UsageSummary;
     loadFailures: number;
     /** Most frequent first. */
     failures: Array<{
@@ -63,7 +75,13 @@ const KINDS = [
     "stage-failed",
     "load-failed",
     "multiplayer",
+    ...USAGE_KINDS,
+    "transport",
 ];
+const isUsage = (
+    event: GameHealthEvent
+): event is Extract<GameHealthEvent, UsageEvent> =>
+    USAGE_KINDS.includes(event.kind);
 const GAME_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const COUNT_FIELDS = ["intervals", "lateIntervals", "drops", "recoveries"];
 const TIMING_FIELDS = ["variationP95Ms", "recoveryMaxMs"];
@@ -89,6 +107,14 @@ export function readGameHealthEvent(value: any): GameHealthEvent | null {
         release: short(value.release, 64) || "unknown",
         device: short(value.device, 16) || "desktop",
     };
+    if (USAGE_KINDS.includes(value.kind)) {
+        const usage = readUsageEvent(value);
+        return usage && ({ ...visit, ...usage } as GameHealthEvent);
+    }
+    if (value.kind === "transport") {
+        const window = readTransportWindow(value);
+        return window ? ({ ...visit, ...window } as GameHealthEvent) : null;
+    }
     if (value.kind === "multiplayer") {
         // A recovery can fall in a later window than its drop. Never
         // turn a missing measurement into a perfectly timed interval.
@@ -169,6 +195,7 @@ export function summarizeGameHealth(
 ): ReleaseHealth[] {
     const releases = new Map<string, GameHealthEvent[]>();
     for (const event of events) {
+        if (event.kind === "transport") continue;
         if (event.game !== game) continue;
         const list = releases.get(event.release) ?? [];
         list.push(event);
@@ -199,7 +226,12 @@ export function summarizeGameHealth(
         const variation: number[] = [];
         let recoveryMaxMs: number | null = null;
         let loadFailures = 0;
+        const used: UsageEvent[] = [];
         for (const event of list) {
+            if (isUsage(event)) {
+                used.push(event);
+                continue;
+            }
             if (event.kind === "first-frame") {
                 firsts.push(event.ms);
                 of(event.device).firsts.push(event.ms);
@@ -224,6 +256,9 @@ export function summarizeGameHealth(
                         recoveryMaxMs ?? 0,
                         event.recoveryMaxMs
                     );
+            } else if (event.kind === "transport") {
+                // A separate transport analysis uses the complete versioned schema.
+                continue;
             } else if (event.kind === "load-failed") {
                 loadFailures++;
             } else {
@@ -244,6 +279,7 @@ export function summarizeGameHealth(
                 failures.set(key, entry);
             }
         }
+        const usage = summarizeUsage(used);
         const first = (values: number[]) =>
             values.length
                 ? { median: quantile(values, 0.5), p95: quantile(values, 0.95) }
@@ -273,6 +309,7 @@ export function summarizeGameHealth(
                 ])
             ),
             loadFailures,
+            ...(usage && { usage }),
             ...(mp.windows > 0 && {
                 multiplayer: {
                     ...mp,
@@ -307,6 +344,10 @@ export async function fetchPosthogGameHealth(
     fetcher: typeof fetch = fetch,
     games?: string[]
 ): Promise<GameHealthEvent[] | null> {
+    // Only the dev preview owns the dev sample. Other branch previews
+    // must not query it or silently fall back to production rows.
+    if (env.VERCEL_ENV === "preview" && env.VERCEL_GIT_COMMIT_REF !== "dev")
+        return null;
     const key = env.POSTHOG_PERSONAL_API_KEY;
     const project = env.POSTHOG_PROJECT_ID;
     if (!key || !project || !/^\d+$/.test(project)) return null;
@@ -332,6 +373,8 @@ export async function fetchPosthogGameHealth(
         "occupancy",
         ...COUNT_FIELDS,
         ...TIMING_FIELDS,
+        ...USAGE_TEXTS,
+        ...USAGE_NUMBERS,
     ];
     // Filter before applying the row cap. A busy game must not crowd out
     // the one its maker asked about. Only literal slug characters enter SQL.
@@ -355,6 +398,7 @@ export async function fetchPosthogGameHealth(
         "frames",
         ...COUNT_FIELDS,
         ...TIMING_FIELDS,
+        ...USAGE_NUMBERS,
     ]);
     const response = await fetcher(`${host}/api/projects/${project}/query/`, {
         method: "POST",
@@ -369,7 +413,7 @@ export async function fetchPosthogGameHealth(
                     .map((field) => `properties.${field}`)
                     .join(
                         ", "
-                    )} from events where event = 'game health' and timestamp > now() - interval 7 day and ${environment}${onlyGames} order by timestamp desc limit 20000`,
+                    )} from events where event = 'game health' and coalesce(properties.kind, '') != 'transport' and timestamp > now() - interval 7 day and ${environment}${onlyGames} order by timestamp desc limit 20000`,
             },
         }),
         signal: AbortSignal.timeout(8000),

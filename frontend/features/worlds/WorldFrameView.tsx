@@ -6,6 +6,7 @@
  * page (./FramedWorld decides each answer).
  */
 import { useEffect, useRef, useState } from "react";
+import { askForMenu, type ChatPadAction } from "@features/controller/pagePad";
 import { BEAT_EVERY_MS, createStallWatch } from "@features/frame/frameStall";
 import { RoomVoice } from "@features/frame/roomVoice";
 import { useGameLoading } from "@features/games/loading/GameLoadingCover";
@@ -30,6 +31,7 @@ import type { RoomIdentity } from "./roomRelay";
 import {
     readDock,
     readDockConnection,
+    readDockSound,
     VOICE_ACTION,
     type DockAction,
     type DockConnection,
@@ -66,6 +68,9 @@ export const KEEP_VISITOR_MS = 5000;
 /** What the page's dock does to the world in the frame. */
 export interface WorldControls {
     press(id: string): void;
+    chatPad(action: ChatPadAction): boolean;
+    /** Gives the world the keyboard. */
+    focus(): void;
     toggleVoice(): void;
     /** Any other message to the world. */
     send(kind: string, data: object): void;
@@ -125,7 +130,11 @@ export default function WorldFrameView({
     /** An account call the world asks the page to make. */
     account(name: unknown, data: unknown): Promise<unknown>;
     /** The buttons the world has for the dock. */
-    onDock(actions: DockAction[], connection: DockConnection | null): void;
+    onDock(
+        actions: DockAction[],
+        connection: DockConnection | null,
+        sound: ReturnType<typeof readDockSound>
+    ): void;
     /** The page's voice in the world's room; null while it is in none. */
     onVoice(voice: WorldVoiceView | null): void;
     /** The world made a file and asks for it to be saved. */
@@ -244,6 +253,7 @@ export default function WorldFrameView({
         [frame.world]
     );
     const voice = useRef<ReturnType<typeof hostWorldVoice> | null>(null);
+    const chatFocus = useRef<"toggle" | "open" | null>(null);
     useEffect(() => {
         const post = (kind: string, data: object) =>
             element.current?.contentWindow?.postMessage(
@@ -278,6 +288,27 @@ export default function WorldFrameView({
                 post("dock-press", { id });
                 element.current?.focus();
             },
+            chatPad(action) {
+                const target = element.current;
+                if (
+                    !target ||
+                    !told.current ||
+                    document.documentElement.hasAttribute(
+                        "data-party-chat-open"
+                    )
+                )
+                    return false;
+                if (action === "focus") target.focus();
+                else if (
+                    document.activeElement !== target ||
+                    !chatFocus.current
+                )
+                    return false;
+                post("chat-pad", { action });
+                // Right blurs the closed toggle and returns to the page's dock.
+                return !(chatFocus.current === "toggle" && action === "right");
+            },
+            focus: () => element.current?.focus(),
             toggleVoice() {
                 // Not the visitor's to turn on yet: the world answers.
                 if (!voice.current?.press())
@@ -315,6 +346,7 @@ export default function WorldFrameView({
             voice.current?.dispose();
             voice.current = null;
             controls.current = null;
+            chatFocus.current = null;
         };
     }, [frame.world, doc]);
     const told = useRef<object | null>(null);
@@ -364,10 +396,26 @@ export default function WorldFrameView({
                 return handlers.current.onLink(event.data.href);
             if (kind === "pointer-lock")
                 return setFramedWorldLock(event.data.locked === true);
+            // A frame can report its own focus. Only the page reads presses.
+            if (kind === "chat-focus") {
+                const state = event.data.state;
+                chatFocus.current =
+                    told.current && (state === "toggle" || state === "open")
+                        ? state
+                        : null;
+                return;
+            }
+            if (kind === "menu")
+                return askForMenu(
+                    document,
+                    performance.now(),
+                    event.data.page === "party" ? "party" : undefined
+                );
             if (kind === "dock")
                 return handlers.current.onDock(
                     readDock(event.data),
-                    readDockConnection(event.data)
+                    readDockConnection(event.data),
+                    readDockSound(event.data)
                 );
             if (kind === "location")
                 return handlers.current.onLocation(

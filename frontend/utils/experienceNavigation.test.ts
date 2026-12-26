@@ -370,7 +370,9 @@ describe("where the back arrow leads out of the worlds", () => {
         "from the 2D grid (%s) it goes back to the grid as it was",
         (from) => {
             arrive(from);
-            navigation.goToPreviousExperience(lobby, home);
+            const beforeHome = jest.fn();
+            navigation.goToPreviousExperience(lobby, home, beforeHome);
+            expect(beforeHome).toHaveBeenCalledTimes(1);
             expect(back).toHaveBeenCalledTimes(1);
             expect(lobby).not.toHaveBeenCalled();
             expect(home).not.toHaveBeenCalled();

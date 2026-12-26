@@ -3,6 +3,7 @@ import {
     createGameInputHost,
     focusGameChat,
     isTypingTarget,
+    GAME_MENU_KEY,
     GAME_RESERVED_KEYS,
     GAME_PAGE_CHORDS,
     type GameKeyIntent,
@@ -194,9 +195,28 @@ test("sound state is sent on change and again on sync", () => {
     expect(sent).toEqual([
         { type: "ace:muted", muted: false },
         { type: "ace:input", paused: true, reason: "menu" },
-        { type: "ace:input", paused: true, reason: "menu" },
+        // The game just loaded: asked once which keys it hands over.
+        { type: "ace:input", paused: true, reason: "menu", ask: true },
         { type: "ace:muted", muted: false },
     ]);
+});
+
+test("the menu's key from a game, and which shortcuts that game hands over", () => {
+    const hands = jest.fn();
+    const intents: GameKeyIntent[] = [];
+    const host = createGameInputHost({
+        game: "ace",
+        send() {},
+        focusGame() {},
+        intent: (intent) => intents.push(intent),
+        hands,
+    });
+    expect(host.receive("key", { code: GAME_MENU_KEY })).toBe(true);
+    expect(intents).toEqual(["menu"]);
+    host.receive("key", { hands: ["dpad-down", "KeyW", GAME_MENU_KEY] });
+    host.receive("key", { hands: [] });
+    expect(hands.mock.calls).toEqual([[[GAME_MENU_KEY, "dpad-down"]], [[]]]);
+    expect(intents).toEqual(["menu"]);
 });
 
 test("Enter from a game with party chat open reaches only the lobby", () => {
@@ -230,4 +250,17 @@ test("what counts as typing", () => {
     expect(isTypingTarget(el("<button></button>"))).toBe(false);
     expect(isTypingTarget(null)).toBe(false);
     expect(focusGameChat(document)).toBe(false);
+});
+
+test("Start on a controller, handed over by the game, asks for the menu", () => {
+    const { host, intents } = setup();
+    host.receive("pad", { button: "button-start" });
+    host.receive("pad", { button: "button-a" });
+    expect(intents).toEqual(["menu"]);
+});
+
+test("d-pad down in the game asks for the page's bottom panel", () => {
+    const { host, intents } = setup();
+    host.receive("pad", { button: "dpad-down" });
+    expect(intents).toEqual(["dock"]);
 });

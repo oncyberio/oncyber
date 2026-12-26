@@ -39,6 +39,7 @@ function backend(overrides: Partial<LobbySceneBackend> = {}) {
         }),
         createCrowd: () => ({
             create: jest.fn(),
+            modelOf: (url: string) => url,
             flush() {},
             dispose() {},
             stats: {},
@@ -214,4 +215,127 @@ test("a failed change of avatar keeps the one on screen, and choosing the failed
     await frame(3);
     expect(statuses().at(-1)).toEqual({ url: SAVED_AVATAR, status: "ready" });
     expect(callbacks.onError).not.toHaveBeenCalled();
+});
+
+describe("the screen-sized buffers", () => {
+    // A trip's props, as the lobby passes them while a world arrives.
+    const arriving = { phase: "reveal", startedAt: 1 } as any;
+    let sizes: jest.Mock;
+    let ratios: jest.Mock;
+    let render: Awaited<ReturnType<typeof mount>>;
+
+    beforeEach(async () => {
+        sizes = jest.fn();
+        ratios = jest.fn();
+        window.devicePixelRatio = 3;
+        const size = { clientWidth: 390, clientHeight: 844 };
+        for (const side of ["clientWidth", "clientHeight"] as const)
+            jest.spyOn(Element.prototype, side, "get").mockReturnValue(
+                size[side]
+            );
+        render = await mount(
+            backend({
+                createRenderer: () =>
+                    ({
+                        setPixelRatio: ratios,
+                        setSize: sizes,
+                        dispose() {},
+                    } as any),
+            })
+        );
+        await frame(2);
+    });
+    afterEach(() => {
+        window.devicePixelRatio = 1;
+    });
+
+    test("are given back under a world and return with the lobby", async () => {
+        // A phone draws at its own ratio, capped at 2 (matchMedia is stubbed).
+        expect(ratios).toHaveBeenLastCalledWith(2);
+        expect(sizes).toHaveBeenLastCalledWith(390, 844, false);
+        container.style.visibility = "hidden";
+        // Not while the world is still arriving over the lobby.
+        await render({ active: false, travel: arriving });
+        expect(sizes).toHaveBeenLastCalledWith(390, 844, false);
+        await render({ active: false });
+        expect(ratios).toHaveBeenLastCalledWith(1);
+        expect(sizes).toHaveBeenLastCalledWith(1, 1, false);
+        await render({ active: true });
+        expect(ratios).toHaveBeenLastCalledWith(2);
+        expect(sizes).toHaveBeenLastCalledWith(390, 844, false);
+    });
+
+    test("stay with a paused lobby that is still on screen", async () => {
+        await render({ active: false });
+        expect(sizes).toHaveBeenLastCalledWith(390, 844, false);
+    });
+});
+
+test("a click on a name tag opens that person, and only a click", async () => {
+    const pick = jest.fn(() => "self" as string | null);
+    const onPickNameTag = jest.fn();
+    const onSelectAvatar = jest.fn();
+    const render = await mount(
+        backend({
+            createNameTags: () =>
+                ({
+                    begin() {},
+                    show() {},
+                    end() {},
+                    dispose() {},
+                    count: 1,
+                    pick,
+                } as any),
+        }),
+        { onPickNameTag, onSelectAvatar }
+    );
+    await frame(2);
+    const canvas = container.querySelector("canvas");
+    Object.assign(canvas, {
+        setPointerCapture() {},
+        hasPointerCapture: () => false,
+        getBoundingClientRect: () => ({
+            left: 10,
+            top: 20,
+            width: 800,
+            height: 600,
+        }),
+    });
+    const pointer = (type: string, clientX: number, clientY: number) =>
+        canvas.dispatchEvent(
+            Object.assign(new MouseEvent(type, { clientX, clientY }), {
+                pointerId: 1,
+                pointerType: "touch",
+            })
+        );
+    const click = () => {
+        pointer("pointerdown", 110, 70);
+        pointer("pointerup", 112, 70);
+    };
+    click();
+    expect(pick).toHaveBeenLastCalledWith(
+        expect.anything(),
+        102,
+        50,
+        800,
+        600,
+        10
+    );
+    expect(onPickNameTag.mock.calls).toEqual([["self"]]);
+    expect(onSelectAvatar).not.toHaveBeenCalled();
+    // Looking around over a tag is not a click on it.
+    pointer("pointerdown", 110, 70);
+    pointer("pointermove", 160, 70);
+    pointer("pointerup", 110, 70);
+    expect(onPickNameTag).toHaveBeenCalledTimes(1);
+    // The rest of the lobby still gets a click beside the tags.
+    pick.mockReturnValue(null);
+    click();
+    expect(onPickNameTag).toHaveBeenCalledTimes(1);
+    expect(pick).toHaveBeenCalledTimes(2);
+    // Nobody is opened while the avatar picker is up.
+    pick.mockReturnValue("self");
+    await render({ avatarPreview: true });
+    click();
+    expect(onPickNameTag).toHaveBeenCalledTimes(1);
 });

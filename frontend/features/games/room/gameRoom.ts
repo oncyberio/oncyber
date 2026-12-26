@@ -1,5 +1,7 @@
+import type { TransportMonitor } from "../health/transportHealth";
 import type { Room } from "colyseus.js";
 import { requestSeat, takeSeat } from "@utils/arena/join";
+import { browserKey } from "../discovery/browserKey";
 import { RoomVoice, type VoiceState } from "../../frame/roomVoice";
 import {
     planPan,
@@ -28,12 +30,7 @@ export type RoomIdentity = {
     name: string;
     pfp: string;
     avatarUrl: string;
-    token?: string;
-    /**
-     * A signed-in account's session token, read by the room only to name a
-     * moderator. Not sent as `token`, which would put the account's other
-     * window out of the room.
-     */
+    /** A signed-in visitor's Oncyber session. Never sent to the game. */
     proof?: string;
     /** Party rooms: lets this page take its seat back after a drop. */
     matchKey?: string;
@@ -74,6 +71,8 @@ export type GameRoomState = {
     moderator: boolean;
     /** A moderator removed this visitor: the room is closed for good. */
     removed: boolean;
+    /** Another visit owns this account's avatar in this world. */
+    replaced?: boolean;
     /** The voice area the visitor is in (a bench, a match), from the room's plan. */
     voiceArea?: { id: string; mode: string; count: number } | null;
     /** Who the visitor hears now (their microphones reach them), from the plan. */
@@ -175,13 +174,16 @@ export class GameRoom implements SocialRoom {
     private relayHandler: GameRelayHandler | null = null;
     private relayAt = 0;
     private closed = false;
+    private visits: BroadcastChannel | null = null;
     private attempts = 0;
     /** This visit has held a seat at least once. */
     private joined = false;
     private retry: ReturnType<typeof setTimeout> | null = null;
     /** Told each time the room connects (and null when it is lost). */
-    onRoom: ((room: Room | null) => void) | null = null;
+    onRoom: ((room: Room | null, reconnecting?: boolean) => void) | null = null;
     onPatch: (() => void) | null = null;
+    /** A packet another page sent to this one alone; true when it was read. */
+    onDirect: ((from: string, data: unknown) => boolean) | null = null;
     // A seat is available before the game has placed its visitor.
     private pose: GamePose | null = null;
     private arrivals: GamePeer[] = [];
@@ -212,7 +214,8 @@ export class GameRoom implements SocialRoom {
         private onChange: (state: GameRoomState) => void,
         private label: string,
         /** Others sent to the game at most, nearest first. */
-        private peerLimit = PAGE_PEERS
+        private peerLimit = PAGE_PEERS,
+        private telemetry?: TransportMonitor
     ) {}
 
     private update(next: Partial<GameRoomState>) {
@@ -222,6 +225,7 @@ export class GameRoom implements SocialRoom {
 
     private voiceIn(room: Room) {
         const voice: RoomVoice = new RoomVoice(room, {
+            transportObserver: this.telemetry,
             // Where the game placed this player, else their room pose.
             volume: (id) => {
                 const plan = voice.plan;
@@ -269,7 +273,41 @@ export class GameRoom implements SocialRoom {
         return voice;
     }
 
+    // A new visit takes over even if the old tab is waiting for a seat or
+    // offline. Never broadcast on focus or during an automatic reconnect.
+    // The arena verifies ownership across browsers and devices.
+    private claimVisit() {
+        if (!this.identity.proof || typeof BroadcastChannel === "undefined")
+            return;
+        const { userId } = this.identity;
+        const account = /^0x[0-9a-f]{40}$/i.test(userId)
+            ? userId.toLowerCase()
+            : userId;
+        try {
+            const channel = new BroadcastChannel(
+                JSON.stringify(["oncyber:game-visit", this.label, account])
+            );
+            this.visits = channel;
+            channel.onmessage = ({ data }) => {
+                if (data !== "claim" || this.visits !== channel) return;
+                const previous = this.room;
+                this.lost(false);
+                if (previous)
+                    void Promise.resolve(previous.leave(true)).catch(() => {});
+            };
+            channel.postMessage("claim");
+        } catch {
+            // Storage partitioning or browser policy can disable the channel.
+            this.visits?.close();
+            this.visits = null;
+        }
+    }
+
     async connect() {
+        if (this.closed) return;
+        const reconnect = this.attempts > 0 || this.joined;
+        if (!reconnect) this.claimVisit();
+        let acquired: Room | undefined;
         try {
             const { reservation } = await requestSeat(
                 {
@@ -279,11 +317,15 @@ export class GameRoom implements SocialRoom {
                     username: encodeURIComponent(this.identity.name),
                     avatar: this.identity.pfp,
                     VRM: this.identity.avatarUrl,
-                    token: this.identity.token || "",
+                    // Existing arenas verify token for duplicate visits.
+                    // Game permissions and private rooms verify proof.
+                    token: this.identity.proof || "",
+                    ...(reconnect ? { reconnect: true } : {}),
                     ...(this.identity.proof
                         ? { proof: this.identity.proof }
                         : {}),
                     matchKey: this.identity.matchKey,
+                    browserKey: browserKey(),
                     position: {
                         x: String(this.pose?.x ?? 0),
                         y: String(this.pose?.y ?? 0),
@@ -293,7 +335,8 @@ export class GameRoom implements SocialRoom {
                 },
                 { unavailable: "The game room is unavailable." }
             );
-            const room = await takeSeat(reservation);
+            if (this.closed) return;
+            const room = (acquired = await takeSeat(reservation));
             if (this.closed) {
                 void Promise.resolve(room.leave(true)).catch(() => {});
                 return;
@@ -321,8 +364,10 @@ export class GameRoom implements SocialRoom {
                     this.relayHandler &&
                     typeof message?.from === "string" &&
                     message.from !== room.sessionId
-                )
+                ) {
+                    this.telemetry?.room("legacy", "Received", message);
                     this.relayHandler(message.from, message.data);
+                }
             });
             room.onMessage("chat-peer", (message: any) => {
                 if (room !== this.room) return;
@@ -332,6 +377,11 @@ export class GameRoom implements SocialRoom {
                         this.command(message?.from, command);
                     return;
                 }
+                if (
+                    message?.to === room.sessionId &&
+                    this.onDirect?.(message?.from, message?.data)
+                )
+                    return;
                 this.social?.receiveDirect(
                     message?.from,
                     message?.to,
@@ -368,12 +418,19 @@ export class GameRoom implements SocialRoom {
                     console.warn("[game room] voice:", error);
                 });
         } catch (error) {
+            if (this.closed) return;
+            if ((error as { code?: number })?.code === REPLACED) {
+                this.lost(false);
+                return;
+            }
             console.warn("[game room] room:", error);
             // Keep trying, on a first join too: a room server that is
             // still waking, or one refused request, must not leave the
             // visitor offline for the whole visit. After the quick
             // retries the page says so, and the room goes on asking.
             this.lost(true);
+            if (acquired)
+                void Promise.resolve(acquired.leave(true)).catch(() => {});
             if (!this.joined && this.attempts > RECONNECT_DELAYS.length)
                 this.update({ status: "error" });
         }
@@ -402,21 +459,30 @@ export class GameRoom implements SocialRoom {
                 };
         }
         this.room = null;
-        this.onRoom?.(null);
+        if (rejoin) this.onRoom?.(null, true);
+        else this.onRoom?.(null);
         this.voice?.close();
         this.voice = null;
         this.last.clear();
         this.arrivals = [];
         this.distances.clear();
+        this.positions.clear();
         this.visible.clear();
         this.update({
             players: 0,
             contacts: [],
+            moderator: false,
+            voiceArea: null,
+            voiceHeard: [],
+            replaced: !rejoin,
             status: rejoin ? "connecting" : "error",
             voiceState: this.held ? "connecting" : "off",
             voiceError: this.held ? "Reconnecting voice…" : "",
         });
-        if (!rejoin) return;
+        if (!rejoin) {
+            void this.close();
+            return;
+        }
         const delay =
             RECONNECT_DELAYS[
                 Math.min(this.attempts, RECONNECT_DELAYS.length - 1)
@@ -450,7 +516,12 @@ export class GameRoom implements SocialRoom {
         const p = players?.get?.(id);
         if (!p || (group && !this.moderates(id))) return null;
         const { positionX: x, positionY: y, positionZ: z, animation: a } = p;
-        if (![x, y, z, a].every(Number.isFinite) || !Number.isInteger(a) || a < 0 || a > 31)
+        if (
+            ![x, y, z, a].every(Number.isFinite) ||
+            !Number.isInteger(a) ||
+            a < 0 ||
+            a > 31
+        )
             return null;
         let slot = 0;
         if (group) {
@@ -479,10 +550,9 @@ export class GameRoom implements SocialRoom {
                 players: 0,
                 contacts: [],
             });
-            this.onRoom?.(null);
             void this.close();
         } else if (asked === "muted") {
-            if (this.state.voiceState === "live") void this.toggleVoice();
+            this.muteVoice();
         } else if (from !== room.sessionId) this.onCommand?.(from, command);
     }
 
@@ -521,6 +591,7 @@ export class GameRoom implements SocialRoom {
         this.relayAt = now;
         try {
             this.room.send("chat-channel", data);
+            this.telemetry?.room("legacy", "Sent", data);
             return true;
         } catch {
             return false;
@@ -566,6 +637,35 @@ export class GameRoom implements SocialRoom {
         } catch {
             // Socket closing; the next room owns poses.
         }
+    }
+
+    /** All stationary visitors, including ourselves, at the positions the
+     * room accepted. Never derive the flock from the nearest-avatar list. */
+    landingCells(): number[][] | null {
+        const players = (this.room?.state as any)?.players;
+        if (!players?.forEach || this.closed) return null;
+        const cells = new Map<number, number[]>();
+        players.forEach((p: any) => {
+            const { positionX: x, positionY: y, positionZ: z, animation } = p;
+            if (
+                (animation !== 0 && animation !== 23) ||
+                ![x, y, z].every(Number.isFinite) ||
+                Math.abs(y) > 1.1 ||
+                Math.abs(x) > 60 ||
+                z < -100 ||
+                z > 55
+            )
+                return;
+            // Half-metre cells avoid targeting a moving foot or exposing
+            // identities. Crowds at the same railing share one landing.
+            const i = Math.round(x * 2),
+                j = Math.round(z * 2);
+            cells.set(i * 512 + j, [i / 2, j / 2]);
+        });
+        return Array.from(cells.keys())
+            .sort((a, b) => a - b)
+            .slice(0, MAX_PAGE_PEERS)
+            .map((k) => cells.get(k)!);
     }
 
     /** Everyone else in the room, ready for the game's peer renderer. */
@@ -707,6 +807,13 @@ export class GameRoom implements SocialRoom {
     goLive = async () => {
         if (this.state.voiceState !== "live") await this.toggleVoice();
     };
+    /** For the visit's voice minutes (health/gameUsage.ts). */
+    voiceUse() {
+        return {
+            heard: this.voice?.heard ?? 0,
+            mic: this.state.voiceState === "live",
+        };
+    }
     voiceLevels() {
         return this.voice?.levels.levels() ?? [];
     }
@@ -738,6 +845,11 @@ export class GameRoom implements SocialRoom {
 
     /** Join the voice mesh without a microphone, so you hear people nearby. */
     listen = () => this.voice?.listen() ?? Promise.resolve();
+    /** A frame or moderator may silence a mic, including a pending reconnect. */
+    muteVoice = () => {
+        if (this.held) return this.cancelResume();
+        this.voice?.mute();
+    };
     /** Microphone on, or muted when it is on. */
     toggleVoice = async () => {
         if (this.held) return this.cancelResume();
@@ -746,16 +858,20 @@ export class GameRoom implements SocialRoom {
 
     async close() {
         this.closed = true;
+        this.visits?.close();
+        this.visits = null;
         this.cancelResume();
         if (this.retry) clearTimeout(this.retry);
         this.voice?.close();
         this.voice = null;
         const room = this.room;
         this.room = null;
-        if (room)
+        if (room) {
+            this.onRoom?.(null);
             await Promise.race([
                 Promise.resolve(room.leave(true)).catch(() => {}),
                 new Promise((resolve) => setTimeout(resolve, 2000)),
             ]);
+        }
     }
 }

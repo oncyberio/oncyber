@@ -3,11 +3,15 @@ import test from "node:test";
 import { avatarOnScreen, readTravelView } from "../src/departure.ts";
 import {
     compareAvatar,
+    judgeCalledOff,
     judgeDeparture,
+    judgeSceneExit,
     judgeSeam,
     lobbyAvatarBox,
     readView,
     DEPARTURE_WAIT_MS,
+    RESUME_WAIT_MS,
+    SCENE_EXIT_WAIT_MS,
 } from "../../../scripts/games/departure-check.mjs";
 
 const view = {
@@ -159,4 +163,81 @@ test("a recorded seam compares the game's last frame with the lobby's first", ()
     ]);
     assert.equal(jump.code, "DEPARTURE_MISMATCH");
     assert.match(jump.error, /feet/);
+});
+
+// A visitor left a film with the page's back arrow and stood alone in a
+// black world: the game had staged its last frame and nothing undid it.
+const calledOff = (over = {}) =>
+    judgeCalledOff({
+        resumedMs: 12,
+        playing: { lit: 0.6, outside: 0.5 },
+        staged: { lit: 0.02, outside: 0.001 },
+        resumed: { lit: 0.5, outside: 0.42 },
+        secondMs: 640,
+        ...over,
+    });
+
+test("a trip called off gives the game back", () => {
+    assert.equal(calledOff().status, "passed");
+    // The game never said it took its last frame back.
+    const stuck = calledOff({ resumedMs: null, resumed: null });
+    assert.equal(stuck.code, "DEPARTURE_DEAD_END");
+    assert.match(stuck.error, /resume/);
+    // It said so, and the screen is still the avatar alone on black.
+    const dark = calledOff({ resumed: { lit: 0.02, outside: 0.001 } });
+    assert.equal(dark.code, "DEPARTURE_DEAD_END");
+    assert.match(dark.error, /still shows its last frame/);
+    // Seconds of black are a dead end to the visitor looking at them.
+    assert.equal(
+        calledOff({ resumedMs: RESUME_WAIT_MS + 1 }).code,
+        "DEPARTURE_DEAD_END"
+    );
+    // A check browser that draws a frame a second is not the game's fault.
+    assert.equal(
+        calledOff({ resumedMs: RESUME_WAIT_MS + 900, frameMs: 1000 }).status,
+        "passed"
+    );
+});
+
+test("a game too dark to tell apart from its last frame is judged by its word", () => {
+    const night = {
+        playing: { lit: 0.004, outside: 0.003 },
+        staged: { lit: 0.002, outside: 0 },
+        resumed: { lit: 0.004, outside: 0.003 },
+    };
+    assert.equal(calledOff(night).status, "passed");
+    assert.equal(
+        calledOff({ ...night, resumedMs: null }).code,
+        "DEPARTURE_DEAD_END"
+    );
+});
+
+test("a game sent back from its last frame can still leave", () => {
+    const once = calledOff({ secondMs: null });
+    assert.equal(once.code, "DEPARTURE_ONCE");
+    assert.match(once.error, /could never leave/);
+});
+
+test("the back arrow ends the scene the scenario stopped in", () => {
+    // Most scenarios end in no scene: nothing to judge.
+    assert.equal(judgeSceneExit({ inside: false }).status, "skipped");
+    assert.equal(
+        judgeSceneExit({ inside: true, label: "Flower Dial", endedMs: 80 })
+            .status,
+        "passed"
+    );
+    const deaf = judgeSceneExit({
+        inside: true,
+        label: "Flower Dial",
+        endedMs: null,
+    });
+    assert.equal(deaf.code, "DEPARTURE_SCENE_NO_EXIT");
+    assert.match(deaf.error, /"Flower Dial"/);
+    // Slower than the page waits: the next press would leave the game.
+    const slow = judgeSceneExit({
+        inside: true,
+        endedMs: SCENE_EXIT_WAIT_MS + 1,
+    });
+    assert.equal(slow.code, "DEPARTURE_SCENE_NO_EXIT");
+    assert.match(slow.error, /a scene took/);
 });

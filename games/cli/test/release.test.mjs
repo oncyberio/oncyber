@@ -23,7 +23,7 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 // one and its release.json must be written again by that rule.
 const built = join(repo, "games/cli/test/fixtures/release");
 const manifest = JSON.parse(
-    readFileSync(join(repo, "games/lantern-tag/game.json"), "utf8")
+    readFileSync(join(repo, "games/empty-space/game.json"), "utf8")
 );
 const committed = JSON.parse(readFileSync(join(built, "release.json"), "utf8"));
 
@@ -57,7 +57,7 @@ for (const [name, sample] of Object.entries(portable)) {
 
 test("a build gives the files and the release id pnpm games:publish wrote", async () => {
     const release = await describeRelease({
-        id: "lantern-tag",
+        id: "empty-space",
         out: built,
         manifest,
     });
@@ -87,7 +87,7 @@ test("a build gives the files and the release id pnpm games:publish wrote", asyn
 
 test("the listing entry is the one pnpm games:catalog generates", async () => {
     const { entry } = await describeRelease({
-        id: "lantern-tag",
+        id: "empty-space",
         out: built,
         manifest,
     });
@@ -96,7 +96,7 @@ test("the listing entry is the one pnpm games:catalog generates", async () => {
     const { catalogEntry } = await import(
         join(repo, "scripts/games/listing.mjs")
     );
-    assert.deepEqual(entry, catalogEntry("lantern-tag", manifest));
+    assert.deepEqual(entry, catalogEntry("empty-space", manifest));
     for (const field of [
         "title",
         "tagline",
@@ -128,6 +128,38 @@ test("a build with no index.html, or a manifest with no listing, is refused befo
         );
     } finally {
         rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test("the CLI checks the product image against the release before upload", async () => {
+    const out = mkdtempSync(join(tmpdir(), "oncyber-product-"));
+    const drink = { name: "Juice", cents: 5, image: "juice.png" };
+    const commerce = { products: { drink } };
+    const describe = () =>
+        describeRelease({
+            id: "juice-stand",
+            out,
+            manifest: { ...manifest, commerce },
+        });
+    try {
+        writeFileSync(join(out, "index.html"), "<!doctype html>");
+        await assert.rejects(
+            describe(),
+            /commerce\.products\.drink\.image.*juice.png/
+        );
+        const image = Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7+5y8AAAAASUVORK5CYII=",
+            "base64"
+        );
+        writeFileSync(join(out, drink.image), image);
+        const { entry, files } = await describe();
+        assert.deepEqual(entry.commerce, commerce);
+        assert.equal(
+            files.find((f) => f.path === drink.image).bytes,
+            image.length
+        );
+    } finally {
+        rmSync(out, { recursive: true, force: true });
     }
 });
 
@@ -215,7 +247,7 @@ test("the game is the current folder; its id is package.json's, else the folder'
         assert.throws(() => readProject(dir), /no game\.json here/);
         const game = join(dir, "sky-run");
         cpSync(
-            join(repo, "games/lantern-tag/game.json"),
+            join(repo, "games/empty-space/game.json"),
             join(game, "game.json")
         );
         const project = readProject(game);

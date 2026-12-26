@@ -4,10 +4,73 @@ import {
     loadGameCredits,
     type GameCredits as Credits,
 } from "./gameCredits";
-import { gameChrome } from "./gameChrome";
-import { ActionButton, GameDialog, GameLink, GameScrim } from "./gameControls";
+import styled from "styled-components";
+import { baseTokens as base } from "@styles/tokens";
+import { useDockPlacement } from "@features/content-host/useDockPlacement";
+import Icon from "@features/landing-carousel/components/Icon";
+import {
+    dockSurface,
+    dockMetrics,
+    dockPlacement,
+    dockHeading,
+    dockFocus,
+} from "@features/content-host/dockPanelStyles";
+import { GameDialog, GameLink, GameScrim } from "./gameControls";
 
-const FONT = gameChrome.family;
+const Shade = styled(GameScrim)`
+    background: transparent;
+    align-items: end;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    ${dockPlacement}
+    padding-bottom: var(--more-bottom);
+`;
+const CreditsCard = styled(GameDialog)`
+    ${dockSurface}
+    display:flex;
+    flex-direction: column;
+    width: min(${dockMetrics.panelWidth}px, 100%);
+    max-height: min(480px, 100%);
+    padding: 0;
+    overflow: hidden;
+    header {
+        ${dockHeading}
+    }
+    h2 {
+        overflow-wrap: anywhere;
+    }
+    .sources {
+        padding: 4px 14px 14px;
+        overflow: auto;
+        overscroll-behavior: contain;
+        font-size: ${base.font.size.body}px;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+    }
+    h3 {
+        margin: 6px 0;
+        font-weight: ${base.font.weight.medium};
+        font-size: ${base.font.size.body}px;
+        color: ${base.color.secondary};
+    }
+    ul {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+    }
+    li {
+        padding: 7px 0;
+    }
+    li + li {
+        border-top: 1px solid ${base.color.line.soft};
+    }
+    li div + div {
+        font-size: ${base.font.size.md}px;
+        color: ${base.color.secondary};
+    }
+    a {
+        ${dockFocus}
+    }
+`;
 
 /** The page owns both the Credits row in More and its published sources. */
 export function useGameCredits({
@@ -26,6 +89,9 @@ export function useGameCredits({
     const [credits, setCredits] = useState<Credits | null>(null);
     const [open, setOpen] = useState(false);
     const closeButton = useRef<HTMLButtonElement>(null);
+    const shade = useRef<HTMLDivElement>(null);
+    useDockPlacement(shade, open);
+    const returnToMenu = useRef<() => void>();
 
     useEffect(() => {
         setOpen(false);
@@ -45,6 +111,11 @@ export function useGameCredits({
         onClose?.();
     };
 
+    const back = () => {
+        if (!returnToMenu.current) return close();
+        setOpen(false);
+        returnToMenu.current();
+    };
     useEffect(() => {
         if (!open) return;
         closeButton.current?.focus();
@@ -53,26 +124,32 @@ export function useGameCredits({
             if (event.key !== "Escape") return;
             event.preventDefault();
             event.stopPropagation();
-            close();
+            back();
         };
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open]);
 
-    const show = credits?.credits.length ? () => setOpen(true) : undefined;
+    const show = credits?.credits.length
+        ? (onBack?: () => void) => {
+              returnToMenu.current = onBack;
+              setOpen(true);
+          }
+        : undefined;
     if (!open || !credits) return { show, panel: null };
     const groups = groupGameCredits(credits.credits);
 
     return {
         show,
         panel: (
-            <GameScrim
+            <Shade
+                ref={shade}
                 // Covers the frame, so it reserves no band.
                 data-game-overlay="credits-panel"
                 onClick={close}
             >
-                <GameDialog
+                <CreditsCard
                     role="dialog"
                     aria-modal="true"
                     aria-label={`Credits for ${title}`}
@@ -91,102 +168,80 @@ export function useGameCredits({
                         }
                     }}
                 >
-                    <header
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: 12,
-                        }}
-                    >
-                        <h2
-                            style={{
-                                margin: 0,
-                                font: `${gameChrome.weight.medium} 18px/1.2 ${FONT}`,
-                            }}
-                        >
-                            Credits · {title}
-                        </h2>
-                        <ActionButton
+                    <header>
+                        {returnToMenu.current && (
+                            <button
+                                type="button"
+                                aria-label="Back to More"
+                                onClick={back}
+                            >
+                                <Icon name="back" size={18} />
+                            </button>
+                        )}
+                        <h2>Credits</h2>
+                        <button
+                            type="button"
+                            aria-label="Close credits"
                             ref={closeButton}
-                            $shape="pill"
                             onClick={close}
                         >
-                            Close
-                        </ActionButton>
+                            <Icon name="close" size={18} />
+                        </button>
                     </header>
-                    {groups.map((group) => (
-                        <div key={group.kind}>
-                            <h3
-                                style={{
-                                    margin: "20px 0 6px",
-                                    font: `${gameChrome.weight.medium} ${gameChrome.size.xs}px/1 ${FONT}`,
-                                    letterSpacing: "0.08em",
-                                    textTransform: "uppercase",
-                                    opacity: 0.6,
-                                }}
-                            >
-                                {group.label}
-                            </h3>
-                            <ul
-                                style={{
-                                    margin: 0,
-                                    padding: 0,
-                                    listStyle: "none",
-                                }}
-                            >
-                                {group.credits.map((credit) => (
-                                    <li
-                                        key={`${credit.title}:${credit.author}`}
-                                        style={{ padding: "6px 0" }}
-                                    >
-                                        <div>
-                                            {credit.source ? (
-                                                <GameLink
-                                                    href={credit.source}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    style={{
-                                                        fontWeight:
-                                                            gameChrome.weight
-                                                                .medium,
-                                                    }}
-                                                >
-                                                    {credit.title}
-                                                </GameLink>
-                                            ) : (
-                                                <strong>{credit.title}</strong>
-                                            )}
-                                            {credit.author &&
-                                                ` by ${credit.author}`}
-                                        </div>
-                                        <div style={{ opacity: 0.75 }}>
-                                            {credit.licenseHref ? (
-                                                <GameLink
-                                                    href={credit.licenseHref}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                >
-                                                    {credit.licenseName}
-                                                </GameLink>
-                                            ) : (
-                                                credit.licenseName
-                                            )}
-                                            {!credit.confirmed &&
-                                                " (used under its own terms)"}
-                                        </div>
-                                        {credit.note && (
-                                            <div style={{ opacity: 0.55 }}>
-                                                {credit.note}
+                    <div className="sources">
+                        {groups.map((group) => (
+                            <div key={group.kind}>
+                                <h3>{group.label}</h3>
+                                <ul>
+                                    {group.credits.map((credit) => (
+                                        <li
+                                            key={`${credit.title}:${credit.author}`}
+                                        >
+                                            <div>
+                                                {credit.source ? (
+                                                    <GameLink
+                                                        href={credit.source}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                    >
+                                                        {credit.title}
+                                                    </GameLink>
+                                                ) : (
+                                                    <strong>
+                                                        {credit.title}
+                                                    </strong>
+                                                )}
+                                                {credit.author &&
+                                                    ` by ${credit.author}`}
                                             </div>
-                                        )}
-                                    </li>
-                                ))}
-                            </ul>
-                        </div>
-                    ))}
-                </GameDialog>
-            </GameScrim>
+                                            <div>
+                                                {credit.licenseHref ? (
+                                                    <GameLink
+                                                        href={
+                                                            credit.licenseHref
+                                                        }
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                    >
+                                                        {credit.licenseName}
+                                                    </GameLink>
+                                                ) : (
+                                                    credit.licenseName
+                                                )}
+                                                {!credit.confirmed &&
+                                                    " (used under its own terms)"}
+                                            </div>
+                                            {credit.note && (
+                                                <div>{credit.note}</div>
+                                            )}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        ))}
+                    </div>
+                </CreditsCard>
+            </Shade>
         ),
     };
 }

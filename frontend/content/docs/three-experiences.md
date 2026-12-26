@@ -30,7 +30,7 @@ You need Node 22.18 or newer and oncyber 0.3.0 or newer
 the [SDK archive instructions](https://github.com/oncyberio/oncyber/blob/main/games/cli/README.md#install).
 
 ```sh
-npx oncyber@latest new my-world --name "My World" --experience   # a place; leave out --experience for a game
+npx oncyber@latest new my-world --name "My World"   # an empty space to build on
 cd my-world && npm install
 npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
 npx oncyber check      # it runs your world in a real browser
@@ -38,10 +38,13 @@ npx oncyber login      # once
 npx oncyber publish    # prints oncyber.io/games/my-world
 ```
 
+`new` makes an empty space: a grid floor under a black sky, where people
+already walk around as their avatars and see each other. Put your world in
+it.
+
 A new world starts as a draft: it works at its link and shows under "My
-games" in your profile, marked Draft. Send friends the link: a world made
-with `--experience` is one place for everyone who opens it. Oncyber's staff
-pick what the homepage shows.
+games" in your profile, marked Draft. Send friends the link: it is one place
+for everyone who opens it. Oncyber's staff pick what the homepage shows.
 
 :::details For coding agents
 

@@ -58,6 +58,18 @@ test("a framed world tells the page its buttons, and again when they change", ()
     expect(mockLink.sent.at(-1).data.actions[0].active).toBe(true);
 });
 
+test("the framed sound hint travels with the dock and clears when the prompt ends", () => {
+    const actions = [{ id: "sound", label: "Sound", onClick: jest.fn() }];
+    function World({ show }: { show: boolean }) {
+        useWorldDock(actions, null, show ? { kind: "hint" } : null);
+        return null;
+    }
+    act(() => root.render(<World show />));
+    expect(mockLink.sent.at(-1).data.sound).toEqual({ kind: "hint" });
+    act(() => root.render(<World show={false} />));
+    expect(mockLink.sent.at(-1).data.sound).toBeUndefined();
+});
+
 test("a press on the page runs the button here, as it is now", () => {
     const first = jest.fn();
     const second = jest.fn();

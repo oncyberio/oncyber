@@ -5,10 +5,11 @@
  * Oncyber's interface never leaves the screen, so the trip reads as one
  * avatar going somewhere, not as one page closing and another opening.
  */
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import styled from "styled-components";
 import { baseTokens, lobbyTokens } from "@styles/tokens";
-import LobbyChat, { type ConversationSocial } from "@features/lobby/LobbyChat";
+import { useCyberTranslation } from "@components/context/I18nContext";
+import { ChatButton } from "@features/social/ChatButton";
 import { aboveDockBottom } from "@features/content-host/experienceChrome";
 import { NativeChatBox } from "@components/_3DExhibit-v2/ui/Chat/NativeChatBox";
 import type { WorldTravel } from "@utils/nativeWorldTravel";
@@ -66,35 +67,20 @@ const Cover = styled.div`
     }
 `;
 
-const NOBODY: ConversationSocial = {
-    sessionId: "",
-    status: "connecting",
-    players: [],
-    messages: [],
-    sendMessage: () => false,
-};
-
-/**
- * The space's chat box, in its place, while no world is there to hold it:
- * the next world's own chat takes over once it arrives. Nothing can be
- * sent from it, since there is no room yet to send to.
- */
+/** Hold the button's place without taking a draft between two rooms. */
 export function TravelChat() {
-    const input = useRef<HTMLInputElement>(null);
-    const button = useRef<HTMLButtonElement>(null);
-    const [open, setOpen] = useState(false);
+    const { t } = useCyberTranslation();
     return (
-        <NativeChatBox $hidden={false} data-world-travel="chat">
-            <LobbyChat
-                social={NOBODY}
-                roomLabel="Room"
-                spaceLabel="room"
-                maxMessageLength={200}
-                open={open}
-                onOpenChange={setOpen}
-                inputRef={input}
-                buttonRef={button}
-                hidden={false}
+        <NativeChatBox
+            $hidden={false}
+            data-world-travel="chat"
+            style={{ pointerEvents: "none" }}
+        >
+            <ChatButton
+                open={false}
+                disabled
+                aria-label={t("Chat")}
+                title={t("Connecting…")}
             />
         </NativeChatBox>
     );

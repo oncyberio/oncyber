@@ -239,14 +239,15 @@ const commands = {
             ? `Rewrite BRIEF.md for your place, then change src/world.js (the place),
   src/game.js (arrival, walking, what changes over time) and the interface
   in src/ui.html, src/ui.css and src/ui.js. Your own models
-  go in public/models/ (\`npx oncyber docs models\`).
-  npx oncyber look src/world.js createWorld`
-            : `Rewrite BRIEF.md for your game, then change src/world.js (the world),
-  src/round.js (the rules), src/match.js (the party's match) and
-  src/ui.html, src/ui.css and src/ui.js (layout, style and UI actions).
-  npx oncyber look src/world.js createLantern`;
-        console.log(`${at}/ created: the starter ${
-            experience ? "experience" : "game"
+  go in public/models/ (\`npx oncyber docs models\`).`
+            : `Rewrite BRIEF.md for your game, then build it: src/world.js (what people
+  see), src/rules.js (where they may walk, and your rules), src/game.js
+  (what happens) and src/ui.html, src/ui.css and src/ui.js (what is on the
+  screen). For rounds, scores and a winner: \`npx oncyber docs rounds\`.`;
+        console.log(`${at}/ created: ${
+            experience
+                ? "a rooftop at sunset"
+                : "an empty space, where people walk around and see each other"
         }, ${
             files.length
         } files. It passes \`npx oncyber check\` as it is. Next:
@@ -254,6 +255,7 @@ const commands = {
   npx oncyber docs      how a game fits Oncyber, and the helper for each thing
   npx oncyber dev       the game alone, on a local port
   ${change}
+  npx oncyber look src/world.js createWorld
                         one thing you shaped, alone, from six sides, with
                         its numbers: seconds, each time you change it
   npx oncyber check     builds, then checks; done is this exiting 0
@@ -265,13 +267,39 @@ The game's package.json names the site these talk to ("oncyber": { "site":
             site === STARTER_SITE ? ", oncyber.io" : ""
         }), so none of them needs --site.`);
     },
-    dev: ({ rest }, { cwd }) => npmRun(readProject(cwd), "dev", rest),
+    async dev({ flags, rest }, { cwd }) {
+        if (!flags.commerce) {
+            if (flags.players || flags.game)
+                throw new UsageError(
+                    "--players and --game require --commerce",
+                    "dev"
+                );
+            return npmRun(readProject(cwd), "dev", rest);
+        }
+        if (rest.length)
+            throw new UsageError(
+                "--commerce cannot forward Vite arguments",
+                "dev"
+            );
+        const { serveCommerce } = await import("./commerce/serve.mjs");
+        const { server, url } = await serveCommerce(cwd, flags);
+        console.log("Oncyber · Simulated checkout · No real money", url);
+        await new Promise((resolve) => server.once("close", resolve));
+    },
     build: (_, { cwd }) => npmRun(readProject(cwd), "build"),
+    async netbench({ args, flags }, { cwd }) {
+        const { netbench } = await import("./netbench.mjs");
+        return netbench(args[0], flags, cwd);
+    },
     async webgpu({ flags }, { cwd }) {
         await webgpu(readProject(cwd), {
             write: !flags["dry-run"],
             explicit: true,
         });
+    },
+    async controller({ flags }, { cwd }) {
+        const { controllerCommand } = await import("./controller.mjs");
+        return controllerCommand(readProject(cwd), flags);
     },
     // The check holds the code as it is now: it builds first, so an edit
     // since the last build is never passed on an old one.

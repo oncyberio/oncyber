@@ -4,7 +4,8 @@ import cookie from "cookie";
 
 import { proc, NoApi } from "@utils/rpc/server";
 
-import jwt from "jsonwebtoken";
+import { gameLoginCookie } from "@utils/auth/gameLogin";
+import { signSession } from "@utils/auth/session";
 
 import {
     getNonce,
@@ -61,9 +62,6 @@ export const authenticate = proc({
 
             // Determine if it is the same address as 'owner'
             if (isValid) {
-                // If the signature matches the owner supplied, create a
-                // JSON web token for the owner that expires in 24 hours.
-
                 // this is where linking should happen...
 
                 if (linkAccount) {
@@ -113,22 +111,18 @@ export const authenticate = proc({
                 // search should happen in both linked accounts first then in users
                 const user = await fetchUserByAccountId(accountId, true);
 
-                const token = jwt.sign(
-                    { user: accountId },
-                    process.env.SECRET_JWT_KEY,
-                    {
-                        expiresIn: "30d",
-                    }
-                );
+                const token = signSession(accountId);
 
-                this.res.setHeader(
-                    "Set-Cookie",
-                    cookie.serialize(
-                        accountId.toLowerCase(),
-                        token,
-                        cookieSettings
-                    )
+                const session = cookie.serialize(
+                    accountId.toLowerCase(),
+                    token,
+                    cookieSettings
                 );
+                const proof = gameLoginCookie(this.req.headers, accountId, token, {
+                    owner,
+                    type: sig.type,
+                });
+                this.res.setHeader("Set-Cookie", proof ? [session, proof] : session);
 
                 return { success: true, token: token, user, isNew };
             } else {

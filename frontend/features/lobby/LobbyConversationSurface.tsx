@@ -1,4 +1,5 @@
 import styled from "styled-components";
+import { chatGlass } from "@features/social/ChatButton";
 import { lobbyTokens as lobby } from "@styles/tokens";
 import { conversationStyles } from "./conversationStyles";
 import {
@@ -58,6 +59,41 @@ const LobbyConversationSurface = styled.div`
     ${conversationStyles}
     .chat-composer {
         width: 100%;
+    }
+    .destination-party {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    [data-lobby-mic] {
+        ${chatGlass}
+        width: ${lobby.chat.disc}px;
+        height: ${lobby.chat.disc}px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        flex: none;
+        padding: 0;
+        border: none;
+        pointer-events: auto;
+        &[aria-pressed="true"] {
+            color: ${lobby.control.dockPressedBorder};
+        }
+        &:disabled {
+            opacity: 0.6;
+        }
+        > * {
+            width: 22px;
+            height: 22px;
+        }
+    }
+    .chat-composer:has([data-lobby-mic]) {
+        max-width: calc(100% - var(--disc) - 8px);
+        [data-lobby-mic] {
+            position: absolute;
+            left: calc(100% + 8px);
+            top: 0;
+        }
     }
     .destination-group-toggle {
         display: flex;

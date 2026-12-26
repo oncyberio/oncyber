@@ -104,9 +104,7 @@ A match can do the group for you: `createMatchmaker({ voice: "group" })`
 puts its players in one group while it plays ([matchmaking.md](matchmaking.md)).
 On a stage, a moderator picks who speaks; everyone inside hears them.
 
-Add the alias to the game's `vite.config.js` next to the other runtime
-aliases (see `games/lantern-tag/vite.config.js`). Without the runtime, the same
-two messages work directly:
+Without the runtime, the same two messages work directly:
 
 | From | Kind          | Meaning                                                                  |
 | ---- | ------------- | ------------------------------------------------------------------------ |
@@ -157,6 +155,19 @@ screen (`speech`, room ids), the game answers with where those people's name
 tags are drawn (`speech-at`), and the page draws the line there with the
 lobby's own transition.
 
+A game drawn with the [avatar kit](avatar-kit.md) hands the helper to the
+kit and is done: the kit knows where its tags are, hides the one the page
+stands in for, and places the visitor's own line over their own body.
+
+```js
+import { connectSpeech } from "@oncyber/game-runtime/speech";
+
+const speech = connectSpeech({ redraw });
+const kit = createAvatarKit({ services, speech, selfId: () => page.selfId });
+```
+
+A game that draws name tags with its own code reports them itself:
+
 ```js
 import { connectSpeech } from "@oncyber/game-runtime/speech";
 
@@ -189,7 +200,13 @@ speech.place(at);
     over a visitor.
 
 A game with name tags that skips this still has the chat panel; the lines
-just don't appear in the world.
+just don't appear in the world. The avatar stage warns for older games
+and fails games that set `avatars.speech` to `"lines"`
+(`AVATAR_SPEECH`, [avatar-kit.md](avatar-kit.md#the-check)): the check's
+page says both visitors have a line on screen and expects a place for the
+other player, and for the visitor while their body is in the frame. A game
+with no place for a line says why in `game.json`
+(`"avatars": { "speech": "none", "speechWhy": "…" }`).
 
 ## The check
 
@@ -222,8 +239,96 @@ finding `STAGE_SOCIAL`.
 
 ## Talking with a character
 
-A page with a registered cast can offer a private conversation. The current
-cast belongs to Luna Luna 1987. Unregistered games keep their usual controls.
+### Give a character a voice
+
+Declare your cast once in `game.json`. For example, a harbour game can give
+Marin two lines for visitors who play without model access.
+
+```json
+{
+    "npcs": [
+        {
+            "id": "marin",
+            "name": "Marin",
+            "role": "Boatwright",
+            "avatar": "tide",
+            "personality": "A patient boatwright who explains things with sailing stories.",
+            "knowledge": "Ferries leave from the east pier. Ring the brass bell to call one.",
+            "voice": true,
+            "lines": [
+                "Looking for the ferry? Follow the blue rope to the east pier.",
+                "Give the brass bell a ring. The ferryman will hear it."
+            ]
+        }
+    ]
+}
+```
+
+```js
+import { npc } from "@oncyber/game-runtime/townsfolk";
+
+const talk = npc({ id: "marin" }, { range: 3 });
+
+// Pass the visible head position in viewport fractions from the top left.
+// Your game supplies distance in world units, facing and line of sight.
+function updateGuide(visible, distance, facing, x, y) {
+    if (visible) talk.update({ distance, facing, x, y });
+    else talk.leave();
+    // Drive your own actor with talk.phase and talk.gesture on each new talk.beat.
+}
+
+function onTalkPressed() {
+    talk.open();
+}
+
+function onSceneExit() {
+    talk.dispose();
+}
+```
+
+Call `updateGuide` every frame and bind `onTalkPressed` to the game's talk
+action (T on desktop). The host supplies a clickable conversation target.
+Your game draws the character. When drawing a name tag yourself, pass
+`inWorldTag: true`, `talkWidth` and `pixelsPerMetre` to `update`, and hide the
+tag while `talk.bubbleVisible`. The default range is three game units.
+
+You can also pass the full definition to `npc`. With several characters,
+use one `npcs(manifest.npcs)` connection. Update it once per frame with an
+array of visible candidates, each with `id`, `distance`, `facing`, `x` and
+`y`. Animate just the character named by `talk.focused`. The nearest
+character the visitor faces gets focus. Ties favour the current one.
+
+-   Use up to eight characters and 6,000 compact JSON characters total.
+    Each needs a unique `id` (1–24 lowercase letters, digits or hyphens,
+    starting with a letter), `name` (32 characters), `personality` (320)
+    and `knowledge` (1,000). Keep fields plain text without markup or links.
+-   Optional fields include `role` (60), `lines` (up to five, 180 each),
+    `voice` (defaults to false) and `avatar` (same format as an id).
+    The page can use regular portraits such as `tide`, `summer` and `lemon`.
+    Custom keys get a default portrait. All fields are public. Never put
+    secrets or personal data in a character card.
+-   A visitor chooses a private recipient. Global messages stay global.
+    A signed-in visitor's submitted turn can use the host's text model
+    with up to ten recent turns for that character. The host rechecks the
+    active cast and uses the same daily per-account budget across games.
+    A guest, an exhausted budget or a service failure uses the character's
+    lines, falling back to the first sentence of `knowledge`.
+-   **Speak** appears inside the NPC’s private chat. It requires
+    `voice: true`, browser support, a muted room mic and
+    a visitor action. Recognition can use the browser vendor's servers.
+    Spoken questions can receive a spoken answer when sound is on.
+    Typing stays silent. The game receives acting cues only.
+-   Run `oncyber check` to validate the declaration. The host uses the
+    current published cast, including after a rollback. Refresh after
+    changing a cast. A standalone tab, dev
+    launcher or private revision preview cannot call the hosted NPC service
+    through this helper. Test with a guest and a signed-in visitor on the
+    published game. Check that leaving range cancels replies and that
+    turning away never sends a private message to the room.
+
+### Existing Luna Luna attendants
+
+Luna Luna keeps its built-in cast and the lower-level bridge.
 Use `connectTownsfolk({redraw})` from `@oncyber/game-runtime/townsfolk`.
 Call `offer(cast, x, y)` while the worker is in view and in reach, using a
 point above the head in fractions of the viewport from the upper left.
@@ -279,8 +384,12 @@ The optional fourth argument of `offer` accepts `facing`, `pixelsPerMetre`
 and `activity`. A glance can keep a thread in range without starting a new
 one. The page accepts only known activity codes from the game, such as
 a recent ride. Changing characters cancels speech and any pending reply.
-Calling `offer()` ends the interaction. The visitor can still read the
-private conversation during the visit.
+Calling `offer()` ends the interaction. The chat then says the character is
+no longer nearby and, a moment later, goes back to the conversation the
+visitor was in before talking to it (the room's, a person's or a party's).
+Words typed and not yet sent keep the character's conversation open, so
+they are neither lost nor sent somewhere else. The visitor can still read
+the private conversation from the list of chats during the visit.
 
 In Luna Luna, face a nearby worker and click or tap the label above their
 head. Check that the chat has switched to **Direct message**. A visitor
@@ -308,20 +417,23 @@ The page owns the cast, conversation and sound settings. It sends no
 conversation text, audio, credentials or model instructions to the game
 frame or multiplayer room.
 
-The page checks the local park guide first. If the guide has no answer
-and the visitor is signed in, the page can send the question and recent
-turns to the hosted text service. Guests skip that step.
+For a signed-in visitor, the page sends each question and the recent turns
+to the hosted text service. The service gets the local park guide's answer
+with them, so directions stay right while the attendant keeps one voice.
+Guests see the park guide’s answer directly. So does anyone the
+service has no answer for.
 
 If the answer is missing or repetitive, the page tries an on-device language
 model only if one is already available. It never requests a model download.
 If that also fails or repeats a reply, the attendant uses a written line.
 
-### Spoken replies and dictation
+### Park replies and dictation
 
--   **Playback.** With sound on, the page can use browser speech synthesis
-    to read a reply aloud, even to a typed question. Playback uses the
-    visitor's volume setting and needs no microphone. The text remains
-    available if the browser cannot speak.
+-   **Replies.** Park staff answer in chat and bubbles without speech
+    synthesis, even after dictation. The page sends a `character-cue` beat
+    for each word at reading pace, then `idle`. A creator's voice-enabled
+    character in another game can still speak after the visitor chooses
+    **Speak**.
 -   **Dictation.** Luna Luna's in-world label opens text chat only. Where
     the page renders its own character card and the browser supports speech
     recognition, the visitor can choose **Speak** with the room mic muted.

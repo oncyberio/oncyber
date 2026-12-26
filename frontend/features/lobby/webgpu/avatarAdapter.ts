@@ -42,14 +42,19 @@ import {
     POSSIBLE_ACTIONS,
 } from "@components/_3DExhibit-v2/three/factory/player/instanceavatarvrm/constants";
 import { defaultAvatarId, pfpAvatarId } from "@utils/defaultAvatar";
+import {
+    dressedUrl,
+    type ShirtSetting,
+} from "@features/avatar-picker/regularShirts";
 import catalogue from "@components/_3DExhibit-v2/three/factory/player/vrms.json";
 import {
     applyNativeAvatarMaterials,
+    applyRegularShirt,
     supportsNativeAvatarMaterial,
 } from "./avatarMaterials";
 
 export interface LobbyAvatarIdentity {
-    settings?: { vrm?: string; avatar_size?: number };
+    settings?: { vrm?: string; avatar_size?: number; vrmShirt?: ShirtSetting };
     avatarContractAddress?: string;
     walletId?: string;
     vrmUrl?: string;
@@ -132,6 +137,9 @@ export interface AvatarOptions {
     signal?: AbortSignal;
     scale?: number;
     profilePhoto?: string;
+    /** Static previews redraw once when the asynchronous display texture arrives. */
+    onProfileReady?: () => void;
+    shirt?: string;
 }
 
 // The installed VRM/addon declarations import bare `three`, which remains
@@ -216,7 +224,12 @@ export async function resolveLobbyAvatar(
     if (id === "square") return { ...fallback, scale };
     const builtin = Object.values(catalogue).find((avatar) => avatar.id === id);
     if (builtin)
-        return { id: builtin.id, name: builtin.name, url: builtin.url, scale };
+        return {
+            id: builtin.id,
+            name: builtin.name,
+            url: dressedUrl(builtin, identity?.settings?.vrmShirt),
+            scale,
+        };
 
     // Custom metadata is resolved by avatarSelection.ts outside this renderer's
     // dependency layer. Callers pass that source URL into preloading/creation.
@@ -1331,8 +1344,14 @@ export async function createAvatar(
         avatar.root.userData.lobbyDisposed = true;
         dispose();
     };
+    if (options.shirt)
+        applyRegularShirt(avatar.root, avatar.sourceUrl, options.shirt);
     if (options.profilePhoto) {
-        void applyProfilePhoto(avatar, options.profilePhoto).catch(
+        void applyProfilePhoto(avatar, options.profilePhoto).then(
+            () => {
+                if (!avatar.root.userData.lobbyDisposed)
+                    options.onProfileReady?.();
+            },
             () => undefined
         );
     }

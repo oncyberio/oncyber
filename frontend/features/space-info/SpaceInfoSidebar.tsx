@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import styled from "styled-components";
 import Link from "next/link";
 import ProfilePortrait from "@ui/components/ProfilePortrait";
-import { actionButton, brandFoundation, outlineAction } from "@styles/brand";
+import { actionButton, outlineAction } from "@styles/brand";
+import { sidebarScroll, sidebarSurface } from "@styles/brand/sidebar";
 import { baseTokens } from "@styles/tokens";
 import Icon from "@features/landing-carousel/components/Icon";
 import { STAFF_PICKS_DEFAULT_MIN } from "@features/landing-carousel/data";
@@ -17,7 +18,14 @@ import { isUrlResizable } from "@utils/urlUtils";
 type View =
     | { kind: "guestbook" }
     | { kind: "location" }
-    | { kind: "profile"; id: string; name: string; avatar?: string };
+    | {
+          kind: "profile";
+          id: string;
+          name: string;
+          avatar?: string;
+          /** A visitor without an account; see ProfileView. */
+          guest?: "self" | "visitor";
+      };
 
 const Guestbook = dynamic(
     () => import("@components/_3DExhibit-v2/ui/Menu/shared/Guestbook/Content"),
@@ -33,7 +41,12 @@ type Props = {
     /** Extra line under the deployer, e.g. "12 here". */
     presence?: string;
     /** Open straight onto a profile (wallet or username). */
-    initialProfile?: { id: string; name: string; avatar?: string };
+    initialProfile?: {
+        id: string;
+        name: string;
+        avatar?: string;
+        guest?: "self" | "visitor";
+    };
     /** Buttons under the opening profile, e.g. Teleport inside a space. */
     profileActions?: React.ReactNode;
     onClose(): void;
@@ -229,6 +242,7 @@ export default function SpaceInfoSidebar({
                             profileId={view.id}
                             fallbackName={view.name}
                             fallbackAvatar={view.avatar}
+                            guest={view.guest}
                             actions={
                                 stack.length === 1 && initialProfile
                                     ? profileActions
@@ -615,34 +629,7 @@ function Person({
 }
 
 const Surface = styled.dialog`
-    ${brandFoundation}
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    max-width: none;
-    height: 100%;
-    height: 100dvh;
-    max-height: none;
-    margin: 0;
-    padding: 16px;
-    border: 0;
-    box-sizing: border-box;
-    background: transparent;
-    color: var(--oc-ink);
-    overflow: hidden;
-    overscroll-behavior: none;
-    &[open] {
-        display: flex;
-        justify-content: flex-start;
-    }
-    &::backdrop {
-        background: #0005;
-        animation: info-shade-in var(--oc-enter) var(--oc-ease) both;
-    }
-    &,
-    * {
-        box-sizing: border-box;
-    }
+    ${sidebarSurface("left")}
     button {
         font: inherit;
         cursor: pointer;
@@ -659,26 +646,6 @@ const Surface = styled.dialog`
     .info-sidebar:focus {
         outline: none;
     }
-    .info-sidebar {
-        width: 380px;
-        max-width: 100%;
-        min-height: 0;
-        display: grid;
-        grid-template-rows: auto minmax(0, 1fr);
-        border: 1px solid var(--oc-line-strong);
-        border-radius: ${baseTokens.radius.panel}px;
-        background: var(--oc-panel);
-        box-shadow: 8px 12px 40px #0003;
-        overflow: hidden;
-        animation: info-sidebar-in var(--oc-enter) var(--oc-ease) both;
-    }
-    .info-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-        padding: 20px 20px 12px 24px;
-    }
     h2 {
         flex: 1;
         margin: 0;
@@ -688,28 +655,9 @@ const Surface = styled.dialog`
         line-height: 1.4;
         overflow-wrap: anywhere;
     }
-    .close-info {
-        width: 40px;
-        height: 40px;
-        display: grid;
-        place-items: center;
-        flex: 0 0 auto;
-        border: 1px solid var(--oc-line);
-        border-radius: var(--oc-radius-control);
-        background: transparent;
-        color: var(--oc-secondary);
-    }
-    .close-info:hover {
-        background: var(--oc-hover);
-        color: var(--oc-ink);
-    }
     .info-scroll {
-        min-height: 0;
-        overflow-y: auto;
-        overscroll-behavior: contain;
+        ${sidebarScroll}
         padding: 4px 24px 24px;
-        scrollbar-width: thin;
-        scrollbar-color: var(--oc-line-strong) transparent;
     }
     .info-cover {
         display: block;
@@ -801,6 +749,12 @@ const Surface = styled.dialog`
         white-space: nowrap;
     }
     /* Actions on a person (Teleport): the shared outline action. */
+    .profile-guest {
+        margin: 16px 0 0;
+        font-size: 13px;
+        line-height: 1.6;
+        color: var(--oc-secondary);
+    }
     .profile-actions {
         display: flex;
         flex-wrap: wrap;
@@ -1139,41 +1093,6 @@ const Surface = styled.dialog`
         margin-top: 8px;
         color: var(--oc-danger, #ff6b6b);
     }
-    &[data-closing] .info-sidebar {
-        animation: info-sidebar-out var(--oc-standard) var(--oc-ease) both;
-    }
-    &[data-closing]::backdrop {
-        animation: info-shade-out var(--oc-standard) linear both;
-    }
-    @keyframes info-sidebar-in {
-        from {
-            opacity: 0;
-            transform: translateX(-32px);
-        }
-        to {
-            opacity: 1;
-            transform: translateX(0);
-        }
-    }
-    @keyframes info-sidebar-out {
-        to {
-            opacity: 0;
-            transform: translateX(-32px);
-        }
-    }
-    @keyframes info-shade-in {
-        from {
-            background: #0000;
-        }
-        to {
-            background: #0005;
-        }
-    }
-    @keyframes info-shade-out {
-        to {
-            background: #0000;
-        }
-    }
     @keyframes info-skeleton {
         from {
             opacity: 0.45;
@@ -1183,15 +1102,6 @@ const Surface = styled.dialog`
         }
     }
     @media (max-width: ${baseTokens.breakpoint.phone}px) {
-        padding: 0;
-        .info-sidebar {
-            width: 100%;
-            border: 0;
-            border-radius: 0;
-        }
-        .info-header {
-            padding: calc(16px + env(safe-area-inset-top, 0px)) 16px 12px 20px;
-        }
         .info-scroll {
             padding: 4px 20px calc(24px + env(safe-area-inset-bottom, 0px));
         }
@@ -1201,16 +1111,8 @@ const Surface = styled.dialog`
             padding-left: 20px;
             padding-right: 20px;
         }
-        .close-info {
-            width: 44px;
-            height: 44px;
-        }
     }
     @media (prefers-reduced-motion: reduce) {
-        &::backdrop,
-        .info-sidebar,
-        &[data-closing] .info-sidebar,
-        &[data-closing]::backdrop,
         .card-skeleton span,
         .card-skeleton i {
             animation: none;

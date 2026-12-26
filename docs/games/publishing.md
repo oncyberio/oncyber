@@ -12,7 +12,7 @@ in the command does either.
 
 This page is the contract between the command (`games/cli/`) and the site.
 Every game the site serves is published this way: the repository holds the
-SDK and its starter, `games/lantern-tag`, and no game of the site's own
+SDK and its starter, `games/empty-space`, and no game of the site's own
 (below, "Games of the site's own"). The starter still builds, checks and
 publishes in place with `pnpm games:publish` ([releases.md](releases.md)).
 
@@ -30,6 +30,13 @@ The CLI and the site both test the original reports in
 `games/cli/test/fixtures/portable-v1.json`. Keep those examples unchanged
 and add cases alongside them when extending the contract.
 
+### Bringing an older game up to date
+
+An older game gains new SDK features only when it asks for them. For
+controllers: `npm install --save-dev oncyber@latest`, `npx oncyber
+controller`, agree the buttons with the developer, `npx oncyber controller
+--write`, then publish as usual ([controllers.md](controllers.md)).
+
 ## Optional version history
 
 On hosts running the versioning API, follow [Game versions](versions.md) to
@@ -43,7 +50,7 @@ Games are published to oncyber.io. A new game names that site in its
 `package.json`, so no command needs to be told.
 
 ```sh
-npx oncyber@latest new my-game   # a working starter game in ./my-game
+npx oncyber@latest new my-game   # an empty space to build on, in ./my-game
 cd my-game && npm install
 npx oncyber dev                  # the game alone, on a local port
 npx oncyber check                # builds, then the same checks as pnpm games:check
@@ -196,10 +203,14 @@ Input:
     or end in `-party` (those spell party rooms). Free, or already owned by
     this account.
 -   `manifest` contains the game's `game.json`, at most 64 KiB. The site
-    reads its [saved keys](saved-data.md), shared play settings and
-    device claims. If the manifest or listing claims a controller, the
-    site requires a passing gamepad result and standard bindings in
-    `runtime.input`. The listing is `entry`.
+    checks its [saved keys](saved-data.md), shared play settings, device
+    claims and any [declared products](social-sdk.md#declare-products-in-gamejson).
+    If the manifest or listing claims a controller, the site requires a
+    passing gamepad result and standard bindings in `runtime.input`.
+    Each `commerce.products` entry needs an `image` path to a nonempty PNG,
+    JPEG or WebP in `files`. Product names, prices and image paths follow
+    the live revision through promotion and rollback. The site chooses
+    the payout route. The listing is `entry`.
 -   `entry`: the listing built from it, as `pnpm games:catalog` builds one.
     The site validates every field with the listing's rules
     ([listing.md](listing.md)) and keeps only these:
@@ -620,7 +631,9 @@ site: published from any other account, the game is an ordinary one.
     never changes.
 -   `GAMES_DISABLED` stops a registered game like any other.
 -   An account may hold at most 10 games and publish at most 20 releases a
-    day (UTC), and may begin at most 60 uploads a day.
+    day (UTC), and may begin at most 60 uploads a day. On the `dev` preview
+    only, site admins updating their own existing games may publish up to
+    60 releases within the same 60-upload budget.
 -   A registered game never takes a catalogued game's id, its rooms or its
     saved data: the id is refused, the rooms are made from the id by the
     site, and what it saves is kept under its own id, one value per visitor

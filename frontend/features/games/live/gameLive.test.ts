@@ -11,8 +11,8 @@ import {
 
 describe("what a live draft says about itself", () => {
     test("a note is one plain line within the limit", () => {
-        expect(liveNote("  Faster lanterns\n\tand a\u0007 bigger yard ")).toBe(
-            "Faster lanterns and a bigger yard"
+        expect(liveNote("  Brighter tiles\n\tand a\u0007 bigger yard ")).toBe(
+            "Brighter tiles and a bigger yard"
         );
         expect(liveNote("x".repeat(LIVE_NOTE_MAX + 50))).toHaveLength(
             LIVE_NOTE_MAX

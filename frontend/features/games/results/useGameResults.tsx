@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import styled from "styled-components";
+import { lobbyTokens as lobby } from "@styles/tokens";
 import GamesService from "@api/games/_api";
 import { readGameMessage } from "../contract/gameContract";
 import type { GameRoom } from "../room/gameRoom";
@@ -25,8 +27,15 @@ import {
 import { aboveDockBottom } from "@features/content-host/experienceChrome";
 import { gameChrome } from "../interface/gameChrome";
 import { GameGlass, GameMark } from "../interface/gameControls";
+import type { AfterMatchState } from "./useAfterMatch";
 
 const CARD_MS = 9000;
+/** Long enough to agree on a rematch, or to stay with who you played. */
+const CARD_SOCIAL_MS = 20_000;
+/** Once its time is up, how soon it goes after someone leaves it. */
+const CARD_LEFT_MS = 2000;
+/** How much longer a cursor over it keeps it. */
+const POINTED_MS = 30_000;
 /** How long a match between members waits for the others' reports. */
 export const AGREE_WAIT_MS = 5000;
 const AGREE_POLL_MS = 100;
@@ -81,6 +90,13 @@ export function useGameResults(options: {
         self: string;
         members: ReadonlyArray<{ id: string; session: string }>;
     } | null;
+    /** What can be done after a match (useAfterMatch.tsx), on the card. */
+    after?: Pick<
+        AfterMatchState,
+        "node" | "held" | "news" | "social" | "urgent" | "busy" | "finish"
+    >;
+    /** The card went while it held the keyboard's focus. */
+    onClosed?: () => void;
 }) {
     const { game } = options;
     const live = useRef(options);
@@ -90,11 +106,38 @@ export function useGameResults(options: {
     // What the other members' pages reported, by match id.
     const reports = useRef(new Map<string, ResultReport[]>());
 
+    const { after } = options;
+    // It stays while someone is on it, or an answer is on its way.
+    const element = useRef<HTMLDivElement>(null);
+    const pointed = useRef(false);
+    const own = card?.from === "self";
+    const stays = own && after?.social ? CARD_SOCIAL_MS : CARD_MS;
     useEffect(() => {
-        if (!card) return;
-        const timer = setTimeout(() => setCard(null), CARD_MS);
+        if (!card || after?.held) return;
+        // A cursor left lying there doesn't hold it for good.
+        const patience = Date.now() + stays + POINTED_MS;
+        const end = () => {
+            const focused = document.activeElement as HTMLButtonElement | null;
+            const used =
+                (pointed.current && Date.now() < patience) ||
+                (element.current?.contains(focused) && !focused.disabled);
+            if (!used) return setCard(null);
+            timer = setTimeout(end, CARD_LEFT_MS);
+        };
+        let timer = setTimeout(end, stays);
         return () => clearTimeout(timer);
-    }, [card]);
+    }, [card, after?.held, stays, after?.news]);
+    useEffect(() => {
+        after?.finish(own);
+    }, [own, after?.finish]);
+    // The next match is on: nothing of the last one stays over it.
+    useEffect(() => {
+        if (after?.busy) setCard(null);
+    }, [after?.busy]);
+    const shows = !!card || !!after?.urgent;
+    useEffect(() => {
+        if (!shows) pointed.current = false;
+    }, [shows]);
 
     useEffect(() => {
         const ledger = new GameResultLedger();
@@ -269,84 +312,133 @@ export function useGameResults(options: {
         return true;
     }, []);
 
-    const element = card && (
-        <GameGlass
-            role="status"
-            data-game-result={card.from}
+    // An ask from someone they played is shown even with no result to show.
+    const node = shows && (
+        <Result
+            ref={element}
+            // With buttons in it, only its words are read out as they change.
+            role={after?.node ? "group" : "status"}
+            aria-label={after?.node ? "Match result" : undefined}
+            data-game-result={card?.from ?? "after"}
             data-game-overlay="result"
-            style={{
-                position: "absolute",
-                left: "50%",
-                // Above the dock, where the page's notices sit: at the
-                // bottom edge it covered the dock's buttons.
-                bottom: aboveDockBottom,
-                transform: "translateX(-50%)",
-                minWidth: 260,
-                maxWidth: "min(92vw, 420px)",
-                padding: "14px 18px",
-                borderRadius: gameChrome.radius.panel,
-                font: gameChrome.font.text,
+            onPointerEnter={() => {
+                pointed.current = true;
+            }}
+            onPointerLeave={() => {
+                pointed.current = false;
             }}
         >
-            <div
-                style={{
-                    display: "flex",
-                    alignItems: "baseline",
-                    justifyContent: "space-between",
-                    gap: 16,
-                }}
-            >
-                <strong style={{ fontSize: 15 }}>
-                    {card.summary.headline}
-                </strong>
-                <span
-                    style={{
-                        fontWeight: gameChrome.weight.bold,
-                        whiteSpace: "nowrap",
-                    }}
-                >
-                    {card.summary.score}
-                </span>
-            </div>
-            <div style={{ opacity: 0.7, marginTop: 2 }}>{card.note}</div>
-            {card.board.length > 0 && (
-                <ol
-                    aria-label="Top players"
-                    style={{
-                        listStyle: "none",
-                        margin: "10px 0 0",
-                        padding: "8px 0 0",
-                        borderTop: `1px solid ${gameChrome.color.line}`,
-                    }}
-                >
-                    {card.board.map((entry, index) => (
-                        <li
-                            key={index}
+            <Content>
+                {card && (
+                    <div role={after?.node ? "status" : undefined}>
+                        <div
                             style={{
                                 display: "flex",
+                                alignItems: "baseline",
                                 justifyContent: "space-between",
                                 gap: 16,
                             }}
                         >
-                            <span>
-                                {index + 1}. {entry.name}
+                            <strong style={{ fontSize: 15 }}>
+                                {card.summary.headline}
+                            </strong>
+                            <span
+                                style={{
+                                    fontWeight: gameChrome.weight.bold,
+                                    whiteSpace: "nowrap",
+                                }}
+                            >
+                                {card.summary.score}
                             </span>
-                            <span style={{ opacity: 0.8 }}>
-                                {entry.wins} {entry.wins === 1 ? "win" : "wins"}{" "}
-                                · {entry.played} played
-                            </span>
-                        </li>
-                    ))}
-                </ol>
+                        </div>
+                        <div style={{ opacity: 0.7, marginTop: 2 }}>
+                            {card.note}
+                        </div>
+                    </div>
+                )}
+                {card?.board.length > 0 && (
+                    <ol
+                        aria-label="Top players"
+                        style={{
+                            listStyle: "none",
+                            margin: "10px 0 0",
+                            padding: "8px 0 0",
+                            borderTop: `1px solid ${gameChrome.color.line}`,
+                        }}
+                    >
+                        {card.board.map((entry, index) => (
+                            <li
+                                key={index}
+                                style={{
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    gap: 16,
+                                }}
+                            >
+                                <span>
+                                    {index + 1}. {entry.name}
+                                </span>
+                                <span style={{ opacity: 0.8 }}>
+                                    {entry.wins}{" "}
+                                    {entry.wins === 1 ? "win" : "wins"} ·{" "}
+                                    {entry.played} played
+                                </span>
+                            </li>
+                        ))}
+                    </ol>
+                )}
+                {(own || !card) && after?.node}
+            </Content>
+            {card && (
+                <GameMark
+                    aria-label="Dismiss result"
+                    onClick={() => {
+                        setCard(null);
+                        options.onClosed?.();
+                    }}
+                    style={{ position: "absolute", top: -8, right: -8 }}
+                >
+                    ×
+                </GameMark>
             )}
-            <GameMark
-                aria-label="Dismiss result"
-                onClick={() => setCard(null)}
-                style={{ position: "absolute", top: -8, right: -8 }}
-            >
-                ×
-            </GameMark>
-        </GameGlass>
+        </Result>
     );
-    return { card: element, fromParty };
+    return { card: node || null, fromParty };
 }
+
+const Result = styled(GameGlass)`
+    position: absolute;
+    bottom: ${aboveDockBottom};
+    right: max(${lobby.header.experienceGutter}px, env(safe-area-inset-right));
+    width: ${lobby.panel.compactWidth}px;
+    max-width: calc(100% - 48px);
+    border-radius: ${gameChrome.radius.panel}px;
+    font: ${gameChrome.font.text};
+    @media (max-width: 680px) {
+        right: max(16px, env(safe-area-inset-right));
+        max-width: calc(100% - 32px);
+    }
+    @media (max-height: 500px) {
+        width: 304px;
+    }
+`;
+
+// Let a long leaderboard scroll without clipping the close button.
+const Content = styled.div`
+    box-sizing: border-box;
+    max-height: calc(
+        100svh - ${aboveDockBottom} - max(64px, env(safe-area-inset-top))
+    );
+    padding: 14px 16px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    @media (max-height: 500px) {
+        padding: 10px 12px;
+        display: grid;
+        /* Keep the games within reach on a phone held sideways. */
+        > ol {
+            order: 1;
+        }
+    }
+`;

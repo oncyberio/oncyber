@@ -2,6 +2,7 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { partyDestination, useLobbyJourney } from "./useLobbyJourney";
+import { followPartyReturn, returnWithParty } from "@features/party/partyLine";
 import {
     TRAVEL_DEPARTURE_MS,
     TRAVEL_ISOLATE_MS,
@@ -23,6 +24,11 @@ import {
     pendingLobbyReturn,
     type LobbyReturnTransition,
 } from "@utils/lobbyReturnTransition";
+
+jest.mock("@features/party/partyLine", () => ({
+    ...jest.requireActual("@features/party/partyLine"),
+    returnWithParty: jest.fn(),
+}));
 
 let root: Root;
 let container: HTMLDivElement;
@@ -83,6 +89,7 @@ function completeEntry() {
 }
 const SPACE = { id: "one", title: "One", href: "/one" };
 beforeEach(() => {
+    jest.mocked(returnWithParty).mockClear();
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     jest.useFakeTimers();
     Object.defineProperty(window, "matchMedia", {
@@ -108,6 +115,49 @@ afterEach(() => {
     if (pending) finishLobbyReturn(pending);
     jest.useRealTimers();
     jest.restoreAllMocks();
+});
+test("only a validated Back from an entered gallery asks the party to return", () => {
+    act(() => journey.select(SPACE));
+    act(() => message("prepared"));
+    completeEntry();
+    act(() => message("back", {}, { source: window }));
+    expect(returnWithParty).not.toHaveBeenCalled();
+    act(() => message("back"));
+    act(() => message("back"));
+    expect(returnWithParty).toHaveBeenCalledTimes(1);
+    expect(returnWithParty).toHaveBeenCalledWith("lobby");
+    expect(journey.phase).toBe("returning");
+});
+test("a follower's gallery plays its own exit without echoing the call", () => {
+    act(() => journey.select(SPACE));
+    act(() => message("prepared"));
+    completeEntry();
+    const send = jest.spyOn(
+        journey.frameRef.current.contentWindow,
+        "postMessage"
+    );
+    expect(followPartyReturn("home")).toBe(false);
+    expect(followPartyReturn("lobby")).toBe(true);
+    expect(send).toHaveBeenCalledWith(
+        {
+            protocol: LOBBY_DESTINATION_PROTOCOL,
+            type: "relay:back",
+            attempt: journey.attempt,
+        },
+        window.location.origin
+    );
+    act(() => message("back"));
+    expect(journey.phase).toBe("returning");
+    expect(returnWithParty).not.toHaveBeenCalled();
+});
+test("a stalled gallery cannot keep a follower behind", () => {
+    act(() => journey.select(SPACE));
+    act(() => message("prepared"));
+    completeEntry();
+    expect(followPartyReturn("lobby")).toBe(true);
+    act(() => jest.advanceTimersByTime(5000));
+    expect(journey.phase).toBe("idle");
+    expect(returnWithParty).not.toHaveBeenCalled();
 });
 test("document load and forged messages never claim destination readiness", () => {
     act(() => journey.select(SPACE));

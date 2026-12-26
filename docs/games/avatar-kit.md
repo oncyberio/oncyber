@@ -8,7 +8,8 @@ The lifecycle and the page bridge: [../games.md](../games.md).
 Draw the visitor and other players as the avatars they arrived with.
 On hosts using the Regulars guest default, a new guest may arrive as
 Summer (`regulars-summer`). Use the supplied avatar reference, including
-any existing account, travel or picker choice. Keep a stand-in while it loads.
+any existing account, travel or picker choice. Never draw a made-up figure
+for a person: the kit puts Oncyber's guest avatar on whoever has none.
 
 ```js
 import { createAvatarKit, loadVRM } from "@oncyber/avatar-kit";
@@ -19,7 +20,8 @@ const ktx2 = createKTX2Loader(renderer); // avatars may carry KTX2 textures
 const kit = createAvatarKit({
     services, // with services.motion: the lobby's own clips, from the page
     nameTagMode: "sprite",
-    load: (bytes) => loadVRM(bytes, { ktx2, mtoonMaterialType: MToonNodeMaterial }),
+    load: (bytes) =>
+        loadVRM(bytes, { ktx2, mtoonMaterialType: MToonNodeMaterial }),
     height: 1.75,
     // Draw with the current camera. Keep music and simulation running.
     onWear: () => renderer.render(scene, camera),
@@ -47,14 +49,18 @@ kit.update(seconds, camera); // every frame
     run. Jumps, seats and emotes use reported positions.
     Use `peerFacing: "pose"` when walking sideways or backwards is intentional.
     See [multiplayer.md](multiplayer.md) for heading and timing examples.
--   `oncyber dev` and the check have no account, so they draw stand-ins,
-    not real avatars. Real ones show on the published game's page
+-   `oncyber dev` and the check have no account, so everyone there wears
+    the guest avatar. People's own show on the published game's page
     (`<site>/games/<id>`, or a live draft there).
 -   Avatars load only through `services.avatar()`, so only ones the page
     vouches for. Declare the avatar host in `network`
     (`cyber.mypinata.cloud`).
--   A visitor with no avatar still appears. The kit's stand-in body is too
-    dark for the departure check; draw your own simple figure for that case.
+-   **Everyone is a real avatar, always.** A visitor or a player with no
+    avatar, or one that will not load, wears Oncyber's guest avatar
+    (Summer). The kit asks `services.avatar("")` for it, which the runtime
+    answers. A player whose own avatar takes longer than a moment wears it
+    until theirs is ready. Don't draw a capsule, a cloak or any figure of
+    your own in a person's place: the check says so (`AVATAR_STAND_IN`).
 -   Name tags and talking indicators over other players come with the kit.
     They hide behind walls and scenery. A tag of your own keeps the depth
     test on (a DOM label tests line of sight first): a name seen through a
@@ -81,7 +87,9 @@ avatars.on((avatar) => kit.wear(avatar.url)); // swapped in place
 -   Say so in `game.json`: `"avatars": { "change": true }`. The check then
     hands the game another avatar and fails if it is not worn
     (`AVATAR_CHANGE`).
--   Worked example: the Avatar button in `games/lantern-tag/src/host.js`.
+-   Worked example: `games/empty-space/src/host.js`. The page's dock already
+    has the picker, so the starter draws no button. To open it from one of
+    yours, call `bridge.changeAvatar?.()`.
 
 ### Animations
 
@@ -112,10 +120,7 @@ avatars.on((avatar) => kit.wear(avatar.url)); // swapped in place
     The room pose uses `a: 3` for jump, `a: 5` for double jump and `a: 6`
     for fall. Send `kit.pose` at each change, including while the local
     body is hidden in first person. Use `kit.setPeers` for other players.
-    A stand-in or older rig missing the clip gets a procedural turn.
-    For your own stand-in create `const turn = createJumpTurn(height)`
-    once per body and call `turn(model, kit.self.motion, seconds)` each
-    frame on a feet-anchored model inside the player's heading group.
+    An older rig missing the clip gets a procedural turn.
 -   **The clips are the lobby's own, and the page hands them over.** They
     are Oncyber's files, made by Oncyber, and a game made with these kits
     may play them. A game carries no copy: it asks its page (`motion`), and
@@ -133,16 +138,16 @@ avatars.on((avatar) => kit.wear(avatar.url)); // swapped in place
     ```
 
     The kit asks `services.motion` first. The starter's host
-    (`games/lantern-tag/src/host.js`) is wired this way, so a game made
+    (`games/empty-space/src/host.js`) is wired this way, so a game made
     with `oncyber new` has nothing to add. Don't write walk or run clips of
     your own for an Oncyber avatar: the check fails an avatar that moves on
     a game's clips (`AVATAR_MOTION`), unless `game.json` says why
     (`"avatars": { "motion": "own", "motionWhy": "<a sentence>" }`).
 
 -   The kit's `motion` option is only a stand-in for a page that hands
-    nothing over (the starter's `src/motion.js` makes a plain set in code).
-    The check's page and `npm run dev` hand over the package's copy of the
-    lobby's clips, so you see the real motion while you work.
+    nothing over. Leave it out, as the starter does: Oncyber's page always
+    hands them over, and the check's page and `npm run dev` hand over the
+    package's copy, so you see the real motion while you work.
 -   What others see is the motion your pose carries, not your bones. The
     pose sends one code: idle, walk, run, in the air, wave, or one of the
     lobby's emote names (`EMOTE_ORDER` in
@@ -154,16 +159,23 @@ avatars.on((avatar) => kit.wear(avatar.url)); // swapped in place
     short loops (`HIPHOP`, `MOONWALK`, `PRAYING`, `SITTING`).
 -   The kit cannot play a game's own clip files on its rig. For a game
     motion (a swing, a throw) pose the bones yourself with
-    `kit.self.manual = true`. Bones posed by hand are seen by nobody else:
-    others still see the motion code your pose sends.
--   Clips must write every bone every frame, or the arrival crouch leaves
-    the avatar sunk in the floor.
+    `kit.self.manual = true`, and carry each pose into the next with
+    `createCarry` ([bodies.md](bodies.md)). Bones posed by hand are seen by
+    nobody else: others still see the motion code your pose sends.
+-   Give `motion.speed` the speed they really have over the ground, and
+    `motion.carried: true` while a boat, a lift or a board takes them
+    along. The check warns about bodies that slide on their feet
+    (`BODY_GLIDES`), joints that leap (`BODY_LEAPS`) and runners that fold
+    at the waist (`BODY_FOLDS`).
+-   What the arrival crouch or a pose of your own did to the bones is put
+    back before the clips go on, so a clip need not write every bone. The
+    body goes from your last pose back into the clips over 0.2 seconds.
 
 ## The rule
 
 1. **Other people appear as their Oncyber avatar** unless the game says why
-   not in `game.json`. A player whose avatar hasn't loaded, or who has none,
-   still appears: as a stand-in body with their name.
+   not in `game.json`. A player who has none, or whose own will not load,
+   appears as Oncyber's guest avatar, with their name.
 2. **The visitor arrives in the arrival pose**: when `enter()` hears a
    lobby arrival with its view (`continuity.arrival`,
    [contract.md](contract.md); the `arrival` message in a build before the
@@ -174,11 +186,18 @@ avatars.on((avatar) => kit.wear(avatar.url)); // swapped in place
    It has no account to read a visitor's avatars from or to save a choice
    to. To let the visitor change avatar, ask the page for its picker and
    wear what comes back ("Changing avatar" below).
+4. **What someone writes in the chat stands over their avatar,** as in the
+   lobby, the visitor's own line over their own body too. The page draws
+   the line and never hands the game the text; the game says where the
+   speakers' name tags are. With the kit that is one option (`speech`,
+   below); the protocol is in
+   [voice-chat.md](voice-chat.md#chat-lines-over-avatars).
 
-`game.json` (both lines are the default; write them anyway):
+Enable the chat position check in `game.json`. In older games without a
+`speech` setting, missing positions produce a warning.
 
 ```json
-"avatars": { "others": "avatar", "arrival": "pose" }
+"avatars": { "others": "avatar", "arrival": "pose", "speech": "lines" }
 ```
 
 To opt out of either, say why in a sentence. The check prints the reason
@@ -193,17 +212,26 @@ instead of testing it:
 }
 ```
 
+A game that draws avatars and still has nowhere for a chat line to stand
+says so the same way: `"speech": "none"` with `"speechWhy"`. A game that
+does not draw other people as avatars is not asked.
+
 ## Use the kit
 
 `games/kits/avatar/` is an optional library for three.js games. A game
 bundles it like any other source; the lifecycle runtime never imports it
-(the runtime has no renderer). In this repository, alias it in
-`vite.config.js` as the starter does (`games/lantern-tag/vite.config.js`),
-with `dedupe: ["three", "@pixiv/three-vrm"]` so the game and the kit share
-one copy of each (a game made with `oncyber new`: nothing to alias).
+(the runtime has no renderer). `oncyberGame()` in the game's `vite.config.js`
+makes it importable and keeps one copy of three.js and three-vrm between the
+game and the kit. With Vite settings of your own, alias it and set
+`dedupe: ["three", "@pixiv/three-vrm"]`.
 
 ```js
-import { createAvatarKit, createPoseSender, arrivalFraming, loadVRM } from "@oncyber/avatar-kit";
+import {
+    createAvatarKit,
+    createPoseSender,
+    arrivalFraming,
+    loadVRM,
+} from "@oncyber/avatar-kit";
 import { MToonNodeMaterial } from "@pixiv/three-vrm/nodes";
 import { createKTX2Loader } from "@oncyber/kit-models";
 
@@ -212,15 +240,19 @@ const kit = createAvatarKit({
     // context.services: identity.avatar, avatar(ref, signal), and
     // motion(set): the lobby's own clips, which the page hands over
     services,
-    motion: async () => createMotion(), // stand-ins where a page hands none
     nameTagMode: "sprite",
-    load: (bytes) => loadVRM(bytes, { ktx2, mtoonMaterialType: MToonNodeMaterial }),
+    load: (bytes) =>
+        loadVRM(bytes, { ktx2, mtoonMaterialType: MToonNodeMaterial }),
     height: 1.75,
+    // Chat lines over avatars: connectSpeech() of @oncyber/game-runtime/speech,
+    // and the visitor's own room id for their own line
+    speech,
+    selfId: () => page.selfId,
 });
 scene.add(kit.self.root, kit.group); // the visitor, and everyone else
 await kit.loadSelf();
 
-// From the host (the starter: games/lantern-tag/src/host.js hands these to the game)
+// From the host (the starter: games/empty-space/src/host.js hands these to the game)
 page.on("peers", (players) => kit.setPeers(players)); // poses, names, avatars, talking
 function enter(continuity) {
     const view = continuity.arrival.view; // null on a direct visit
@@ -231,7 +263,7 @@ page.on("revealed", () => kit.arrival.enter()); // the page's `entered`: stand u
 
 const sendPose = createPoseSender((pose) => page.pose(pose));
 
-// Every frame after movement, before rendering
+// Every frame after movement and after the camera is placed, before rendering
 function updateAvatar(seconds, position, heading, motion) {
     if (motion.emote) kit.emote(motion.emote);
     else kit.self.motion = motion; // e.g. { speed }, { air: true } or { wave: true }
@@ -263,13 +295,29 @@ What it does:
 -   **Name tag and talking indicator** over each other player. The page
     decides who is talking; no audio reaches the game. The kit reads
     `talking` on each entry of `peers`. The starter's host
-    (`games/lantern-tag/src/host.js`) also sets it from the
+    (`games/empty-space/src/host.js`) also sets it from the
     voice helper (`connectVoice().isTalking(id)`,
     [voice-chat.md](voice-chat.md)) before handing the list to the kit.
     The name pill widens and fades in three rounded bars on its right.
     The animation follows speech activity and holds across short pauses.
     For a local tag, call `tag.setTalking(voice.selfTalking)` and then
     `tag.update(seconds)` once per frame. The kit updates peer tags.
+-   **Chat lines over avatars.** Give the kit `speech`, the runtime's
+    `connectSpeech({ redraw })`, and `selfId`, the visitor's room id
+    (`page.selfId`). While the page shows what someone wrote, `update()`
+    tells it where that person's name tag is drawn, at the tag's own size,
+    and leaves the tag out; the page draws the line there and the tag comes
+    back when the line goes. The visitor's own line stands over their own
+    body while it is drawn (not in first person, where the body is hidden
+    or out of the scene). The tag's own `visible` stays the game's: a tag
+    the game hides gets no line. A wall between the camera and a speaker
+    is the game's to know: pass `tagHidden(point, id)` and answer true
+    when scenery is in the way, or the line shows through it. A paused
+    game that redraws calls `kit.placeSpeech(camera)` before it renders,
+    as the starter's `redraw` does. With `nameTagMode: "custom"`, leave
+    out the tag of a player whose `said` is true, and a tag of your own
+    over the visitor while `kit.selfSaid`. A canvas that does not fill the
+    frame gives its size with `viewport`.
 -   **Shared 3D labels.** Keep `nameTagMode: "sprite"` on WebGPU.
     In older games, the Three.js WebGL renderer
     draws visible player and character tags together in one instanced draw
@@ -295,7 +343,9 @@ What it does:
     `compact: true`. For a renderer that batches portraits, pass
     `nameTagMode: "custom"` and supply your own portrait texture. Use
     `tag.size(pixelsPerMetre)` for the font size in CSS pixels and
-    `tag.alpha` for opacity. Leave the pill at its normal width. On desktop
+    `tag.alpha` for opacity. Character labels already use 70% of the
+    previous size at every distance. Leave visitor labels alone and keep
+    the touch target at least 44 CSS pixels high. On desktop
     `tag.controls.icons[0]` describes a separate T circle. Its `diameter` is
     in ems and its `gapPx` is in CSS pixels. Centre the pair on the anchor,
     with the T to the right of the pill. Touch controls have no icon.
@@ -323,22 +373,21 @@ What it does:
     keeps the follow camera it returns (the starter's `src/game.js` does);
     don't compute it twice.
 -   **A game that poses the rig itself** (a tennis swing, a throw) sets
-    `kit.self.manual = true` while it does, after `kit.self.rest()`.
+    `kit.self.manual = true` while it does, after `kit.self.rest()`, and
+    lets `createCarry(kit.self)` take the body from one pose into the next
+    ([bodies.md](bodies.md)).
 
 A game with its own avatar code (its own VRM reader) can keep it: pass
 `load` to the kit, or report the same facts itself with `drawProbe()`
-(`@oncyber/avatar-kit/probe`).
+(`@oncyber/avatar-kit/probe`), and show its bodies to `bodyWatch()`
+(`@oncyber/avatar-kit/bodies`), which the kit does for its own.
 
 Not built: a way to play a game's own clips on the kit's rig. `addClips`
 takes lobby clips only, so a game with its own motion either poses the
 bones by hand (`manual`) or keeps separate bodies for play and loads the
 visitor's avatar a second time from the same bytes. The kit also has no
-avatar for an NPC, and its stand-in body has near-black legs that the
-departure stage cannot tell from the black frame; the check's main visit
-sends no avatar, so a game that shows the stand-in there fails
-`DEPARTURE_MISMATCH`. Give a visitor without an avatar a figure of your
-own instead, as the starter does (`standIn: false` and its cloaked
-bearer).
+avatar for an NPC. The kit's old `standIn` option is ignored: there is no
+made-up body to turn on or off.
 
 ## Changing avatar
 
@@ -367,8 +416,7 @@ avatars.on((avatar) => {
 The picker sends each choice while it is open. It holds input with reason
 `avatar`. The SDK's `bindSessionKeys` releases held actions and keeps the
 clock and audio running. Keep the camera on its current path. Use
-`createAvatarKit`'s `onWear()` to hide any custom stand-in and draw the
-newly fitted body without resetting the visitor, camera or animation.
+`createAvatarKit`'s `onWear()` to draw the newly fitted body without resetting the visitor, camera or animation.
 If another menu has suspended the game, redraw once without advancing
 time. Initial loading, repeat choices, failed requests and superseded
 selections skip the callback.
@@ -395,9 +443,8 @@ says so, and the check holds it to wearing what it is handed:
 "avatars": { "others": "avatar", "arrival": "pose", "change": true }
 ```
 
-Lantern Tag does this (the Avatar button beside Lobby in the courtyard:
-`games/lantern-tag/src/host.js`, `src/game.js`), and so does every game
-started from it.
+The starter does this (`games/empty-space/src/host.js`, `src/game.js`), and
+so does every game made from it.
 
 Not built: the party's roster keeps the avatar a member joined with, and
 the page answers `hello` once per visit, so a frame that reloads is not
@@ -414,11 +461,12 @@ gets the lobby's view and the party in `enter`), and asks the game for
 
 | When                 | Must be true                                                                                                                         |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| after the arrival    | `avatarSelf` is `vrm` or `stand-in`, `avatarSelfInFrame`, `avatarArrival: "crouched"`, `avatarFacingCamera`, `avatarHandsEmpty`      |
+| after the arrival    | `avatarSelf` is `vrm`, `avatarSelfInFrame`, `avatarArrival: "crouched"`, `avatarFacingCamera`, `avatarHandsEmpty`                    |
 | after `entered`      | `avatarArrival: "standing"`                                                                                                          |
 | with a second player | `avatarOthersDrawn >= 1` and `avatarOthersVrm >= 1`                                                                                  |
 | once it has loaded   | a visitor drawn as their avatar (`avatarSelf: "vrm"`) has `avatarMotion: "page"`: the lobby's clips, from the page (`AVATAR_MOTION`) |
 | after `avatar`       | with `"change": true`: `avatarSelfChanges` went up and `avatarSelf` is `vrm` (`AVATAR_CHANGE`)                                       |
+| after `speech`       | `speech-at` gives a place in the frame for the second player, and for the visitor while `avatarSelfInFrame` (`AVATAR_SPEECH`)        |
 
 "Drawn" means the renderer submitted the body's meshes in the last frame,
 not that an object exists. To answer the question, call
@@ -426,8 +474,17 @@ not that an object exists. To answer the question, call
 answers when the page was opened with `?check`). Findings are `AVATAR_*`
 in `check.json`; the frames are saved in `.check/` in the game's folder
 (`games/<id>/.check/` in this repository): `avatar-arrival.png`,
-`avatar-party.png` and `avatar-changed.png`. The check's page also answers a game's
+`avatar-party.png`, `avatar-speech.png` and `avatar-changed.png`. The check's page also answers a game's
 `avatar-picker` with a test avatar, as a visitor who chooses at once.
+
+For the chat lines the check's page says both visitors have a line on
+screen (`speech` with both room ids, again every second, as the site's
+page does) and waits five seconds for the places. Then it says the lines
+went (`speech` with no ids) and waits three seconds for the empty list
+that gives the name tags back. It marks each place it is given in
+`avatar-speech.png`, where the site's page would draw the line: look at it
+once, the marks should stand where the name tags stood in
+`avatar-party.png`. The check cannot see a wrong place, only a missing one.
 
 If the headless browser loses its graphics device the stage fails with
 `AVATAR_GPU_LOST`: run with `PW_CHANNEL=chrome`, or

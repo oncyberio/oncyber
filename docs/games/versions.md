@@ -105,10 +105,10 @@ The two inputs are outer park directories. It verifies the pinned SDK
 archive, replaces the branch check with host discovery, restores a fresh
 project and compares source hashes. It doesn't install or publish. Compare
 the prepared source with the latest common park before seeding history.
-Once the shared version is verified on both frontends, a future dev-commerce
-build with `LUNA_SHARED_BUILD=1` skips the legacy delta download and its URL
-rewrites. Keep the legacy path during the rollback window. Removing the
-overlay does not remove account or network checks for the testnet pilot.
+The dev-commerce site defaults to the promoted build. It skips the legacy
+delta download and URL rewrites. Set `LUNA_SHARED_BUILD=0` only for a
+deliberate rollback to the exact pre-SDK release in `preview.json`.
+The Sepolia pilot retains its own account and network checks.
 
 ## Host operations and limits
 

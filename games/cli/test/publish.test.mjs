@@ -28,7 +28,7 @@ import { createStandin } from "./standin.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const manifest = JSON.parse(
-    readFileSync(join(repo, "games/lantern-tag/game.json"), "utf8")
+    readFileSync(join(repo, "games/empty-space/game.json"), "utf8")
 );
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const tmp = mkdtempSync(join(tmpdir(), "oncyber-publish-"));
@@ -284,7 +284,7 @@ test("an id that is taken, or one of the catalog's, is refused with what to do",
             /another account's game/.test(error.message) &&
             /"oncyber": \{ "id"/.test(error.message)
     );
-    const catalogued = await game("lantern-tag");
+    const catalogued = await game("padel");
     await assert.rejects(
         publishGame({ project: catalogued, site: site() }),
         (error) => error.code === "ID_TAKEN"

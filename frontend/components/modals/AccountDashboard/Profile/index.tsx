@@ -1,6 +1,5 @@
 import { LegacyCloudinaryNextImage } from "@components/CloudinaryNextImage";
 import { useWorld } from "@components/_3DExhibit-v2/hooks/useWorld";
-import { IS_MOBILE } from "@components/_3DExhibit-v2/three/constants";
 import {
     UPDATE_AVATAR,
     UPDATE_USERNAME,
@@ -14,7 +13,7 @@ import UploaderAvatar from "@components/modals/Profile/UploaderAvatar";
 import IconImg from "@ui/components/IconImg";
 import { NButton } from "@ui/components/NButton";
 import { amplitude_logAnalyticsEvent } from "@utils/analytics";
-import { isEthereumAddress } from "@utils/getAddrType";
+import { isEthereumAddress, getAddrType } from "@utils/getAddrType";
 import { noop } from "@utils/js";
 import { validateUsername } from "@utils/rules/user";
 import { updateUser } from "@utils/saveToDb";
@@ -22,10 +21,11 @@ import { useRouter } from "next/router";
 import { ChangeEvent, useContext, useEffect, useMemo, useState } from "react";
 import styled from "styled-components";
 import { LinkStatus } from "@components/forms/LinkStatus";
-import UIInput, { InputProps as UIInputProps } from "@ui/components/Input";
+import UIInput from "@ui/components/Input";
 import { Input } from "@components/forms/Input";
 import { StyledWrapper } from "@ui/components/Input/styles";
 import { baseTokens as base } from "@styles/tokens";
+import SidebarProfile from "./SidebarProfile";
 import LinkedAccountSelector from "../LinkAccount/LinkedAccountSelector";
 import { SITE_DISPLAY_HOST, siteUrl } from "@utils/siteUrl";
 
@@ -68,7 +68,10 @@ const mergeAssetsReq = (
     return req;
 };
 
-export default function Profile() {
+export default function Profile({
+    onDone,
+    guestLabel,
+}: { onDone?: () => void; guestLabel?: string } = {}) {
     const { asPath } = useRouter();
 
     const { t } = useCyberTranslation();
@@ -79,8 +82,10 @@ export default function Profile() {
     const world = useWorld();
 
     const [isShowMore, setShowMore] = useState(false);
+    const [choosing, setChoosing] = useState(false);
 
-    const [username, setUsername] = useState(userData?.username || "");
+    const initialName = guestLabel ? "" : userData?.username || "";
+    const [username, setUsername] = useState(initialName);
 
     const [usernameStatus, setUsernameStatus] = useState<any>("copy");
 
@@ -90,7 +95,12 @@ export default function Profile() {
 
     const [currentWalletId, setCurrentWalletId] = useState(defaultWallet);
 
-    const [avatar, setAvatar] = useState({
+    // Uploaded photos use the numeric sentinel 1 in both save paths.
+    const [avatar, setAvatar] = useState<{
+        img: string;
+        contract_address: string;
+        token_id: string | 1;
+    }>({
         img: userData?.avatar,
         contract_address: userData?.avatarContractAddress || "",
         token_id: userData?.avatarTokenId || "",
@@ -111,8 +121,8 @@ export default function Profile() {
     }, []);
 
     useEffect(() => {
-        setUsername(userData?.username || "");
-    }, [userData?.username]);
+        setUsername(initialName);
+    }, [initialName]);
 
     useEffect(() => {
         setDescription(userData?.description || "");
@@ -132,8 +142,20 @@ export default function Profile() {
 
     const isEth = isEthereumAddress(currentWalletId);
 
-    const ethAssetsReq = useAssets(currentWalletId, "default", "owned", true);
-    const polyAssetsReq = useAssets(currentWalletId, "polygon", "owned", isEth);
+    // The sidebar only needs a wallet's collection when its picker opens.
+    const readCollection = !onDone || choosing;
+    const ethAssetsReq = useAssets(
+        currentWalletId,
+        "default",
+        "owned",
+        readCollection
+    );
+    const polyAssetsReq = useAssets(
+        currentWalletId,
+        "polygon",
+        "owned",
+        readCollection && isEth
+    );
 
     const assetsReq = useMemo(() => {
         const mergedReq = mergeAssetsReq(ethAssetsReq, polyAssetsReq);
@@ -159,14 +181,21 @@ export default function Profile() {
     ]);
 
     async function handleProfileChange() {
-        if (!username) {
+        const keepGuest = guestLabel && !username;
+        if (!username && !keepGuest) {
             setError(t`USERNAME_CANT_BE_EMPTY`);
             return;
         }
 
+        if (onDone && username && !/^[a-z0-9_-]{1,18}$/.test(username)) {
+            setError(
+                t("Use up to 18 letters, numbers, underscores or hyphens.")
+            );
+            return;
+        }
         const result = validateUsername(username);
 
-        if (result.success === false) {
+        if (!keepGuest && result.success === false) {
             setError(result.error);
 
             return;
@@ -175,9 +204,9 @@ export default function Profile() {
         setError("");
         setLoading(true);
 
-        const usernameChanged = (userData?.username || "").trim() != username;
+        const usernameChanged = !keepGuest && initialName.trim() !== username;
 
-        const avatarChanged = userData.avatar !== avatar.img;
+        const avatarChanged = (userData?.avatar || "") !== (avatar.img || "");
 
         let data;
 
@@ -197,6 +226,22 @@ export default function Profile() {
                 avatarTokenId: avatar.token_id,
             };
 
+            if (onDone) {
+                // Only send the fields the sidebar actually changed.
+                delete payload.socials;
+                if (!avatarChanged) {
+                    delete payload.avatar;
+                    delete payload.avatarContractAddress;
+                    delete payload.avatarTokenId;
+                }
+                if (description === (userData?.description || ""))
+                    delete payload.description;
+                if (!usernameChanged && !Object.keys(payload).length) {
+                    setLoading(false);
+                    onDone();
+                    return;
+                }
+            }
             if (usernameChanged) {
                 payload.username = username.trim();
             }
@@ -235,12 +280,11 @@ export default function Profile() {
         });
 
         setLoading(false);
+        onDone?.();
     }
 
     const onSelectAvatar = useEventCallback((index) => {
         const asset = avatars[index];
-
-        console.log("selected avatars", asset);
 
         setAvatar({
             img: asset?.image_preview_url,
@@ -283,27 +327,51 @@ export default function Profile() {
 
     const avatarId = `${avatar?.contract_address}/${avatar?.token_id}`;
 
+    if (onDone) {
+        const wallets = linkedWallets?.length
+            ? linkedWallets
+            : getAddrType(currentWalletId)
+            ? [currentWalletId]
+            : [];
+        return (
+            <SidebarProfile
+                photo={avatar.img}
+                onUpload={(url) =>
+                    setAvatar({
+                        img: url,
+                        contract_address: "0xnotanaddress",
+                        token_id: 1,
+                    })
+                }
+                collection={{
+                    wallets,
+                    wallet: currentWalletId,
+                    setWallet: setCurrentWalletId,
+                    assets: avatars,
+                    status: assetsReq?.state,
+                    selected: avatarId,
+                    onSelect: onSelectAvatar,
+                }}
+                choosing={choosing}
+                setChoosing={setChoosing}
+                username={username}
+                guestLabel={guestLabel}
+                setUsername={(name) => {
+                    setError("");
+                    setUsername(name);
+                }}
+                description={description}
+                setDescription={setDescription}
+                error={error}
+                loading={loading}
+                onSave={handleProfileChange}
+                onCancel={onDone}
+            />
+        );
+    }
+
     return (
         <Container isLight={isLight}>
-            {/* <Header>
-                <div>
-                    <IconImg
-                        mode="dark"
-                        style={{ opacity: 0.5 }}
-                        name="user"
-                        size={22}
-                    />
-
-                    <div>
-                        <h3>{t`EDIT_YOUR_PROFILE`}</h3>
-                    </div>
-                </div>
-
-                <div style={{ cursor: "pointer" }} onClick={(e) => () => {}}>
-                    <IconImg mode="dark" name={"x"} size={20} />
-                </div>
-            </Header> */}
-
             <UploaderAvatar
                 currentAvatar={avatar.img}
                 onImageReady={async (url) => {
@@ -500,69 +568,7 @@ export default function Profile() {
                     />
                 </div>
             </Form>
-
-            {/* <div className="categories-wrapper" style={{marginBottom: 0}}>
-                        <div className="category">
-                            <p>Social Media Handles</p>
-                            <Flex>
-                                {socials.map((social, index) => (
-                                    <InputWrapper key={index}>
-                                        <Icon
-                                            name={social?.name}
-                                            style={{
-                                                margin: "10px",
-                                                // filter: "invert(1)",
-                                            }}
-                                            fill="#fff"
-                                        />
-                                        <UIInput
-                                            overrideTheme="light"
-                                            placeholder={`${
-                                                social.name && social.name
-                                            } username`}
-                                            onChange={(e) =>
-                                                setUserLinks({
-                                                    ...userLinks,
-                                                    ...{
-                                                        [social.name]: {
-                                                            url: `${social.url}/${e.target.value}`,
-                                                            handle: e.target
-                                                                .value,
-                                                        },
-                                                    },
-                                                })
-                                            }
-                                            value={
-                                                userLinks
-                                                    ? userLinks[social.name]
-                                                          ?.handle
-                                                    : userData?.socials?.[
-                                                          social.name
-                                                      ] || ""
-                                            }
-                                        />
-                                    </InputWrapper>
-                                ))}
-                            </Flex>
-                        </div>
-                    </div> */}
-
             <Footer>
-                {/* <NButton
-                    size="small"
-                    outline={true}
-                    overrideTheme="light"
-                    style={{
-                        background: "white",
-                        color: "black",
-                        marginRight: 8,
-                    }}
-                    onClick={(e) => () => {}}
-                    data-cy="edit-profile-save"
-                >
-                    {t`CANCEL`}
-                </NButton> */}
-
                 <NButton
                     size="small"
                     overrideTheme="dark"

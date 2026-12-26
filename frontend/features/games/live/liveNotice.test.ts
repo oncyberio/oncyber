@@ -13,7 +13,7 @@ import {
 const draft = {
     version: 7,
     at: 1,
-    note: "Lanterns fade faster after the first minute",
+    note: "Tiles light up faster after the first minute",
     files: ["src/round.js", "src/world.js"],
 };
 
@@ -21,7 +21,7 @@ describe("the live page's notice", () => {
     test("says what changed while a draft arrives", () => {
         expect(liveNotice({ draft, swap: null })).toEqual({
             title: "Draft 7 arriving",
-            note: "Lanterns fade faster after the first minute",
+            note: "Tiles light up faster after the first minute",
             files: "src/round.js, src/world.js",
             tone: "waiting",
         });

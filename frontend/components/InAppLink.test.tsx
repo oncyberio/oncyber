@@ -35,6 +35,14 @@ async function waitFor(check) {
 }
 
 import InAppLink from "./InAppLink";
+import {
+    consoleTravelReady,
+    launchConsoleGame,
+} from "@utils/consoleGameTravel";
+jest.mock("@utils/consoleGameTravel", () => ({
+    consoleTravelReady: jest.fn(() => false),
+    launchConsoleGame: jest.fn(async () => true),
+}));
 const mockPush = jest.fn(async () => true),
     mockPrefetch = jest.fn(),
     mockError = jest.fn();
@@ -44,6 +52,9 @@ jest.mock("next/router", () => ({
         replace: mockPush,
         prefetch: mockPrefetch,
     }),
+}));
+jest.mock("@utils/starfield/startStarfield", () => ({
+    startStarfield: () => ({ stop: async () => {} }),
 }));
 jest.mock("@components/Dialogs", () => ({
     showError: (...args) => mockError(...args),
@@ -130,3 +141,89 @@ test("a superseded route does not show a false load failure", async () => {
     fireEvent.click(getByRole());
     await waitFor(() => expect(mockError).not.toHaveBeenCalled());
 });
+
+test.each(["/games/one", "/spaces/one"])(
+    "one accepted press starts feedback once for %s, even with reduced motion",
+    async (href) => {
+        const previous = window.matchMedia;
+        window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+        jest.mocked(consoleTravelReady).mockReturnValue(true);
+        const onStart = jest.fn();
+        try {
+            const { getByRole } = render(
+                <InAppLink
+                    href={href}
+                    spaceEntrance={{
+                        title: "One",
+                        onStart,
+                        departure: { duration: 760, setActive: jest.fn() },
+                    }}
+                >
+                    Enter
+                </InAppLink>
+            );
+            fireEvent.focus(getByRole());
+            expect(onStart).not.toHaveBeenCalled();
+            fireEvent.click(getByRole());
+            fireEvent.click(getByRole());
+            expect(onStart).toHaveBeenCalledTimes(1);
+            await waitFor(() =>
+                expect(launchConsoleGame).toHaveBeenCalledTimes(
+                    href.startsWith("/games/") ? 1 : 0
+                )
+            );
+            expect(onStart).toHaveBeenCalledTimes(1);
+        } finally {
+            window.dispatchEvent(new PopStateEvent("popstate"));
+            jest.mocked(consoleTravelReady).mockReturnValue(false);
+            window.matchMedia = previous;
+        }
+    }
+);
+
+test.each(["escape", "history", "finish"])(
+    "a console launch respects %s during the camera turn",
+    async (action) => {
+        jest.useFakeTimers();
+        const previous = window.matchMedia;
+        window.matchMedia = jest.fn().mockReturnValue({ matches: false });
+        const setActive = jest.fn();
+        mockPrefetch.mockResolvedValueOnce(undefined);
+        try {
+            const { getByRole } = render(
+                <InAppLink
+                    href="/games/one"
+                    spaceEntrance={{
+                        title: "One",
+                        departure: { duration: 760, setActive },
+                    }}
+                >
+                    Play
+                </InAppLink>
+            );
+            fireEvent.click(getByRole());
+            await waitFor(() => expect(mockPrefetch).toHaveBeenCalledTimes(1));
+            expect(setActive).toHaveBeenCalledWith(true);
+            expect(mockPush).not.toHaveBeenCalled();
+            if (action === "escape")
+                window.dispatchEvent(
+                    new KeyboardEvent("keydown", { key: "Escape" })
+                );
+            if (action === "history")
+                window.dispatchEvent(new PopStateEvent("popstate"));
+            jest.advanceTimersByTime(770);
+            await waitFor(() =>
+                expect(mockPush).toHaveBeenCalledTimes(
+                    action === "finish" ? 1 : 0
+                )
+            );
+            if (action === "finish")
+                window.dispatchEvent(new PopStateEvent("popstate"));
+            expect(setActive).toHaveBeenLastCalledWith(false);
+            expect(document.querySelector("[data-space-entrance]")).toBeNull();
+        } finally {
+            window.matchMedia = previous;
+            jest.useRealTimers();
+        }
+    }
+);

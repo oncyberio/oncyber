@@ -1,4 +1,4 @@
-import { gameMatches, searchPublishedGames } from "./searchGames";
+import { gameMatches, publicGames, searchPublishedGames } from "./searchGames";
 
 jest.mock("../gamesPreview", () => ({ gamesPreviewEnabled: () => true }));
 
@@ -75,4 +75,28 @@ describe("world search finds published games", () => {
         expect(await searchPublishedGames("l", source)).toEqual([]);
         expect(gameMatches(LUNA, "")).toBe(false);
     });
+});
+
+it("lists the public search corpus for home without guessing a draft id", async () => {
+    const load = jest.fn(source.load);
+    const games = await publicGames({
+        ...source,
+        load,
+        linked: async () => [LUNA.id, PICKED.id],
+    });
+    expect(games.map((g) => g.id)).toEqual([PICKED.id, LUNA.id]);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(load).not.toHaveBeenCalledWith(DRAFT.id);
+});
+
+it("keeps retired titles out of discovery and search even with old links and picks", async () => {
+    const load = jest.fn(async (id: string) => ({ game: game(id, id) }));
+    const catalog = {
+        picks: async () => ["game:party-plaza", "game:sky-hoop"],
+        linked: async () => ["wonder-pier", "party-plaza"],
+        load,
+    };
+    expect((await publicGames(catalog)).map((g) => g.id)).toEqual(["sky-hoop"]);
+    expect(await searchPublishedGames("wonder", catalog)).toEqual([]);
+    expect(load.mock.calls.flat()).toEqual(["sky-hoop", "sky-hoop"]);
 });

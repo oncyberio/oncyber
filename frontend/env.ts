@@ -119,6 +119,30 @@ export const nodeEnv = {
     // Server-only. "1" shows games before launch: their pages, static
     // builds, saved data and releases (features/games/gamesPreview.ts).
     GAMES_PREVIEW: process.env.GAMES_PREVIEW,
+    MOMENT_TRIAL: process.env.NEXT_PUBLIC_MOMENT_TRIAL === "sepolia",
+    LOBBY_MESH: process.env.NEXT_PUBLIC_LOBBY_MESH,
+    // Matches from player to player (docs/games/direct.md). Unset: on, by
+    // the way the room allows. "off": the room. "relay": through TURN only.
+    // "direct": no TURN. _GAMES adds older builds tried with it, _EXCEPT
+    // keeps games on the room.
+    GAME_DIRECT: process.env.NEXT_PUBLIC_GAME_DIRECT,
+    GAME_DIRECT_GAMES: process.env.NEXT_PUBLIC_GAME_DIRECT_GAMES,
+    GAME_DIRECT_EXCEPT: process.env.NEXT_PUBLIC_GAME_DIRECT_EXCEPT,
+    // wss address of multiplayer/edge-clock. Unset: only the room's time.
+    GAME_CLOCK: process.env.NEXT_PUBLIC_GAME_CLOCK,
+    GAME_POSTCARD: process.env.NEXT_PUBLIC_GAME_POSTCARD === "1",
+    SOCIAL_COMMERCE: process.env.NEXT_PUBLIC_SOCIAL_COMMERCE === "sandbox",
+    GAME_PRIVY:
+        process.env.NEXT_PUBLIC_GAME_PRIVY === "moderato" ||
+        process.env.NEXT_PUBLIC_GAME_PRIVY === "moderato-sandbox",
+    GAME_PRIVY_SANDBOX:
+        process.env.NEXT_PUBLIC_GAME_PRIVY === "moderato-sandbox",
+    TEMPO_EMBEDDED: process.env.NEXT_PUBLIC_GAME_TEMPO_EMBEDDED === "1",
+    GAME_CHECKOUT_HOST: process.env.NEXT_PUBLIC_GAME_CHECKOUT_HOST,
+    TEMPO_MAINNET: process.env.NEXT_PUBLIC_GAME_COMMERCE === "mainnet",
+    GAME_COMMERCE:
+        process.env.NEXT_PUBLIC_GAME_COMMERCE === "mainnet" ||
+        process.env.NEXT_PUBLIC_GAME_COMMERCE === "moderato",
     // "1" says each load stage in the browser console as it happens; on by
     // itself on a Vercel preview (next.config.js). Read in
     // utils/loadTimings.ts.

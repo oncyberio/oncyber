@@ -4,11 +4,19 @@ The `oncyber` command: build a game for Oncyber on your own machine, without
 a checkout of the Oncyber repository, and publish it. The package carries
 the game SDK (the lifecycle runtime and the avatar, locomotion, models,
 physics, look and UI kits), the checks a published game is held to, the
-docs, and two starters (a game, and a place with `--experience`).
+docs, and two starters (an empty space, and a rooftop with
+`--experience`).
 
 The site's half of publishing is described in
 [docs/games/publishing.md](../../docs/games/publishing.md); this package is
 the command's half.
+
+## Local multiplayer checkout
+
+Run `npx oncyber dev --commerce --players 4` to try the SDK with four
+sandboxed players and simulated balances. Add `--game` after building to
+load your own game into each frame. See `npx oncyber docs social-sdk` for
+sample products, the API and failure tests. No sign-in or wallet required.
 
 ## Static texture variants
 
@@ -38,8 +46,8 @@ Publishing uses the portable game contract introduced in oncyber 0.3.0.
 Check `npx oncyber --version` inside the game. If npm still has an older
 release, use the SDK archive from the Games checks workflow or pack a
 checkout as described below. Install the archive in the game with
-`npm install -D /path/to/oncyber-0.3.0.tgz` before running the checks.
-For a fresh project, run `npm exec --package=/path/to/oncyber-0.3.0.tgz -- oncyber new my-game`
+`npm install -D /path/to/oncyber-<version>.tgz` before running the checks.
+For a fresh project, run `npm exec --package=/path/to/oncyber-<version>.tgz -- oncyber new my-game`
 first, then install that same archive inside `my-game`.
 
 A new game names this package as a dev dependency, so inside a game's
@@ -79,6 +87,11 @@ If you claim `gamepad`, exercise a nonzero action and bind each scenario
 action to a standard controller input. Try `npx oncyber check --only devices`.
 Both checks run during the full check required for publishing.
 
+Run `npx oncyber controller` for a controller layout that suits the kind of
+game. It keeps buttons the game has, says which ones to ask the developer
+about, and writes to `game.json` only with `--write`. An older game gets
+controllers the same way. See `npx oncyber docs controllers`.
+
 ## WebGPU
 
 Both starters use `three/webgpu`. For a WebGL game, preview the conversion
@@ -103,17 +116,17 @@ to oncyber.io, and a new game says so in its `package.json`
 `--site`.
 
 ```sh
-npx oncyber@latest new my-game --name "My Game"   # a working starter game in ./my-game
+npx oncyber@latest new my-game --name "My Game"   # an empty space to build on, in ./my-game
 cd my-game && npm install
 npx oncyber docs                 # how a game fits Oncyber; `npx oncyber docs --list`
 npx oncyber dev                  # the game alone, on a local port
-npx oncyber look src/world.js createLantern   # one thing alone, six views and its numbers, in seconds
+npx oncyber look src/world.js createWorld   # one thing alone, six views and its numbers, in seconds
 npx oncyber check --portability  # scan imports and replay one rule without a browser
 npx oncyber check                # builds, then the repository's pnpm games:check
 npx oncyber check --only party   # one stage alone, in seconds, to try a fix
 npx oncyber login                # opens a link to approve; it works on any device, for a day
 npx oncyber publish              # build, check, upload; prints the game's link
-npx oncyber live --once --note "faster lanterns"   # drafts into your open ?live page (a development or preview site)
+npx oncyber live --once --note "a taller tower"   # drafts into your open ?live page (a development or preview site)
 npx oncyber games                # what this account has published
 npx oncyber health               # how it starts and runs for real visitors, by device
 npx oncyber link my-game sky-run # also at /sky-run, when the name is free
@@ -128,7 +141,7 @@ from a failed one.
 
 | Command                                                                                                        | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `new <id> [--name "Name"] [--experience] [--site <site>]`                                                      | Writes a starter into `./<id>` that passes `check` as created: a small, complete game (walk a courtyard, catch lanterns, alone or with a party, with a best score kept between visits), or with `--experience` a place to be together (a rooftop at sunset with a model on it, no rounds, scores or results). The id is 3 to 32 lowercase letters, digits or dashes, starting with a letter (the site itself takes 3 to 41, starting with a letter or a digit). `--site` writes the site the game's commands talk to into its `package.json` (oncyber.io when left out).                                                                                                                                                                                                                                                                                                                                                                  |
+| `new <id> [--name "Name"] [--experience] [--site <site>]`                                                      | Writes a starter into `./<id>` that passes `check` as created: an empty space (a grid floor under a black sky) where people walk, run and jump as their avatars and everyone at the link sees each other, or with `--experience` a furnished one (a rooftop at sunset with a title card, sounds and a model on it). `oncyber docs rounds` adds rounds, scores and a winner. The id is 3 to 32 lowercase letters, digits or dashes, starting with a letter (the site itself takes 3 to 41, starting with a letter or a digit). `--site` writes the site the game's commands talk to into its `package.json` (oncyber.io when left out).                                                                                                                                                                                                                                                                                                    |
 | `dev [-- <vite arguments>]`                                                                                    | `npm run dev` in the game's folder.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `build`                                                                                                        | `npm run build`: the game to `./dist`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `check --portability`                                                                                          | Scans local imports and UI separation, then replays one rule and a JSON restore. Run alone. It leaves the last full check report unchanged.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -206,6 +219,11 @@ A new game's `package.json` names this package by version
 (`"oncyber": "^<version>"`); made from a checkout, it names the checkout
 (`"file:..."`) instead.
 
+For procedural characters use `@oncyber/figure/actors` with
+`@oncyber/figure/base.vrm?url`. Only games importing the model ship it.
+`npx oncyber docs procedural-avatars` includes the CC0 credit.
+See `animated-crowds` for instanced poses and `procedural-art` for scenery.
+
 ## What works outside the repository, and what does not
 
 Works: creating, running, building and checking a game; signing in;
@@ -269,7 +287,7 @@ node games/cli/test/standin.mjs 4010 storage   # the same, answering with upload
 
 `npm pack` runs `scripts/prepack.mjs`, which copies the runtime, the kits,
 the check tool (`scripts/games/`), the docs and the starter's template
-(`games/lantern-tag/`) into `sdk/`, laid out as in the repository, and
+(`games/empty-space/`) into `sdk/`, laid out as in the repository, and
 removes the copy afterwards. Nothing is copied by hand, so the package is
 whatever the repository is when it is packed. The check tool finds a game
 outside the repository through `scripts/games/layout.mjs`.
