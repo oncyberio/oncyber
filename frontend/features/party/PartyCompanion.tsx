@@ -36,8 +36,14 @@ export default function PartyCompanion() {
 
 function Companion() {
     const router = useRouter();
-    const { user, userData, token, authenticated, isAnonymous, loading } =
-        useContext(UserContext);
+    const {
+        user,
+        userData,
+        token,
+        authenticated,
+        isAnonymous,
+        isAnonInitialized,
+    } = useContext(UserContext);
     const photo = useProfilePhoto(userData);
     const member = authenticated && !isAnonymous;
     const userId = (member && user?.id) || guestId();
@@ -49,7 +55,8 @@ function Companion() {
     const store = partyStore();
 
     useEffect(() => {
-        if (loading) return;
+        // Until then a member still looks like a guest.
+        if (!isAnonInitialized) return;
         store.setPage({
             identity: {
                 userId,
@@ -64,7 +71,7 @@ function Companion() {
         });
     }, [
         store,
-        loading,
+        isAnonInitialized,
         userId,
         username,
         photo,

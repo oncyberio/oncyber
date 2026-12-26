@@ -75,6 +75,8 @@ export class PartyStore {
     private own = false;
     private opening = 0;
     private page: PartyPage | null = null;
+    /** Who this visitor is, as the connection says. */
+    private owner = "";
     private timer: ReturnType<typeof setTimeout> | null = null;
     private heard: LobbySnapshot | null = null;
     /** The party to be in. Outlives connections, unlike what is heard. */
@@ -85,6 +87,8 @@ export class PartyStore {
     private left = new Set<string>();
     /** Connected to a lobby that never spoke of parties. */
     private without = false;
+    /** What the last lobby that answered could do. A gap changes nothing. */
+    private lasts = true;
     private withoutTimer: ReturnType<typeof setTimeout> | null = null;
     private seen: { group?: LobbyGroup; self?: string; view?: PartyView } = {};
     /** Someone asked for a party on a page that had no connection. */
@@ -124,6 +128,7 @@ export class PartyStore {
     // The page.
     setPage(page: PartyPage | null) {
         this.page = page;
+        if (page && !this.client) this.owner = page.identity.userId;
         if (this.own) this.client?.setPlay(page?.play);
         this.settle();
     }
@@ -150,6 +155,7 @@ export class PartyStore {
     /** The seat to come back on. Whatever this store had open makes way. */
     claim(owner: string): string | undefined {
         this.drop();
+        this.owner = owner;
         // Signing in keeps the party. Another account starts without one.
         const { party } = this;
         if (party && party.owner !== owner && !party.owner.startsWith("Anon-"))
@@ -183,6 +189,7 @@ export class PartyStore {
         this.heard = next;
         const connected = next.status === "connected" && next.groupsSupported;
         if (!connected) this.restoring = false;
+        else this.lasts = next.partyPlaySupported;
         this.watchSupport(next);
         if (next.stopped === "removed") this.party = null;
         const group = connected ? this.chosen(next) : undefined;
@@ -190,7 +197,7 @@ export class PartyStore {
             const view = this.view(group, next.sessionId);
             const same = this.party?.view.joinCode === view.joinCode;
             this.party = {
-                owner: this.party?.owner ?? this.page?.identity.userId ?? "",
+                owner: this.party?.owner ?? this.owner,
                 ...(same ? this.party : {}),
                 seat: this.client?.seat ?? undefined,
                 view,
@@ -325,7 +332,7 @@ export class PartyStore {
             invites: this.invites(heard?.invitations),
             status: heard?.status ?? (client || party ? "connecting" : "idle"),
             supported: !this.without,
-            lasting: !!heard?.partyPlaySupported,
+            lasting: this.lasts,
             limit: MAX_PARTY,
             create: this.create,
             joinByCode: this.joinByCode,
@@ -412,7 +419,7 @@ export class PartyStore {
     private adopt(group: LobbyGroup) {
         const { heard } = this;
         this.party = {
-            owner: this.party?.owner ?? this.page?.identity.userId ?? "",
+            owner: this.party?.owner ?? this.owner,
             seat: this.client?.seat ?? undefined,
             view: this.view(group, heard.sessionId),
             at: this.now(),

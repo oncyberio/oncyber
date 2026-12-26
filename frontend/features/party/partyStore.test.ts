@@ -121,8 +121,13 @@ function lobby({ lasting = true } = {}) {
     }
     /** One tab: the store of whichever page it shows. */
     function tab(name: string) {
-        const userId = `Anon-${name}`;
-        const identity = { userId, username: name };
+        // A guest's id lasts as long as the document (utils/guestIdentity).
+        let documents = 0;
+        const guest = () => ({
+            userId: `Anon-${name}-${++documents}`,
+            username: name,
+        });
+        let identity = guest();
         let store: PartyStore;
         let home: ReturnType<typeof client> | null = null;
         const page = {
@@ -133,11 +138,13 @@ function lobby({ lasting = true } = {}) {
                 return store;
             },
             /** What useLobbySocial does as Home shows its social parts. */
-            async home() {
+            async home(known = true) {
                 store ??= new PartyStore(open, () => now);
-                store.setPage({ identity, connects: false });
-                home = client(identity, store.claim(userId), (self, next) =>
-                    store.receive(self, next)
+                if (known) store.setPage({ identity, connects: false });
+                home = client(
+                    identity,
+                    store.claim(identity.userId),
+                    (self, next) => store.receive(self, next)
                 );
                 store.hold(home as any);
                 await home.connect();
@@ -154,15 +161,16 @@ function lobby({ lasting = true } = {}) {
                 await settled();
             },
             /** A new document: nothing is left but what the tab saved. */
-            async load(play?: string) {
+            async load(play?: string, known = true) {
                 store.hide();
                 await home?.close();
                 home = null;
                 for (const client of [...clients.values()])
                     if (client.owner === store) await client.close();
+                identity = guest();
                 store = new PartyStore(open, () => now);
                 store.show();
-                store.setPage({ identity, connects: true, play });
+                if (known) store.setPage({ identity, connects: true, play });
                 await settled();
             },
         };
@@ -286,6 +294,34 @@ describe("the party on every page", () => {
         await ben.go();
         world.time(20 * 60_000);
         expect(names(ada.line)).toEqual(["Ada", "Ben"]);
+    });
+
+    it("comes home with it although the page never said who the visitor is", async () => {
+        const world = lobby();
+        const ada = world.tab("Ada");
+        await ada.home(false);
+        await ada.line.create("Friday");
+        await ada.load("", false);
+        expect(names(ada.line)).toEqual(["Ada"]);
+        await ada.load("", false);
+        await ada.home(false);
+        expect(names(ada.line)).toEqual(["Ada"]);
+        expect(ada.line.status).toBe("connected");
+        expect(world.parties).toBe(1);
+    });
+
+    it("still plays together while a page is only just connecting", async () => {
+        const world = lobby();
+        const ada = world.tab("Ada");
+        await ada.home();
+        await ada.line.create("Friday");
+        const seen: boolean[] = [];
+        ada.store.subscribe(() => seen.push(ada.line.lasting));
+        await ada.go();
+        await ada.home();
+        // Never the older trip through the lobby, not even for a moment.
+        expect(seen.length).toBeGreaterThan(0);
+        expect(seen).not.toContain(false);
     });
 
     it("brings the party back when the lobby server restarted", async () => {
