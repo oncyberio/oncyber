@@ -1,5 +1,6 @@
 import type { Room } from "colyseus.js";
 import { requestSeat, takeSeat } from "@utils/arena/join";
+import { browserKey } from "../discovery/browserKey";
 import { RoomVoice, type VoiceState } from "../../frame/roomVoice";
 import {
     planPan,
@@ -319,6 +320,7 @@ export class GameRoom implements SocialRoom {
                         ? { proof: this.identity.proof }
                         : {}),
                     matchKey: this.identity.matchKey,
+                    browserKey: browserKey(),
                     position: {
                         x: String(this.pose?.x ?? 0),
                         y: String(this.pose?.y ?? 0),

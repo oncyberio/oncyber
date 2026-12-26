@@ -1,6 +1,7 @@
 import { gamesPreviewEnabled } from "../gamesPreview";
 import { pickedGameId, type StaffPickGame } from "../interface/staffPickCards";
 import type { GameEntry } from "../catalog";
+import { gamePlay } from "../discovery/gamePlay";
 
 /**
  * Published games that world search may list: the ones with a short
@@ -53,6 +54,7 @@ export function publicGameEntry(game: GameEntry): StaffPickGame {
         description: game.description,
         thumbnail: game.thumbnail,
         players: game.players,
+        play: gamePlay(game),
         tags: game.tags,
         ...(game.house ? { house: true } : {}),
     };
