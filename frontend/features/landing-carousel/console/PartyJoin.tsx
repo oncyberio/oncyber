@@ -13,10 +13,15 @@ import { avatarStill, localCharacter, restoreOutfit } from "./AvatarLooks";
 /** The joining pad can navigate only this page of Party. */
 export default function PartyJoin({
     controller,
+    scan,
+    setScan,
     close,
     complete,
 }: {
     controller: number;
+    /** The page with the code for a phone, which the sidebar leads back from. */
+    scan: boolean;
+    setScan: (scan: boolean) => void;
     close: () => void;
     complete: () => void;
 }) {
@@ -26,7 +31,6 @@ export default function PartyJoin({
     const [character] = useState(() =>
         localCharacter(restoreOutfit(account).character, nextSlot - 2)
     );
-    const [scan, setScan] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(false);
     const section = useRef<HTMLElement>(null);
@@ -55,63 +59,56 @@ export default function PartyJoin({
         }
     }
     return (
-        <>
-            <div className="social-heading">
-                <h2 id="social-title">{t("Party and chat")}</h2>
-            </div>
-            <Join ref={section}>
-                {scan && session.pair ? (
-                    <>
-                        <h3>{t("Sign in with phone")}</h3>
-                        <Pairing
-                            controller={controller}
-                            characterId={character.id}
-                            back={() => setScan(false)}
-                            complete={complete}
-                        />
-                    </>
-                ) : (
-                    <>
-                        <div className="join-preview">
-                            <img src={avatarStill(character)} alt="" />
-                        </div>
-                        <div>
-                            <h3>
-                                {t("Player {number}", { number: nextSlot })}
-                            </h3>
-                            <p role="status">
-                                <Icon name="game" size={18} />
-                                {t("Controller connected")}
-                            </p>
-                        </div>
-                        {error && (
-                            <p role="alert">
-                                {t("Couldn’t update players. Try again.")}
-                            </p>
-                        )}
+        <Join ref={section}>
+            {scan && session.pair ? (
+                <>
+                    <h3>{t("Sign in with phone")}</h3>
+                    <Pairing
+                        controller={controller}
+                        characterId={character.id}
+                        back={() => setScan(false)}
+                        complete={complete}
+                    />
+                </>
+            ) : (
+                <>
+                    <div className="join-preview">
+                        <img src={avatarStill(character)} alt="" />
+                    </div>
+                    <div>
+                        <h3>{t("Player {number}", { number: nextSlot })}</h3>
+                        <p role="status">
+                            <Icon name="game" size={18} />
+                            {t("Controller connected")}
+                        </p>
+                    </div>
+                    {error && (
+                        <p role="alert">
+                            {t("Couldn’t update players. Try again.")}
+                        </p>
+                    )}
+                    <ActionButton
+                        $variant="white"
+                        $shape="pill"
+                        data-join-primary=""
+                        disabled={busy || !available}
+                        onClick={guest}
+                    >
+                        {t(busy ? "Joining…" : "Play as guest")}
+                    </ActionButton>
+                    {session.pair && (
                         <ActionButton
-                            $variant="white"
                             $shape="pill"
-                            data-join-primary=""
                             disabled={busy || !available}
-                            onClick={guest}
+                            onClick={() => setScan(true)}
                         >
-                            {t(busy ? "Joining…" : "Play as guest")}
+                            <Icon name="scan" size={18} />
+                            {t("Sign in with phone")}
                         </ActionButton>
-                        {session.pair && (
-                            <ActionButton
-                                $shape="pill"
-                                disabled={busy || !available}
-                                onClick={() => setScan(true)}
-                            >
-                                <Icon name="scan" size={18} />
-                                {t("Sign in with phone")}
-                            </ActionButton>
-                        )}
-                    </>
-                )}
-            </Join>
-        </>
+                    )}
+                </>
+            )}
+        </Join>
     );
 }
 

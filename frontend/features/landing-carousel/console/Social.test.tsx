@@ -1,24 +1,17 @@
 /** @jest-environment jsdom */
-import { act, ComponentProps } from "react";
+import { act, useState, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
-import { LocalPlayersProvider } from "@features/local-players/LocalPlayers";
 import Social from "./Social";
 
-jest.mock("@components/context/UserContext", () => ({
-    UserContext: require("react").createContext({ isSignedIn: false }),
-}));
-jest.mock(
-    "next/dynamic",
-    () => () => require("@features/local-players/PlayerSetup").default
-);
-
+type Props = ComponentProps<typeof Social>;
 const view = document.createElement("div");
 let root: ReturnType<typeof createRoot>;
 const close = jest.fn(),
-    retry = jest.fn();
+    retry = jest.fn(),
+    openSocial = jest.fn(),
+    onView = jest.fn();
 const sendMessage = jest.fn(),
-    groupAction = jest.fn(),
-    writeText = jest.fn();
+    groupAction = jest.fn();
 const me = { id: "me", name: "Alex", isLocal: true };
 const peer = { id: "other", name: "Alex" };
 const party = {
@@ -26,7 +19,7 @@ const party = {
     name: "Friday",
     ownerId: me.id,
     joinCode: "abc123",
-    members: [me],
+    members: [me, peer],
     messages: [
         {
             id: "1",
@@ -41,44 +34,37 @@ const party = {
 const connected = {
     status: "connected",
     sessionId: me.id,
-    groupsSupported: true,
     groups: [party],
     messages: [
         { id: "g", name: "Chris", text: "Public" },
         { id: "d", name: "Pat", recipientId: me.id, text: "Secret DM" },
     ],
     players: [me, peer],
-    invitations: [],
     retry,
     sendMessage,
     groupAction,
 };
-const openSocial = jest.fn();
-const onPartyMembers = jest.fn();
-function render(
-    mode: "chat" | "party" | undefined,
-    patch = {},
-    chatDock?: HTMLElement
-) {
-    const social = { ...connected, ...patch } as unknown as ComponentProps<
-        typeof Social
-    >["social"];
-    act(() =>
-        root.render(
-            <LocalPlayersProvider enabled>
-                <Social
-                    {...{
-                        mode,
-                        social,
-                        close,
-                        openSocial,
-                        chatDock,
-                        onPartyMembers,
-                    }}
-                />
-            </LocalPlayersProvider>
-        )
+/** SocialSession.tsx keeps the conversation, so that the Party page can open one. */
+function Chat({ start, ...props }: Partial<Props> & { start?: string }) {
+    const [thread, setThread] = useState(start);
+    return (
+        <Social
+            {...(props as Props)}
+            {...{ close, openSocial, onView, thread }}
+            onThread={setThread}
+        />
     );
+}
+function render(
+    mode: Props["mode"],
+    patch = {},
+    {
+        key = "one",
+        ...props
+    }: Partial<Props> & { key?: string; start?: string } = {}
+) {
+    const social = { ...connected, ...patch } as unknown as Props["social"];
+    act(() => root.render(<Chat key={key} {...{ mode, social }} {...props} />));
 }
 function type(value: string) {
     const input = view.querySelector("form input");
@@ -90,25 +76,24 @@ function type(value: string) {
         input.dispatchEvent(new Event("input", { bubbles: true }));
     });
 }
-async function click(label: string) {
-    const button = Array.from(view.querySelectorAll("button")).find(
+const button = (label: string) =>
+    Array.from(view.querySelectorAll("button")).find(
         (el) =>
-            (el.getAttribute("aria-label") || el.textContent.trim()) ===
-                label || el.querySelector(".play-sub")?.textContent === label
+            (el.getAttribute("aria-label") ||
+                el.querySelector("bdi")?.textContent ||
+                el.textContent.trim()) === label
     );
-    await act(async () => button.click());
-}
+const click = (label: string) => act(async () => button(label).click());
+const field = () => view.querySelector<HTMLInputElement>("form input");
 beforeAll(() => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     document.body.appendChild(view);
-    HTMLDialogElement.prototype.showModal = function () {
+    HTMLDialogElement.prototype.show = function () {
         this.open = true;
     };
-    HTMLDialogElement.prototype.show = HTMLDialogElement.prototype.showModal;
     HTMLDialogElement.prototype.close = function () {
         this.open = false;
     };
-    Object.defineProperty(navigator, "clipboard", { value: { writeText } });
 });
 beforeEach(() => {
     jest.clearAllMocks();
@@ -119,54 +104,21 @@ beforeEach(() => {
 afterEach(() => act(() => root.unmount()));
 afterAll(() => view.remove());
 
-test("shows only the selected party on stage and keeps it through DMs and closing chat", async () => {
-    const first = { ...party, members: [me, peer] };
-    const friend = { id: "sam", name: "Sam", vrmUrl: "/models/sam.vrm" };
-    const second = {
-        ...party,
-        id: "weekend",
-        name: "Weekend",
-        members: [me, friend],
-    };
-    const groups = [first, second];
-    render("party", { groups });
-    expect(onPartyMembers).toHaveBeenLastCalledWith([peer]);
-    await click("Weekend");
-    expect(onPartyMembers).toHaveBeenLastCalledWith([friend]);
-    await click("People");
-    await click("Message Alex");
-    render(undefined, {
-        groups: [
-            first,
-            { ...second, messages: [], members: [me, { ...friend }] },
-        ],
-    });
-    expect(onPartyMembers).toHaveBeenCalledTimes(2);
-    render(undefined, { groups: [first] });
-    expect(onPartyMembers).toHaveBeenLastCalledWith([peer]);
-    render(undefined, { groups: [] });
-    expect(onPartyMembers).toHaveBeenLastCalledWith([]);
-});
-
-test("updates the stage from confirmed membership and avatar changes, clearing it on disconnect", () => {
-    const players = [me, { ...peer, vrmUrl: "/models/old.vrm" }];
-    render(undefined, { players, invitations: [{ inviter: peer }] });
-    expect(onPartyMembers).not.toHaveBeenCalled();
-    const groups = [party, { ...party, id: "joined", members: [me, peer] }];
-    render(undefined, { players, groups });
-    expect(onPartyMembers).toHaveBeenLastCalledWith([players[1]]);
-    const changed = { ...peer, vrmUrl: "/models/new.vrm" };
-    render(undefined, {
-        players,
-        groups: [{ ...party, members: [me, changed] }],
-    });
-    expect(onPartyMembers).toHaveBeenLastCalledWith([changed]);
-    render(undefined, { players, groups, status: "offline" });
-    expect(onPartyMembers).toHaveBeenLastCalledWith([]);
+test("opens on the party with friends in it, and on everyone without", () => {
+    render("chat");
+    expect(button("Friday").getAttribute("aria-pressed")).toBe("true");
+    expect(field().placeholder).toBe("Message party");
+    expect(onView).toHaveBeenLastCalledWith("group:friends");
+    render("chat", { groups: [{ ...party, members: [me] }] }, { key: "two" });
+    expect(button("Global").getAttribute("aria-pressed")).toBe("true");
+    expect(field().placeholder).toBe("Message the lobby");
+    expect(onView).toHaveBeenLastCalledWith("global");
+    render(undefined, {}, { key: "two" });
+    expect(onView).toHaveBeenLastCalledWith("");
 });
 
 test("only submits to the chosen conversation and never includes direct messages", async () => {
-    render("party");
+    render("chat");
     await click("Global");
     expect(view.textContent).toContain("Public");
     expect(view.textContent).not.toMatch(/Secret DM|Party only/);
@@ -203,7 +155,7 @@ test("keeps the newest line visible after reflow unless the reader scrolled back
         disconnect = disconnect;
     };
     try {
-        render("party");
+        render("chat");
         const log = view.querySelector<HTMLElement>('[role="log"]');
         Object.defineProperties(log, {
             scrollHeight: { value: 450 },
@@ -225,29 +177,31 @@ test("keeps the newest line visible after reflow unless the reader scrolled back
 });
 
 test("keeps unsent text after failure and never redirects a removed party draft to Global", async () => {
-    render("party");
-    await click("Friday");
+    render("chat");
     type("Do not forward");
     groupAction.mockRejectedValueOnce(new Error("Please wait."));
     await click("Send");
     expect(view.querySelector('[role="alert"]').textContent).toBe(
         "Please wait."
     );
-    expect(view.querySelector("input").value).toBe("Do not forward");
-    render("party", { groups: [] });
+    expect(field().value).toBe("Do not forward");
+    render("chat", { groups: [] });
     expect(view.querySelector("form")).toBeNull();
+    expect(view.textContent).toContain("That party is unavailable.");
     await click("Global");
-    expect(view.querySelector("input").value).toBe("");
+    expect(field().value).toBe("");
+    // What went wrong there says nothing about here.
+    expect(view.querySelector('[role="alert"]')).toBeNull();
     expect(sendMessage).not.toHaveBeenCalled();
 });
 
-test("restores focus to the Party button after a touch dismissal", () => {
+test("restores focus to the Chat button after a touch dismissal", () => {
     const opener = document.createElement("button");
     opener.dataset.consoleChat = "";
     document.body.appendChild(opener);
     try {
-        render("party");
-        expect(view.contains(document.activeElement)).toBe(true);
+        render("chat");
+        expect(document.activeElement).toBe(field());
         render(undefined);
         expect(document.activeElement).toBe(opener);
     } finally {
@@ -255,138 +209,14 @@ test("restores focus to the Party button after a touch dismissal", () => {
     }
 });
 
-test("offers setup on one screen alongside a new invite link, even before joining a party", async () => {
-    render("party", { groups: [] });
-    const actions = view.querySelector(".quick-actions");
-    expect(actions.textContent).toContain("Create & copy link");
-    expect(actions.querySelector("[data-local-launch]").textContent).toContain(
-        "Add local player"
-    );
-    await click("Add local player");
-    expect(view.querySelector("[data-player-setup][open]")).toBeTruthy();
-    expect(groupAction).not.toHaveBeenCalled();
-    expect(writeText).not.toHaveBeenCalled();
-});
-
-test("keeps controller setup available when the lobby is offline", async () => {
-    render("party", { status: "offline", groups: [] });
-    expect(view.querySelector("[data-local-launch]")).toBeTruthy();
-    expect(view.textContent).not.toContain("Create & copy link");
-    expect(groupAction).not.toHaveBeenCalled();
-});
-
-test("creates and copies only the confirmed private invite, including after a late snapshot", async () => {
-    render("party", { groups: [] });
-    expect(groupAction).not.toHaveBeenCalled();
-    await click("Create & copy link");
-    expect(groupAction).toHaveBeenCalledWith({
-        action: "create",
-        name: "Alex’s party",
-        memberIds: [],
-    });
-    render("party", {
-        groups: [{ ...party, id: "another", joinCode: "wrong" }],
-    });
-    expect(writeText).not.toHaveBeenCalled();
-    await act(async () => render("party"));
-    expect(view.querySelector(".quick-actions").textContent).toContain(
-        "Add local player"
-    );
-    expect(writeText).toHaveBeenCalledWith(
-        window.location.origin + "/?lobby=1&group=abc123"
-    );
-    render("party");
-    expect(writeText).toHaveBeenCalledTimes(1);
-});
-
-test("copies the same invite when membership arrives before the create acknowledgement", async () => {
-    let confirm: () => void;
-    groupAction.mockImplementationOnce(
-        () =>
-            new Promise((resolve) => {
-                confirm = () => resolve({ groupId: party.id });
-            })
-    );
-    render("party", { groups: [] });
-    await click("Create & copy link");
-    render("party");
-    expect(writeText).not.toHaveBeenCalled();
-    await act(async () => confirm());
-    expect(writeText).toHaveBeenCalledWith(
-        window.location.origin + "/?lobby=1&group=abc123"
-    );
-});
-
-test("closing the panel cancels copying a pending invite", async () => {
-    render("party", { groups: [] });
-    await click("Create & copy link");
-    render(undefined);
-    render("party");
-    expect(writeText).not.toHaveBeenCalled();
-});
-
-test("creates a party, invites by session ID and copies the lobby join URL", async () => {
-    render("party", { groups: [] });
-    await click("New party");
-    type(" Friday ");
-    await click("Create party");
-    expect(groupAction).toHaveBeenCalledWith({
-        action: "create",
-        name: "Friday",
-        memberIds: [],
-    });
-    render("party");
-    expect(view.textContent).toContain("Party only");
-    expect(view.querySelector("dialog").contains(document.activeElement)).toBe(
-        true
-    );
-    expect(view.querySelector("form input").getAttribute("placeholder")).toBe(
-        "Message party"
-    );
-    await click("People");
-    await click("Invite Alex");
-    expect(groupAction).toHaveBeenLastCalledWith({
-        action: "invite",
-        groupId: party.id,
-        inviteeId: peer.id,
-    });
-    await click("Copy invite link");
-    expect(writeText).toHaveBeenCalledWith(
-        window.location.origin + "/?lobby=1&group=abc123"
-    );
-    await click("Leave party");
-    expect(groupAction).toHaveBeenLastCalledWith({
-        action: "leave",
-        groupId: party.id,
-    });
-});
-
-test("responds to an invitation without offering owner controls to a member", async () => {
-    render("party", {
-        groups: [],
-        invitations: [{ id: "invite", groupName: "Friday", inviter: peer }],
-    });
-    await click("Join party");
-    expect(groupAction).toHaveBeenCalledWith({
-        action: "respond-invite",
-        invitationId: "invite",
-        accepted: true,
-    });
-    render("party", { groups: [{ ...party, ownerId: peer.id }] });
-    await click("People");
-    expect(view.querySelector('[aria-label="Invite Alex"]')).toBeNull();
-    expect(view.querySelector('[aria-label="Message Alex"]')).toBeTruthy();
-});
-
 test("keeps direct messages between online peers, never local seats, a party or Global", async () => {
     const session = {
-        ...connected,
         players: [me, peer, { id: "local-2", isLocal: true, name: "Guest 2" }],
-        groups: [{ ...party, members: [me, peer] }],
         messages: [
             ...connected.messages,
             {
                 id: "in",
+                name: "Alex",
                 sessionId: peer.id,
                 recipientId: me.id,
                 text: "Incoming",
@@ -405,14 +235,10 @@ test("keeps direct messages between online peers, never local seats, a party or 
             },
         ],
     };
-    render("party", session);
+    render("chat", session);
     expect(view.textContent).toContain("Party only");
-    await click("People");
-    expect(view.querySelector('[aria-label="Message Guest 2"]')).toBeNull();
-    expect(view.querySelectorAll('[aria-label="Message Alex"]')).toHaveLength(
-        1
-    );
-    await click("Message Alex");
+    expect(button("Guest 2")).toBeUndefined();
+    await click("Alex");
     expect(view.textContent).toContain("Incoming");
     expect(view.textContent).toContain("Outgoing");
     expect(view.textContent).not.toMatch(
@@ -421,23 +247,47 @@ test("keeps direct messages between online peers, never local seats, a party or 
     type("Hello Alex");
     await click("Send");
     expect(sendMessage).toHaveBeenCalledWith("Hello Alex", peer.id);
-    expect(document.activeElement).toBe(view.querySelector("form input"));
+    expect(document.activeElement).toBe(field());
     expect(groupAction).not.toHaveBeenCalled();
     type("Private draft");
-    render("party", { ...session, players: [me] });
+    render("chat", { ...session, players: [me] });
     expect(view.textContent).toContain("Incoming");
     expect(view.querySelector("form")).toBeNull();
     await click("Global");
-    expect(view.querySelector<HTMLInputElement>("form input").value).toBe("");
+    expect(field().value).toBe("");
     expect(sendMessage).toHaveBeenCalledTimes(1);
+    // The conversation stays among the others, to go back to.
+    expect(button("Alex")).toBeTruthy();
+});
+
+test("counts what is unread on its conversation, and leads to the Party page", async () => {
+    render(
+        "chat",
+        {},
+        {
+            start: "global",
+            unread: { "group:friends": 3 },
+            notices: <article>Kim invited you to Hoops.</article>,
+        }
+    );
+    expect(button("Friday").textContent).toBe("Friday3");
+    expect(button("Global").textContent).toBe("Global");
+    expect(view.querySelector(".notices").textContent).toBe(
+        "Kim invited you to Hoops."
+    );
+    await click("Party");
+    expect(openSocial).toHaveBeenCalledWith("party");
 });
 
 test("shows connection status, offers retry and handles Escape", async () => {
     render("chat", { status: "connecting" });
     expect(view.textContent).toContain("Connecting");
     render("chat", { status: "offline" });
+    expect(document.activeElement.closest("dialog")).toBeTruthy();
     await click("Retry");
     expect(retry).toHaveBeenCalled();
+    render("chat", { status: "offline", stopped: "removed" });
+    expect(button("Retry")).toBeUndefined();
     act(() => {
         view.querySelector("dialog").dispatchEvent(
             new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
@@ -448,41 +298,20 @@ test("shows connection status, offers retry and handles Escape", async () => {
 
 test("retains a rejected global message for an explicit retry", async () => {
     sendMessage.mockReturnValueOnce(false);
-    render("chat");
+    render("chat", { groups: [] });
     type("Send once");
     await click("Send");
     expect(view.querySelector('[role="alert"]')).toBeTruthy();
-    expect(view.querySelector("input").value).toBe("Send once");
+    expect(field().value).toBe("Send once");
     expect(sendMessage).toHaveBeenCalledTimes(1);
     await click("Send");
     expect(sendMessage).toHaveBeenCalledTimes(2);
-    expect(view.querySelector("input").value).toBe("");
-});
-
-test("offers a manual party link when clipboard access is unavailable", async () => {
-    writeText.mockRejectedValueOnce(new Error("Blocked"));
-    render("party");
-    await click("Copy invite link");
-    const field = view.querySelector("input");
-    expect(field.readOnly).toBe(true);
-    expect(field.value).toBe(window.location.origin + "/?lobby=1&group=abc123");
-    expect(groupAction).not.toHaveBeenCalled();
-    expect(sendMessage).not.toHaveBeenCalled();
-});
-
-test("older rooms only offer a clearly labelled public link", async () => {
-    render("party", { groupsSupported: false, groups: [] });
-    expect(view.textContent).toContain("public lobby");
-    expect(view.textContent).not.toContain("Copy invite link");
-    await click("Copy lobby link");
-    expect(writeText).toHaveBeenCalledWith(
-        window.location.origin + "/?lobby=1"
-    );
-    expect(groupAction).not.toHaveBeenCalled();
+    expect(field().value).toBe("");
+    expect(view.querySelector('[role="alert"]')).toBeNull();
 });
 
 test("shows one recent line and opens the correct conversation without exposing direct text", async () => {
-    const dock = document.createElement("div");
+    const chatDock = document.createElement("div");
     const recent = {
         id: "1",
         sessionId: peer.id,
@@ -508,23 +337,29 @@ test("shows one recent line and opens the correct conversation without exposing 
         { ...party, messages: [{ ...party.messages[0], sentAt: 13 }] },
     ];
     const data = { groups, messages: [recent, direct, other] };
-    render(undefined, { groups, messages: [recent] }, dock);
-    expect(dock.textContent).toContain("Party only");
-    render(undefined, data, dock);
-    expect(dock.querySelectorAll("button")).toHaveLength(1);
-    expect(dock.textContent).toContain("Direct message");
-    expect(dock.textContent).not.toMatch(/Private details|Party only|Not ours/);
-    await act(async () => dock.querySelector("button").click());
+    render(undefined, { groups, messages: [recent] }, { chatDock });
+    expect(chatDock.textContent).toContain("Party only");
+    render(undefined, data, { chatDock });
+    expect(chatDock.querySelectorAll("button")).toHaveLength(1);
+    expect(chatDock.textContent).toContain("Direct message");
+    expect(chatDock.textContent).not.toMatch(
+        /Private details|Party only|Not ours/
+    );
+    await act(async () => chatDock.querySelector("button").click());
     expect(openSocial).toHaveBeenCalledWith("chat");
-    render("chat", data, dock);
+    render("chat", data, { chatDock });
     expect(view.textContent).toContain("Private details");
-    expect(view.querySelector(".quick-actions")).toBeNull();
-    expect(document.activeElement).toBe(view.querySelector("input"));
-    render(undefined, { groups: [], messages: [recent] }, dock);
+    expect(document.activeElement).toBe(field());
+    // It gives its place to the chat, and to the Party page.
+    expect(chatDock.querySelector("button").hidden).toBe(true);
+    render("party", data, { chatDock });
+    expect(chatDock.querySelector("button").hidden).toBe(true);
     expect(view.querySelector("dialog")).toBeNull();
-    expect(dock.textContent).toContain("Hello");
-    render(undefined, { status: "offline" }, dock);
-    expect(dock.childElementCount).toBe(0);
+    render(undefined, { groups: [], messages: [recent] }, { chatDock });
+    expect(view.querySelector("dialog")).toBeNull();
+    expect(chatDock.textContent).toContain("Hello");
+    render(undefined, { status: "offline" }, { chatDock });
+    expect(chatDock.childElementCount).toBe(0);
 });
 
 test("outside taps dismiss chat without blocking the thumbnail, and closing preserves the draft", () => {
@@ -548,15 +383,17 @@ test("outside taps dismiss chat without blocking the thumbnail, and closing pres
             tile.dispatchEvent(tap);
         });
         expect(close).toHaveBeenCalledTimes(1);
+        // The Party page doesn't throw it away either.
         render("party");
-        expect(view.querySelector("input").value).toBe("Wait here");
+        render("chat");
+        expect(field().value).toBe("Wait here");
     } finally {
         tile.remove();
     }
 });
 
 test("an outgoing DM still opens read-only if its recipient left without replying", async () => {
-    const dock = document.createElement("div");
+    const chatDock = document.createElement("div");
     const data = {
         players: [me],
         messages: [
@@ -569,16 +406,16 @@ test("an outgoing DM still opens read-only if its recipient left without replyin
             },
         ],
     };
-    render(undefined, data, dock);
-    expect(dock.textContent).not.toContain("On my way");
-    await act(async () => dock.querySelector("button").click());
-    render("chat", data, dock);
+    render(undefined, data, { chatDock });
+    expect(chatDock.textContent).not.toContain("On my way");
+    await act(async () => chatDock.querySelector("button").click());
+    render("chat", data, { chatDock });
     expect(view.querySelector('[role="log"]').textContent).toContain(
         "On my way"
     );
     expect(view.textContent).toContain(
         "This person is no longer in the lobby."
     );
-    expect(view.textContent).not.toContain("Global");
+    expect(button("Direct message").getAttribute("aria-pressed")).toBe("true");
     expect(view.querySelector("form")).toBeNull();
 });
