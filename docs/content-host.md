@@ -167,10 +167,11 @@ document has loaded (a published player world, 4 seconds after that).
 The Oncyber menu is the one every game and space has: Resume, Back to Home,
 Party, Friends and Settings ([games/keys-focus.md](games/keys-focus.md)). Over
 an embedded world Settings also leads to **Content permissions**. A button
-beside the way back opens it too, and so does Start on a controller: the world
-isn't told of that, since it never paused, so `onResume` is called only after
-an `openMenu()` of its own. The world keeps every key, so the menu's key (O)
-works only while the page has the focus, and is drawn nowhere.
+beside the way back opens it too, and so does Start on a controller, the one
+button of a controller the page keeps. The world isn't told of either: it never
+paused, so `onResume` is called only after an `openMenu()` of its own. The
+world has every key, so the menu's own (O) works only while the page has the
+focus, and is drawn nowhere.
 
 `onResume` is new: a world that never calls it behaves as before, and a copy of
 the script from before it existed keeps working with Oncyber unchanged. The

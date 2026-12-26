@@ -5,7 +5,9 @@ import { act } from "react-dom/test-utils";
 import { resetPadState } from "../../../games/runtime/src/pad";
 import ControllerHost from "./ControllerHost";
 import {
+    closeOncyberMenu,
     controllerPanelOpen,
+    openOncyberMenu,
     setControllerPanelOpen,
     subscribeControllerSettings,
 } from "./controllerStore";
@@ -86,6 +88,45 @@ afterEach(() => {
     act(() => setControllerPanelOpen(false));
     resetPadState();
     pad.id = PS5;
+});
+
+test("in full screen the menu goes where the screen is", async () => {
+    const exit = jest.fn(async () => {});
+    let element: Element | null = null;
+    Object.defineProperties(document, {
+        fullscreenElement: { configurable: true, get: () => element },
+        exitFullscreen: { configurable: true, value: exit },
+    });
+    const fill = (next: Element | null) => {
+        element = next;
+        act(() => void document.dispatchEvent(new Event("fullscreenchange")));
+    };
+    try {
+        render(<ControllerHost />);
+        const space = document.body.appendChild(document.createElement("div"));
+        // A space on a phone, alone on the screen with what is in it.
+        fill(space);
+        act(() => openOncyberMenu());
+        expect(space.contains(menu())).toBe(true);
+        expect(document.activeElement).toBe(row("Resume"));
+        act(() => closeOncyberMenu());
+        // A game's page fills the screen whole.
+        fill(document.documentElement);
+        act(() => openOncyberMenu());
+        expect(space.contains(menu())).toBe(false);
+        expect(menu()).toBeTruthy();
+        act(() => closeOncyberMenu());
+        expect(exit).not.toHaveBeenCalled();
+        // Nothing can be drawn over a frame: it gives the screen back.
+        fill(document.body.appendChild(document.createElement("iframe")));
+        act(() => openOncyberMenu());
+        expect(exit).toHaveBeenCalledTimes(1);
+    } finally {
+        act(() => closeOncyberMenu());
+        fill(null);
+        delete (document as any).fullscreenElement;
+        delete (document as any).exitFullscreen;
+    }
 });
 
 test("with no controller the page reads nothing", () => {

@@ -22,6 +22,7 @@ import {
     type OncyberMenuPage,
 } from "@features/controller/controllerStore";
 import {
+    drawsAlone,
     hasMore,
     openMore,
     openOverlay,
@@ -282,6 +283,9 @@ function Menu({
     useEffect(() => {
         const before = document.activeElement as HTMLElement | null;
         document.exitPointerLock?.();
+        // A framed world alone on the screen would hide the menu.
+        if (drawsAlone(document.fullscreenElement))
+            void document.exitFullscreen().catch(() => {});
         return () => {
             if (onward.current) return;
             // Under a panel that was open already, back into it; else the

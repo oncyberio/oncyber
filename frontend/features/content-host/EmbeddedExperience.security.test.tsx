@@ -20,6 +20,7 @@ import {
     oncyberMenuOpen,
     openOncyberMenu,
 } from "@features/controller/controllerStore";
+import { padWorld } from "@features/controller/pagePad";
 import {
     registerLobbyDestinationEntry,
     lobbyDestinationPrepared,
@@ -347,6 +348,35 @@ test("a paused game receives a session-bound resume event from the host menu", (
         "*"
     );
     expect(focus).toHaveBeenCalledTimes(2);
+});
+
+test("a menu that can't open now never leaves the world paused", () => {
+    jest.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+        width: 10,
+        height: 10,
+    } as DOMRect);
+    const focus = jest.spyOn(frame, "focus").mockImplementation(() => {});
+    // Signing in, a payment: it wants its own answer first.
+    const dialog = document.body.appendChild(document.createElement("div"));
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    const requested = request("menu");
+    expect(oncyberMenuOpen()).toBe(false);
+    expect(requested.close).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenLastCalledWith(
+        expect.objectContaining({ kind: "event", method: "resume" }),
+        "*"
+    );
+    // And the dialog keeps the keyboard.
+    expect(focus).not.toHaveBeenCalled();
+    dialog.remove();
+});
+
+test("a controller is the world's, but for Start", () => {
+    expect(padWorld()?.game).toBe(true);
+    act(() => root.unmount());
+    expect(padWorld()?.game).toBeUndefined();
+    root = createRoot(container);
 });
 
 test("frame failure revokes pending consent, removes the frame and ignores late ready", () => {

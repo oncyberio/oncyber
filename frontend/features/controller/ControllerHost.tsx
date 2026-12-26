@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { createGlobalStyle } from "styled-components";
 import { baseTokens as base } from "@styles/tokens";
 import OncyberMenu from "@features/oncyber-menu/OncyberMenu";
@@ -32,6 +33,7 @@ import { usePadConnected } from "./usePadConnected";
 import {
     backToWorld,
     consoleInput,
+    drawsAlone,
     focusDock,
     focusedDock,
     landingGrid,
@@ -194,6 +196,21 @@ function takeHomeStart(event: MouseEvent) {
     pressStart();
 }
 
+/**
+ * Full screen draws one element and what is inside it. A space on a phone
+ * puts only itself there, so the page's own screens go in with it.
+ */
+const fullScreen = () => {
+    const element = document.fullscreenElement;
+    return element && !element.contains(document.body) && !drawsAlone(element)
+        ? element
+        : null;
+};
+const watchFullScreen = (listener: () => void) => {
+    document.addEventListener("fullscreenchange", listener);
+    return () => document.removeEventListener("fullscreenchange", listener);
+};
+
 export default function ControllerHost() {
     const connected = usePadConnected();
     useEffect(restoreControllerSettings, []);
@@ -243,13 +260,23 @@ export default function ControllerHost() {
     );
     const watching = connected || players.length > 0 || adding;
     useEffect(() => (watching ? watchLocalPlayers() : undefined), [watching]);
-    return (
+    const inside = useSyncExternalStore(
+        watchFullScreen,
+        fullScreen,
+        () => null
+    );
+    const screens = (
         <>
-            <PadFocus />
             <LocalPlayersCard />
             <OncyberMenu />
             <ControllerPanel />
             <ControllerRemap />
+        </>
+    );
+    return (
+        <>
+            <PadFocus />
+            {inside ? createPortal(screens, inside) : screens}
         </>
     );
 }

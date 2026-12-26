@@ -21,8 +21,11 @@ import {
 } from "@utils/lobbyDestinationBridge";
 import ExperienceShell, { ExperiencePanel } from "./ExperienceShell";
 import { WorldStars } from "@features/worlds/WorldStars";
-import { openOncyberMenu } from "@features/controller/controllerStore";
-import { askForMenu } from "@features/controller/pagePad";
+import {
+    controllerPanelOpen,
+    openOncyberMenu,
+} from "@features/controller/controllerStore";
+import { askForMenu, claimPad } from "@features/controller/pagePad";
 import {
     CONTENT_SANDBOX,
     sandboxFor,
@@ -98,6 +101,8 @@ function ContentDocument({
     const [password, setPassword] = useState("");
     const [submittedPassword, setSubmittedPassword] = useState("");
     const [permissionsOpen, setPermissionsOpen] = useState(false);
+    // The controller is the world's. The page keeps Start, for its menu.
+    useEffect(() => claimPad({ game: true }), []);
     // The world paused itself and asked for the menu (`openMenu`): it is
     // told when the visitor comes back from it.
     const askedForMenu = useRef(false);
@@ -127,6 +132,18 @@ function ContentDocument({
     );
     const identityRef = useRef(identity);
     identityRef.current = identity;
+    /** The world's SDK hands this to its onResume listeners. */
+    const tellResumed = useCallback(() => {
+        if (askedForMenu.current)
+            frame.current?.contentWindow?.postMessage(
+                createContentEvent(
+                    session.current,
+                    CONTENT_PROTOCOL.events.resume
+                ),
+                "*"
+            );
+        askedForMenu.current = false;
+    }, []);
     const revokeDocument = useCallback(() => {
         generation.current++;
         gate.current = null;
@@ -339,9 +356,12 @@ function ContentDocument({
             }
             if (request.method === CONTENT_PROTOCOL.methods.menu) {
                 event.ports?.forEach((port) => port.close());
-                askedForMenu.current = true;
                 askForMenu();
                 reply(request, {});
+                askedForMenu.current = true;
+                // Something on the page wants its own answer first: the world
+                // isn't left waiting for a menu that didn't come.
+                if (!controllerPanelOpen()) tellResumed();
                 return;
             }
             const reject = (code: string) => {
@@ -391,18 +411,9 @@ function ContentDocument({
     }, [runtime, reply, permissionStore]);
 
     const resume = useCallback(() => {
-        // The world's SDK hands this to its onResume listeners.
-        if (askedForMenu.current)
-            frame.current?.contentWindow?.postMessage(
-                createContentEvent(
-                    session.current,
-                    CONTENT_PROTOCOL.events.resume
-                ),
-                "*"
-            );
-        askedForMenu.current = false;
+        tellResumed();
         frame.current?.focus();
-    }, []);
+    }, [tellResumed]);
     const onLoad = useCallback(() => {
         generation.current++;
         pendingRef.current?.port.close();

@@ -36,6 +36,10 @@ export function shown(
     );
 }
 
+/** An element nothing of the page's can be drawn in: a frame, a canvas. */
+export const drawsAlone = (element: Element | null | undefined) =>
+    !!element?.matches("iframe,canvas,video");
+
 /**
  * Past the end of a menu that says `data-pad-wrap`, on to its other end: up
  * from the first word is the start of the last row, down from there the top.
