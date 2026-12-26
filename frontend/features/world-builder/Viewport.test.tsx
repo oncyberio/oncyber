@@ -6,7 +6,7 @@ import Viewport from "./Viewport";
 import { applyEdits, starter } from "./plan";
 
 let mockDraw: (now: number) => void;
-let mockCamera: THREE.PerspectiveCamera | THREE.OrthographicCamera;
+let mockCamera: THREE.PerspectiveCamera;
 let mockResize: () => void;
 jest.mock("three", () => ({
     ...jest.requireActual("three"),
@@ -27,7 +27,7 @@ jest.mock("three", () => ({
 const wasAct = (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
 const observer = globalThis.ResizeObserver;
 const media = window.matchMedia;
-const target = new THREE.Vector3(0, 0.85, 0);
+const target = new THREE.Vector3(0, 1.45, 0);
 
 test("the grid orbits its visitor, zooms and resets independently of walk and themed views", () => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -66,9 +66,12 @@ test("the grid orbits its visitor, zooms and resets independently of walk and th
         mockDraw((now += 17));
     }
     function span() {
-        expect(mockCamera).toBeInstanceOf(THREE.OrthographicCamera);
-        const camera = mockCamera as THREE.OrthographicCamera;
-        return (camera.top - camera.bottom) / camera.zoom;
+        expect(mockCamera).toBeInstanceOf(THREE.PerspectiveCamera);
+        return (
+            2 *
+            mockCamera.position.distanceTo(target) *
+            Math.tan((mockCamera.fov * Math.PI) / 360)
+        );
     }
     try {
         frame();
@@ -80,10 +83,12 @@ test("the grid orbits its visitor, zooms and resets independently of walk and th
         });
         mockResize();
         frame();
-        expect(span()).toBeCloseTo(9);
+        expect(span()).toBeCloseTo(7.5);
         const offset = mockCamera.position.clone().sub(target);
-        expect(offset.x).toBeCloseTo(offset.y);
-        expect(offset.y).toBeCloseTo(offset.z);
+        expect(Math.atan2(offset.x, offset.z)).toBeCloseTo(Math.PI / 8);
+        expect(Math.asin(offset.y / offset.length())).toBeCloseTo(
+            Math.atan(1 / Math.SQRT2) / 2
+        );
         expect(target.clone().project(mockCamera).x).toBeCloseTo(0);
         expect(target.clone().project(mockCamera).y).toBeCloseTo(0);
         expect(props.avatar.root.parent).toBeInstanceOf(THREE.Scene);
@@ -97,21 +102,21 @@ test("the grid orbits its visitor, zooms and resets independently of walk and th
         frame({ zoom: 1 });
         expect(span()).toBeLessThan(closer);
         frame({ reset: 1 });
-        expect(span()).toBeCloseTo(9);
+        expect(span()).toBeCloseTo(7.5);
         width = 300;
         mockResize();
         frame();
-        expect(span()).toBeCloseTo(18);
+        expect(span()).toBeCloseTo(15);
         frame({ view: "walk" });
         expect(mockCamera).toBeInstanceOf(THREE.PerspectiveCamera);
         expect(props.avatar.root.visible).toBe(false);
         frame({ view: "orbit" });
-        expect(span()).toBeCloseTo(18);
+        expect(span()).toBeCloseTo(15);
         frame({ plan: starter("garden") });
         expect(mockCamera).toBeInstanceOf(THREE.PerspectiveCamera);
         expect(props.avatar.root.visible).toBe(false);
         frame({ plan: starter() });
-        expect(span()).toBeCloseTo(18);
+        expect(span()).toBeCloseTo(15);
     } finally {
         act(() => root.unmount());
         globalThis.ResizeObserver = observer;

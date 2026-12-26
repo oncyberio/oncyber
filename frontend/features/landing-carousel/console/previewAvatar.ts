@@ -119,7 +119,7 @@ export function usePreviewAvatar(outfit?: Outfit, enabled = true) {
                     );
             }
             ground(actor);
-            actor.root.rotation.y = Math.PI + Math.PI / 4 - 0.39;
+            actor.root.rotation.y = Math.PI;
             actor.update(0, "IDLE");
             setAvatar(actor);
         }

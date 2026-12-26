@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { canWalk, type Plan, radius, spawn } from "./plan";
 import { buildScene } from "./scene";
-import { fitIsometric } from "./isoCamera";
+import { fitGridCamera, gridDistance, gridView } from "./gridCamera";
 import type { LobbyAvatar } from "@features/lobby/webgpu/avatarAdapter";
 
 export type View = "orbit" | "walk" | { ride: string };
@@ -28,10 +28,7 @@ function mount(canvas: HTMLCanvasElement, current: { current: Props }) {
         antialias: true,
         alpha: false,
     });
-    const perspective = new THREE.PerspectiveCamera(52, 1, 0.05, 320);
-    const isometric = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 320);
-    let camera: THREE.PerspectiveCamera | THREE.OrthographicCamera =
-        perspective;
+    const camera = new THREE.PerspectiveCamera(52, 1, 0.05, gridView.far);
     let player: LobbyAvatar;
     const scene = new THREE.Scene();
     const ring = new THREE.Mesh(
@@ -47,9 +44,8 @@ function mount(canvas: HTMLCanvasElement, current: { current: Props }) {
         const w = canvas.clientWidth,
             h = canvas.clientHeight;
         if (!w || !h) return;
-        perspective.aspect = w / h;
-        perspective.updateProjectionMatrix();
-        fitIsometric(isometric, w / h);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
         renderer.setPixelRatio(
             Math.min(
                 1.65,
@@ -219,7 +215,11 @@ function mount(canvas: HTMLCanvasElement, current: { current: Props }) {
         const grid = plan.theme === "empty";
         const overview = orbit && grid;
         const changeProjection = grid !== (shown?.theme === "empty");
-        camera = overview ? isometric : perspective;
+        const fov = overview ? gridView.fov : 52;
+        if (camera.fov !== fov) {
+            camera.fov = fov;
+            camera.updateProjectionMatrix();
+        }
         const dt = Math.min(0.05, (now - last) / 1000);
         last = now;
         if (document.hidden) return;
@@ -247,15 +247,15 @@ function mount(canvas: HTMLCanvasElement, current: { current: Props }) {
         ) {
             priorView = view;
             reset = current.current.reset;
-            yaw = overview ? Math.PI / 4 : 0;
+            yaw = overview ? gridView.yaw : 0;
             pitch = overview
-                ? Math.atan(1 / Math.SQRT2)
+                ? gridView.pitch
                 : orbit
                 ? 0.32
                 : typeof view === "object"
                 ? -0.17
                 : 0;
-            distance = overview ? 9 : 38;
+            distance = overview ? gridView.height : 38;
             previousZoom = current.current.zoom;
             pan.x = 0;
             pan.z = 0;
@@ -306,17 +306,10 @@ function mount(canvas: HTMLCanvasElement, current: { current: Props }) {
         if (orbit) {
             pan.x = clamp(pan.x + dx, -30, 30);
             pan.z = clamp(pan.z + dz, -30, 30);
-            // Dolly on the existing perspective worlds. For an orthographic
-            // view only the frustum changes size, keeping the whole floor
-            // ahead of the near plane when the visitor zooms out.
             const span = overview
-                ? 80
-                : distance * clamp(1.22 / perspective.aspect, 1, 1.56);
-            if (overview && isometric.zoom !== 9 / distance) {
-                isometric.zoom = 9 / distance;
-                isometric.updateProjectionMatrix();
-            }
-            const target = overview ? 0.85 : 2;
+                ? gridDistance(camera.aspect, distance)
+                : distance * clamp(1.22 / camera.aspect, 1, 1.56);
+            const target = overview ? gridView.target : 2;
             const flat = span * Math.cos(pitch);
             camera.position.set(
                 pan.x + s * flat,
@@ -347,12 +340,9 @@ function mount(canvas: HTMLCanvasElement, current: { current: Props }) {
         photo.height = 450;
         const ctx = photo.getContext("2d");
         if (!ctx) return null;
-        const overview =
-            plan.theme === "empty"
-                ? new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 320)
-                : new THREE.PerspectiveCamera(48, 16 / 9, 0.05, 320);
-        if (overview instanceof THREE.OrthographicCamera)
-            fitIsometric(overview, 16 / 9);
+        const overview = new THREE.PerspectiveCamera(48, 16 / 9, 0.05, 320);
+        if (plan.theme === "empty")
+            fitGridCamera(overview, 16 / 9, model.objects);
         else {
             overview.position.set(0, 14, 37);
             overview.lookAt(0, 2, 0);

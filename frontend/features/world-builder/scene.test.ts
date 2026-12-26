@@ -39,7 +39,7 @@ test.each([...themes])(
                     3;
             });
             if (theme === "empty") {
-                expect(triangles).toBe(2);
+                expect(triangles).toBe(100 * 100 * 2);
                 expect(calls).toBe(1);
             } else expect(triangles).toBeGreaterThan(10000);
             expect(triangles).toBeLessThan(100000);
@@ -51,6 +51,33 @@ test.each([...themes])(
         }
     }
 );
+
+test("Studio's original grid stays flat through the center and rises at the horizon", () => {
+    const scene = new THREE.Scene();
+    const model = buildScene(scene, starter());
+    const floor = scene.getObjectByProperty("isMesh", true) as THREE.Mesh<
+        THREE.PlaneGeometry,
+        THREE.ShaderMaterial
+    >;
+    const points = floor.geometry.getAttribute("position");
+    const bounds = new THREE.Box3().setFromObject(floor);
+    expect(bounds.min.x).toBe(-500);
+    expect(bounds.min.z).toBe(-500);
+    expect(bounds.max.x).toBe(500);
+    expect(bounds.max.z).toBe(500);
+    expect(floor.material.uniforms.divisions.value).toBe(180);
+    expect(floor.material.uniforms.ink.value.getHex()).toBe(0xbbbbbb);
+    let centerHeight = 0;
+    for (let i = 0; i < points.count; ++i) {
+        if (Math.hypot(points.getX(i), points.getZ(i)) <= 250)
+            centerHeight = Math.max(centerHeight, Math.abs(points.getY(i)));
+    }
+    expect(centerHeight).toBe(0);
+    // Original terrain worker heights at the west and east boundaries.
+    expect(points.getY(50 * 101)).toBeCloseTo(120.278, 2);
+    expect(points.getY(50 * 101 + 100)).toBeCloseTo(88.423, 2);
+    model.dispose();
+});
 
 test("an edited grid keeps the floor and releases it when replaced", () => {
     const scene = new THREE.Scene();

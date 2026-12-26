@@ -12,7 +12,7 @@ import type { Destination } from "./navigation";
 import { CloudFrame, ChoiceStage } from "./CreateStyles";
 
 const CloudEditor = dynamic(() => import("./CloudEditor"), { ssr: false });
-const cloudCover = "/console-home/empty-grid.svg";
+const cloudCover = "/console-home/empty-grid.webp";
 
 interface Props {
     outfit?: Outfit;

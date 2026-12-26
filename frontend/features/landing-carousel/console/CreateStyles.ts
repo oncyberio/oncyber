@@ -204,7 +204,8 @@ export const CloudFrame = styled.section`
     margin: auto;
     position: relative;
     flex: none;
-    background: ${create.panel} url(/console-home/empty-grid.svg) center / cover;
+    background: ${create.panel} url(/console-home/empty-grid.webp) center /
+        cover;
     outline: ${ring};
     outline-offset: ${base.focus.offsetLoose}px;
     border-radius: var(--tile-radius);
