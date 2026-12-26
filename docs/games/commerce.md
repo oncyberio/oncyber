@@ -452,6 +452,12 @@ shared settings take effect on new builds. Pull request builds, forks,
 custom domains and local development are excluded from the handoff.
 The query flag grants no access to a wallet.
 
+`dev` itself is the exception to the pull request rule. While it has one
+open into `main`, Vercel gives every build of `dev` that number. Its shop
+stays open, because the build is still `dev` at its own address
+(`pullRequestBuild` in `serverConfig.js`). Every other pull request stays
+excluded, a fork's branch called `dev` included.
+
 **How verification works.** A successful Oncyber sign-in on the selected
 site sets a host-only, HttpOnly proof bound to the account and session.
 On an explicit wallet action, the host checks that proof, the Oncyber

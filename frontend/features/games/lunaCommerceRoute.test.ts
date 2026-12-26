@@ -186,6 +186,27 @@ test("dev's own park sells while dev's address signs payments, in the same room"
     expect(await loadGameRoute(id, ask)).toEqual(plain);
 });
 
+test("dev's pull request into main leaves its park and its shop open", async () => {
+    mockRead.mockResolvedValue(published(live));
+    const ask = deployment("dev");
+    Object.assign(process.env, {
+        PRIVY_GAME_SIGNING_ORIGIN: "https://" + ask.parkHeaders.host,
+        PRIVY_TEMPO_APP_ID: "cmxp5lanf003w0hjjo7n5fi7u",
+        PRIVY_TEMPO_APP_SECRET: "secret",
+        PRIVY_GAME_JWT_PRIVATE_KEY: "signer",
+        PRIVY_GAME_SESSION_KEY: "k".repeat(32),
+    });
+    const shop = await loadGameRoute(id, ask);
+    expect(isLunaBirdsFrame(shop.frame)).toBe(true);
+    process.env.VERCEL_GIT_PULL_REQUEST_ID = "120";
+    expect(await loadGameRoute(id, ask)).toEqual(shop);
+    // Anybody else's branch called dev has its own address.
+    process.env.VERCEL_BRANCH_URL =
+        "oncyber-git-fork-someone-dev-oncyber.vercel.app";
+    expect(parkDeployment(ask.parkHeaders)).toBeNull();
+    expect((await loadGameRoute(id, ask)).frame.release).toBe(live);
+});
+
 test("the page and API agree on the reviewed park and keep it isolated across live promotions", async () => {
     const { parkHeaders } = deployment("dev-commerce");
     expect(parkDeployment(parkHeaders)).toEqual({
