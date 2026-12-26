@@ -17,6 +17,7 @@ import {
     withLocalChunkRetry,
 } from "@utils/browser/chunkReload";
 import { useCyberTranslation } from "@components/context/I18nContext";
+import { useHomeFriends } from "./HomeFriends";
 import { useGameActivity } from "@features/games/discovery/useGameActivity";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import {
@@ -193,6 +194,8 @@ export default function Home({
     const [departing, setDeparting] = useState(false);
     const [gameFocus, setGameFocus] = useState(false);
     const [portrait, setPortrait] = useState("/models/regulars/orange.webp");
+    const homeFriends = useHomeFriends();
+    const seatPortrait = homeFriends?.photo || portrait;
     const [outfit, setOutfit] = useState<Outfit>();
     const rememberOutfit = useCallback(
         (next: Outfit | undefined) => {
@@ -219,7 +222,7 @@ export default function Home({
     const people = useMemo<SeatedPerson[]>(() => {
         const host = (outfit ?? initialOutfit).character;
         return [
-            { id: "me", name: t("You"), portrait },
+            { id: "me", name: t("You"), portrait: seatPortrait },
             ...localPlayers.map(({ controller, name, characterId }, seat) => ({
                 id: "local-" + controller,
                 name,
@@ -233,7 +236,7 @@ export default function Home({
                     portrait: faceOf(person),
                 })),
         ];
-    }, [t, portrait, outfit, localPlayers, members]);
+    }, [t, seatPortrait, outfit, localPlayers, members]);
     const { ask, waiting, failure, forget } = usePartyActions(party);
     const curated = useMemo(() => gameShelf(cards, games), [cards, games]);
     const galleries = useMemo(
@@ -650,6 +653,7 @@ export default function Home({
             )}
             <div hidden={editing} className="interface">
                 <Header
+                    authRequest={homeFriends?.authRequest}
                     consolePortrait={portrait}
                     profileEditor={
                         editProfile ? () => setEditProfile(false) : undefined

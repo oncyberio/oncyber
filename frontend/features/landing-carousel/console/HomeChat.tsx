@@ -1,4 +1,6 @@
 import { chatGlass } from "@features/social/ChatButton";
+import { useHomeFriends } from "./HomeFriends";
+import FriendSuggestions from "./FriendSuggestions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import styled, { keyframes } from "styled-components";
@@ -62,6 +64,7 @@ export default function HomeChat({
     useKeyboardLift();
     const open = !!chat?.open;
     const invitations = useChatParty();
+    const friends = useHomeFriends();
     const { status, sessionId, messages, groups, groupMessages } = social;
     const connected = status === "connected";
     // With nobody to invite yet, Party shows how to bring a friend. Only
@@ -214,6 +217,11 @@ export default function HomeChat({
             >
                 <LobbyChat
                     layout="home"
+                    suggestions={
+                        friends?.suggestions.people.length ? (
+                            <FriendSuggestions {...friends} compact />
+                        ) : null
+                    }
                     social={{ ...social, visit }}
                     open={open}
                     hidden={!open}

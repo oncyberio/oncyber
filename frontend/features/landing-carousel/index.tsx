@@ -76,6 +76,8 @@ import {
 } from "./activity";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { MOBILE_GRID_QUERY } from "./coverPreloads";
+import { HomeFriends } from "./console/HomeFriends";
+import { useFriendSuggestions } from "./console/useFriendSuggestions";
 
 const SocialSession = dynamic(() => import("./console/SocialSession"), {
     ssr: false,
@@ -771,6 +773,7 @@ function LandingContent(props: LandingPageProps) {
     );
     const home =
         !!props.consoleGames && !props.notFound && homeQuery(router.query);
+    const suggestions = useFriendSuggestions(home && !inLobby);
     const fallback = (
         <noscript>
             <FallbackLinks>
@@ -1219,48 +1222,62 @@ function LandingContent(props: LandingPageProps) {
                 return () => openSocial("party");
             }}
         >
-            <LobbyPage
-                data-console-home={home || undefined}
-                data-entering={jump.phase}
-                data-in-lobby={
-                    (inLobby && (!lobbyClosing || consoleLobby)) || undefined
-                }
-                data-lobby-closing={
-                    (lobbyClosing && !consoleLobby) || undefined
-                }
-                data-lobby-ready={(lobbyReady && !lobbyClosing) || undefined}
+            <HomeFriends
+                suggestions={suggestions}
+                photo={isSignedIn ? userData?.avatar?.trim() : undefined}
+                close={() => {
+                    closeSocial();
+                    closeChat();
+                }}
             >
-                {consoleView}
-                {discoveryView}
-                {(inLobby || (joined && home)) && (
-                    <SocialSession
-                        link={home ? friendLink : undefined}
-                        onLinkDone={dropFriendLink}
-                        leaving={!!jump.phase}
-                        person={person}
-                        controls={() => {
-                            closeSocial();
-                            setPanel("controls");
-                        }}
-                        chat={chat}
-                        closeChat={closeChat}
-                        chatDock={home && !blocked ? chatDock : null}
-                        openSocial={openSocial}
-                        onJoined={setJoined}
-                        onInvitable={setInvitable}
-                        stageModel={stageModel}
-                        reviewTrip={
-                            home && !blocked ? () => enterLobby() : undefined
-                        }
-                        mode={socialMode}
-                        previewCardId={home ? previewCardId : undefined}
-                        onHosting={onHosting}
-                        close={closeSocial}
-                        lobby={inLobby ? renderLobby : undefined}
-                        onUnread={setAlerts}
-                    />
-                )}
-            </LobbyPage>
+                <LobbyPage
+                    data-console-home={home || undefined}
+                    data-entering={jump.phase}
+                    data-in-lobby={
+                        (inLobby && (!lobbyClosing || consoleLobby)) ||
+                        undefined
+                    }
+                    data-lobby-closing={
+                        (lobbyClosing && !consoleLobby) || undefined
+                    }
+                    data-lobby-ready={
+                        (lobbyReady && !lobbyClosing) || undefined
+                    }
+                >
+                    {consoleView}
+                    {discoveryView}
+                    {(inLobby || (joined && home)) && (
+                        <SocialSession
+                            link={home ? friendLink : undefined}
+                            onLinkDone={dropFriendLink}
+                            leaving={!!jump.phase}
+                            person={person}
+                            controls={() => {
+                                closeSocial();
+                                setPanel("controls");
+                            }}
+                            chat={chat}
+                            closeChat={closeChat}
+                            chatDock={home && !blocked ? chatDock : null}
+                            openSocial={openSocial}
+                            onJoined={setJoined}
+                            onInvitable={setInvitable}
+                            stageModel={stageModel}
+                            reviewTrip={
+                                home && !blocked
+                                    ? () => enterLobby()
+                                    : undefined
+                            }
+                            mode={socialMode}
+                            previewCardId={home ? previewCardId : undefined}
+                            onHosting={onHosting}
+                            close={closeSocial}
+                            lobby={inLobby ? renderLobby : undefined}
+                            onUnread={setAlerts}
+                        />
+                    )}
+                </LobbyPage>
+            </HomeFriends>
         </LocalPlayersProvider>
     );
 }

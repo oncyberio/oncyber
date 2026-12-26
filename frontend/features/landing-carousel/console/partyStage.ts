@@ -12,7 +12,7 @@ import { portraitStage } from "./display";
 
 /** How much of the window the shelf and the title over it may use, in
  * percent. They keep to it whoever is there, so neither moves for a party. */
-export const shelfWidth = 73.8;
+export const shelfWidth = 69;
 export const titleWidth = 56;
 
 export const compactHeight =
@@ -187,7 +187,7 @@ const loose = 0.3;
 const close = 0.224;
 /** How flat a ring on the floor looks. */
 export const ringTilt = 0.3;
-/** Even a narrow ring needs room for the upright invite icon. */
+/** Keep the floor mark legible in a narrow column. */
 export const minRingHeight = 24;
 export const inviteCaptionWidth = 60;
 /** Height of the words over the ring, and the least the ring takes across. */
@@ -261,9 +261,7 @@ export function partyStage({
     function line(body: number, right: number, spread: number) {
         const first = right - halfBody * body;
         // Everyone left of here has to stay off the shelf.
-        const turn = shelf
-            ? shelf.right + 0.03 * width
-            : Math.min(0.45 * width, first - 1);
+        const turn = shelf ? 0.768 * width : Math.min(0.45 * width, first - 1);
         function stand(x: number, index: number) {
             const along = clamp(0, (first - x) / (first - turn), 1);
             // At the back every other person stands a step behind.
@@ -368,15 +366,23 @@ export function partyStage({
         // Keep the whole tap target between the shelf and the visitor.
         const beside = shelf ? stood[0] : stood[people - 1];
         const reach = shelf ? shelf.right + 4 : 8;
-        const right = Math.min(
-            beside.x - beside.column / 2,
-            shelf ? reach + 0.22 * solo.body : Infinity
-        );
-        const room = right - reach;
+        // Anchor to the neighbouring feet, even on an ultrawide display.
+        // A Regular's stance spans about a quarter of its portrait height.
+        const limit = shelf ? Math.min(0.86 * height, height - 58) : title;
+        let right = beside.x - beside.column / 2;
+        if (shelf) {
+            // In a short landscape window, slide past the first pair of
+            // shoes with no space for a full tap target below them.
+            for (const guest of stood.slice(1)) {
+                if (guest.feet + touch + 6 <= limit) break;
+                right = Math.min(right, guest.x - guest.column / 2);
+            }
+        }
         const column = shelf
-            ? clamp(touch, party.body * 0.25, room)
+            ? clamp(touch, party.body * 0.25, right - reach)
             : party.row[people].column;
-        const x = right - (shelf ? room : column) / 2;
+        const room = shelf ? column : right - reach;
+        const x = right - column / 2;
         const radius = 0.44 * column;
         const flat = Math.max(minRingHeight / 2, radius * ringTilt);
         const above =
@@ -388,11 +394,10 @@ export function partyStage({
         let feet = Math.max(floor(x), front - 0.06 * party.body);
         if (shelf) {
             for (const guest of stood.slice(1)) {
-                if (guest.x + guest.column / 2 <= reach) break;
+                if (guest.x + guest.column / 2 <= right - column) break;
                 feet = Math.max(feet, guest.feet + 6 + above);
             }
         }
-        const limit = shelf ? Math.min(0.86 * height, height - 58) : title;
         feet = Math.min(feet, limit - flat);
         const top = feet - above;
         return {

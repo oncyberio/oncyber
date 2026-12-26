@@ -168,6 +168,7 @@ export default function LobbyChat({
     maxMessageLength = 500,
     disabledReason = "",
     groupConversations,
+    suggestions,
     notices,
     directRequest,
     onDirectChange,
@@ -192,6 +193,8 @@ export default function LobbyChat({
     /** The conversation on show, by the ids above ("global" for the room). */
     onReading?: (id?: string) => void;
     groupConversations?: GroupConversations;
+    /** Public profiles, separate from sessions and private message recipients. */
+    suggestions?: React.ReactNode;
     notices?: React.ReactNode;
     /** The shared view's public conversation is scoped by its transport. */
     roomLabel?: string;
@@ -375,7 +378,10 @@ export default function LobbyChat({
         !groupConversations &&
         (framed || (hosted && line?.supported));
     const canChooseConversation =
-        contacts.length > 0 || !!groupConversations || !!pageParty;
+        contacts.length > 0 ||
+        !!groupConversations ||
+        !!pageParty ||
+        !!suggestions;
     const lastMessages = useMemo(() => {
         const latest = new Map<string, LobbyMessage | LobbyGroupMessage>();
         for (const item of allMessages) {
@@ -1272,6 +1278,11 @@ export default function LobbyChat({
                             )}
                         </div>
                     )}
+                    {open &&
+                        !recipient &&
+                        !pickerOpen &&
+                        !messages.length &&
+                        suggestions}
                     {selectedGroup && open && !pickerOpen && (
                         <div className="chat-group-heading">
                             <button
@@ -1429,6 +1440,7 @@ export default function LobbyChat({
                                 </button>
                             )}
                             {contactStrip}
+                            {!search.trim() && suggestions}
                             {search.trim() && !matches.length && (
                                 <p className="chat-empty">
                                     {t("No people match your search.")}

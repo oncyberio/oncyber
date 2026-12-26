@@ -491,15 +491,14 @@ export const Places = styled.div`
         transition: opacity ${base.motion.standard}ms,
             background-color ${base.motion.standard}ms,
             filter ${base.motion.standard}ms;
-        /* Only the ring follows the floor perspective. */
         svg {
             position: absolute;
             top: 50%;
             left: 50%;
             translate: -50% -50%;
-            height: min(90%, 26px);
-            width: auto;
-            aspect-ratio: 1;
+            width: clamp(23px, 40%, 54px);
+            height: 88%;
+            filter: drop-shadow(0 1px 1.5px ${base.color.line.hover});
         }
     }
     .words {

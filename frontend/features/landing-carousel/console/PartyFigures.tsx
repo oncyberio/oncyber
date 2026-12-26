@@ -320,8 +320,15 @@ export function PartyPlaces({
                     style={box(marker.hit, size)}
                     onClick={invite.open}
                 >
-                    <span className="ring">
-                        <Icon name="invite" strokeWidth={1.8} />
+                    <span className="ring" aria-hidden="true">
+                        {/* A shallow bevel under the front edges of the plus. */}
+                        <svg viewBox="0 0 100 54" fill="currentColor">
+                            <path
+                                opacity=".32"
+                                d="M6 28h33v3H5zM61 28h33l1 3H61zM38 44h24l1 3H37z"
+                            />
+                            <path d="M41 4h18l1 14h31l3 10H61l1 16H38l1-16H6l3-10h31z" />
+                        </svg>
                     </span>
                     {room > inviteCaptionWidth && (
                         <span

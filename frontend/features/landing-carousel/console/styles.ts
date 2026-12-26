@@ -904,6 +904,14 @@ export const Shell = styled.div`
         }
         [data-console-chat] {
             z-index: 2;
+            [data-suggested-face] img {
+                border-radius: 50%;
+                box-shadow: 0 0 0 1px ${line.strong};
+                object-fit: cover;
+            }
+            [data-suggested-face]:has(img[hidden]) {
+                display: none;
+            }
             animation: ${appear} ${base.motion.enter}ms ${base.motion.ease};
             @media (prefers-reduced-motion: reduce) {
                 animation: none;

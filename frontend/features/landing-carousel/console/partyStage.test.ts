@@ -281,6 +281,12 @@ test.each([
         });
         expect(marker.feet).toBeGreaterThan(wall(marker.x) + 0.07 * height);
         expect(marker.feet).toBeCloseTo(people[0].feet - 0.06 * people[0].body);
+        const visitor = people[0];
+        expect(marker.hit.left + marker.hit.width).toBeCloseTo(
+            visitor.hit.left
+        );
+        expect(marker.radius * 2).toBeGreaterThan(0.18 * visitor.body);
+        expect(marker.radius * 2).toBeLessThan(0.25 * visitor.body);
         expect(marker.hit.left).toBeGreaterThan(shelf.right);
         expect(marker.label.right - marker.label.room).toBeGreaterThan(
             shelf.right

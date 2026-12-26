@@ -26,6 +26,8 @@ import Sidebar from "@ui/components/Sidebar";
 import Icon from "../components/Icon";
 import { faceOf } from "./AvatarLooks";
 import { readyCount } from "./homeAction";
+import FriendSuggestions from "./FriendSuggestions";
+import { useHomeFriends } from "./HomeFriends";
 import { InvitePerson, InviteFailure, useChatParty } from "./PartyInvitations";
 import { InviteCards } from "./PartyCards";
 import type { SocialConnection } from "./SocialSession";
@@ -154,6 +156,7 @@ function Party({
 > & { party: PartyLine | null }) {
     const { t } = useCyberTranslation();
     const body = useRef<HTMLDivElement>(null);
+    const friends = useHomeFriends();
     const actions = usePartyActions(party);
     const { ask, waiting, failure } = actions;
     const { players, sessionId, messages, status } = social;
@@ -325,6 +328,7 @@ function Party({
                     </button>
                 </Section>
             )}
+            {friends && <FriendSuggestions {...friends} />}
             <LocalPlayers controls={controls} person={person} />
             {/* Connection progress occupies the space where the lobby list
                 will appear. The invitation and local controls stay put. */}
