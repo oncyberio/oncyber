@@ -185,7 +185,15 @@ building shared play. Keep
 shares nearby poses. A party adds a roster and match channel. To let
 whoever is in the room start a match together (the game, or one part of
 it such as a race), use `createMatchmaker` (`docs/games/matchmaking.md`):
-it gathers players, counts down and gives the table its own channel. Pick one
+it gathers players, counts down and gives the table its own channel. For a
+match against strangers pass `wait: true`, keep the visitor in a practice or
+social state while `state.looking` is true, and start the match only in
+`start`: never put a waiting screen over the world. Set
+`"matchmaking": true` in `party` so the site offers "Find match", which the
+matchmaker answers by itself (`docs/games/discovery.md` says how the site
+picks and orders games for a party). The page's result card offers a rematch, the
+way to stay together and the next game: reset the round in `start`, because a
+rematch arrives there too. Pick one
 authority for seats and scores, send complete snapshots for rejoin, and
 use `followPartyPhysics` for bodies stepped by the party room. Start a
 physics scene once per round. A host change continues it. Verify turns,
@@ -368,7 +376,7 @@ before the page.
 | Parties and matches        | Who came together, a match between them, messages inside a party                                                                                                                                                                                                                   | `@oncyber/game-runtime/partyLink`                                     | `docs/games/party.md`                                    |
 | Input delivery experiments | Local trials, independent replay and optional input schedules                                                                                                                                                                                                                      | `npx oncyber netbench`                                                | `docs/games/netbench.md`                                 |
 | Deterministic matches      | Fixed steps, local prediction, late inputs and host checkpoints                                                                                                                                                                                                                    | `@oncyber/game-runtime/rollback`                                      | `docs/games/rollback.md`                                 |
-| Matchmaking                | Gather whoever is in the room for the game or one part of it, count down, start together                                                                                                                                                                                           | `@oncyber/game-runtime/matchmaking`                                   | `docs/games/matchmaking.md`                              |
+| Matchmaking                | Gather whoever is in the room for the game or one part of it, wait while they practise, start together, rematch                                                                                                                                                                    | `@oncyber/game-runtime/matchmaking`                                   | `docs/games/matchmaking.md`                              |
 | Physics                    | Things that fall, roll and stack, the same in every browser; never an engine of your own                                                                                                                                                                                           | `@oncyber/kit-physics`                                                | `docs/games/physics.md`                                  |
 | Talking to a character     | Declare a cast in game.json, offer nearby characters and animate the acting cues                                                                                                                                                                                                   | `@oncyber/game-runtime/townsfolk`                                     | `docs/games/voice-chat.md`                               |
 | Voice and chat             | They already work with no code; optionally place voices, mark voice areas (`setAreas`), join a group (`joinGroup`), show who talks                                                                                                                                                 | `@oncyber/game-runtime/voice`                                         | `docs/games/voice-chat.md`                               |

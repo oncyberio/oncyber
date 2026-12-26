@@ -40,6 +40,11 @@ export interface GameEntry {
      * its `party` block; empty when it has none.
      */
     partySizes: number[];
+    /**
+     * It seats strangers together, so a visitor alone can find a match:
+     * `party.matchmaking` in game.json. Unset: it doesn't say so.
+     */
+    matchmaking?: boolean;
     devices: GameDevice[];
     tags: string[];
     /** The shared native room everyone playing this game joins, if any. */

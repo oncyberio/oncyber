@@ -2086,3 +2086,157 @@ describe("someone else on this computer", () => {
         ]);
     });
 });
+
+describe("find a match, and after it", () => {
+    const table = (more: object) =>
+        act(async () =>
+            mockMatchRoom.handlers["game-table"]({
+                activity: "",
+                table: "t1",
+                self: "me",
+                host: "me",
+                min: 2,
+                max: 2,
+                members: [{ id: "me", session: "room-me", name: "Me" }],
+                ...more,
+            })
+        );
+    const idle = () =>
+        act(async () =>
+            mockMatchRoom.handlers["game-table"]({
+                activity: "",
+                phase: "idle",
+                waiting: null,
+                playing: 0,
+                busy: false,
+            })
+        );
+    const finds = () =>
+        sent.filter(
+            (message) => message.type === "oncyber:game:table" && message.find
+        );
+    async function open(search: string) {
+        window.history.replaceState(null, "", `/games/garden${search}`);
+        mockMatchRoom.send.mockClear();
+        await mount("garden");
+        await fromGame({ type: "oncyber:game:hello", contract: 3 });
+        await wait();
+        await fromGame({
+            type: "oncyber:game:table",
+            op: "sync",
+            activity: "",
+        });
+        await idle();
+        await fromGame({ type: "oncyber:game:ready" });
+        await wait(500);
+    }
+    afterEach(() => window.history.replaceState(null, "", "/"));
+
+    test("a visitor who came to find a match is announced to the game once it shows", async () => {
+        await open("?match=1");
+        expect(finds()).toEqual([
+            { type: "oncyber:game:table", find: { activity: "" } },
+        ]);
+        // The game's matchmaker sits them down, waiting (matchmaking.ts).
+        await fromGame({
+            type: "oncyber:game:table",
+            op: "join",
+            activity: "",
+            max: 2,
+            wait: true,
+        });
+        expect(mockMatchRoom.send).toHaveBeenLastCalledWith("game-table", {
+            op: "join",
+            activity: "",
+            max: 2,
+            wait: true,
+        });
+        await table({ phase: "gathering", open: true });
+        const pill = host.querySelector("[data-game-search]");
+        expect(pill.textContent).toContain("Looking for players · 1 of 2");
+        // The same way out is in More, for a controller.
+        expect(mockDock.menu.items[0].label).toBe("Stop looking for players");
+        act(() => pill.querySelector("button").click());
+        expect(host.querySelector("[data-game-search]")).toBeNull();
+        expect(last("oncyber:game:table").stop).toEqual({ activity: "" });
+        expect(document.activeElement).toBe(host.querySelector("iframe"));
+    });
+
+    test.each(["", "?match=1&join=trip_0123456789abcdef"])(
+        "nothing is asked of a game opened with %p",
+        async (search) => {
+            await open(search);
+            expect(finds()).toEqual([]);
+            // An older build's own table brings no line of the page's.
+            await fromGame({ type: "oncyber:game:table", op: "join" });
+            await table({ phase: "gathering", startsIn: 15_000 });
+            expect(host.querySelector("[data-game-search]")).toBeNull();
+        }
+    );
+
+    test("d-pad down reaches the actions after a match before the dock", async () => {
+        await open("");
+        const members = ["me", "bo"].map((id) => ({
+            id,
+            session: id,
+            name: id,
+        }));
+        await table({ phase: "playing", members });
+        await table({
+            phase: "ended",
+            why: "finished",
+            members,
+            rematch: { table: "t1", needs: 2, endsIn: 45_000 },
+        });
+        expect(host.querySelector("[data-page-actions]")).toBeNull();
+        await fromGame({
+            type: "oncyber:game:result",
+            result: {
+                match: "v_0123456789",
+                format: "singles",
+                durationSeconds: 5,
+                winner: 0,
+                teams: [
+                    {
+                        score: 1,
+                        players: [{ id: "me", name: "Me", kind: "self" }],
+                    },
+                    {
+                        score: 0,
+                        players: [{ id: "bo", name: "Bo", kind: "peer" }],
+                    },
+                ],
+            },
+        });
+        const rematch = host.querySelector<HTMLButtonElement>(
+            "[data-page-actions] button"
+        );
+        expect(rematch.textContent).toBe("Rematch");
+        expect(document.activeElement).not.toBe(rematch);
+        jest.spyOn(rematch, "getBoundingClientRect").mockReturnValue({
+            width: 90,
+            height: 40,
+        } as DOMRect);
+        jest.spyOn(
+            rematch.parentElement,
+            "getBoundingClientRect"
+        ).mockReturnValue({ width: 300, height: 40 } as DOMRect);
+        await fromGame({ type: "oncyber:game:pad", button: "dpad-down" });
+        expect(document.activeElement).toBe(rematch);
+        expect(last("oncyber:game:input")).toMatchObject({
+            paused: true,
+            reason: "dock",
+        });
+        act(() => rematch.click());
+        expect(mockMatchRoom.send).toHaveBeenLastCalledWith("game-table", {
+            op: "rematch",
+            table: "t1",
+        });
+        // They play again: the card goes and the game has its input back.
+        await table({ phase: "playing", table: "t2", members });
+        await wait(600);
+        expect(host.querySelector("[data-page-actions]")).toBeNull();
+        expect(last("oncyber:game:input").paused).toBe(false);
+        expect(document.activeElement).toBe(host.querySelector("iframe"));
+    });
+});

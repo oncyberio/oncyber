@@ -32,6 +32,11 @@ boats.update();
 -   A table that never reaches `min` players ends with `why: "alone"`.
     That is the cue to play solo. So is `"offline"`: the page or the room
     is not answering.
+-   To keep someone looking for as long as it takes, pass `wait: true` and
+    let them practise meanwhile ([below](#waiting-is-play)).
+-   If strangers can meet in your game, say so in `game.json`:
+    `"party": { "matchmaking": true, ... }`. The site then offers "Find
+    match" to someone on their own.
 -   Leave out `activity` to match for the game itself. Give each part of a
     bigger world its own name (`"boats"`, `"cans"`): their tables are
     separate, and a visitor sits at one at a time.
@@ -57,6 +62,9 @@ boats.update();
 | `waiting`                | While idle: `{ count, max, names, open }` of the table others are at  |
 | `playing`, `busy`        | While idle: how many are in a match, and that no table can open yet   |
 | `display`                | While idle, an optional public snapshot `{ table, value }`            |
+| `looking`                | They asked to play and no match has started: let them practise        |
+| `needed`                 | Gathering: how many more players the match needs                      |
+| `rematch`                | After a match: who would play it again ([below](#play-again))         |
 | `online`                 | False until the room has answered                                     |
 
 `boats.secondsLeft()` is the whole seconds left on the countdown, your
@@ -68,6 +76,94 @@ id among the `peers` the page sends, so you can tell whose avatar is whose.
 A good waiting screen says who is in and how long is left ("2 players
 joined, starting in 9"), and lets the visitor leave. Show the same line to
 visitors who have not joined yet (`state.waiting`), with the way in.
+
+## Waiting is play
+
+Nobody should sit in front of a countdown. While someone waits for a match,
+the world stays open to them: they warm up, practise a shot, or talk to
+whoever else is there, and the match picks them up when it is ready.
+
+```js
+const duel = createMatchmaker({ min: 2, max: 2, wait: true });
+
+duel.on("start", ({ members, seed }) => startMatch(members, seed));
+duel.on("end", () => backToPractice());
+
+startPractice(); // from the first frame, before and during the search
+playButton.onclick = () => duel.join(); // practice goes on
+```
+
+-   With `wait: true` a table that is still short of players when the
+    countdown ends goes on waiting; `why: "alone"` never comes. Once enough
+    are in, the game's `countdown` runs so others may still join, and a full
+    table starts after three seconds.
+-   `state.looking` is true from the join to the start. Don't cover the
+    screen, stop the controls or move the camera while it is; change the
+    scene in `start`.
+-   If a match is already on and no other may run beside it, they stay in
+    line and are seated when it ends, with no `refused`.
+-   The page shows one small line while they look ("Looking for players · 1
+    of 2", with Cancel), and the same Cancel is in More for a controller. Pass
+    `pill: false` if the game draws its own. Cancel ends the search with
+    `why: "cancelled"`: stay where you are, in practice.
+-   `join({ wait: true })` or `join({ wait: false })` chooses for one join.
+-   Without `wait`, nothing changes: the countdown runs and a table nobody
+    joins ends `"alone"`.
+
+### Say so in game.json
+
+```json
+"party": { "matchmaking": true, "sizes": [1, 8], "formats": [ ... ] }
+```
+
+`true` means the game seats strangers together, so its button on the home
+says "Find match" to a visitor on their own ([discovery.md](discovery.md)).
+Pressing it opens the game and, once it is on screen, asks its matchmaker to
+find them a match. The matchmaker does it by itself: it joins, waiting, for
+the game's own activity, or for its one activity when it has only that. A
+game with several leaves the choice to the visitor.
+
+To do something else first (pick a character, a side), pass `find: false`
+and listen:
+
+```js
+const duel = createMatchmaker({ find: false });
+duel.on("find", () => pickSide().then(() => duel.join({ wait: true })));
+```
+
+`pnpm games:check` warns (`MATCHMAKING_UNDECLARED`) when a game uses the
+matchmaker and `game.json` says neither `true` nor `false`. Say `false` when
+matches are only between friends.
+
+## Play again
+
+When a match is played to its end, its players may play it again. The page's
+result card has a Rematch button for it; everyone who presses it is seated
+at one table, ahead of anyone else, and the match starts three seconds later:
+
+-   at once when everyone still there agreed, or eight seconds after enough
+    did (`min`, and never fewer than two);
+-   for 45 seconds after the match, and not once too few of them are left;
+-   strangers are told the place is busy for up to 20 seconds after someone
+    asks, so two people who agree are not split up.
+
+The game does nothing for this: the new match arrives as `gathering` and then
+`start`, like any other. So reset the round in `start`, never in your own
+button, and let `start` interrupt whatever screen is up.
+
+To draw it yourself, on your own round-over screen:
+
+```js
+duel.on("change", ({ rematch }) => {
+    if (!rematch) return hideRematch();
+    showRematch(rematch.players, rematch.wants, rematch.wanted);
+});
+rematchButton.onclick = () => duel.rematch(); // duel.rematch(false) takes it back
+```
+
+A player who presses your own "Play again" (`join()`) counts as agreeing:
+whoever asked for a rematch sits down with them. Pass `rematch: false` to
+keep the page from offering one.
 
 ## Playing
 
@@ -138,6 +234,10 @@ match has its own table id, so reset spectator animations on a new id.
 | `countdown` | 15      | Seconds from the first join to the start                              |
 | `parallel`  | false   | Let another table gather while one plays                              |
 | `open`      | false   | Wait for `min` players with no time limit                             |
+| `wait`      | false   | Keep the seat past the countdown, until a match starts                |
+| `find`      | true    | Act on the page's "Find match"; false: only the `find` event          |
+| `pill`      | true    | The page's "Looking for players" line while they wait                 |
+| `rematch`   | true    | The page may offer a rematch on its result card                       |
 | `voice`     | none    | `"group"` or `"private"`: players share a voice group while they play |
 
 With `open`, there is no countdown: the table waits until `min` players
@@ -177,11 +277,20 @@ with two browsers before you call it done.
 ## Messages
 
 `table` from the game is `{ op, ... }` with `op` one of `join`, `leave`,
-`start`, `end`, `sync`, `display`. A public snapshot uses
-`{ op: "display", activity, table, value }`. To the game it is `{ state }`. `table-data` is
+`start`, `end`, `sync`, `display`, `rematch`. A public snapshot uses
+`{ op: "display", activity, table, value }`, a rematch
+`{ op: "rematch", table, want? }`. To the game it is `{ state }`, or one of
+the page's own two words: `{ find: { activity } }` for a visitor who came to
+find a match, `{ stop: { activity } }` when they press Cancel. A build from
+before these ignores them. `table-data` is
 `{ data, to? }` from the game and `{ from, data }` to it. `table-limit`
 is `{ dropped }`: packets of this game's that broke the channel's limits.
 
 The rules are one file, `games/runtime/src/tables.ts`, which the room's
 server runs as a copy; the page's half is
-`frontend/features/games/room/gameTables.ts`.
+`frontend/features/games/room/gameTables.ts`, and what it draws from it
+(the search, the actions after a match) is `room/tableWatch.ts` beside it.
+
+A room server from before `wait` ends a lone player's table at the
+countdown; the matchmaker sits them down again and the game never hears of
+it. One from before rematches offers none, and the page shows no button.

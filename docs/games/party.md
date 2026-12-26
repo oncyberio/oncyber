@@ -74,6 +74,9 @@ size includes a **solo** option: no member ever waits on another to play.
 -   `play`: an option two members can start together. The check starts it
     and drops a member mid-match. Leave it out only if no option is played
     between members yet.
+-   `matchmaking`: optional, `true` when the game also seats strangers
+    together, so someone on their own can find a match
+    ([matchmaking.md](matchmaking.md#say-so-in-gamejson)).
 -   `shared`: for a game that is one activity for everyone whatever the
     count (an island everyone shares). Say why in a sentence; `formats` then
     offers the same option throughout and the check skips the live part.

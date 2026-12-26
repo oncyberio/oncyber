@@ -13,7 +13,7 @@ import { assetUrl } from "./MatchChannelHandler";
 // runtime runs in memory (games/runtime/src/tables.ts).
 //
 // From a client: "game-table" ({ op: "join" | "leave" | "start" | "end" |
-// "sync", ... }) and "game-table-data" ({ data, to? }). To a client:
+// "rematch" | "sync", ... }) and "game-table-data" ({ data, to? }). To a client:
 // "game-table" (their table, or what is gathering for an activity),
 // "game-table-data" ([from, data]) and "game-table-limit" ({ dropped }).
 //
@@ -101,7 +101,7 @@ export class MatchTablesHandler {
     }
 
     private publish(changes: TableChanges) {
-        if (changes.changed.length || changes.ended.length) this.post(this.tables.announce(changes, this.sessions(), Date.now()));
+        if (changes.changed.length || changes.ended.length || changes.rematches?.length) this.post(this.tables.announce(changes, this.sessions(), Date.now()));
     }
 
     private post(mail: TableMail) {

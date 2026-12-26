@@ -23,4 +23,6 @@ interface JoinParams {
     accessProof?: string;
     /** Party rooms: the page's private seat key (rooms/cyber/match/roster.ts). */
     matchKey?: string;
+    /** This browser's key for the day, so its tabs count as one person (match/activity.ts). */
+    browserKey?: string;
 }

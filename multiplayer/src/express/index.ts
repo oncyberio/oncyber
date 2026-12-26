@@ -15,6 +15,7 @@ import { monitor } from "@colyseus/monitor";
 import { Mutex, MutexInterface, Semaphore, SemaphoreInterface, withTimeout } from "async-mutex";
 
 import { issueTurnCredentials } from "../utils/turnIssuer";
+import { activityLimiter, activityRoute } from "../rooms/cyber/match/activity";
 
 const mutex = new Mutex();
 
@@ -22,7 +23,7 @@ const mutex = new Mutex();
 export function redactJoinBody(body: any) {
     if (!body || typeof body !== "object") return body;
     const copy = { ...body };
-    for (const key of ["matchKey", "token", "proof", "accessProof"]) if (copy[key] !== undefined) copy[key] = "[redacted]";
+    for (const key of ["matchKey", "browserKey", "token", "proof", "accessProof"]) if (copy[key] !== undefined) copy[key] = "[redacted]";
     return copy;
 }
 
@@ -70,6 +71,9 @@ export function initializeExpress(app: any) {
             });
         }
     });
+
+    // How many people are in each game, and what its open tables offer.
+    app.get("/games/activity", activityLimiter, activityRoute);
 
     app.post("/join", async (req: Request, res: Response) => {
         if (req.body?.lobbyProtocol === 1) {

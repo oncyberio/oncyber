@@ -55,6 +55,7 @@ import { RELEASE_REPORTS } from "./releases/storage.mjs";
 import { gameOut, gameReports, gameSource, shown, standalone } from "./layout.mjs";
 import { FIRST_VISIT, OWN_VISIT, STAGE_PAGE, checkJobs, failedLines as failedStageLines, firstOf, launchBrowser, launchProblem, onlyStages, slots, stageLine } from "./stages.mjs";
 import { silentGame, thrownFinding, thrownIn, thrownLines, thrownPlaces } from "./thrown.mjs";
+import { matchmakingWarnings } from "./matchmaking-check.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const [command, id, ...flags] = process.argv.slice(2);
@@ -553,7 +554,7 @@ async function check() {
         safeArea,
         party: { status: party.status, ms: party.ms, ...party.detail },
         // Advice that never blocks: an interface that is the starter's or the kit's plain one (interface-check.mjs), what the scene costs, and a hiss under the game (sound-check.mjs).
-        warnings: [...ui.warnings, ...scene.warnings, ...(safeArea?.warnings ?? []), ...(devices?.warnings ?? []), ...(report?.warnings ?? [])],
+        warnings: [...ui.warnings, ...scene.warnings, ...matchmakingWarnings(out, manifest), ...(safeArea?.warnings ?? []), ...(devices?.warnings ?? []), ...(report?.warnings ?? [])],
         scene: { ...scene, warnings: undefined },
         ui: { screens: ui.screens, starter: ui.starter ?? null },
         // Console errors are reported, not blocking: games load avatars and

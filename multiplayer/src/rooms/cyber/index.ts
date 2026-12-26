@@ -15,6 +15,7 @@ import { MatchTablesHandler } from "./events/MatchTablesHandler";
 import { GameSocialHandler } from "./events/GameSocialHandler";
 import { MATCH_ROSTER_MAX, isGameRoom, isLunaPark, isPartyRoom, roomPatchHz } from "./match/limits";
 import { seatId } from "./match/roster";
+import { countRoom, readPerson, type Person } from "./match/activity";
 import { LunaMovement } from "./lunaMovement";
 
 import { PlayersCount } from "../../shared/events/PlayersCount";
@@ -70,6 +71,10 @@ export class CyberRoom extends Room<CyberState, Metadata> {
     // Game rooms, public or a party's: matchmaking tables.
     public matchTables: MatchTablesHandler | null = null;
     private gameSocial: GameSocialHandler | null = null;
+
+    // Game rooms: who is here, for the public head counts. Never in the schema.
+    private people = new Map<string, Person>();
+    private stopCounting: (() => void) | null = null;
     private readonly avatarKeys = new Map<Client, string>();
 
     // Who connects to whom for voice (docs/voice-crowded-worlds.md).
@@ -126,6 +131,8 @@ export class CyberRoom extends Room<CyberState, Metadata> {
         this.matchChannel = MatchChannel.for(this, options?.label);
 
         this.matchTables = MatchTablesHandler.for(this, options?.label);
+
+        this.stopCounting = countRoom({ label: options?.label, people: this.people, tables: () => this.matchTables?.tables ?? null });
 
         this.setState(cyberState);
         if (isLunaPark(options?.label)) {
@@ -275,6 +282,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
             if (owner && this.avatarKeys.has(owner)) options = { ...options, matchKey: undefined };
         }
         this.state.extendedPlayers.set(client.sessionId, player);
+        if (this.stopCounting) this.people.set(client.sessionId, readPerson(options, account));
 
         // Tell existing clients to bring up a voice peer connection to the
         // newcomer. The joiner derives its own initial roster from
@@ -303,6 +311,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
 
         this.matchTables?.leave(client, consented);
         this.gameSocial?.leave(client);
+        this.people.delete(client.sessionId);
 
         // Session-keyed realtime data is not part of the schema player.
         this.userAttributes.delete(client.sessionId);
@@ -321,6 +330,7 @@ export class CyberRoom extends Room<CyberState, Metadata> {
     async onDispose() {
         for (const client of this.avatarKeys.keys()) this.releaseAvatar(client);
         this.gameSocial?.dispose();
+        this.stopCounting?.();
         // The match channel (and its physics world) goes first, whatever
         // the players count does.
         try {

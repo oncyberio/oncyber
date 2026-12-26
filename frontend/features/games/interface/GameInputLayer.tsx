@@ -143,7 +143,13 @@ export default function GameInputLayer({
         } else if (next === "menu") {
             pressStart();
         } else if (next === "dock") {
-            if (panelOpen || choosingAvatar || !focusDock()) return;
+            if (panelOpen || choosingAvatar) return;
+            // What to do after a match, while it is up; the dock otherwise.
+            const after = document.querySelector<HTMLElement>(
+                "[data-page-actions] button:not([disabled])"
+            );
+            if (after) after.focus();
+            else if (!focusDock()) return;
             void rumble("tap");
             // The game's buttons wait while the panel has them.
             host.hold("dock");
@@ -151,9 +157,12 @@ export default function GameInputLayer({
                 setTimeout(() => {
                     if (focusedDock()) return;
                     document.removeEventListener("focusout", left);
+                    clearInterval(gone);
                     host.release("dock");
                 });
             document.addEventListener("focusout", left);
+            // A button that goes while focused may leave without a word.
+            const gone = setInterval(left, 500);
         } else if (
             !choosingAvatar &&
             !panelOpen &&

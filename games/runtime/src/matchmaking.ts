@@ -23,8 +23,14 @@
  * rules run in memory: joining gathers a table of one, which ends "alone"
  * unless `min` is 1. A game written against this behaves the same in both.
  *
+ * Someone who should go on looking for as long as it takes keeps their
+ * seat with `wait: true`; `state.looking` is the cue to let them practise
+ * or walk around until `start`. A visitor sent by "Find match" waits this
+ * way without a line of the game's code.
+ *
  * Messages (`oncyber:game:<kind>`): game to page `table` ({ op, ... }) and
- * `table-data` ({ data, to? }); page to game `table` ({ state }),
+ * `table-data` ({ data, to? }); page to game `table` ({ state }, or
+ * { find } and { stop }, each { activity }),
  * `table-data` ({ from, data, table?, activity? }) and `table-limit` ({ dropped }).
  */
 import { GAME_MESSAGE_PREFIX } from "./contract.ts";
@@ -55,6 +61,27 @@ export interface MatchmakerOptions {
      * chess board. `countdown` is not used. Default false.
      */
     open?: boolean;
+    /**
+     * Keep this player's seat until a match starts, however long that
+     * takes: a table still short of players when the countdown ends goes
+     * on waiting in place of ending "alone", and one that can't take them
+     * yet is joined when it can. Let them practise or walk around
+     * meanwhile. Default false.
+     */
+    wait?: boolean;
+    /**
+     * A visitor who pressed "Find match" before they came is seated by
+     * itself, waiting as with `wait`. False: only the `find` event fires
+     * and the game decides. Default true.
+     */
+    find?: boolean;
+    /**
+     * The page's small "Looking for players" line with its Cancel, while
+     * someone waits. False for a game that draws its own. Default true.
+     */
+    pill?: boolean;
+    /** The page may offer a rematch on its result card. Default true. */
+    rematch?: boolean;
     /**
      * Put the players of a match in one voice group while it plays: they
      * hear each other clearly wherever they are, others as a murmur
@@ -87,6 +114,21 @@ export interface MatchWaiting {
     /** They are waiting for players, with no countdown running. */
     open: boolean;
 }
+/** After a match: who wants to play the same people again. */
+export interface MatchRematch {
+    /** The table of the match that ended. */
+    table: string;
+    /** Who played it and is still here. */
+    players: { id: string; name: string }[];
+    /** Ids of those who asked for another. */
+    wants: string[];
+    /** Whether this player is one of them. */
+    wanted: boolean;
+    /** Fewest who must agree. */
+    needs: number;
+    /** Local time (ms) the offer ends. */
+    endsAt: number;
+}
 export interface MatchmakerState {
     /** "idle": not at a table. "gathering": counting down. "playing". */
     phase: "idle" | "gathering" | "playing";
@@ -113,10 +155,21 @@ export interface MatchmakerState {
     playing: number;
     /** While idle: a match is on and no new table can gather yet. */
     busy: boolean;
+    /**
+     * They asked to play and no match has started: let them practise,
+     * walk around or talk. True from the join to the start, or until they
+     * stop; for `wait`, `open` and "Find match".
+     */
+    looking: boolean;
+    /** Gathering: how many more players the match needs. */
+    needed: number;
+    /** While idle, after a match: the chance to play it again together. */
+    rematch: MatchRematch | null;
     /** While idle: the host's optional public snapshot for this activity. */
     display?: { table: string; value: string };
 }
-export type MatchEndReason = TableEndReason | "offline";
+/** "cancelled": they stopped looking, on the page. */
+export type MatchEndReason = TableEndReason | "offline" | "cancelled";
 type Handlers = {
     change: (state: MatchmakerState) => void;
     start: (state: MatchmakerState) => void;
@@ -126,6 +179,8 @@ type Handlers = {
         members: MatchPlayer[];
     }) => void;
     refused: (refusal: { why: TableRefusal }) => void;
+    /** They came here to find a match. Seated by itself unless `find: false`. */
+    find: () => void;
     data: (packet: MatchPacket) => void;
 };
 /** How a matchmaker reaches a room: the page, or a local one. */
@@ -167,6 +222,27 @@ function readPlayers(value: unknown): MatchPlayer[] {
     return out.sort((a, b) => a.order - b.order);
 }
 
+function readRematch(value: any, self: string, now: number) {
+    const table = text(value?.table, 32);
+    if (!table || value.closed) return null;
+    const wants: string[] = Array.isArray(value.wants)
+        ? value.wants.slice(0, 8).map((id: unknown) => text(id, 64))
+        : [];
+    return {
+        table,
+        players: (Array.isArray(value.players) ? value.players : [])
+            .slice(0, 8)
+            .map((p: any) => ({
+                id: text(p?.id, 64),
+                name: text(p?.name, 24).trim() || "Player",
+            })),
+        wants,
+        wanted: !!self && wants.includes(self),
+        needs: count(value.needs) || 2,
+        endsAt: now + count(value.endsIn),
+    };
+}
+
 /** How soon an unanswered first question is asked again, and the slowest. */
 const SYNC_RETRY_MS = 1000;
 const SYNC_RETRY_MAX_MS = 4000;
@@ -188,6 +264,9 @@ const IDLE: MatchmakerState = {
     waiting: null,
     playing: 0,
     busy: false,
+    looking: false,
+    needed: 0,
+    rematch: null,
 };
 
 /** The page around the game, over `postMessage`. */
@@ -358,12 +437,90 @@ export function createMatchmaker(
     let leaving = false;
     let rejoin = false;
     let parallel = asked.parallel;
+    // Keep them looking until a match starts, and whether the last try was
+    // turned down and waits for the place to be free.
+    let seeking = false;
+    let queued = false;
+    // Who they were in the match that ended, to read a rematch by.
+    let lastSelf = "";
     let disposed = false;
     // Until the room answers once, the first question is asked again: a
     // page still loading may not have been listening for it.
     let answered = false;
     let syncAt = now();
     let syncEvery = SYNC_RETRY_MS;
+
+    const idle = (more: Partial<MatchmakerState> = {}): MatchmakerState => ({
+        ...IDLE,
+        min: asked.min,
+        max: asked.max,
+        ...more,
+    });
+
+    function ask() {
+        askedAt = now();
+        queued = false;
+        transport.send("table", {
+            op: "join",
+            ...request,
+            ...(seeking ? { wait: true } : {}),
+            // For the page alone: the room is not told.
+            ...(options.pill === false ? { pill: false } : {}),
+            ...(options.rematch === false ? { rematch: false } : {}),
+        });
+    }
+
+    function join(how: { wait?: boolean } = {}) {
+        if (state.phase !== "idle") return;
+        seeking = how.wait ?? options.wait === true;
+        if (leaving) {
+            askedAt = now();
+            rejoin = true;
+        } else ask();
+        if (seeking) set({ ...state, looking: true, rematch: null });
+    }
+
+    /** Get up: before the start, or out of a running match. */
+    function leave() {
+        const asking = askedAt !== null;
+        askedAt = null;
+        rejoin = false;
+        seeking = false;
+        queued = false;
+        if (leaving || (state.phase === "idle" && !asking)) {
+            if (state.looking) {
+                set({ ...state, looking: false });
+                // In line, with no seat to give up: the page hears it.
+                if (!leaving) transport.send("table", { op: "leave" });
+            }
+            return;
+        }
+        // Last words reach the table before the seat is given up.
+        if (state.phase === "playing") channel.flush();
+        leaving = true;
+        set(idle({ online: state.online }));
+        transport.send("table", { op: "leave" });
+    }
+
+    /** The page's own two words: "find a match", and "stop looking". */
+    function fromPage(data: Record<string, any>) {
+        if (data.find && text(data.find.activity, 32) === asked.activity) {
+            fire("find");
+            // Unless their own handler sat them down just now.
+            if (options.find !== false && askedAt === null)
+                join({ wait: true });
+        }
+        if (
+            data.stop &&
+            text(data.stop.activity, 32) === asked.activity &&
+            state.phase !== "playing" &&
+            (state.phase === "gathering" || state.looking)
+        ) {
+            const { members } = state;
+            leave();
+            fire("end", { why: "cancelled", result: null, members });
+        }
+    }
 
     function set(next: MatchmakerState) {
         const previous = state;
@@ -412,6 +569,7 @@ export function createMatchmaker(
         }
         if (kind === "table-limit") return channel.limited(data.dropped);
         if (kind !== "table") return;
+        fromPage(data);
         const message = data.state;
         if (!message || text(message.activity, 32) !== asked.activity) return;
         const time = now();
@@ -427,8 +585,10 @@ export function createMatchmaker(
         }
         if (message.offline === true) {
             const was = state;
-            set({ ...IDLE, min: asked.min, max: asked.max });
-            if (was.phase !== "idle" || askedAt !== null) {
+            const asking = askedAt !== null || queued;
+            seeking = queued = false;
+            set(idle());
+            if (was.phase !== "idle" || asking) {
                 askedAt = null;
                 fire("end", {
                     why: "offline",
@@ -444,6 +604,7 @@ export function createMatchmaker(
             if (leaving) return;
             parallel = message.parallel === true || asked.parallel;
             askedAt = null;
+            queued = false;
             const before = state.members;
             // A returning player's packets start again from a low sequence.
             for (const member of members) {
@@ -456,6 +617,8 @@ export function createMatchmaker(
                     channel.forget(member.id);
             }
             const playing = message.phase === "playing";
+            if (playing) seeking = false;
+            const min = count(message.min) || asked.min;
             const startedAt = time - count(message.elapsed);
             set({
                 phase: message.phase,
@@ -465,7 +628,7 @@ export function createMatchmaker(
                 self,
                 host: text(message.host, 64),
                 isHost: !!self && self === message.host,
-                min: count(message.min) || asked.min,
+                min,
                 max: count(message.max) || asked.max,
                 seed: playing ? count(message.seed) : 0,
                 startsAt:
@@ -482,14 +645,27 @@ export function createMatchmaker(
                 waiting: null,
                 playing: 0,
                 busy: false,
+                looking: !playing && (seeking || message.open === true),
+                needed: playing ? 0 : Math.max(0, min - members.length),
+                rematch: null,
             });
             return;
         }
         if (message.phase === "ended") {
             if (leaving) return;
+            // A room from before `wait` gives up at the countdown: sit
+            // down again, and they never notice.
+            if (seeking && message.why === "alone") return ask();
             askedAt = null;
+            seeking = queued = false;
             const was = state;
-            set({ ...IDLE, online: true, min: asked.min, max: asked.max });
+            lastSelf = self;
+            set(
+                idle({
+                    online: true,
+                    rematch: readRematch(message.rematch, self, time),
+                })
+            );
             const reasons = ["finished", "alone", "timeout", "empty"];
             fire("end", {
                 why: reasons.includes(message.why) ? message.why : "finished",
@@ -503,14 +679,17 @@ export function createMatchmaker(
             leaving = false;
             if (rejoin) {
                 rejoin = false;
-                transport.send("table", { op: "join", ...request });
+                ask();
             }
         }
         const waiting = message.waiting;
         if (state.phase !== "idle" && !message.why) {
+            // Sitting down again: the answer to that is on its way.
+            if (askedAt !== null) return;
             // We believed we were seated and the room says otherwise.
             const was = state;
-            set({ ...IDLE, online: true, min: asked.min, max: asked.max });
+            seeking = false;
+            set(idle({ online: true }));
             fire("end", { why: "empty", result: null, members: was.members });
         }
         const display =
@@ -519,11 +698,21 @@ export function createMatchmaker(
             count(message.playing)
                 ? readTableDisplay(message.display)
                 : null;
+        // Turned down for now: they stay in line until the place is free.
+        if (
+            seeking &&
+            askedAt !== null &&
+            (message.why === "busy" || message.why === "full")
+        ) {
+            askedAt = null;
+            queued = true;
+        }
         set({
-            ...IDLE,
-            online: true,
-            min: asked.min,
-            max: asked.max,
+            ...idle({ online: true, looking: seeking }),
+            rematch:
+                message.rematch !== undefined
+                    ? readRematch(message.rematch, lastSelf, time)
+                    : state.rematch,
             ...(display ? { display } : {}),
             waiting:
                 waiting && count(waiting.count) > 0
@@ -548,8 +737,16 @@ export function createMatchmaker(
         const refusals = ["busy", "full", "limit", "invalid", "seated"];
         if (refusals.includes(message.why) && askedAt !== null) {
             askedAt = null;
+            seeking = false;
+            if (state.looking) set({ ...state, looking: false });
             fire("refused", { why: message.why });
-        }
+        } else if (
+            queued &&
+            !message.why &&
+            message.busy !== true &&
+            (!waiting || count(waiting.count) < count(waiting.max))
+        )
+            ask();
     }
 
     const stop = transport.listen(receive);
@@ -582,29 +779,27 @@ export function createMatchmaker(
                 if (at >= 0) list!.splice(at, 1);
             };
         },
-        /** Sit at the table gathering for this activity, or open one. */
-        join() {
-            if (state.phase !== "idle") return;
-            askedAt = now();
-            if (leaving) rejoin = true;
-            else transport.send("table", { op: "join", ...request });
-        },
+        /**
+         * Sit at the table gathering for this activity, or open one.
+         * `{ wait: true }` for this once, whatever the matchmaker's option.
+         */
+        join,
         /** Get up: before the start, or out of a running match. */
-        leave() {
-            const asking = askedAt !== null;
-            askedAt = null;
-            rejoin = false;
-            if (leaving || (state.phase === "idle" && !asking)) return;
-            // Last words reach the table before the seat is given up.
-            if (state.phase === "playing") channel.flush();
-            leaving = true;
-            set({
-                ...IDLE,
-                online: state.online,
-                min: asked.min,
-                max: asked.max,
+        leave,
+        /**
+         * After a match: ask to play the same people again, or take it
+         * back with false. Everyone who agrees is seated together and the
+         * match starts (`state.rematch`). False when there is no offer.
+         */
+        rematch(want = true) {
+            const offer = state.phase === "idle" ? state.rematch : null;
+            if (!offer || askedAt !== null) return false;
+            transport.send("table", {
+                op: "rematch",
+                table: offer.table,
+                ...(want ? {} : { want: false }),
             });
-            transport.send("table", { op: "leave" });
+            return true;
         },
         /** The host starts now, once `min` players are in. */
         start() {
@@ -652,11 +847,14 @@ export function createMatchmaker(
                     activity: asked.activity,
                 });
             }
+            if (state.rematch && now() >= state.rematch.endsAt)
+                set({ ...state, rematch: null });
             // A page or room that never answers: play on alone.
             if (askedAt !== null && now() - askedAt > patience) {
                 askedAt = null;
+                seeking = false;
                 const was = state;
-                set({ ...IDLE, min: asked.min, max: asked.max });
+                set(idle());
                 fire("end", {
                     why: "offline",
                     result: null,
@@ -667,7 +865,7 @@ export function createMatchmaker(
         dispose() {
             disposed = true;
             if (state.phase === "playing") channel.flush();
-            if (state.phase !== "idle")
+            if (state.phase !== "idle" || askedAt !== null)
                 transport.send("table", { op: "leave" });
             stop();
         },
