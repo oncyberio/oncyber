@@ -175,11 +175,16 @@ label use `createCharacterTag` from the avatar kit. Check the single chat target
 pointer sizes. The label stays still when the visitor hovers or taps.
 Hide it while the character's reply bubble is visible.
 
-What a visitor writes in the chat stands over their avatar, as in the lobby.
-A game with name tags reports them with `connectSpeech` from
-`@oncyber/game-runtime/speech` and hides the tag of whoever is speaking; the
-page draws the line and never hands the game the text
-([chat lines over avatars](voice-chat.md#chat-lines-over-avatars)).
+What a visitor writes in the chat stands over their avatar, as in the lobby,
+their own line over their own body too. Give the avatar kit `speech`
+(`connectSpeech` from `@oncyber/game-runtime/speech`) and `selfId`
+(`page.selfId`): it says where each speaker's name tag is and hides the tag
+meanwhile. A game with name tags of its own reports them with the same
+helper. The page draws the line and never hands the game the text
+([chat lines over avatars](voice-chat.md#chat-lines-over-avatars)). The
+avatar check asks for both positions. Set `"speech": "lines"` under
+`avatars` in `game.json` to make missing positions fail the check
+(`AVATAR_SPEECH`). Older games get a warning.
 
 A swing, a kick or a tackle of your own has to move like a body too: carry
 each movement into the next with `createCarry`, turn a body over several

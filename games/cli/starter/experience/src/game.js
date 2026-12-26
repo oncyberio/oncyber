@@ -338,6 +338,8 @@ export default function createGame(context) {
                 }),
             height: HEIGHT,
             heading: Math.PI,
+            speech: bridge.speech,
+            selfId: () => bridge.self?.(),
             signal,
         });
         player.add(kit.self.root);
@@ -401,9 +403,10 @@ export default function createGame(context) {
     bridge.stageDeparture = stageDeparture;
     bridge.resumeDeparture = leaving.resume;
     bridge.redraw = () => {
-        if (!booted) return;
+        if (!booted || leaving.active) return;
         resize();
         placeCamera();
+        kit.placeSpeech(camera);
         render();
     };
     bridge.versus = () => false;

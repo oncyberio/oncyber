@@ -2,7 +2,8 @@
 
 An optional library for three.js games on Oncyber. It shows the visitor and
 the other players as their Oncyber avatars, plays the lobby's animations and
-emotes, puts a name tag and a talking indicator over each head, and stages
+emotes, puts a name tag and a talking indicator over each head, says where
+those tags are so the page can stand a chat line in their place, and stages
 the arrival pose (crouched, facing the camera, empty hands; standing once
 the page says `entered`).
 
@@ -17,6 +18,7 @@ renderer. How to use it, the rule it serves and the check that enforces it:
 | `src/rig.ts`     | One avatar: the VRM, lobby clips, the crouch                                    | yes              |
 | `src/vrm.ts`     | Bytes from `services.avatar()` to a VRM                                         | yes              |
 | `src/tag.ts`     | Name tag and talking indicator                                                  | yes              |
+| `src/speech.ts`  | Where a name tag is drawn in the frame, for chat lines over avatars             | yes              |
 | `src/motion.ts`  | Which clip plays, and the motion in a room pose's `a`                           | no               |
 | `src/arrival.ts` | The arrival state, the lobby's camera framing, the crouch angles                | no               |
 | `src/peers.ts`   | The page's `peers` list to a smooth pose each frame                             | no               |

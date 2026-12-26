@@ -506,7 +506,7 @@ async function check() {
         ];
         const failed = found.length > 0 || [...ended.values()].includes("failed");
         for (const line of devices?.lines ?? []) console.log(line);
-        for (const warning of [...(safeArea?.warnings ?? []), ...(devices?.warnings ?? [])]) console.log(`  warning ${warning.code}: ${warning.message}`);
+        for (const warning of [...(safeArea?.warnings ?? []), ...(devices?.warnings ?? []), ...(avatars?.warnings ?? [])]) console.log(`  warning ${warning.code}: ${warning.message}`);
         for (const finding of found) console.log(`  ${finding.code}: ${finding.message}`);
         if (failed) for (const line of failedLines()) console.log(line);
         console.log(`${id}: ${["static", ...only].join(", ")} ${failed ? "failed" : "passed"} in ${Math.round((Date.now() - checkStarted) / 1000)} s. Not the whole check: \`${again}\` is what a publish needs.`);
@@ -559,7 +559,7 @@ async function check() {
         safeArea,
         party: { status: party.status, ms: party.ms, ...party.detail },
         // Advice that never blocks: an interface that is the starter's or the kit's plain one (interface-check.mjs), what the scene costs, and a hiss under the game (sound-check.mjs).
-        warnings: [...ui.warnings, ...scene.warnings, ...matchmakingWarnings(out, manifest), ...(safeArea?.warnings ?? []), ...(devices?.warnings ?? []), ...(report?.warnings ?? [])],
+        warnings: [...ui.warnings, ...scene.warnings, ...matchmakingWarnings(out, manifest), ...(safeArea?.warnings ?? []), ...(devices?.warnings ?? []), ...(avatars?.warnings ?? []), ...(report?.warnings ?? [])],
         scene: { ...scene, warnings: undefined },
         ui: { screens: ui.screens, starter: ui.starter ?? null },
         // Console errors are reported, not blocking: games load avatars and

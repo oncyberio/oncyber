@@ -14,6 +14,9 @@ import {
     KIND_KEY,
     KIND_CHIP,
     KIND_WAVE,
+    TAG_FAR,
+    TAG_NEAR,
+    TAG_PULL,
 } from "./nameLayout.ts";
 
 const vertexShader = `
@@ -389,11 +392,15 @@ export function createNameTagBatch(
             const range = centre.length();
             if (
                 centre.z >= 0 ||
-                (!ortho && !state.self && (range >= 30 || range <= 0.4))
+                (!ortho &&
+                    !state.self &&
+                    (range >= TAG_FAR || range <= TAG_NEAR))
             )
                 continue;
             const viewDepth = -centre.z;
-            const depth = ortho ? viewDepth : drawnDepth(viewDepth, range, 0.3);
+            const depth = ortho
+                ? viewDepth
+                : drawnDepth(viewDepth, range, TAG_PULL);
             const testDepth = state.worker ? viewDepth : depth;
             centre
                 .multiplyScalar(testDepth / -centre.z)
@@ -407,7 +414,9 @@ export function createNameTagBatch(
             const unitDepth = ortho ? 1 : depth;
             state.px = (emMetres(unitDepth, pp) * pp) / unitDepth;
             state.opacity =
-                ortho || state.self ? 1 : T.MathUtils.smoothstep(range, 0.4, 1);
+                ortho || state.self
+                    ? 1
+                    : T.MathUtils.smoothstep(range, TAG_NEAR, 1);
             if (state.worker && state.tag.size) {
                 const ppm = pp / (ortho ? 1 : viewDepth);
                 state.px = state.tag.size(ppm);

@@ -22,6 +22,7 @@
     "devices": ["desktop", "phone", "gamepad"],
     "avatars": {
         "others": "avatar",
+        "speech": "lines",
         "arrival": "pose",
         "change": true
     },

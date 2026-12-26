@@ -21,6 +21,8 @@
  * @property {string} avatarEmote The visitor's current emote, or "".
  * @property {number} avatarSelfChanges Times the visitor's avatar was swapped in place for another (the page's `avatar` message).
  * @property {"page" | "game" | "none"} avatarMotion Where the avatars' walk, run and jump clips came from: the page (the lobby's own), the game's stand-ins, or nowhere.
+ * @property {number} [avatarSpeech] Chat lines the page draws in the place of a name tag in this frame (the kit's `speech`).
+ * @property {boolean} [avatarSpeechSelf] The visitor's own body is one of them.
  */
 
 /** @type {AvatarFacts} */
@@ -57,7 +59,14 @@ export const NO_AVATARS = {
  *
  *   "avatars": { "motion": "own", "motionWhy": "<a sentence>" }
  *
- * @returns {{ others: "avatar" | "other", why: string, arrival: "pose" | "none", arrivalWhy: string, change: boolean, motion: "lobby" | "own", motionWhy: string, problems: string[] }}
+ * What someone writes in the chat stands over their avatar, as in the lobby:
+ * a game that draws other people as avatars says where the speakers' name
+ * tags are (docs/games/voice-chat.md), unless it says why no line stands
+ * there:
+ *
+ *   "avatars": { "speech": "none", "speechWhy": "<a sentence>" }
+ *
+ * @returns {{ others: "avatar" | "other", why: string, arrival: "pose" | "none", arrivalWhy: string, change: boolean, motion: "lobby" | "own", motionWhy: string, speech: "lines" | "none", speechWhy: string, problems: string[] }}
  */
 export function readAvatarRule(manifest) {
     const block = manifest?.avatars ?? {};
@@ -74,6 +83,8 @@ export function readAvatarRule(manifest) {
         change: false,
         motion: "lobby",
         motionWhy: "",
+        speech: "lines",
+        speechWhy: "",
         problems,
     };
     if (typeof block !== "object" || Array.isArray(block)) {
@@ -101,6 +112,16 @@ export function readAvatarRule(manifest) {
         if (!rule.motionWhy)
             problems.push(
                 'game.json "avatars.motionWhy" must say in a sentence why avatars do not move with the lobby\'s clips'
+            );
+    }
+    if (block.speech !== undefined && !["lines", "none"].includes(block.speech))
+        problems.push('game.json "avatars.speech" must be "lines" or "none"');
+    if (block.speech === "none") {
+        rule.speech = "none";
+        rule.speechWhy = sentence(block.speechWhy);
+        if (!rule.speechWhy)
+            problems.push(
+                'game.json "avatars.speechWhy" must say in a sentence why chat lines do not stand over the avatars'
             );
     }
     if (block.others === "other") {
@@ -192,6 +213,52 @@ export function othersProblems(facts, expected, vouched, speakers = 0) {
         problems.push(
             "the speaking peer has no active wave inside the name tag"
         );
+    return problems;
+}
+
+/** The places a page draws a chat line at: what `speech-at` may say. */
+const drawable = (point) =>
+    [point.x, point.y, point.scale].every(Number.isFinite) &&
+    point.scale > 0 &&
+    point.x >= -0.25 &&
+    point.x <= 1.25 &&
+    point.y >= -0.25 &&
+    point.y <= 1.25;
+
+/**
+ * Problems with a game's answer to the page's `speech` (whose chat line is
+ * on screen). `at` is the game's latest `speech-at` list, or null when none
+ * came. `wanted` names who must have a place: the other player, who is
+ * drawn, and the visitor when their own body is in the frame.
+ * @param {unknown} at
+ * @param {{ id: string, who: "other" | "self" }[]} wanted
+ * @returns {string[]}
+ */
+export function speechProblems(at, wanted) {
+    const how =
+        "give the avatar kit `speech: connectSpeech()` from @oncyber/game-runtime/speech, or report the name tags yourself (docs/games/voice-chat.md#chat-lines-over-avatars)";
+    if (!Array.isArray(at))
+        return [
+            `the page said whose chat line is on screen (\`speech\`) and the game never said where their name tags are (\`speech-at\`): ${how}`,
+        ];
+    const problems = [];
+    for (const { id, who } of wanted) {
+        const point = at.find((entry) => entry && entry.id === id);
+        if (!point)
+            problems.push(
+                who === "self"
+                    ? "no place for the visitor's own chat line, though their body is in the frame: tell the avatar kit the visitor's room id (`selfId: () => page.selfId`), or report their own name tag too"
+                    : `no place for the other player's chat line, though they are drawn: ${how}`
+            );
+        else if (!drawable(point))
+            problems.push(
+                `the place given for ${
+                    who === "self" ? "the visitor" : "the other player"
+                } is not in the frame (x ${point.x}, y ${point.y}, scale ${
+                    point.scale
+                }): x and y are the tag's centre as fractions of the frame from the upper left, scale is CSS pixels per metre at the tag`
+            );
+    }
     return problems;
 }
 

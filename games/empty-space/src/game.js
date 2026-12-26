@@ -310,6 +310,8 @@ export default function createGame(context) {
             height: HEIGHT,
             // Forward is -z here; the kit's avatars face +z.
             heading: Math.PI,
+            speech: bridge.speech,
+            selfId: () => bridge.self?.(),
             signal,
         });
         player.add(kit.self.root);
@@ -430,9 +432,10 @@ export default function createGame(context) {
         stageDeparture,
         resumeDeparture: leaving.resume,
         redraw() {
-            if (!booted) return;
+            if (!booted || leaving.active) return;
             resize();
             placeCamera();
+            kit.placeSpeech(camera);
             render();
         },
         // Nobody plays against anybody here, so a hidden tab may pause.

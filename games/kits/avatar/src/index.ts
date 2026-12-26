@@ -22,6 +22,7 @@ import {
     type ClipData,
     type VrmLike,
 } from "./rig.ts";
+import { shown, tagPlace, type SpeechLink, type TagPlace } from "./speech.ts";
 import { createNameTag, type NameTagOptions, type NameTag } from "./tag.ts";
 import { loadVRM } from "./vrm.ts";
 
@@ -52,6 +53,7 @@ export {
     type CharacterTag,
     type CharacterTagOptions,
 } from "./characterTag.ts";
+export { tagPlace, type SpeechLink, type TagPlace } from "./speech.ts";
 export { loadVRM } from "./vrm.ts";
 
 type Clips = Record<string, ClipData>;
@@ -88,6 +90,31 @@ export interface AvatarKitOptions extends NameTagOptions {
     standIn?: boolean;
     /** Avatars loading at once. */
     maxLoads?: number;
+    /**
+     * Chat lines over avatars, as in the lobby: the runtime's
+     * `connectSpeech()` (@oncyber/game-runtime/speech). While the page shows
+     * what someone wrote, the kit says where that person's name tag is and
+     * leaves the tag out, and the page draws the line in its place. The
+     * game is never given the text. See docs/games/voice-chat.md.
+     */
+    speech?: SpeechLink;
+    /**
+     * The visitor's own room id (the page's `self`; `page.selfId` of the
+     * runtime's `connectPage`), so their own line stands over their own
+     * body while it is drawn. Empty until the room is joined.
+     */
+    selfId?: () => string | null | undefined;
+    /**
+     * True when scenery hides a name tag at `point` (world) from the
+     * camera: a wall between them. Without it a chat line shows wherever
+     * its speaker is in the frame, a wall in front or not.
+     */
+    tagHidden?: (point: THREE.Vector3, id: string) => boolean;
+    /**
+     * The size of the game's picture in CSS pixels, for a game that does
+     * not fill its frame top to bottom. Defaults to the frame's.
+     */
+    viewport?: () => { width: number; height: number };
     signal?: AbortSignal;
     now?: () => number;
     /** Draw the freshly posed visitor after a picker change. The page can
@@ -109,6 +136,12 @@ export interface OtherPlayer {
     since: number;
     /** They were given Oncyber's guest avatar, for want of their own. */
     guest: boolean;
+    /**
+     * True while the page draws this player's chat line in the place of
+     * their name tag. The kit leaves its own tag out; a game that draws
+     * tags itself (`nameTagMode: "custom"`) leaves this one out too.
+     */
+    said: boolean;
 }
 
 export interface AvatarKit {
@@ -141,8 +174,22 @@ export interface AvatarKit {
         position: { x: number; y: number; z: number },
         heading: number
     ): { x: number; y: number; z: number; h: number; a: number };
-    /** Once a frame, before rendering. */
+    /**
+     * Once a frame, after the camera is placed for it and before rendering:
+     * chat lines stand where this camera sees the name tags.
+     */
     update(seconds: number, camera: THREE.Camera): void;
+    /**
+     * Says again where the speakers' name tags are, without moving anyone:
+     * for a frame drawn outside the game's clock (a paused game redrawn,
+     * `connectSpeech({ redraw })`). `update()` does this itself.
+     */
+    placeSpeech(camera: THREE.Camera): void;
+    /**
+     * True while the page draws the visitor's own chat line over their
+     * body: a game with a tag of its own there hides it meanwhile.
+     */
+    readonly selfSaid: boolean;
     /** Spread into the game's `inspect()`. */
     inspect(): AvatarFacts;
     dispose(): void;
@@ -151,6 +198,9 @@ export interface AvatarKit {
 const point = new THREE.Vector3();
 /** Seconds another player may be a name tag alone before they wear the guest avatar while their own loads. */
 const GUEST_AFTER = 1.5;
+const anchor = new THREE.Vector3();
+/** A name tag stands this far over the top of the head, in metres. */
+const TAG_LIFT = 0.22;
 const hash = (id: string) => {
     let h = 0;
     for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -184,6 +234,12 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
     const worn = new WeakMap<Avatar, string>();
     let wearing = 0,
         changes = 0;
+    // Chat lines: the tags the page stands in for in this frame, and
+    // whether the visitor's own body is one of them.
+    const speech = options.speech;
+    const places: Array<TagPlace & { id: string }> = [];
+    const gates = new WeakMap<OtherPlayer, THREE.Group>();
+    let selfSaid = false;
 
     let motion: Promise<Clips | null> | null = null,
         emotes: Promise<Clips | null> | null = null;
@@ -358,8 +414,15 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
             phase: (hash(vrm || id) % 1024) / 1024,
         });
         const tag = createNameTag("…", options);
-        tag.object.position.y = height + 0.22;
-        avatar.root.add(tag.object);
+        tag.object.position.y = height + TAG_LIFT;
+        // The tag's own `visible` stays the game's to set. The kit closes
+        // this gate around it while the page draws the tag's twin.
+        const gate = speech ? new THREE.Group() : null;
+        if (gate) {
+            gate.name = "name-tag-gate";
+            gate.add(tag.object);
+        }
+        avatar.root.add(gate ?? tag.object);
         avatar.root.visible = false; // until its first pose is placed
         group.add(avatar.root);
         const player: OtherPlayer = {
@@ -373,10 +436,65 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
             drawn: false,
             since: now(),
             guest: false,
+            said: false,
         };
+        if (gate) gates.set(player, gate);
         others.set(id, player);
         if (!vrm) void wearGuest(player);
         return player;
+    };
+
+    // Where one speaker's tag is drawn, or null when no tag would be.
+    const placeOf = (
+        id: string,
+        view: THREE.Camera,
+        size: { width: number; height: number }
+    ) => {
+        const place = tagPlace(anchor, view, size.width, size.height);
+        if (!place || options.tagHidden?.(anchor, id)) return null;
+        return { id, ...place };
+    };
+    const placeSpeech = (view: THREE.Camera) => {
+        if (!speech || disposed) return;
+        places.length = 0;
+        selfSaid = false;
+        const size = speech.any
+            ? options.viewport?.() ?? {
+                  width: globalThis.innerWidth,
+                  height: globalThis.innerHeight,
+              }
+            : null;
+        if (size) view.updateMatrixWorld();
+        for (const player of others.values()) {
+            let place = null;
+            if (
+                size &&
+                speech.speaking(player.id) &&
+                player.tag.object.visible &&
+                shown(player.avatar.root)
+            ) {
+                player.tag.object.getWorldPosition(anchor);
+                place = placeOf(player.id, view, size);
+            }
+            player.said = !!place;
+            gates.get(player)!.visible = !place;
+            if (place) places.push(place);
+        }
+        // The visitor's own line, over their own body while it is drawn
+        // (third person). The kit puts no tag there, so nothing to hide.
+        const me = size ? options.selfId?.() : "";
+        if (size && me && speech.speaking(me) && shown(self.root)) {
+            self.root.updateWorldMatrix(true, false);
+            self.root.localToWorld(
+                anchor.set(0, height * (1 - arrival.crouch * 0.4) + TAG_LIFT, 0)
+            );
+            const place = placeOf(me, view, size);
+            if (place) {
+                places.push(place);
+                selfSaid = true;
+            }
+        }
+        speech.place(places);
     };
 
     return {
@@ -384,6 +502,10 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
         group,
         others,
         arrival,
+        placeSpeech,
+        get selfSaid() {
+            return selfSaid;
+        },
         async loadSelf() {
             const ref = options.services.identity.avatar;
             if (ref && (await putOn(ref))) return true;
@@ -493,6 +615,7 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
                 player.avatar.drive(seconds);
                 player.tag.update(seconds);
             }
+            placeSpeech(view);
         },
         inspect() {
             let inFrame = false,
@@ -540,10 +663,17 @@ export function createAvatarKit(options: AvatarKitOptions): AvatarKit {
                 avatarSelfChanges: changes,
                 // "page": the lobby's own clips; "game": stand-ins.
                 avatarMotion: motionFrom.locomotion ?? "none",
+                // Chat lines the page draws in the place of a name tag.
+                avatarSpeech: places.length,
+                avatarSpeechSelf: selfSaid,
             };
         },
         dispose() {
             if (disposed) return;
+            // The page draws no line where nothing stands any more.
+            if (places.length) speech?.place([]);
+            places.length = 0;
+            selfSaid = false;
             disposed = true;
             lifetime.abort();
             queue.length = 0;

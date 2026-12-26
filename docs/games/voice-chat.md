@@ -155,6 +155,19 @@ screen (`speech`, room ids), the game answers with where those people's name
 tags are drawn (`speech-at`), and the page draws the line there with the
 lobby's own transition.
 
+A game drawn with the [avatar kit](avatar-kit.md) hands the helper to the
+kit and is done: the kit knows where its tags are, hides the one the page
+stands in for, and places the visitor's own line over their own body.
+
+```js
+import { connectSpeech } from "@oncyber/game-runtime/speech";
+
+const speech = connectSpeech({ redraw });
+const kit = createAvatarKit({ services, speech, selfId: () => page.selfId });
+```
+
+A game that draws name tags with its own code reports them itself:
+
 ```js
 import { connectSpeech } from "@oncyber/game-runtime/speech";
 
@@ -187,7 +200,13 @@ speech.place(at);
     over a visitor.
 
 A game with name tags that skips this still has the chat panel; the lines
-just don't appear in the world.
+just don't appear in the world. The avatar stage warns for older games
+and fails games that set `avatars.speech` to `"lines"`
+(`AVATAR_SPEECH`, [avatar-kit.md](avatar-kit.md#the-check)): the check's
+page says both visitors have a line on screen and expects a place for the
+other player, and for the visitor while their body is in the frame. A game
+with no place for a line says why in `game.json`
+(`"avatars": { "speech": "none", "speechWhy": "…" }`).
 
 ## The check
 

@@ -15,6 +15,12 @@
 //            picker sends), and the game wears it in place. The check's
 //            page also answers a game's `avatar-picker` request with that
 //            avatar, as if the visitor had picked it at once.
+//   speech   what someone writes stands over their avatar, as in the lobby:
+//            the page says whose chat line is on screen (`speech`, room
+//            ids, never the text), and the game answers where the other
+//            player's name tag is drawn, and the visitor's own while their
+//            body is in the frame (`speech-at`). When the lines go, the
+//            game gives the tags back (docs/games/voice-chat.md).
 //   walk     in a walkable world, test the declared camera switch and the
 //            jump poses the game actually sends other players.
 //
@@ -43,6 +49,7 @@ import {
     motionProblems,
     othersProblems,
     readAvatarRule,
+    speechProblems,
 } from "../../games/kits/avatar/src/facts.js";
 import { MOTION_OFFER, motionHarness, serveMotion } from "./motion-page.mjs";
 import { launchBrowser } from "./stages.mjs";
@@ -86,7 +93,7 @@ const harness = (
 <script>
 const frame = document.getElementById("game");
 const avatar = location.origin + "/__check/avatar.vrm";
-const state = (window.__avatars = { prefix: "", ready: false, error: "", arrivalReady: false, pose: null, inspect: null, nonce: 0, pickerAsked: 0 });
+const state = (window.__avatars = { prefix: "", ready: false, error: "", arrivalReady: false, pose: null, inspect: null, nonce: 0, pickerAsked: 0, speechAt: null });
 // The avatar the page's picker would hand over: the same file at another
 // address, so the game has to fetch and wear it anew.
 const chosen = { avatarUrl: avatar + "?chosen", avatarId: "check-avatar-chosen", avatarName: "Check avatar" };
@@ -119,6 +126,11 @@ addEventListener("message", (event) => {
         state.pickerAsked++;
         post("avatar", chosen);
     }
+    // Chat lines over avatars: where the game says the speakers' name tags are.
+    if (kind === "speech-at") {
+        state.speechAt = Array.isArray(event.data.at) ? event.data.at : [];
+        mark();
+    }
     if (kind === "pose" && [event.data.x, event.data.y, event.data.z, event.data.h].every(Number.isFinite)) {
         state.pose = event.data;
         // Keep transitions even when a slow browser skips several poses
@@ -138,6 +150,30 @@ window.__room = () => {
     }, 100);
 };
 window.__send = post;
+// Whose chat line is on screen, said again every second as the site's page
+// says it. The game is told who, never what.
+let speaking = 0;
+window.__speak = (ids) => {
+    clearInterval(speaking);
+    state.speechAt = null;
+    mark();
+    post("speech", { ids });
+    if (ids.length) speaking = setInterval(() => post("speech", { ids }), 1000);
+};
+// The places the game gives, marked where the site's page would draw the
+// lines, so the frame saved in .check/ shows whether they stand on the tags.
+const marks = document.body.appendChild(document.createElement("div"));
+marks.style.cssText = "position:fixed;inset:0;pointer-events:none";
+function mark() {
+    marks.replaceChildren(...(state.speechAt || []).filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y)).map((p) => {
+        const line = document.createElement("div");
+        line.textContent = p.id === "check-1" ? "the visitor's line" : "the other player's line";
+        line.style.cssText = "position:absolute;transform:translate(-50%,-50%);font:600 12px system-ui,sans-serif;color:#fff;background:#b4003c;padding:2px 8px;border-radius:999px;white-space:nowrap";
+        line.style.left = p.x * 100 + "%";
+        line.style.top = p.y * 100 + "%";
+        return line;
+    }));
+}
 window.__choose = () => post("avatar", chosen);
 // The lobby's hand-over with its view, or (no view) a direct visit.
 window.__arrive = (view) => {
@@ -371,6 +407,45 @@ async function checkWalking(page, keys, until, facts, findings) {
     }
 }
 
+// Both visitors write in the chat. The page says whose line is on screen;
+// the game answers where their name tags are, and stops when the lines go.
+async function checkSpeech(page, { read, until, facts, findings, source }) {
+    const ids = ["check-1", "check-2"];
+    const seen = await page.evaluate(() => window.__ask());
+    const wanted = [{ id: "check-2", who: "other" }];
+    // In first person there is no body of the visitor's to stand over.
+    if (seen?.avatarSelfInFrame === true)
+        wanted.push({ id: "check-1", who: "self" });
+    await page.evaluate((who) => window.__speak(who), ids);
+    const started = Date.now();
+    const placed = await until(async () => {
+        const { speechAt } = await read();
+        return speechProblems(speechAt, wanted).length ? null : speechAt;
+    }, 5000);
+    const at = placed ?? (await read()).speechAt;
+    facts.speech = {
+        asked: ids,
+        wanted: wanted.map((entry) => entry.id),
+        at,
+        ms: placed ? Date.now() - started : null,
+    };
+    for (const message of speechProblems(at, wanted))
+        findings.push({ code: "AVATAR_SPEECH", message });
+    await page.screenshot({ path: join(source, ".check/avatar-speech.png") });
+    await page.evaluate(() => window.__speak([]));
+    if (!placed) return;
+    facts.speech.cleared = !!(await until(async () => {
+        const { speechAt } = await read();
+        return Array.isArray(speechAt) && speechAt.length === 0;
+    }, 3000));
+    if (!facts.speech.cleared)
+        findings.push({
+            code: "AVATAR_SPEECH",
+            message:
+                "the chat lines went (`speech` with no ids) and the game never said so (`speech-at` with an empty list): call `place()` every drawn frame, so the page stops drawing over the name tags and they come back",
+        });
+}
+
 /**
  * Runs the stage for one game. `findings` block the check; `skipped` lists
  * what the game opted out of, with its reason.
@@ -390,21 +465,27 @@ export async function avatarStage({
         message,
     }));
     const skipped = [];
+    const warnings = [];
     if (rule.others === "other" && rule.why)
         skipped.push({ check: "others", why: rule.why });
     if (rule.arrival === "none" && rule.arrivalWhy)
         skipped.push({ check: "arrival", why: rule.arrivalWhy });
     if (rule.motion === "own" && rule.motionWhy)
         skipped.push({ check: "motion", why: rule.motionWhy });
+    if (rule.speech === "none" && rule.speechWhy)
+        skipped.push({ check: "speech", why: rule.speechWhy });
     const wantOthers = rule.others === "avatar",
         wantArrival = rule.arrival === "pose",
         wantChange = rule.change,
-        wantMotion = rule.motion === "lobby";
+        wantMotion = rule.motion === "lobby",
+        // A line stands over an avatar: nothing to ask where none is drawn.
+        wantSpeech = wantOthers && rule.speech === "lines";
     const keys = walkingKeys(manifest);
     const done = (extra = {}) => ({
         status: findings.length ? "failed" : "passed",
         party: 2,
         findings,
+        ...(warnings.length ? { warnings } : {}),
         skipped,
         ...extra,
     });
@@ -518,6 +599,16 @@ export async function avatarStage({
                 path: join(source, ".check/avatar-party.png"),
             });
         }
+        if (wantSpeech && !findings.some((f) => f.code === "AVATAR_OTHERS"))
+            await checkSpeech(page, {
+                read,
+                until,
+                facts,
+                // Keep portable projects working until they opt in.
+                findings:
+                    manifest?.avatars?.speech === "lines" ? findings : warnings,
+                source,
+            });
         if (wantMotion) {
             // The page offered the lobby's clips with the identity: a
             // visitor drawn as their Oncyber avatar moves with them.
