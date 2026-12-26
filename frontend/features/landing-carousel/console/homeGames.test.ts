@@ -59,3 +59,35 @@ test("search and other discovery pages keep their own results", async () => {
     expect(await home({ q: "other" })).toBeUndefined();
     expect(mockLoad).not.toHaveBeenCalled();
 });
+
+test("the sports tiles follow the active release's card when the publisher has no automatic capture", async () => {
+    const release = "abcdef1234567890";
+    mockLoad.mockImplementation(async (id) => ({
+        game: { id, title: id, house: true, thumbnail: "" },
+        frame: { release },
+    }));
+    const cards = await home();
+    expect(cards[0].imageUrls).toEqual([]);
+    for (const [index, id] of ["hotfoot", "hoop3000"].entries()) {
+        expect(cards[index + 1].imageUrls).toEqual([
+            `/api/games/releases/${id}/${release}/card.jpg`,
+        ]);
+    }
+});
+
+test("use the publisher's thumbnail when set and never invent a release path", async () => {
+    mockLoad.mockImplementation(async (id) => ({
+        game: {
+            id,
+            title: id,
+            house: true,
+            thumbnail: id === "hotfoot" ? "/cover.jpg" : "",
+        },
+        frame: {
+            release: id === "hotfoot" ? "abcdef1234567890" : "../bad-path",
+        },
+    }));
+    const cards = await home();
+    expect(cards[1].imageUrls).toEqual(["/cover.jpg"]);
+    expect(cards[2].imageUrls).toEqual([]);
+});

@@ -35,9 +35,21 @@ async function readHomeGames() {
                     );
                 }),
             ]).finally(() => clearTimeout(timer));
-            return found && (found.game.house || found.game.slug)
-                ? publicGameEntry(found.game)
-                : null;
+            if (!found || !(found.game.house || found.game.slug)) return null;
+            const entry = publicGameEntry(found.game);
+            // Both games ship their hand-made cover inside the release.
+            // The publisher's thumbnail field only tracks the optional
+            // generated thumbnail.jpg. Follow the active revision on rollback.
+            const release = found.frame?.release;
+            if (
+                !entry.thumbnail &&
+                (id === "hotfoot" || id === "hoop3000") &&
+                release &&
+                /^[a-f0-9]{16}$/.test(release)
+            ) {
+                entry.thumbnail = `/api/games/releases/${id}/${release}/card.jpg`;
+            }
+            return entry;
         })
     );
     return staffPickGameCards(games);
