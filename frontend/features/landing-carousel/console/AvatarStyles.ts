@@ -470,11 +470,19 @@ export const Places = styled.div`
         }
     }
     .person:focus-visible .tag,
-    [data-pad] & .person:focus .tag,
-    .plus:focus-visible .ring,
-    [data-pad] & .plus:focus .ring {
+    [data-pad] & .person:focus .tag {
         outline: ${base.focus.width}px solid ${base.color.white};
         outline-offset: ${base.focus.offsetLoose}px;
+    }
+    /* Trace the ellipse on the floor, clear of the sign and tap target. */
+    .plus:focus-visible .ring::after,
+    [data-pad] & .plus:focus .ring::after {
+        content: "";
+        position: absolute;
+        inset: -${base.focus.offsetLoose + base.focus.width}px;
+        border-radius: inherit;
+        border: ${base.focus.width}px solid ${base.color.white};
+        box-shadow: 0 0 0 1px ${base.color.frame};
     }
     .ring {
         position: absolute;

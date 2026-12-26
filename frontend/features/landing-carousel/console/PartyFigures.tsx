@@ -309,6 +309,7 @@ export function PartyPlaces({
                     className="plus"
                     data-stage-spot=""
                     data-console-invite=""
+                    data-pad-plain=""
                     aria-haspopup="dialog"
                     aria-label={
                         count

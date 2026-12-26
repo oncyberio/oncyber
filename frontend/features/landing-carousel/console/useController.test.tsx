@@ -205,6 +205,74 @@ test("up from the games are the seats of the one on show, then the tabs", () => 
     expect(pressed).toHaveBeenCalledTimes(1);
 });
 
+test("right from the seats reaches the floor invite, left returns and confirm opens it", () => {
+    const invite = jest.fn();
+    show(
+        <>
+            <button id="tile" data-tile="" aria-pressed="true" />
+            <button id="seats" data-play-seats="" />
+            <button
+                id="plus"
+                data-stage-spot=""
+                data-console-invite=""
+                onClick={invite}
+            />
+            <button id="sam" data-stage-spot="" />
+            <button id="launch" data-launch="" />
+        </>
+    );
+    place("seats", 120);
+    place("tile", 160);
+    place("plus", 80);
+    place("sam", 340);
+    byId("seats").focus();
+    pad("dpad-right");
+    expect(document.activeElement.id).toBe("plus");
+    pad("dpad-left");
+    expect(document.activeElement.id).toBe("seats");
+    key("ArrowRight");
+    expect(document.activeElement.id).toBe("plus");
+    pad("button-a");
+    expect(invite).toHaveBeenCalledTimes(1);
+    expect(act$.launch).not.toHaveBeenCalled();
+    pad("dpad-right");
+    expect(document.activeElement.id).toBe("sam");
+    pad("dpad-left");
+    key("ArrowDown");
+    expect(document.activeElement.id).toBe("launch");
+});
+
+test("a hidden invite and a full party keep their existing navigation", () => {
+    show(
+        <>
+            <button id="seats" data-play-seats="" />
+            <button
+                id="plus"
+                data-stage-spot=""
+                data-console-invite=""
+                style={{ visibility: "hidden" }}
+            />
+            <button id="sam" data-stage-spot="" />
+        </>
+    );
+    place("seats", 0);
+    place("plus", 70);
+    place("sam", 110);
+    byId("seats").focus();
+    pad("dpad-right");
+    expect(document.activeElement.id).toBe("sam");
+    show(
+        <>
+            <span data-play-seats-full="" />
+            <button id="tile" data-tile="" aria-pressed="true" />
+            <button id="sam" data-stage-spot="" />
+        </>
+    );
+    byId("sam").focus();
+    pad("dpad-left");
+    expect(document.activeElement.id).toBe("tile");
+});
+
 test("a controller presses whoever is focused on the floor", () => {
     const pressed = jest.fn();
     show(<button id="sam" data-stage-spot="" onClick={pressed} />);

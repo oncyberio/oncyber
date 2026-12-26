@@ -11,13 +11,18 @@ const controls =
 const account = ".account-profile,.sign-in";
 const selectedTile = '[data-tile][aria-pressed="true"]';
 
+function available(el: HTMLElement) {
+    return (
+        !!el?.offsetWidth &&
+        !el.closest("[inert], [data-home-chat]:not([data-open])") &&
+        getComputedStyle(el).visibility !== "hidden"
+    );
+}
+
 function visible(root: Element) {
     // The closed composer keeps its draft and a measurable width during exit.
     return Array.from(root.querySelectorAll<HTMLElement>(controls)).filter(
-        (el) =>
-            el.offsetWidth &&
-            !el.closest("[inert], [data-home-chat]:not([data-open])") &&
-            getComputedStyle(el).visibility !== "hidden"
+        available
     );
 }
 
@@ -42,7 +47,7 @@ function frontDialog() {
 /** Everyone on the stage and the +, from left to right as they stand. */
 function stageSpots(root: HTMLElement) {
     return Array.from(root.querySelectorAll<HTMLElement>("[data-stage-spot]"))
-        .filter((el) => el.offsetWidth)
+        .filter(available)
         .sort(
             (a, b) =>
                 a.getBoundingClientRect().left - b.getBoundingClientRect().left
@@ -287,13 +292,17 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
                 );
             }
         } else if (seats && active === seats) {
+            // The floor + can be above the seats on a phone. Don't let a
+            // closer tile or someone standing beside it win this direction.
+            const invite = x > 0 && find("[data-console-invite]:enabled");
             focus(
                 y < 0
                     ? find('nav [aria-pressed="true"]')
                     : y > 0
                     ? currentTile
-                    : // To the people on the floor, or on along the shelf.
-                      spatial(root, active, x, y)
+                    : invite && available(invite)
+                    ? invite
+                    : spatial(root, active, x, y)
             );
         } else if (active.closest(".gallery-options")) {
             if (x) {
@@ -310,12 +319,17 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
                 y < 0 || x < 0 ? currentTile ?? category : find("[data-launch]")
             );
         } else if (opt.browsing && active.matches("[data-stage-spot]")) {
-            // Along the line of people, then on to the games at its left end.
+            // The floor + leads back to the seats while they have room.
             const spots = stageSpots(root);
             const next = spots[spots.indexOf(active) + x];
             focus(
                 y
                     ? find(y < 0 ? account : "[data-launch]")
+                    : x < 0 &&
+                      active.matches("[data-console-invite]") &&
+                      seats &&
+                      available(seats)
+                    ? seats
                     : next ?? (x < 0 ? currentTile : active)
             );
         } else if (x && active.closest("header,footer")) {

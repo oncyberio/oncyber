@@ -214,6 +214,8 @@ test("each person and the + stand and answer where the layout has them", async (
 test("the + says how many people it could bring, and only when that is known", async () => {
     await show([], { local: [] });
     const plus = () => node.querySelector("[data-console-invite]");
+    // Its focus ring follows the floor ellipse, not the whole hit target.
+    expect(plus().hasAttribute("data-pad-plain")).toBe(true);
     expect(plus().textContent).toBe("Invite friends · 12");
     expect(plus().getAttribute("aria-label")).toBe(
         "Invite friends · 12 in the lobby"
