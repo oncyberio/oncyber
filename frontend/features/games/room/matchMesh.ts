@@ -240,6 +240,24 @@ export class MatchMesh {
         if (!bytes) return fallback("encoding");
         for (const peer of targets)
             if (!peer.send(bytes, event)) return fallback("sendFailed");
+        // The SDK drops the later copy by sender and state sequence.
+        // Events, final states, tables and broadcasts keep their ordering.
+        if (
+            this.room &&
+            this.party &&
+            this.route === "direct" &&
+            packet.to &&
+            !event &&
+            !packet.sure &&
+            !this.watchers &&
+            !this.relayQueue.length &&
+            this.relayTokens + (performance.now() - this.relayAt) * 0.031 >= 2
+        ) {
+            const peer = targets[0];
+            const copy = { ...packet, sessions: [peer.seat.session] };
+            if (peer.race(bytes.byteLength, this.leg, copy))
+                this.relayParty(copy);
+        }
         if (event)
             this.pending.set(packet.data[0], {
                 packet,

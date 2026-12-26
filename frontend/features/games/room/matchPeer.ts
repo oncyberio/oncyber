@@ -44,6 +44,34 @@ export class MatchPeer {
     private samples = 0;
     private lastRelay = 0;
     private waitFor = 0;
+    private readonly encoder = new TextEncoder();
+    private balance = 0;
+    private lastCopy = -Infinity;
+    private tried = false;
+    private toldAt = 0;
+
+    // Race at most one small, directed input per second when a working
+    // path has just missed a probe or developed sustained jitter. Pay in
+    // bytes already sent directly. Never borrow against future traffic.
+    race(size: number, room: RoomLeg, packet: object) {
+        this.balance = Math.min(384 * 20, this.balance + size);
+        const now = performance.now();
+        if (
+            this.balance < 20 ||
+            now - this.lastCopy < 1000 ||
+            (!this.misses && this.jitter < 45) ||
+            !room.at ||
+            now - room.at > 12000 ||
+            Math.max(room.rtt, room.last) > 250 ||
+            size > 384
+        )
+            return false;
+        const cost = 20 * this.encoder.encode(JSON.stringify(packet)).length;
+        if (cost > this.balance) return false;
+        this.balance -= cost;
+        this.lastCopy = now;
+        return true;
+    }
 
     // An event sent during setup must arrive before a later direct event.
     // Repeat the receipt on open if the event beat the data channel.
@@ -164,7 +192,12 @@ export class MatchPeer {
             this.asked = [...this.asked.slice(-4), now];
             try {
                 this.state.send("p" + now);
-                if (room.rtt && Math.abs(room.rtt - this.told) > 5) {
+                if (
+                    room.rtt &&
+                    (Math.abs(room.rtt - this.told) > 5 ||
+                        now - this.toldAt >= 10000)
+                ) {
+                    this.toldAt = now;
                     this.told = room.rtt;
                     this.state.send("m" + Math.ceil(room.rtt));
                 }
@@ -227,6 +260,11 @@ export class MatchPeer {
             );
             // One bounded SDP per side, including candidates gathered so far.
             // Never pass credentials or candidates to an experience.
+            // A weak uplink can miss the entire 1.8 s gathering window.
+            // Keep the fast first try, but give the next attempt longer to
+            // collect permitted candidates. Still only one offer and answer.
+            const gatherMs = this.tried ? 3600 : 1800;
+            this.tried = true;
             if (pc.iceGatheringState !== "complete")
                 await new Promise<void>((resolve) => {
                     const done = () => {
@@ -234,7 +272,7 @@ export class MatchPeer {
                         pc.onicegatheringstatechange = null;
                         resolve();
                     };
-                    const timer = setTimeout(done, 1800);
+                    const timer = setTimeout(done, gatherMs);
                     pc.onicegatheringstatechange = () => {
                         if (pc.iceGatheringState === "complete") done();
                     };
@@ -293,6 +331,7 @@ export class MatchPeer {
                     n > this.echo &&
                     this.asked.includes(n)
                 ) {
+                    this.tried = false;
                     this.echo = n;
                     this.misses = this.retries = this.held = 0;
                     const latency = now - n;
@@ -376,6 +415,7 @@ export class MatchPeer {
                 0;
         this.slow = false;
         this.samplesMs.length = this.asked.length = 0;
+        this.toldAt = this.balance = 0;
         this.retryAt =
             performance.now() +
             Math.min(30000, 1000 * 2 ** Math.min(this.retries++, 5));

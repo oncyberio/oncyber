@@ -523,3 +523,92 @@ it("counts the other player's way to the room as well as its own", async () => {
     const near = await routes({ direct: 90, room: 40, far: 80 });
     expect(near.direct(10)).toBe(10);
 });
+
+it("races small inputs only on a shaky private path and spends at most 5% of direct bytes", async () => {
+    const { room, match } = party();
+    const pc = await room.connect();
+    const emit = (seq: number) =>
+        match.send({ to: "b", data: [seq, 0, Array(85).fill(1)] });
+    room.send.mockImplementation((kind, data) => {
+        if (kind === "game-match-rtc" && data.kind === "ping")
+            setTimeout(() => room.emit(kind, { pong: data.id }), 50);
+    });
+    jest.advanceTimersByTime(10500);
+    for (let i = 1; i <= 90; i++) {
+        jest.advanceTimersByTime(50);
+        expect(emit(i)).toBe(true);
+    }
+    expect(room.relayed()).toHaveLength(0);
+    let skipped = false;
+    pc.state.send.mockImplementation((data) => {
+        if (typeof data !== "string" || data[0] !== "p") return;
+        if (!skipped) {
+            skipped = true;
+            return;
+        }
+        setTimeout(() => pc.state.receive("r" + data.slice(1)), 120);
+    });
+    for (let i = 91; i <= 133; i++) {
+        jest.advanceTimersByTime(50);
+        expect(emit(i)).toBe(true);
+    }
+    const copied = room.relayed();
+    expect(copied).toHaveLength(1);
+    expect(copied[0][1]).toMatchObject({ to: "b", sessions: ["b"] });
+    const direct = pc.state.send.mock.calls
+        .map(([data]) => data)
+        .filter((data): data is ArrayBuffer => typeof data !== "string");
+    expect(direct).toHaveLength(133);
+    expect(
+        20 * Buffer.byteLength(JSON.stringify(copied[0][1]))
+    ).toBeLessThanOrEqual(direct.reduce((n, data) => n + data.byteLength, 0));
+    expect(direct.map(decodePacket)).toContainEqual(copied[0][1].data);
+    match.attach(null);
+});
+
+it("allows slow ICE gathering a longer retry without changing the room's route", async () => {
+    const { room, match } = party();
+    const gathering = () => {
+        const pc = new Connection();
+        pc.state.readyState = pc.events.readyState = "connecting";
+        pc.iceGatheringState = "gathering";
+        return pc;
+    };
+    createConnection
+        .mockImplementationOnce(gathering)
+        .mockImplementationOnce(gathering);
+    const answer = () => {
+        const nonce = room.send.mock.calls
+            .filter(([, msg]) => msg.kind === "hello")
+            .at(-1)![1].nonce;
+        return room.emit("game-match-rtc", {
+            claim: JSON.stringify({ seat: "b", kind: "ready", nonce }),
+        });
+    };
+    const offers = () =>
+        room.send.mock.calls.filter(([, msg]) => msg.kind === "offer");
+    async function begin() {
+        // Let signature verification, the config, and the SDP promise settle.
+        const done = answer();
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        return { done };
+    }
+    const { done: first } = await begin();
+    jest.advanceTimersByTime(1801);
+    await first;
+    expect(offers()).toHaveLength(1);
+    const initial = createConnection.mock.results.at(-1)!.value;
+    initial.connectionState = "failed";
+    initial.onconnectionstatechange();
+    jest.advanceTimersByTime(1300);
+    const { done: second } = await begin();
+    jest.advanceTimersByTime(2200);
+    expect(offers()).toHaveLength(1);
+    const pc = createConnection.mock.results.at(-1)!.value;
+    pc.iceGatheringState = "complete";
+    pc.onicegatheringstatechange();
+    await second;
+    expect(offers()).toHaveLength(2);
+    expect(made()[0]).toEqual(made()[1]);
+    match.attach(null);
+});
