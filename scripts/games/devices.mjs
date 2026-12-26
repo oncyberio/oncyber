@@ -70,11 +70,30 @@ const readControls = () => {
     const box = (el) => {
         if (!el) return null;
         const r = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
         const shown =
-            r.width > 0 &&
-            r.height > 0 &&
-            getComputedStyle(el).visibility !== "hidden";
-        return { x: r.left, y: r.top, width: r.width, height: r.height, shown };
+            r.width > 0 && r.height > 0 && style.visibility !== "hidden";
+        // A round one is not in the corners of its square.
+        const side = Math.min(el.offsetWidth, el.offsetHeight);
+        const radius = parseFloat(style.borderTopLeftRadius) || 0;
+        const round =
+            Math.abs(el.offsetWidth - el.offsetHeight) < 2 &&
+            (style.borderTopLeftRadius.endsWith("%")
+                ? radius >= 50
+                : radius >= side / 2 - 1);
+        return {
+            x: r.left,
+            y: r.top,
+            width: r.width,
+            height: r.height,
+            shown,
+            round,
+        };
+    };
+    const seen = (el) => {
+        for (let at = el; at; at = at.parentElement)
+            if (Number(getComputedStyle(at).opacity) < 0.05) return false;
+        return true;
     };
     if (!devices) return null;
     const rootEl = document.querySelector("[data-oncyber-controls]");
@@ -86,6 +105,14 @@ const readControls = () => {
         stickBase: box(
             rootEl && rootEl.querySelector("[data-oncyber-stick-base]")
         ),
+        // What else is on the screen: the game's own HUD.
+        hud: [...document.querySelectorAll("[data-hud]")]
+            .filter((el) => !rootEl?.contains(el) && seen(el))
+            .map((el) => ({
+                name: el.getAttribute("data-hud") || el.id || "the HUD",
+                box: box(el),
+            }))
+            .filter((item) => item.box.shown),
         reach: devices.reach,
         buttons: devices.layout.buttons.map((b) => {
             const el = rootEl?.querySelector(
@@ -167,7 +194,37 @@ function touchDriver(cdp) {
     };
 }
 
-function geometry(controls) {
+/** Whether two controls or HUD boxes lie on each other, by more than a pixel. */
+export function touchOverlap(a, b) {
+    const dx = a.x + a.width / 2 - b.x - b.width / 2;
+    const dy = a.y + a.height / 2 - b.y - b.height / 2;
+    if (a.round && b.round)
+        return Math.hypot(dx, dy) < (a.width + b.width) / 2 - 1;
+    return (
+        Math.abs(dx) < (a.width + b.width) / 2 - 1 &&
+        Math.abs(dy) < (a.height + b.height) / 2 - 1
+    );
+}
+
+/** The stick and the buttons that show, by name. */
+const touchItems = (controls) =>
+    [
+        ...(controls.stickZone
+            ? [
+                  {
+                      name: "stick",
+                      box: {
+                          ...controls.stickZone,
+                          round: controls.stickBase?.round,
+                      },
+                  },
+              ]
+            : []),
+        ...controls.buttons.map((b) => ({ name: b.action, box: b.box })),
+    ].filter((item) => item.box?.shown);
+
+/** What makes a control hard to press on a phone: each finding fails it. */
+export function touchGeometry(controls) {
     const findings = [];
     const { width, height } = controls.viewport;
     for (const button of controls.buttons) {
@@ -177,12 +234,7 @@ function geometry(controls) {
                 message: `${button.action} needs its accessible name and a visible icon or caption`,
             });
     }
-    const items = [
-        ...(controls.stickZone
-            ? [{ name: "stick", box: controls.stickZone }]
-            : []),
-        ...controls.buttons.map((b) => ({ name: b.action, box: b.box })),
-    ].filter((item) => item.box?.shown);
+    const items = touchItems(controls);
     for (const { name, box } of items) {
         if (Math.min(box.width, box.height) < 44)
             findings.push({
@@ -203,21 +255,53 @@ function geometry(controls) {
             });
     }
     for (let i = 0; i < items.length; i++)
-        for (let j = i + 1; j < items.length; j++) {
-            const a = items[i].box,
-                b = items[j].box;
-            if (
-                a.x < b.x + b.width - 1 &&
-                b.x < a.x + a.width - 1 &&
-                a.y < b.y + b.height - 1 &&
-                b.y < a.y + a.height - 1
-            )
+        for (let j = i + 1; j < items.length; j++)
+            if (touchOverlap(items[i].box, items[j].box))
                 findings.push({
                     code: "TOUCH_CONTROLS_OVERLAP",
                     message: `${items[i].name} and ${items[j].name} overlap`,
                 });
-        }
     return findings;
+}
+
+/** How far up a resting thumb still reaches, from the edge (px). */
+export const THUMB_REACH = 110;
+
+/**
+ * What makes the controls worse than they have to be: out of a resting
+ * thumb's reach, or on top of the game's own HUD. Advice, never a failure.
+ */
+export function touchAdvice(controls) {
+    const advice = [];
+    const { height } = controls.viewport;
+    const items = touchItems(controls);
+    const reach = Math.min(THUMB_REACH, height * 0.24);
+    const up = ({ box }) => height - box.y - box.height;
+    const buttons = items.filter((item) => item.name !== "stick");
+    const lowest = [
+        items.find((item) => item.name === "stick"),
+        buttons.length
+            ? buttons.reduce((a, b) => (up(b) < up(a) ? b : a))
+            : null,
+    ];
+    for (const item of lowest)
+        if (item && up(item) > reach)
+            advice.push({
+                code: "TOUCH_CONTROLS_HIGH",
+                message: `${item.name} is ${Math.round(
+                    up(item)
+                )} px above the edge of the screen, out of reach of a thumb that rests; leave its place to the runtime, or keep the lowest within ${Math.round(
+                    reach
+                )} px`,
+            });
+    for (const item of items)
+        for (const other of controls.hud ?? [])
+            if (touchOverlap(item.box, other.box))
+                advice.push({
+                    code: "TOUCH_CONTROLS_COVER",
+                    message: `${item.name} lies on the game's own "${other.name}"; move it out from under the thumbs`,
+                });
+    return advice;
 }
 
 // A scenario can pass by calling session.action directly. Require the
@@ -291,7 +375,8 @@ async function runProfile({
     const page = await context.newPage();
     const errors = [],
         pageErrors = [],
-        findings = [];
+        findings = [],
+        advice = [];
     page.on(
         "console",
         (m) => m.type() === "error" && errors.push(m.text().slice(0, 500))
@@ -462,15 +547,42 @@ async function runProfile({
         controls = await controlsNow();
         if (!phone && lifecycle && report?.status === "passed")
             findings.push(...gamepadScenario(steps, pressed, controls?.log));
-        if (phone && controls?.built) findings.push(...geometry(controls));
+        if (phone && controls?.built) {
+            findings.push(...touchGeometry(controls));
+            advice.push(...touchAdvice(controls));
+        }
         mkdirSync(join(source, ".check"), { recursive: true });
         await page.screenshot({
             path: join(source, `.check/screenshot-${profile}.png`),
         });
         await touch.clear().catch(() => {});
         if (phone) drawn = await readScene(page);
+        if (phone && controls?.built && !gameError)
+            advice.push(...(await sideways().catch(() => [])));
     } finally {
         await context.close();
+    }
+
+    /** The same phone on its side: what fits upright may not fit there. */
+    async function sideways() {
+        const { width, height } = playwright.devices[PHONE].viewport;
+        await page.setViewportSize({ width: height, height: width });
+        await gameFrame().waitForFunction(
+            () => innerWidth > innerHeight,
+            null,
+            { timeout: 3000 }
+        );
+        // Let the game lay out.
+        await page.waitForTimeout(500);
+        const turned = await controlsNow();
+        if (!turned?.built) return [];
+        await page.screenshot({
+            path: join(source, ".check/screenshot-phone-side.png"),
+        });
+        return [...touchGeometry(turned), ...touchAdvice(turned)].map((f) => ({
+            ...f,
+            message: `with the phone on its side, ${f.message}`,
+        }));
     }
 
     async function probe() {
@@ -593,6 +705,7 @@ async function runProfile({
         ...(phone ? { emulates: PHONE } : {}),
         scope: lifecycle ? "scenario" : "controls",
         findings,
+        ...(advice.length ? { advice } : {}),
         controls:
             controls && phone
                 ? {
@@ -607,8 +720,9 @@ async function runProfile({
 }
 
 /**
- * Returns `{ report, blocking, lines }`: the `devices` block for check.json,
- * the findings that fail the check, and the lines to print.
+ * Returns `{ report, blocking, warnings, lines }`: the `devices` block for
+ * check.json, the findings that fail the check, those that don't, and the
+ * lines to print.
  */
 export async function checkDevices({
     browser,
@@ -755,9 +869,14 @@ export function deviceResults(described, profiles, codeNotes = []) {
     );
     for (const note of notes)
         lines.push(`  note ${note.code}: ${note.message}`);
+    // What would be better on a device the game claims, but stops nothing.
+    const warnings = Object.values(profiles).flatMap((p) =>
+        p?.claimed ? p.advice ?? [] : []
+    );
     return {
         report: { declared: described.declared, notes, profiles },
         blocking,
+        warnings,
         lines,
     };
 }

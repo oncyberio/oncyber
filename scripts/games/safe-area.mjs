@@ -18,7 +18,15 @@ import { GAME_MESSAGE_PREFIX } from "../../games/runtime/src/contract.ts";
 export const SAFE_AREA_VIEWPORTS = [
     { name: "desktop", width: 1280, height: 720, touch: false },
     { name: "phone", width: 390, height: 844, touch: true },
-    { name: "phone-landscape", width: 844, height: 390, touch: true },
+    {
+        name: "phone-landscape",
+        width: 844,
+        height: 390,
+        touch: true,
+        // The notch, whichever way it is turned, and the home bar. The page
+        // folds them into what it sends (safeArea.ts, `device`).
+        device: { top: 0, right: 59, bottom: 21, left: 59 },
+    },
 ];
 
 /**
@@ -144,6 +152,23 @@ async function askGame(page, id, area, request, waitMs) {
     }
 }
 
+/** HUD boxes under a phone's notch or home bar: `{ id, edge, by }` in px. */
+export function underNotch(hud, device, width, height) {
+    if (!device) return [];
+    return hud.flatMap(({ id, x, y, width: w, height: h }) => {
+        const over = {
+            top: device.top - y,
+            right: x + w - (width - device.right),
+            bottom: y + h - (height - device.bottom),
+            left: device.left - x,
+        };
+        const [edge, by] = Object.entries(over).reduce((a, b) =>
+            b[1] > a[1] ? b : a
+        );
+        return by > 1 ? [{ id, edge, by: Math.round(by) }] : [];
+    });
+}
+
 export async function checkSafeArea({ browser, origin, id, title, shots }) {
     const { computeSafeInsets } = await import(
         "../../frontend/features/games/contract/safeArea.ts"
@@ -159,6 +184,7 @@ export async function checkSafeArea({ browser, origin, id, title, shots }) {
     const url = `${origin}/__safe-area`;
     const viewports = [];
     const findings = [];
+    const warnings = [];
     let answered = false;
     // One boot per kind of device; the phone is then turned on its side,
     // which is also a resize the game has to follow.
@@ -201,7 +227,12 @@ export async function checkSafeArea({ browser, origin, id, title, shots }) {
                 // Let the game lay out (and finish entrance animations).
                 await page.waitForTimeout(1200);
                 const { width, height, overlays } = await measure(page);
-                const insets = computeSafeInsets(width, height, overlays);
+                const insets = computeSafeInsets(
+                    width,
+                    height,
+                    overlays,
+                    size.device
+                );
                 // The first question waits for a game that is still wiring up.
                 const report = await askGame(
                     page,
@@ -252,6 +283,16 @@ export async function checkSafeArea({ browser, origin, id, title, shots }) {
                     overlaps,
                     outside: outsideSafeArea(hud, insets, width, height),
                 });
+                for (const { id, edge, by } of underNotch(
+                    hud,
+                    size.device,
+                    width,
+                    height
+                ))
+                    warnings.push({
+                        code: "SAFE_AREA_NOTCH",
+                        message: `${size.name} ${width}x${height}: "${id}" reaches ${by} px under the phone's own ${edge} edge (its notch or home bar); keep it inside --oncyber-safe-${edge} as well`,
+                    });
                 for (const o of overlaps)
                     findings.push({
                         code: "SAFE_AREA_OVERLAP",
@@ -281,7 +322,7 @@ export async function checkSafeArea({ browser, origin, id, title, shots }) {
         : answered
         ? "passed"
         : "unreported";
-    return { status, viewports, findings };
+    return { status, viewports, findings, warnings };
 }
 
 /** One line per viewport for the console. */

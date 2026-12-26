@@ -38,6 +38,9 @@ import {
  * what is still held when input resumes counts as pressed again.
  */
 
+/** How far beside the stick a thumb may come down and still mean it (px). */
+const REACH = 22;
+
 // Vite embeds both icons, including in games with assetsInlineLimit: 0.
 // Use the original SVGs so a released game never needs the site's /icons.
 const jumpIcon = new URL(
@@ -49,19 +52,18 @@ const runIcon = new URL(
     import.meta.url
 ).href;
 
-// Reserve room for chat and the dock. Short screens put the pad just
-// above the reserved area to leave the middle free for dragging the view.
+// Low, where the thumbs of two hands that hold a phone rest: right above
+// what the page covers (its dock), which it says itself, or the home bar.
+// The lobby keeps its own pad higher up, over its chat; a game has none.
 const STYLE = `
 :where(.oncyber-controls){position:fixed;inset:0;z-index:2147483000;pointer-events:none;
-  --oncyber-controls-bottom:max(${TOUCH.bottom}px,env(safe-area-inset-bottom),calc(var(--oncyber-safe-bottom,0px) + 8px));
+  --oncyber-controls-bottom:max(22px,calc(env(safe-area-inset-bottom,0px) + 8px),calc(var(--oncyber-safe-bottom,0px) + 8px));
   font:600 14px/1 system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-@media(max-height:600px){
-  :where(.oncyber-controls){--oncyber-controls-bottom:max(22px,env(safe-area-inset-bottom),calc(var(--oncyber-safe-bottom,0px) + 8px))}
-}
 :where(.oncyber-controls *){box-sizing:border-box;touch-action:none;-webkit-tap-highlight-color:transparent}
 :where(.oncyber-controls [data-oncyber-stick]){position:absolute;pointer-events:auto;width:${TOUCH.diameter}px;height:${TOUCH.diameter}px;
   left:max(${TOUCH.left}px,env(safe-area-inset-left),calc(var(--oncyber-safe-left,0px) + 8px));
   bottom:var(--oncyber-controls-bottom);display:grid;place-items:center}
+:where(.oncyber-controls [data-oncyber-stick])::after{content:"";position:absolute;inset:-${REACH}px}
 :where(.oncyber-controls [data-oncyber-stick-base]){width:100%;height:100%;border-radius:50%;display:grid;place-items:center;
   border:1px solid ${TOUCH.border};background:${TOUCH.background}}
 :where(.oncyber-controls [data-oncyber-stick-knob]){width:${TOUCH.thumb}px;height:${TOUCH.thumb}px;border-radius:50%;background:${TOUCH.knob};
@@ -73,12 +75,12 @@ const STYLE = `
 :where(.oncyber-controls [data-oncyber-action]){pointer-events:auto;appearance:none;margin:0;padding:3px;width:56px;height:56px;
   border-radius:50%;border:1px solid ${TOUCH.border};background:${TOUCH.background};color:#fff;font:inherit;
   font-size:13px;overflow-wrap:anywhere;overflow:hidden}
-:where(.oncyber-controls [data-oncyber-action]:first-child){width:72px;height:72px;font-size:15px}
+:where(.oncyber-controls :not([data-oncyber-some])>[data-oncyber-action]:first-child,.oncyber-controls [data-oncyber-first]){width:72px;height:72px;font-size:15px}
+.oncyber-controls [data-oncyber-action][hidden]{display:none!important}
 :where(.oncyber-controls [data-oncyber-action][data-oncyber-down]){background:rgba(255,255,255,.85);color:#14161e;transform:scale(.94)}
 :where(.oncyber-controls [data-oncyber-movement-row]){
   gap:${dockControl.dockPhoneGap}px;
-  right:max(24px,env(safe-area-inset-right),calc(var(--oncyber-safe-right,0px) + 8px));
-  bottom:max(90px,calc(env(safe-area-inset-bottom) + 78px),calc(var(--oncyber-safe-bottom,0px) + 20px))}
+  right:max(24px,env(safe-area-inset-right),calc(var(--oncyber-safe-right,0px) + 8px))}
 :where(.oncyber-controls [data-oncyber-movement="jump"]){--oncyber-symbol:url("${jumpIcon}")}
 :where(.oncyber-controls [data-oncyber-movement="run"]){--oncyber-symbol:url("${runIcon}")}
 :where(.oncyber-controls [data-oncyber-movement]){
@@ -105,6 +107,15 @@ const STYLE = `
 export interface DeviceControls {
     /** Lobby yaw in radians. Manual camera drags take priority over the pad. */
     touchTurn(seconds: number, dragging?: boolean): number;
+    /**
+     * Only these buttons on a touch screen, the first of them the big one
+     * on the right; `null` for all of them. For a game whose buttons do
+     * something else for a while: Shoot and Pass with the ball, Tackle and
+     * Press in the same places without it. What a thumb holds on a button
+     * that goes is let go of, and the one that comes in its place waits
+     * for a new press.
+     */
+    showButtons(actions: readonly string[] | null): void;
     dispose(): void;
     /** Builds the touch controls now, without waiting for a first touch. */
     showTouch(): void;
@@ -216,6 +227,26 @@ export function bindDeviceControls(
     let container: HTMLElement | undefined, style: HTMLStyleElement | undefined;
     let tilt = { strafe: 0, forward: 0 };
     const resetTouch: Array<() => void> = [];
+    // Each button on screen, how to let go of it, and which are wanted now.
+    let row: HTMLElement | undefined;
+    const buttons = new Map<
+        string,
+        { button: HTMLElement; letGo: () => void }
+    >();
+    let wanted: readonly string[] | null = null;
+    const arrange = () => {
+        if (wanted) row?.setAttribute("data-oncyber-some", "");
+        else row?.removeAttribute("data-oncyber-some");
+        for (const [action, { button, letGo }] of buttons) {
+            const at = wanted ? wanted.indexOf(action) : 0;
+            if (at < 0 && !button.hidden) letGo();
+            button.hidden = at < 0;
+            button.style.order = wanted && at >= 0 ? String(at) : "";
+            if (wanted && at === 0)
+                button.setAttribute("data-oncyber-first", "");
+            else button.removeAttribute("data-oncyber-first");
+        }
+    };
     const cleanups: Array<() => void> = [];
     const on = (
         target: EventTarget,
@@ -323,11 +354,13 @@ export function bindDeviceControls(
                     button.setAttribute("data-oncyber-movement", action);
                 else movementOnly = false;
                 const held = new Set<number>();
-                resetTouch.push(() => {
+                const letGo = () => {
                     held.clear();
                     button.removeAttribute("data-oncyber-down");
                     send("touch", { [action]: 0 });
-                });
+                };
+                resetTouch.push(letGo);
+                buttons.set(action, { button, letGo });
                 on(button, "pointerdown", (event: PointerEvent) => {
                     if (!active()) return;
                     held.add(event.pointerId);
@@ -355,6 +388,8 @@ export function bindDeviceControls(
             if (movementOnly)
                 group.setAttribute("data-oncyber-movement-row", "");
             container.append(group);
+            row = group;
+            if (wanted) arrange();
         }
         (options.root ?? document.body).append(container);
     };
@@ -497,6 +532,12 @@ export function bindDeviceControls(
     (window as any).__oncyberDevices = debug;
     return {
         showTouch,
+        showButtons(actions) {
+            const next = actions ? [...actions] : null;
+            if (JSON.stringify(next) === JSON.stringify(wanted)) return;
+            wanted = next;
+            arrange();
+        },
         touchTurn(seconds, dragging = false) {
             return !dragging && active() && alive
                 ? touchFollowTurn(tilt.strafe, tilt.forward, seconds)
@@ -515,7 +556,8 @@ export function bindDeviceControls(
             for (const cleanup of cleanups.splice(0)) cleanup();
             container?.remove();
             style?.remove();
-            container = style = undefined;
+            container = style = row = undefined;
+            buttons.clear();
             if ((window as any).__oncyberDevices === debug)
                 delete (window as any).__oncyberDevices;
         },

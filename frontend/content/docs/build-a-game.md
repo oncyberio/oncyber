@@ -260,7 +260,10 @@ can retrieve the source or manage versions. See `docs/games/versions.md`.
 -   For phones, declare the four `stick-*` directions and `button:Jump`,
     `button:Run` in `runtime.input`. Keep the starter's `bindDeviceControls`
     and `bridge.touchTurn` for the lobby thumbpad and camera steering.
-    The runtime supplies the Run and Jump icons and accessible names.
+    The runtime supplies the Run and Jump icons and accessible names, and
+    keeps the controls low, where thumbs rest. When a button means something
+    else for a while (Shoot with the ball, Tackle without it), name the ones
+    that count now with `showButtons([...])`, the big one first.
     Reserve space for ride prompts by moving the button group as needed.
     Dragging the view takes priority. Never draw a second stick or reset
     the SDK buttons with global CSS. See `docs/games/devices.md`.
