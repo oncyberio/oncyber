@@ -1,0 +1,510 @@
+/** @jest-environment jsdom */
+import React, { act, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+    UserContext,
+    type UserContextState,
+} from "@components/context/UserContext";
+import { readTravelAvatar, rememberTravelAvatar } from "@utils/travelAvatar";
+import { updateUser } from "@utils/saveToDb";
+import {
+    avatarStill,
+    characters,
+    restoreOutfit,
+    shirts,
+    stageDefault,
+} from "./AvatarLooks";
+import { createAvatarRenderer } from "./AvatarRenderer";
+import AvatarStage from "./AvatarStage";
+import { phoneHome } from "./display";
+
+jest.mock("@components/context/UserContext", () => ({
+    UserContext: require("react").createContext({}),
+    UPDATE_USER_DATA: "UPDATE_USER_DATA",
+}));
+jest.mock("@utils/saveToDb", () => ({ updateUser: jest.fn() }));
+jest.mock("./AvatarRenderer", () => ({ createAvatarRenderer: jest.fn() }));
+
+const mockProfile = {
+    load: jest.fn(),
+    present: jest.fn(),
+    dispose: jest.fn(),
+};
+jest.mock("./ProfilePreview", () => ({
+    createProfilePreview: () => mockProfile,
+}));
+
+const preview = {
+    builder: jest.fn(),
+    gameFocus: jest.fn(),
+    setCovered: jest.fn(),
+    software: false,
+    aim: jest.fn(),
+    turn: jest.fn(),
+    turnToLobby: jest.fn(),
+    change: jest.fn(),
+    paint: jest.fn(),
+    dispose: jest.fn(),
+};
+let host: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+const account = {
+    user: { id: "player" },
+    isSignedIn: true,
+    token: "test",
+    dispatch: jest.fn(),
+    userData: {
+        walletId: "player",
+        settings: { vrm: "regulars-orbit", avatar_size: 1.25 },
+    },
+};
+const portrait = jest.fn();
+const onOutfitChange = jest.fn();
+const message = jest.fn();
+
+function Home({
+    turning = false,
+    paused = false,
+    gameFocus = false,
+}: {
+    turning?: boolean;
+    paused?: boolean;
+    gameFocus?: boolean;
+}) {
+    const [editing, setEditing] = useState(false);
+    return (
+        <AvatarStage
+            editing={editing}
+            turning={turning}
+            paused={paused}
+            gameFocus={gameFocus}
+            onOutfitChange={onOutfitChange}
+            onEditingChange={setEditing}
+            onPortraitChange={portrait}
+            onMessage={message}
+        />
+    );
+}
+
+async function mount(
+    visitor: Partial<UserContextState> = { dispatch: jest.fn() },
+    turning = false,
+    paused = false,
+    gameFocus = false
+) {
+    await act(async () => {
+        root.render(
+            <UserContext.Provider value={visitor as UserContextState}>
+                <Home turning={turning} paused={paused} gameFocus={gameFocus} />
+            </UserContext.Provider>
+        );
+    });
+}
+const button = (name: string) =>
+    host.querySelector<HTMLButtonElement>('button[aria-label="' + name + '"]');
+function click(name: string) {
+    act(() => button(name).click());
+}
+function press(key: string, shiftKey = false) {
+    act(() => {
+        document.activeElement.dispatchEvent(
+            new KeyboardEvent("keydown", {
+                key,
+                shiftKey,
+                bubbles: true,
+                cancelable: true,
+            })
+        );
+    });
+}
+
+beforeEach(() => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    jest.clearAllMocks();
+    jest.mocked(createAvatarRenderer).mockImplementation((_, visible) => {
+        preview.change.mockImplementation(({ id }) => visible(id));
+        return preview;
+    });
+    jest.mocked(updateUser).mockResolvedValue({ success: true });
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+});
+
+afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    localStorage.clear();
+    sessionStorage.clear();
+});
+
+test("server markup already contains a full-body render before hydration", () => {
+    const { renderToStaticMarkup } = require("react-dom/server.node");
+    const html = renderToStaticMarkup(
+        <UserContext.Provider value={account as unknown as UserContextState}>
+            <Home />
+        </UserContext.Provider>
+    );
+    expect(html).toContain('src="/console-home/avatars/orbit.webp"');
+    expect(html).not.toContain('src="/models/regulars/orbit.webp"');
+    expect(createAvatarRenderer).not.toHaveBeenCalled();
+});
+
+test("the default preview waits for idle, while customization starts it immediately", async () => {
+    const idle = window.requestIdleCallback;
+    const cancel = window.cancelIdleCallback;
+    window.requestIdleCallback = jest.fn(() => 71);
+    window.cancelIdleCallback = jest.fn();
+    try {
+        await mount();
+        expect(createAvatarRenderer).not.toHaveBeenCalled();
+        expect(window.requestIdleCallback).toHaveBeenCalledTimes(1);
+        await act(async () => button("Customize avatar").click());
+        expect(window.cancelIdleCallback).toHaveBeenCalledWith(71);
+        expect(createAvatarRenderer).toHaveBeenCalledTimes(1);
+        expect(preview.change).toHaveBeenCalledWith(stageDefault);
+        expect(button("Rose")).toBeTruthy();
+    } finally {
+        window.requestIdleCallback = idle;
+        window.cancelIdleCallback = cancel;
+    }
+});
+
+test("Save-Data keeps both poses lightweight, with a live editor on demand", async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, "connection");
+    Object.defineProperty(navigator, "connection", {
+        configurable: true,
+        value: { saveData: true },
+    });
+    try {
+        await mount();
+        expect(createAvatarRenderer).not.toHaveBeenCalled();
+        await mount(undefined, true);
+        expect(host.querySelector("img").getAttribute("src")).toBe(
+            avatarStill(characters[0], true)
+        );
+        expect(createAvatarRenderer).not.toHaveBeenCalled();
+        await mount();
+        await act(async () => button("Customize avatar").click());
+        expect(createAvatarRenderer).toHaveBeenCalledTimes(1);
+        click("Rose");
+        click("Save avatar");
+        expect(preview.setCovered).toHaveBeenLastCalledWith(true);
+        expect(host.querySelector("img")).toBeNull();
+    } finally {
+        if (previous) Object.defineProperty(navigator, "connection", previous);
+        else Reflect.deleteProperty(navigator, "connection");
+    }
+});
+
+test.each([true, false])(
+    "phones use 3D for browsing only when accelerated (GPU available: %s)",
+    async (gpu) => {
+        const previous = window.matchMedia;
+        const context = window.WebGL2RenderingContext;
+        window.matchMedia = jest.fn(
+            (q: string) => ({ matches: q === phoneHome } as MediaQueryList)
+        );
+        window.WebGL2RenderingContext = jest.fn() as any;
+        try {
+            jest.mocked(createAvatarRenderer).mockImplementationOnce(
+                (_, visible) => {
+                    preview.change.mockImplementation(({ id }) => visible(id));
+                    return { ...preview, software: !gpu };
+                }
+            );
+            await mount();
+            expect(createAvatarRenderer).toHaveBeenCalledTimes(1);
+            expect(preview.change).toHaveBeenCalledTimes(gpu ? 1 : 0);
+            if (!gpu) {
+                expect(host.querySelector("img").getAttribute("src")).toBe(
+                    avatarStill(characters[0])
+                );
+                click("Customize avatar");
+            }
+            expect(preview.change).toHaveBeenCalledTimes(1);
+            expect(
+                host.querySelector("[data-console-figure=live]")
+            ).toBeTruthy();
+        } finally {
+            window.matchMedia = previous;
+            window.WebGL2RenderingContext = context;
+        }
+    }
+);
+
+test("arrow and controller previews are temporary and Escape restores the account look", async () => {
+    await mount(account);
+    click("Customize avatar");
+    expect(document.activeElement).toBe(button("Orbit"));
+    press("ArrowRight");
+    expect(preview.change).toHaveBeenLastCalledWith(characters[2]);
+    press("Enter");
+    expect(document.activeElement).toBe(button("Original"));
+    press("ArrowLeft");
+    expect(preview.paint).toHaveBeenLastCalledWith(shirts[6].paint);
+    press("q");
+    expect(preview.turn).toHaveBeenLastCalledWith(-Math.PI / 4);
+    press("Escape");
+    expect(preview.change).toHaveBeenLastCalledWith(characters[1]);
+    expect(preview.paint).toHaveBeenLastCalledWith("");
+    expect(document.activeElement).toBe(button("Customize avatar"));
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(account.dispatch).not.toHaveBeenCalled();
+    expect(localStorage.length + sessionStorage.length).toBe(0);
+});
+
+test("save carries the character to worlds, keeps dye local and preserves other settings", async () => {
+    await mount(account);
+    click("Customize avatar");
+    click("Haze");
+    click("Rose");
+    click("Turn right");
+    expect(preview.turn).toHaveBeenLastCalledWith(Math.PI / 4);
+    await act(async () => button("Save avatar").click());
+    expect(portrait).toHaveBeenLastCalledWith(characters[2].image);
+    expect(readTravelAvatar(account.userData)?.id).toBe(characters[2].id);
+    const payload = { settings: { vrm: characters[2].id, avatar_size: 1.25 } };
+    expect(account.dispatch).toHaveBeenCalledWith({
+        type: "UPDATE_USER_DATA",
+        payload,
+    });
+    expect(updateUser).toHaveBeenCalledWith(
+        account.token,
+        payload,
+        account.user.id
+    );
+    expect(restoreOutfit(account)).toEqual({
+        character: characters[2],
+        shirt: 3,
+    });
+    expect(
+        restoreOutfit({
+            ...account,
+            user: { id: "another" },
+            userData: { walletId: "another" },
+        })
+    ).toEqual({ character: characters[0], shirt: 0 });
+});
+
+test("guest controls wrap and Enter advances from character through shirt to save", async () => {
+    await mount();
+    click("Customize avatar");
+    press("Tab", true);
+    expect(document.activeElement).toBe(button("Turn right"));
+    press("Tab");
+    press("ArrowRight");
+    press("Enter");
+    press("ArrowRight");
+    press("Enter");
+    expect(document.activeElement).toBe(button("Save avatar"));
+    press("Enter");
+    expect(updateUser).not.toHaveBeenCalled();
+    sessionStorage.clear();
+    expect(
+        restoreOutfit({ ...account, isSignedIn: false, userData: null })
+    ).toEqual({ character: characters[1], shirt: 1 });
+    expect(readTravelAvatar(null)?.id).toBe(characters[1].id);
+});
+
+test("no WebGL still offers full-body previews and respects a newer tab choice", async () => {
+    jest.mocked(createAvatarRenderer).mockReturnValue(null);
+    rememberTravelAvatar(account.userData, characters[6]);
+    await mount(account);
+    click("Customize avatar");
+    expect(document.activeElement).toBe(button("Luna"));
+    expect(button("Rose")).toBeNull();
+    expect(button("Turn left")).toBeNull();
+    click("Tide");
+    expect(host.querySelector("img").getAttribute("src")).toBe(
+        avatarStill(characters[4])
+    );
+    press("Escape");
+    expect(host.querySelector("img").getAttribute("src")).toBe(
+        avatarStill(characters[6])
+    );
+});
+
+test("the still stays up until the matching model draws, including after context loss", async () => {
+    let show: (id: string | null) => void;
+    jest.mocked(createAvatarRenderer).mockImplementation((_, visible) => {
+        show = visible;
+        preview.change.mockImplementation(() => {});
+        return preview;
+    });
+    await mount(account);
+    const picture = () => host.querySelector("img")?.getAttribute("src");
+    expect(picture()).toBe("/console-home/avatars/orbit.webp");
+    act(() => show(characters[0].id));
+    expect(picture()).toBe("/console-home/avatars/orbit.webp");
+    act(() => show(characters[1].id));
+    expect(picture()).toBeUndefined();
+    act(() => show(null));
+    expect(picture()).toBe("/console-home/avatars/orbit.webp");
+    await mount(account, true);
+    expect(button("Customize avatar")).toBeNull();
+    expect(picture()).toBe("/console-home/avatars/orbit-back.webp");
+    expect(preview.turnToLobby).toHaveBeenLastCalledWith(
+        true,
+        expect.any(Number)
+    );
+    await mount(account, false);
+    expect(preview.turnToLobby).toHaveBeenLastCalledWith(false, undefined);
+    expect(button("Customize avatar")).toBeTruthy();
+});
+
+test("an initially hidden page delays context creation until visible", async () => {
+    const hidden = jest.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+        await mount();
+        expect(createAvatarRenderer).not.toHaveBeenCalled();
+        expect(host.querySelector("img").getAttribute("src")).toBe(
+            "/console-home/avatars/orange.webp"
+        );
+        hidden.mockReturnValue(false);
+        await act(async () => {
+            document.dispatchEvent(new Event("visibilitychange"));
+        });
+        expect(createAvatarRenderer).toHaveBeenCalledTimes(1);
+        expect(host.querySelector("img")).toBeNull();
+    } finally {
+        hidden.mockRestore();
+    }
+});
+
+test("a refused profile write keeps the tab choice and tells the visitor", async () => {
+    jest.mocked(updateUser).mockResolvedValue({ success: false });
+    await mount(account);
+    click("Customize avatar");
+    click("Lime");
+    await act(async () => button("Save avatar").click());
+    expect(message).toHaveBeenLastCalledWith(
+        expect.stringContaining("Couldn’t save")
+    );
+    expect(readTravelAvatar(account.userData)?.id).toBe(characters[7].id);
+});
+
+test("storage denied still allows a temporary outfit", async () => {
+    await mount();
+    const write = jest
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(() => {
+            throw new Error("Storage disabled");
+        });
+    try {
+        click("Customize avatar");
+        click("Tide");
+        click("Mint");
+        click("Save avatar");
+        expect(message).toHaveBeenCalledWith("Avatar changed for this visit");
+        click("Customize avatar");
+        expect(document.activeElement).toBe(button("Tide"));
+        expect(button("Mint").getAttribute("aria-pressed")).toBe("true");
+    } finally {
+        write.mockRestore();
+    }
+});
+
+test("Jump In gets the saved Regular and dye, never an unsaved draft", async () => {
+    await mount();
+    expect(onOutfitChange).toHaveBeenLastCalledWith({
+        character: characters[0],
+        shirt: 0,
+    });
+    click("Customize avatar");
+    click("Haze");
+    click("Cobalt");
+    expect(onOutfitChange).toHaveBeenLastCalledWith({
+        character: characters[0],
+        shirt: 0,
+    });
+    click("Save avatar");
+    expect(onOutfitChange).toHaveBeenLastCalledWith({
+        character: characters[2],
+        shirt: 2,
+    });
+    await mount(undefined, false, true);
+    expect(preview.setCovered).toHaveBeenLastCalledWith(true);
+    rememberTravelAvatar(undefined, characters[4]);
+    await mount();
+    expect(preview.change).toHaveBeenLastCalledWith(characters[4]);
+    expect(preview.paint).toHaveBeenLastCalledWith("");
+    expect(onOutfitChange).toHaveBeenLastCalledWith({
+        character: characters[4],
+        shirt: 0,
+    });
+    expect(createAvatarRenderer).toHaveBeenCalledTimes(1);
+});
+test("a custom model remains the model in the lobby and cannot be replaced by saving an untouched wardrobe", async () => {
+    const url = "https://example.com/custom.vrm";
+    rememberTravelAvatar(account.userData, { id: "upload", url });
+    await mount(account);
+    expect(mockProfile.load).toHaveBeenCalledWith(
+        url,
+        expect.any(String),
+        expect.any(AbortSignal)
+    );
+    expect(onOutfitChange).toHaveBeenLastCalledWith(undefined);
+    click("Customize avatar");
+    expect(button("Cobalt")).toBeNull();
+    click("Save avatar");
+    expect(account.dispatch).not.toHaveBeenCalled();
+    expect(readTravelAvatar(account.userData)?.url).toBe(url);
+    click("Customize avatar");
+    await act(async () => button("Haze").click());
+    click("Cobalt");
+    await act(async () => button("Save avatar").click());
+    expect(onOutfitChange).toHaveBeenLastCalledWith({
+        character: characters[2],
+        shirt: 2,
+    });
+});
+test("Game poses the current rig until the wardrobe or lobby takes over", async () => {
+    await mount(account, false, false, true);
+    expect(preview.gameFocus).toHaveBeenLastCalledWith(true);
+    click("Customize avatar");
+    expect(preview.gameFocus).toHaveBeenLastCalledWith(false);
+    press("Escape");
+    expect(preview.gameFocus).toHaveBeenLastCalledWith(true);
+    await mount(account, true, false, true);
+    expect(preview.gameFocus).toHaveBeenLastCalledWith(false);
+});
+
+test("signed-in profiles without an explicit Regular use their lobby model", async () => {
+    const profile = {
+        ...account,
+        userData: { walletId: "player", settings: {} },
+    };
+    await mount(profile);
+    expect(mockProfile.load).toHaveBeenCalled();
+    await mount(profile, false, false, true);
+    expect(mockProfile.present).toHaveBeenLastCalledWith({
+        covered: false,
+        turning: false,
+        gameFocus: true,
+    });
+    expect(onOutfitChange).toHaveBeenLastCalledWith(undefined);
+    await mount(profile, false, true);
+    expect(mockProfile.present).toHaveBeenLastCalledWith({
+        covered: true,
+        turning: false,
+        gameFocus: false,
+    });
+    rememberTravelAvatar(profile.userData, characters[5]);
+    await mount(profile);
+    expect(mockProfile.dispose).toHaveBeenCalledTimes(1);
+    expect(onOutfitChange).toHaveBeenLastCalledWith({
+        character: characters[5],
+        shirt: 0,
+    });
+});
+
+test("a profile picture stays visible if the native renderer fails to initialize", async () => {
+    mockProfile.load.mockRejectedValueOnce(new Error("No WebGL"));
+    const url = "https://example.com/custom.vrm";
+    rememberTravelAvatar(account.userData, { id: "upload", url });
+    await mount(account);
+    expect(host.querySelector("[data-profile-preview]")).toBeTruthy();
+    expect(button("Customize avatar")).toBeTruthy();
+    expect(onOutfitChange).toHaveBeenLastCalledWith(undefined);
+});

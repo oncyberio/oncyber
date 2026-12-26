@@ -31,7 +31,8 @@ const safeArea = watchSafeArea();
 Call it once, as early as the game's script runs, before it says `hello`:
 the page answers `hello` with the insets. It listens for the page's
 `oncyber:game:safe-area` ([contract.md](contract.md)) and sets four CSS variables on the document's root element, `0px`
-until the page speaks and when the game runs on its own:
+until the page speaks. A game that runs on its own, on a test link, has no
+page to ask: there they are the phone's own notch and home bar.
 
 ```css
 .scoreboard {
@@ -56,8 +57,7 @@ until the page speaks and when the game runs on its own:
 ```
 
 The page already folds the device's own insets (`env(safe-area-inset-*)`)
-into what it sends. A game that also runs standalone takes the larger of the
-two: `max(env(safe-area-inset-top, 0px), var(--oncyber-safe-top, 0px))`.
+into what it sends, so these four are all a game needs.
 
 For a HUD drawn on the canvas, read `safeArea.insets` (`{ top, right,
 bottom, left }`, CSS pixels) or pass `onChange(insets)`.
@@ -101,7 +101,7 @@ requestHud(uiFrame) }))`, with the UI page answering from `hudRects()`.
 `pnpm games:check <id>` runs a safe-area stage
 (`scripts/games/safe-area.mjs`). It opens the game under stand-ins for the
 page's overlays, at 1280x720, a 390x844 phone and the same phone on its
-side. At each size it sends the insets the real page would (in the form
+side, with a notch and a home bar. At each size it sends the insets the real page would (in the form
 the game greeted in), asks the game
 for `inspect().hud`, and fails on the findings below. It saves the game
 inside that page as `.check/in-page.png` (desktop) and
@@ -113,6 +113,7 @@ inside that page as `.check/in-page.png` (desktop) and
 | `SAFE_AREA_IGNORED` | The game didn't take the insets it was sent.  |
 | `SAFE_AREA_EMPTY`   | The game answered with no HUD boxes.          |
 | `SAFE_AREA_BOOT`    | The game didn't get ready under the overlays. |
+| `SAFE_AREA_NOTCH`   | Advice: a HUD box reaches under the notch.    |
 
 `check.json` gets a `safeArea` block: per viewport, the overlays, the
 insets, the HUD boxes, the overlaps, and `outside` (boxes that cross an

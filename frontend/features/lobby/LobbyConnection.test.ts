@@ -391,6 +391,47 @@ describe("landing lobby social lifecycle", () => {
         expect(voice.leave).toHaveBeenCalled();
     });
 
+    test("returning to console chat stops a late microphone grant on the same socket", async () => {
+        const permission = deferred<MediaStream>();
+        media.mockReturnValue(permission.promise);
+        const connection = createConnection(identity, jest.fn());
+        await connection.connect();
+        const enabling = connection.toggleVoice();
+        await flush();
+        expect(media).toHaveBeenCalledTimes(1);
+
+        connection.setLobbyPresence(false);
+        connection.setLobbyPresence(true);
+        const track = { stop: jest.fn() };
+        permission.resolve({ getTracks: () => [track] } as any);
+        await enabling;
+
+        expect(track.stop).toHaveBeenCalledTimes(1);
+        expect(voice.publish).not.toHaveBeenCalled();
+        expect(connection.snapshot.voiceState).toBe("off");
+        expect(connection.sendMessage("Still here")).toBe(true);
+    });
+
+    test("leaving during voice setup cancels the microphone prompt even after re-entry", async () => {
+        const startup = deferred<void>();
+        voice.init.mockReturnValueOnce(startup.promise);
+        const connection = createConnection(identity, jest.fn());
+        await connection.connect();
+        const enabling = connection.toggleVoice();
+        await flush();
+        expect(voice.init).toHaveBeenCalledTimes(1);
+
+        connection.setLobbyPresence(false);
+        connection.setLobbyPresence(true);
+        startup.resolve();
+        await enabling;
+
+        expect(media).not.toHaveBeenCalled();
+        expect(connection.snapshot.voiceState).toBe("off");
+        await connection.listen();
+        expect(connection.snapshot.voiceState).toBe("muted");
+    });
+
     test("disconnection clears live presence and releases voice and microphone", async () => {
         const track = {
             stop: jest.fn(),

@@ -10,7 +10,7 @@ import { SocialRoom } from "./commerce/social/bridge";
 import { catalogFor } from "./commerce/social/catalog";
 import type { Visit } from "./commerce/social/visit";
 import { MainnetCheckout } from "./commerce/mainnet/MainnetCheckout";
-import type { MainnetVisit } from "./commerce/mainnet/visit";
+import type { BirdVisit } from "./commerce/mainnet/visit";
 import { isLunaBirdsFrame } from "./lunaBirdsRelease";
 import type { WalletActivity } from "./commerce/mainnet/WalletActivity";
 import { BranchCheckout } from "./commerce/mainnet/BranchCheckout";
@@ -110,7 +110,7 @@ import { phoneDockStyles } from "@features/content-host/phoneDock";
 import { nativePhoneControlsQuery } from "@features/content-host/experienceChrome";
 import { useMediaQuery } from "@components/hooks/useMediaQuery";
 import { WorldStars } from "@features/worlds/WorldStars";
-import { GAME_CHAT_ATTRIBUTE } from "./contract/gameInput";
+import { GAME_CHAT_ATTRIBUTE, GAME_MIC_KEY } from "./contract/gameInput";
 import GameInputLayer from "./interface/GameInputLayer";
 import { bridgeGameSafeArea } from "./contract/safeArea";
 import { useGameDeparture } from "./room/useGameDeparture";
@@ -119,6 +119,8 @@ import { readLocalPacket } from "./room/localParty";
 import { useBirdLandings } from "./birdwatch/useBirdLandings";
 import { claimWorldArrival } from "./room/worldArrival";
 import { readPartyLeave } from "./room/gamePartyLeave";
+import { matchConfig } from "./room/matchConfig";
+import { edgeClock } from "./room/edgeClock";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
 import { TablesBridge, tableActivity } from "./room/gameTables";
 import { useGameResults } from "./results/useGameResults";
@@ -421,7 +423,7 @@ export default function GamePage({
     const [paymentsRoom] = useState(() => new SocialRoom());
     const walletPanel = useRef<Visit | null>(null);
     const [checkoutBusy, setCheckoutBusy] = useState(false);
-    const birdVisit = useRef<Pick<MainnetVisit, "openBirdReview">>();
+    const birdVisit = useRef<BirdVisit>();
     const [walletActivity, setWalletActivity] = useState<WalletActivity>();
     // The postcard bridge lives for the whole frame visit.
     const checkoutActive = useRef(false);
@@ -976,22 +978,35 @@ export default function GamePage({
             );
         // A party's room also carries its roster and the match channel. The
         // roster is part of the trip: the game hears it through `party`.
+        const ice = matchConfig(
+            nodeEnv.GAME_DIRECT,
+            nodeEnv.GAME_DIRECT_GAMES,
+            game.id
+        );
         const match = party
-            ? new MatchBridge((kind, data) => {
-                  if (kind !== "roster") return postGame.current(kind, data);
-                  roomFacts.current.roster = (data as any).roster ?? null;
-                  announceTrip.current();
-              })
+            ? new MatchBridge(
+                  (kind, data) => {
+                      if (kind !== "roster")
+                          return postGame.current(kind, data);
+                      roomFacts.current.roster = (data as any).roster ?? null;
+                      announceTrip.current();
+                  },
+                  undefined,
+                  ice,
+                  edgeClock(nodeEnv.GAME_CLOCK)
+              )
             : null;
         // Matchmaking works in any game room, public or a party's.
-        const tables = new TablesBridge((kind, data) =>
-            postGame.current(kind, data)
+        const tables = new TablesBridge(
+            (kind, data) => postGame.current(kind, data),
+            undefined,
+            ice
         );
         tables.watch(askedTables.current);
-        gameRoom.onRoom = (joined) => {
+        gameRoom.onRoom = (joined, reconnecting) => {
             if (nodeEnv.SOCIAL_COMMERCE) paymentsRoom.attach(joined);
-            match?.attach(joined);
-            tables.attach(joined);
+            match?.attach(joined, reconnecting);
+            tables.attach(joined, reconnecting);
         };
         // The room passes on a moderator's commands only.
         gameRoom.onCommand = (from, command) => {
@@ -1018,6 +1033,10 @@ export default function GamePage({
             const kind = kindOf(event);
             if (match && kind === "match") {
                 match.send(event.data);
+                return;
+            }
+            if (match && kind === "room-time") {
+                match.askTime(event.data);
                 return;
             }
             if (match && kind === "physics") {
@@ -1074,6 +1093,8 @@ export default function GamePage({
             if (roomNow.current === gameRoom) roomNow.current = null;
             setRoom(null);
             setRoomState(null);
+            match?.dispose();
+            tables.dispose();
             void gameRoom.close();
         };
     }, [
@@ -1314,7 +1335,7 @@ export default function GamePage({
                           : "Enable microphone",
                       icon: voiceLive ? "mic" : "mic-off",
                       active: voiceLive,
-                      shortcut: "KeyM",
+                      shortcut: GAME_MIC_KEY,
                       disabled:
                           !room ||
                           (!canCancel && (!connected || voiceConnecting)),
@@ -1441,6 +1462,9 @@ export default function GamePage({
                 wornAvatar.current ?? identity.avatarUrl
             );
     }, [hasPostcard, accountId, identity]);
+    // An iframe load invalidates the previous bridge even when the URL
+    // stays the same. Re-announce the capability to the new document.
+    const [postcardDocument, setPostcardDocument] = useState(0);
     const [guestPrint, setGuestPrint] = useState<React.ReactNode>(null);
     const mintAccount =
         nodeEnv.MOMENT_TRIAL && isSignedIn ? accountId : undefined;
@@ -1496,7 +1520,14 @@ export default function GamePage({
             controller.abort();
             detach?.();
         };
-    }, [collecting, accountId, mintAccount, frameSrc, game.thumbnail]);
+    }, [
+        collecting,
+        accountId,
+        mintAccount,
+        frameSrc,
+        game.thumbnail,
+        postcardDocument,
+    ]);
 
     return (
         <main
@@ -1507,6 +1538,21 @@ export default function GamePage({
                 color: gameChrome.color.ink,
             }}
         >
+            {roomLabel && ready && !error && (
+                <span
+                    role="status"
+                    aria-atomic="true"
+                    style={{ position: "absolute", clipPath: "inset(50%)" }}
+                >
+                    {voiceLive
+                        ? "Microphone on"
+                        : voiceConnecting
+                        ? "Connecting microphone"
+                        : roomState?.voiceState === "muted"
+                        ? "Microphone muted"
+                        : "Microphone off"}
+                </span>
+            )}
             {preview && (
                 <span
                     role="status"
@@ -1538,6 +1584,8 @@ export default function GamePage({
                         parkTravel.setAvailable(false);
                         postGame.current("park-teleport", { probe: true });
                     }
+                    if (hasPostcard)
+                        setPostcardDocument(documentGeneration.current);
                 }}
                 referrerPolicy="no-referrer"
                 allow={`${CONTENT_PERMISSIONS}; gamepad *`}
@@ -1728,6 +1776,9 @@ export default function GamePage({
             />
             {!error && !replaced && (
                 <GameInputLayer
+                    muteMicrophone={
+                        roomLabel ? () => room?.muteVoice() : undefined
+                    }
                     startPauses={ready && !sharedRoom && !game.together}
                     choosingAvatar={avatarPicker.isOpen}
                     tabToChat={

@@ -118,6 +118,18 @@ export interface LobbyGroupFormation {
 }
 
 export interface LobbySceneProps {
+    /** Hold the camera behind the console avatar until the shell has rotated. */
+    consoleEntrance?: "hold" | "release";
+    /** Only local catalog art reaches the wall renderer. */
+    consoleWall?: {
+        src: string;
+        fallback: string;
+        /** Show the cover as the pixels of a large screen. */
+        pixelated?: boolean;
+        prompt: { current: HTMLElement | null };
+        proximity?: boolean;
+        onBrowse?: () => void;
+    };
     /** A destination waiting behind a round portal in front of the avatar. */
     portal?: LobbyDestination | null;
     /** The avatar walked into (or the visitor clicked) the portal. */
@@ -210,6 +222,7 @@ export interface LobbySceneProps {
     }) => void;
     avatarUrl?: string;
     avatarScale?: number;
+    avatarShirt?: string;
     profilePhoto?: string;
     /** Your own name, shown on the tag over your avatar. */
     selfName?: string;

@@ -50,13 +50,19 @@ export function visitAllowance(
                 allows: (current: Purchase, time: number) =>
                     !settled && matches(current, time),
                 // Only a verified receipt can release unused fee headroom.
-                // A failed or interrupted send discards the whole allowance.
+                // Without one, the most it can cost counts as spent.
                 settle(fee = maxFee) {
                     if (settled) return;
                     settled = true;
                     if (typeof fee !== "bigint" || fee < 0n || fee > maxFee)
                         return;
                     if (settle(approved.units + fee)) return funds.remaining();
+                },
+                /** Only for a payment that never left the wallet. */
+                cancel() {
+                    if (settled) return false;
+                    settled = true;
+                    return settle.cancel();
                 },
             };
         },

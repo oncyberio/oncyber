@@ -185,9 +185,7 @@ test("gym scope is explicit and disabling a visit closes its socket", () => {
         expect.any(Function),
         { endpointConfig: undefined, nativeSpace: "arena" }
     );
-    act(() =>
-        root.render(<Harness enabled={false} nativeSpace="arena" />)
-    );
+    act(() => root.render(<Harness enabled={false} nativeSpace="arena" />));
     expect(mockConnections[0].close).toHaveBeenCalledTimes(1);
     act(() => root.render(<Harness enabled nativeSpace="arena" />));
     expect(mockConnections).toHaveLength(2);
@@ -200,6 +198,22 @@ const flash = {
     nonce: "test",
     startedAt: 10,
 };
+test("a shared console session keeps its destination presence through re-renders and reconnects", () => {
+    act(() => root.render(<Harness />));
+    const location = { state: "space" as const };
+    social.setLobbyPresence(false, location);
+    act(() => root.render(<Harness />));
+    expect(mockConnections).toHaveLength(1);
+    expect(social.setFlash(flash)).toBe(false);
+    act(() => social.retry());
+    expect(mockConnections[1].setLobbyPresence).toHaveBeenLastCalledWith(
+        false,
+        location
+    );
+    social.setLobbyPresence(true);
+    expect(social.setFlash(flash)).toBe(true);
+});
+
 test("keeps a prepared Flash across retry and clears it on departure and leaving", async () => {
     act(() => root.render(<Harness />));
     expect(social.setFlash(flash)).toBe(true);

@@ -168,6 +168,34 @@ test("sandboxed games can fetch the public Regulars without credentials", async 
     });
 });
 
+test("the console preview links to the builder preview only until the editor ships here", () => {
+    const fs = require("fs");
+    const exists = fs.existsSync;
+    let local = false;
+    const spy = jest
+        .spyOn(fs, "existsSync")
+        .mockImplementation((file) =>
+            String(file).endsWith("/pages/create/world.tsx")
+                ? local
+                : exists(file)
+        );
+    const href = (env, branch) =>
+        loadConfig({ VERCEL_ENV: env, VERCEL_GIT_COMMIT_REF: branch }).env
+            .NEXT_PUBLIC_GAME_MAKER_HREF;
+    try {
+        expect(href("preview", "console-home")).toBe(
+            "https://oncyber-git-feat-cloud-world-builder-oncyber.vercel.app/create/world"
+        );
+        expect(href("production", "console-home")).toBe("");
+        expect(href("preview", "dev")).toBe("");
+        local = true;
+        expect(href("preview", "console-home")).toBe("/create/world");
+        expect(href("production", "main")).toBe("/create/world");
+    } finally {
+        spy.mockRestore();
+    }
+});
+
 test.each([
     ["preview", "dev-commerce", true, true],
     ["preview", "dev-commerce", false, false],
@@ -318,7 +346,7 @@ describe("which arena a preview plays on", () => {
         }
     });
 
-    test.each(["dev", "dev-commerce", "games-dev"])(
+    test.each(["dev", "dev-commerce", "console-home", "games-dev"])(
         "a %s preview uses the Paris arena",
         (branch) => {
             expect(
@@ -460,8 +488,23 @@ test("dev signs payments only once it is selected and fully configured", () => {
         { VERCEL_ENV: "production" },
         { VERCEL_GIT_REPO_OWNER: "fork" },
         { VERCEL_GIT_PULL_REQUEST_ID: "7" },
+        // A fork's branch called dev, at the fork's own address.
+        {
+            VERCEL_GIT_PULL_REQUEST_ID: "7",
+            VERCEL_BRANCH_URL:
+                "oncyber-git-fork-someone-dev-oncyber.vercel.app",
+        },
     ])
         expect(flags(off)).toEqual(["", "", "", ""]);
+    // dev's own pull request into main leaves its shop open.
+    const release = {
+        VERCEL_GIT_PULL_REQUEST_ID: "7",
+        VERCEL_BRANCH_URL: "oncyber-git-dev-oncyber.vercel.app",
+    };
+    expect(flags(release)).toEqual(["mainnet", "1", site, ""]);
+    expect(
+        flags({ ...release, VERCEL_GIT_COMMIT_REF: "feature/shop" })
+    ).toEqual(["", "", "", ""]);
     // One site signs at a time: the others open its checkout in a window.
     for (const ref of ["dev-commerce", "feature/shop"])
         expect(flags({ VERCEL_GIT_COMMIT_REF: ref })).toEqual([
@@ -677,3 +720,28 @@ test("one shared selector enables only the trusted site, never a preview of main
     ])
         expect(flags(override)).toEqual(["", "", ""]);
 });
+
+// A browser list the compiler doesn't know makes it write ES5. Asked in a
+// plain Node process, with Next's own helpers.
+it.each(["development", "production"])(
+    "compiles %s code for browsers that have BigInt powers",
+    (environment) => {
+        const script = `
+            const { getSupportedBrowsers } = require("next/dist/build/utils");
+            const swc = require("next/dist/build/swc");
+            const targets = getSupportedBrowsers(
+                process.cwd(),
+                ${environment === "development"}
+            );
+            swc.loadBindings()
+                .then(() => swc.transform("a ** b", { env: { targets } }))
+                .then(({ code }) => process.stdout.write(code));
+        `;
+        const code = require("child_process").execFileSync(
+            process.execPath,
+            ["-e", script],
+            { cwd: __dirname, encoding: "utf8" }
+        );
+        expect(code.trim()).toBe("a ** b;");
+    }
+);

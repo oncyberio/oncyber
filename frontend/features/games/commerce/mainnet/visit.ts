@@ -1,4 +1,6 @@
 import { commerceTokens } from "@styles/tokens/commerce";
+import { lastDevice } from "../../../../../games/runtime/src/pad";
+import { rumble } from "../../../../../games/runtime/src/rumble";
 import { paymentReview } from "./browserState";
 import { previewIssues } from "./previewIssues";
 import { consentStore } from "./consent";
@@ -33,6 +35,7 @@ import {
     CAP,
     isValidCap,
     hash,
+    neverPaid,
     same,
     address,
     RECIPIENT,
@@ -53,6 +56,11 @@ export interface BirdFundingAccess {
     ): Promise<string | undefined>;
 }
 
+/** What became of a bird, for a visitor who may have walked on. */
+export type BirdNews =
+    | string
+    | { name: string; price?: string; image?: string };
+
 export interface State {
     open: boolean;
     account?: string;
@@ -65,13 +73,21 @@ export interface State {
     message?: string;
     receipt?: string;
     checking?: boolean;
+    /** This order's own payment was sent, and nobody can tell yet how it ended. */
+    awaiting?: boolean;
     needsReview?: boolean;
     grant?: Grant;
     owner?: string;
     balance?: bigint;
     balanceStatus?: "loading" | "failed";
     notice?: string;
-    purchase?: { fee?: bigint; automatic?: boolean };
+    /** A bird that is paid for and still on its way. */
+    birdStatus?: string;
+    purchase?: {
+        fee?: bigint;
+        automatic?: boolean;
+        bird?: Exclude<BirdNews, string>;
+    };
     visitAllowanceAvailable?: boolean;
     parkBudget?: boolean;
     persistentPark?: boolean;
@@ -106,6 +122,7 @@ const drink = (payer: string, product: string) => ({
     units: PRICE,
 });
 type VisitLimit = ReturnType<typeof visitAllowance>;
+type Reservation = ReturnType<VisitLimit["reserve"]>;
 const memo = () =>
     "0x" +
     Array.from(crypto.getRandomValues(new Uint8Array(32)), (x) =>
@@ -114,10 +131,31 @@ const memo = () =>
 const timedOut = "That took too long. Check your wallet before trying again.";
 const uncertain =
     "Payment unconfirmed. Check your activity before buying again.";
+const nothingSpent = "Couldn’t complete this payment. Nothing was spent.";
+const turnedDown =
+    "This payment was turned down. Only the network fee was charged.";
 const insufficient = "Add funds to cover the drink and fee, then try again.";
 const blockedLimit = "Couldn’t approve this limit. You can still pay once.";
 const activationGuardMs = 5500;
 const autoDeadlineMs = 5000;
+const lookAgainMs = 2500;
+const noticeMs = 6000;
+// Ethereum rarely takes this long. The receipt still comes, unannounced.
+const birdStatusMs = 180_000;
+// A server that has just answered stays awake about this long.
+const awakeMs = 60_000;
+
+/** Over at once when it is called off. */
+const wait = (ms: number, signal: AbortSignal) =>
+    new Promise<void>((resolve) => {
+        const over = () => {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", over);
+            resolve();
+        };
+        const timer = setTimeout(over, ms);
+        signal.addEventListener("abort", over);
+    });
 
 export function hostedAccount(account?: string) {
     return (
@@ -138,6 +176,8 @@ export function mainnetVisit(
             disconnected: () => void,
             expectedWallet?: string
         ) => Promise<EmbeddedTempo>;
+        /** Fetches what a first purchase will need, without opening it. */
+        preload?: () => void;
         luna?: LunaStorage;
         gameVisit?: boolean;
         birdwatch?: boolean;
@@ -150,6 +190,10 @@ export function mainnetVisit(
     // synchronously, before either sheet takes focus or React repaints.
     type Observation = { reviewed?: VisitFunds; transfer?: AbortController };
     let observing: Observation | undefined;
+    // A bird that has been paid for stays with the visit after its control
+    // has closed, until Ethereum has confirmed it.
+    type Following = { name?: string; converting?: boolean };
+    let following: Following | undefined;
     const active = () => !observing && foreground();
     let api: TempoProvider | undefined, order: Offer | undefined;
     // An automatic order must stay in its original foreground interaction
@@ -204,7 +248,7 @@ export function mainnetVisit(
               payment: Payment;
               memo: string;
               grant?: Grant;
-              reservation?: ReturnType<VisitLimit["reserve"]>;
+              reservation?: Reservation;
               automatic?: boolean;
               offer?: Offer;
           }
@@ -215,17 +259,45 @@ export function mainnetVisit(
         needsReview = unsettled;
         review.save(unsettled, pending);
     }
+    function clearPayment() {
+        pending = undefined;
+        charging = false;
+        markPayment(false);
+    }
+    // The game wallet's purchase under way: what it holds of the limit, and
+    // whether the same press was setting that limit up.
+    let paying: { hold?: Reservation; starting: boolean } | undefined;
     let usingLimit = false,
         charging = false,
         disposed = false,
         lastGesture = -Infinity,
         last = -Infinity;
     let idle: ReturnType<typeof setTimeout>,
+        late: ReturnType<typeof setTimeout>,
         expiry: ReturnType<typeof setTimeout>,
-        toast: ReturnType<typeof setTimeout>;
+        toast: ReturnType<typeof setTimeout>,
+        telling: ReturnType<typeof setTimeout>;
+    // The open order's own payment, once it was sent.
+    const awaited = () =>
+        !!order && pending?.offer === order ? pending : undefined;
     const show = (value: Partial<State>) => {
-        if (!disposed) update((state = { ...state, ...value, needsReview }));
+        if (disposed) return;
+        state = { ...state, ...value, needsReview, awaiting: !!awaited() };
+        update(state);
     };
+    function notify(notice: string) {
+        clearTimeout(toast);
+        show({ notice, purchase: undefined });
+        toast = setTimeout(() => show({ notice: undefined }), noticeMs);
+    }
+    function showReceipt(purchase: State["purchase"]) {
+        clearTimeout(toast);
+        show({ notice: undefined, purchase });
+        toast = setTimeout(
+            () => show({ purchase: undefined }),
+            commerceTokens.receiptMs
+        );
+    }
     function cancelAllowanceCheck() {
         if (order) explicitReview = true;
         if (!allowanceReview) return;
@@ -259,10 +331,7 @@ export function mainnetVisit(
             active(),
         update: (value) => show({ personal: value }),
         notify: (notice) => {
-            if (disposed || state.open) return;
-            clearTimeout(toast);
-            show({ notice, purchase: undefined });
-            toast = setTimeout(() => show({ notice: undefined }), 6000);
+            if (!disposed && !state.open) notify(notice);
         },
         run,
         refresh,
@@ -289,6 +358,37 @@ export function mainnetVisit(
             void api?.forget();
         }
         show({ grant: undefined, paused: false, ...unchecked });
+    }
+    /** The limit once a purchase has taken its part of it. */
+    function carryOn(grant: Grant, remaining: bigint | undefined) {
+        if (
+            remaining === undefined ||
+            (remaining < PRICE + MAX_DRINK_FEE && !funds.credit()) ||
+            grant.expires <= now() + 3
+        )
+            drop();
+        else show({ grant: { ...grant, remaining } });
+    }
+    // A purchase that ends without its receipt. If it never left the wallet
+    // it takes nothing from the limit, and if it did it counts for the most
+    // it can cost. A limit that the same press was setting up goes again, and
+    // so does one that the wallet no longer matches.
+    function release() {
+        if (!usingLimit || !visitLimit) return;
+        const { grant } = state;
+        const { hold, starting } = paying ?? {};
+        const ours = same(embedded?.address, grant.address);
+        if (ours && hold && pending?.reservation === hold)
+            carryOn(grant, hold.settle());
+        else if (!ours || starting || hold?.cancel() === false) drop();
+    }
+    // The chain has the last word on a payment that was sent. One that ran
+    // out of time never happened. One it turned down still cost the fee.
+    function overruled(never: ReturnType<typeof neverPaid>) {
+        if (never === "lapsed") clearPayment();
+        release();
+        if (never === "reverted") clearPayment();
+        show({ receipt: undefined });
     }
     function install(grant: Grant, paused = false) {
         cancelAllowanceReview();
@@ -417,11 +517,16 @@ export function mainnetVisit(
     }
     function end(bought = false, reason: "failed" | "cancelled" = "cancelled") {
         clearTimeout(idle);
+        clearTimeout(late);
         cancelAllowanceReview();
-        if (!bought && usingLimit && visitLimit) drop();
+        if (!bought) release();
         const prior = order;
-        if (pending?.offer)
+        const unknown = !!pending?.offer;
+        if (unknown) {
+            lookup?.abort();
+            lookup = undefined;
             pending = { payment: pending.payment, memo: pending.memo };
+        }
         invalidateAuto();
         order = undefined;
         explicitReview = false;
@@ -429,6 +534,7 @@ export function mainnetVisit(
         controller = undefined;
         charging = false;
         usingLimit = false;
+        paying = undefined;
         reading?.abort();
         personal.back();
         show({
@@ -447,6 +553,8 @@ export function mainnetVisit(
             message: undefined,
         });
         prior?.finish(bought ? { ok: true } : { ok: false, reason });
+        // Find out how it ended all the same, so it can't hold up the next.
+        if (unknown) void settlePrevious();
     }
     // Timed provider operations can span the game's original 3 minute
     // response window. Renew only for real interactions, never for polling.
@@ -488,7 +596,11 @@ export function mainnetVisit(
         } catch (error) {
             if (controller !== local || disposed) return;
             if (allowanceReview) cancelAllowanceCheck();
-            if (usingLimit && visitLimit) drop();
+            const never = pending && neverPaid(error);
+            if (never) overruled(never);
+            // While nobody can tell, it keeps the part of the limit it took.
+            else if (!awaited()) release();
+            const unpaid = !!paying && !pending;
             // Only a definite rejection before an approval is safe to clear.
             // A closed popup or a lost response can still hide a real payment.
             const registration =
@@ -565,8 +677,11 @@ export function mainnetVisit(
                 error?.notSubmitted === true;
             const message = registration
                 ? "Tempo couldn’t verify this checkout. No payment was submitted."
+                : never === "reverted"
+                ? turnedDown
                 : (!charging || beforeSigning) &&
                   typeof reason === "string" &&
+                  !(unpaid && ["expired", "inactive"].includes(reason)) &&
                   Object.hasOwn(walletError, reason)
                 ? walletError[reason]
                 : state.connectingEmbedded
@@ -585,6 +700,8 @@ export function mainnetVisit(
                 ? "Tempo was closed or blocked. Allow pop-ups to continue."
                 : charging
                 ? uncertain
+                : unpaid
+                ? nothingSpent
                 : embedded && order && !state.funding
                 ? "Couldn’t complete this payment. Please try again."
                 : signal.aborted
@@ -598,7 +715,7 @@ export function mainnetVisit(
                     end();
                     return;
                 }
-                if (usingLimit && state.grant) {
+                if (usingLimit && state.grant && !visitLimit) {
                     const existing =
                         beforeSigning &&
                         state.grant.remaining < grantCap(state.grant);
@@ -644,12 +761,63 @@ export function mainnetVisit(
         } finally {
             clearTimeout(timer);
             if (controller === local) {
+                clearTimeout(late);
                 controller = undefined;
                 charging = false;
-                usingLimit = false;
+                if (!awaited()) {
+                    usingLimit = false;
+                    paying = undefined;
+                }
                 show({ busy: undefined });
                 armIdle();
+                if (awaited()) void keepLooking();
+                // A payment clears the balance. The sheet that says why it
+                // stopped has to ask for it again, or it checks forever.
+                else if (
+                    state.open &&
+                    state.owner &&
+                    state.balance === undefined &&
+                    !state.balanceStatus
+                )
+                    readBalance();
             }
+        }
+    }
+    // It was sent once. From here on only its receipt is asked for, until it
+    // comes or the chain can say that it never will.
+    async function landed(signal: AbortSignal, known?: unknown) {
+        const receipt = pending;
+        while (receipt && pending === receipt && !signal.aborted) {
+            try {
+                return await verify(signal, known);
+            } catch (error) {
+                if (signal.aborted || neverPaid(error)) throw error;
+            }
+            known = undefined;
+            await wait(lookAgainMs, signal);
+        }
+        throw Error("unconfirmed");
+    }
+    // The sheet says that a receipt is still on its way. As long as it does,
+    // someone is looking, and the drink is handed over when it comes.
+    async function keepLooking() {
+        const task = (lookup = new AbortController());
+        try {
+            await landed(task.signal);
+        } catch (error) {
+            const never = neverPaid(error);
+            if (!never || task.signal.aborted || !awaited()) return;
+            overruled(never);
+            usingLimit = false;
+            paying = undefined;
+            show({
+                checking: false,
+                message: never === "lapsed" ? nothingSpent : turnedDown,
+            });
+            if (state.owner) readBalance();
+            armIdle();
+        } finally {
+            if (lookup === task) lookup = undefined;
         }
     }
     async function restore(provider: TempoProvider, signal: AbortSignal) {
@@ -721,17 +889,30 @@ export function mainnetVisit(
         try {
             const provider = api || (await load());
             if (task.signal.aborted || pending !== receipt) return;
-            const ok = await provider.verify(
-                receipt.payment,
-                receipt.memo,
-                task.signal
-            );
-            if (!ok || task.signal.aborted || pending !== receipt || disposed)
+            let paid = false,
+                never = false;
+            try {
+                paid = await provider.verify(
+                    receipt.payment,
+                    receipt.memo,
+                    task.signal
+                );
+            } catch (error) {
+                never = !!neverPaid(error);
+            }
+            if (
+                !(paid || never) ||
+                task.signal.aborted ||
+                pending !== receipt ||
+                disposed
+            )
                 return;
             pending = undefined;
             markPayment(false);
-            last = performance.now();
-            void recordPurchase(account, receipt.payment);
+            if (paid) {
+                last = performance.now();
+                void recordPurchase(account, receipt.payment);
+            }
             show({ checking: false, receipt: undefined });
             if (state.open && state.owner && !controller) readBalance();
         } catch {
@@ -755,6 +936,7 @@ export function mainnetVisit(
             !needsReview &&
             saved?.checkpoint.current();
         if (!saved || !live()) return false;
+        preload();
         const provider = api || (await load());
         if (!live()) return false;
         let wallet: EmbeddedTempo;
@@ -862,6 +1044,7 @@ export function mainnetVisit(
         // Opening Manage is an explicit wallet request. A game's purchase
         // prompt must still wait for the player's own Continue or Add funds.
         const managing = state.open && !order;
+        if (needsGameWallet()) preload();
         if (!api || state.restoreProblem || (!state.grant && luna?.exists())) {
             let loaded = false;
             const label = managing ? "Loading wallet…" : "Opening checkout…";
@@ -912,6 +1095,11 @@ export function mainnetVisit(
                 if (reading === read) reading = undefined;
             });
     }
+    /** The network is back: a balance that couldn't be read is asked again. */
+    function online() {
+        if (state.open && state.owner && state.balanceStatus === "failed")
+            readBalance();
+    }
     function manage() {
         if (
             hostedOffer ||
@@ -948,8 +1136,17 @@ export function mainnetVisit(
             return offer.finish({ ok: false, reason: "unavailable" });
         if (waiting || order || controller || state.open || personal.busy())
             return offer.finish({ ok: false, reason: "busy" });
-        if (funds?.pending())
+        // A drink that was called off is only waiting for the server to say
+        // so, and the next one waits with it instead of being turned away.
+        if ((funds?.pending() && !funds.returning()) || following?.converting) {
+            if (following)
+                notify(
+                    `Still paying for ${
+                        following.name ?? "a bird"
+                    }. Try again in a moment.`
+                );
             return offer.finish({ ok: false, reason: "busy" });
+        }
         const requested = started ?? performance.now();
         // A first interaction may arrive while the saved wallet is still
         // reconnecting. Keep the original gesture deadline and cancellation.
@@ -986,9 +1183,9 @@ export function mainnetVisit(
             (parkRepeat || elapsed > activationGuardMs) &&
             navigator.userActivation?.isActive &&
             focused();
-        // The pinned game serves a 2.6s sip. Suppress duplicate requests
-        // during it, allowing a frame of slack before the prompt returns.
-        if (parkRepeat && (elapsed < 2500 || !auto))
+        // The park hands a drink over on its receipt and offers the next one
+        // once that is finished, 2.1 seconds later. An older build takes 2.6.
+        if (parkRepeat && (elapsed < 2000 || !auto))
             return offer.finish({ ok: false, reason: "busy" });
         if (hostedOffer) hostedStarted = true;
         // The order's init owns restoration now. A background restore must
@@ -1005,6 +1202,9 @@ export function mainnetVisit(
             purchase: undefined,
         });
         if (auto) {
+            // Nobody has to decide anything, so the game can start serving.
+            // It hands the drink over, or takes it back, on the result.
+            offer.paying?.();
             // A quick second order must outlive the previous gesture, not
             // the receipt's network latency. Keep the order lock while we
             // wait, without reserving funds or extending this new gesture.
@@ -1034,23 +1234,45 @@ export function mainnetVisit(
         void init();
         if (pending) void settlePrevious();
     }
-    async function verify(signal: AbortSignal) {
+    // The first purchase of a visit fetches the wallet's code and looks up
+    // the hosts it talks to. Nobody has agreed to anything yet, so this never
+    // opens a wallet, makes one or signs anyone in.
+    let preloaded = -Infinity;
+    function preload() {
+        const time = performance.now();
+        if (embedded || time - preloaded < awakeMs) return;
+        preloaded = time;
+        options.preload?.();
+    }
+    // Someone is at the counter. With a limit they have already set, wake
+    // everything the payment will ask. Reads only, nothing opens, and whether
+    // it worked makes no difference.
+    let prepared = -Infinity;
+    function prepare() {
+        const time = performance.now();
+        if (disposed || order || controller || !active()) return;
+        if (!state.grant) return preload();
+        if (!allowed(state.grant) || time - prepared < awakeMs) return;
+        prepared = time;
+        for (const wake of [embedded?.prepare?.(), funds?.prepare()])
+            wake?.catch(() => {});
+    }
+    async function verify(signal: AbortSignal, known?: unknown) {
         const receipt = pending;
         if (!receipt) return;
+        const { payment, memo } = receipt;
         let fee: bigint | undefined;
-        const ok = embedded
-            ? await api.verify(
-                  receipt.payment,
-                  receipt.memo,
-                  signal,
-                  (value) => {
-                      fee = value;
-                  }
-              )
-            : await api.verify(receipt.payment, receipt.memo, signal);
+        const onFee = (value: bigint) => {
+            fee = value;
+        };
+        const ok = await (!embedded
+            ? api.verify(payment, memo, signal)
+            : known
+            ? api.verify(payment, memo, signal, onFee, known)
+            : api.verify(payment, memo, signal, onFee));
         if (signal.aborted) return;
         if (!ok) throw Error("unconfirmed");
-        const { transaction, address: owner } = receipt.payment;
+        const { transaction, address: owner } = payment;
         if (!order || receipt.offer !== order || receipt !== pending) return;
         show({
             receipt: transaction,
@@ -1060,20 +1282,10 @@ export function mainnetVisit(
         });
         if (receipt.reservation) {
             if (visitLimit && receipt.grant === state.grant) {
-                const remaining = receipt.reservation.settle(fee);
-                if (funds?.persistent) await funds.flush();
-                if (signal.aborted) return;
-                // A save failure disarms auto-pay but the receipt is real.
-                if (receipt.grant === state.grant) {
-                    if (
-                        remaining === undefined ||
-                        (remaining < PRICE + MAX_DRINK_FEE &&
-                            !funds.credit()) ||
-                        receipt.grant.expires <= now() + 3
-                    )
-                        drop();
-                    else show({ grant: { ...receipt.grant, remaining } });
-                }
+                // The drink is paid, so hand it over now. What is left of
+                // the limit saves meanwhile, and the next purchase can't
+                // sign before it has. A failed save only stops auto-pay.
+                carryOn(receipt.grant, receipt.reservation.settle(fee));
             }
         } else if (receipt.grant && state.grant === receipt.grant) {
             try {
@@ -1105,12 +1317,7 @@ export function mainnetVisit(
         last = performance.now();
         end(true);
         if (receipt.automatic && active()) purchaseFeedback();
-        clearTimeout(toast);
-        show({ purchase: { fee, automatic: receipt.automatic } });
-        toast = setTimeout(
-            () => show({ purchase: undefined }),
-            commerceTokens.receiptMs
-        );
+        showReceipt({ fee, automatic: receipt.automatic });
     }
     // Choose the payer in the host. A restored direct grant keeps its
     // original address. An unconnected game wallet must never fall through
@@ -1233,6 +1440,19 @@ export function mainnetVisit(
                     return;
                 }
                 usingLimit = !!grant;
+                if (wallet) paying = { starting: paymentMode === "authorize" };
+                // The press that pays is only good for so long. After that
+                // nothing can be sent for it, so there is no point in waiting.
+                if (wallet && automatic)
+                    late = setTimeout(() => {
+                        if (!charging && controller?.signal === signal)
+                            controller.abort();
+                    }, deadline - performance.now());
+                // One called off a moment ago may still be on its way back.
+                if (wallet && grant && funds?.pending()) {
+                    await funds.flush();
+                    if (signal.aborted || intent !== order) return;
+                }
                 const reservation =
                     wallet && grant
                         ? visitLimit?.reserve(
@@ -1244,6 +1464,7 @@ export function mainnetVisit(
                     drop();
                     throw Error("limit");
                 }
+                if (wallet) paying.hold = reservation;
                 if (automatic) automaticOrder = intent;
                 const id = memo();
                 show({ receipt: undefined });
@@ -1275,8 +1496,19 @@ export function mainnetVisit(
                         drink(wallet.address, intent.product),
                         now()
                     );
+                // A saved limit is set aside on the server beside the
+                // wallet's own checks. Nothing goes out before it has been.
+                const saved = reservation && funds?.persistent && funds;
+                let setAside = !saved;
+                const hold = saved
+                    ? async () => {
+                          await saved.beforeSign();
+                          setAside = true;
+                      }
+                    : undefined;
                 const submitted = (payment: Payment) => {
-                    if (reservation && !eligible()) throw Error("inactive");
+                    if (reservation && !(setAside && eligible()))
+                        throw Error("inactive");
                     if (
                         signal.aborted ||
                         intent !== order ||
@@ -1302,17 +1534,21 @@ export function mainnetVisit(
                         busy: "Verifying payment…",
                     });
                 };
+                let receipt: unknown;
                 if (wallet) {
                     try {
                         if (reservation && !eligible()) throw Error("inactive");
-                        if (reservation && funds?.persistent) {
-                            await funds.beforeSign();
-                            if (!eligible()) throw Error("inactive");
-                        }
-                        const result = reservation
-                            ? await wallet.once(id, signal, submitted, eligible)
+                        const sent = reservation
+                            ? await wallet.once(
+                                  id,
+                                  signal,
+                                  submitted,
+                                  eligible,
+                                  hold
+                              )
                             : await wallet.once(id, signal, submitted);
-                        if (!pending) submitted(result);
+                        if (!pending) submitted(sent);
+                        receipt = sent.receipt;
                     } catch (error) {
                         // After broadcast, even a lost RPC reply can be
                         // resolved by looking up the locally computed hash.
@@ -1327,33 +1563,7 @@ export function mainnetVisit(
                     if (signal.aborted) return;
                     submitted(payment);
                 }
-                if (signal.aborted) return;
-                try {
-                    await verify(signal);
-                } catch (error) {
-                    // Bear a short RPC delay inside the existing progress
-                    // state. Only the read is retried, never the payment.
-                    if (signal.aborted || pending?.offer !== intent)
-                        throw error;
-                    await new Promise<void>((resolve) => {
-                        const timer = setTimeout(resolve, 2500);
-                        signal.addEventListener(
-                            "abort",
-                            () => {
-                                clearTimeout(timer);
-                                resolve();
-                            },
-                            { once: true }
-                        );
-                    });
-                    if (
-                        signal.aborted ||
-                        pending?.offer !== intent ||
-                        !active()
-                    )
-                        throw error;
-                    await verify(signal);
-                }
+                if (!signal.aborted) await landed(signal, receipt);
             }
         );
     }
@@ -1429,7 +1639,9 @@ export function mainnetVisit(
         personal.reset();
         embedded?.dispose();
         embedded = undefined;
+        following = undefined;
         show({
+            birdStatus: undefined,
             owner: undefined,
             balance: undefined,
             balanceStatus: undefined,
@@ -1587,6 +1799,61 @@ export function mainnetVisit(
             if (limit && limit === funds) drop();
         },
     };
+    // News waits for a quiet moment in the header, and for somebody to be
+    // looking at it.
+    function tell(news: BirdNews) {
+        clearTimeout(telling);
+        if (disposed) return;
+        if (
+            state.open ||
+            state.purchase ||
+            state.notice ||
+            order ||
+            controller ||
+            !foreground()
+        ) {
+            telling = setTimeout(() => tell(news), 300);
+            return;
+        }
+        if (typeof news === "string") return notify(news);
+        purchaseFeedback();
+        // The park makes a drink's own rumble. Of a bird it only hears that
+        // it is collected while somebody is still watching.
+        if (lastDevice() === "gamepad") void rumble("select");
+        showReceipt({ automatic: true, bird: news });
+    }
+    // Keeps the wallet session that paid for a bird until its receipt is in,
+    // and lets the header say how it is going.
+    function followBird(name?: string) {
+        const token: Following = (following = { name });
+        const current = () => !disposed && following === token;
+        let quiet = false;
+        const hush = setTimeout(() => {
+            quiet = true;
+            if (current()) show({ birdStatus: undefined });
+        }, birdStatusMs);
+        return {
+            current: (wallet: EmbeddedTempo) =>
+                current() &&
+                !!wallet &&
+                embedded === wallet &&
+                same(wallet.address, state.owner),
+            /** While the balance is converting, nothing else can be paid. */
+            status(text?: string, converting = false) {
+                if (!current()) return;
+                token.converting = converting;
+                const birdStatus = quiet ? undefined : text;
+                if (state.birdStatus !== birdStatus) show({ birdStatus });
+            },
+            tell,
+            end() {
+                clearTimeout(hush);
+                if (!current()) return;
+                following = undefined;
+                if (state.birdStatus) show({ birdStatus: undefined });
+            },
+        };
+    }
     function openBirdReview(inlineOnly = false) {
         if (
             waiting ||
@@ -1823,6 +2090,7 @@ export function mainnetVisit(
                 return chooseEmbedded(state.confirming === "funding");
         },
         openBirdReview,
+        followBird,
         disconnect() {
             if (
                 !options.connectEmbedded &&
@@ -1892,7 +2160,9 @@ export function mainnetVisit(
         },
         manage,
         resume,
+        online,
         pause,
+        prepare,
         suggest,
         close,
         init,
@@ -1933,19 +2203,26 @@ export function mainnetVisit(
                 cap
             );
         },
+        /** Looks for the receipt of what this order sent, right now. */
+        checkAgain() {
+            if (!state.open || !awaited()) return;
+            lookup?.abort();
+            return run("Verifying payment…", 35000, landed);
+        },
         dismissUnconfirmed() {
             if (!state.open || controller || !state.checking || !needsReview)
                 return;
-            const current = order && pending?.offer === order;
+            // What this order sent may still have been paid, so ending it
+            // counts that towards the limit.
+            const current = !!awaited();
+            if (current) end(false, "failed");
             lookup?.abort();
             pending = undefined;
             markPayment(false);
             show({ receipt: undefined, checking: false, message: undefined });
-            if (current) end(false, "failed");
-            else {
-                if (state.owner) readBalance();
-                armIdle();
-            }
+            if (current) return;
+            if (state.owner) readBalance();
+            armIdle();
         },
         clearFundingMessage() {
             if (state.open && state.funding && !controller && !needsReview)
@@ -2079,6 +2356,7 @@ export function mainnetVisit(
             observing?.transfer?.abort();
             observing = undefined;
             clearTimeout(toast);
+            clearTimeout(telling);
             controller?.abort();
             restoring?.abort();
             lookup?.abort();
@@ -2095,6 +2373,7 @@ export function mainnetVisit(
         dispose() {
             disposed = true;
             clearTimeout(toast);
+            clearTimeout(telling);
             restoring?.abort();
             lookup?.abort();
             lookup = undefined;
@@ -2107,3 +2386,5 @@ export function mainnetVisit(
     };
 }
 export type MainnetVisit = ReturnType<typeof mainnetVisit>;
+/** What the birds need of it. */
+export type BirdVisit = Pick<MainnetVisit, "openBirdReview" | "followBird">;

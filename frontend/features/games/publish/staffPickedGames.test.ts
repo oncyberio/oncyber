@@ -39,3 +39,20 @@ test("none while games are hidden", async () => {
     expect(await staffPickedGames(["game:a"], load)).toEqual([]);
     expect(load).not.toHaveBeenCalled();
 });
+
+test("credits a house game identically on a staff feed refresh", async () => {
+    process.env = { ...env, GAMES_PREVIEW: "1" };
+    const load = jest.fn(
+        async (id: string) =>
+            ({
+                ...entry(id),
+                game: { ...entry(id).game, house: id === "house" },
+            } as any)
+    );
+    const [house, guest] = await staffPickedGames(
+        ["game:house", "game:guest"],
+        load
+    );
+    expect(house.house).toBe(true);
+    expect(guest.house).toBeUndefined();
+});

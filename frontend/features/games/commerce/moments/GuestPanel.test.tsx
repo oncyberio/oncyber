@@ -50,7 +50,7 @@ test("guest sees the same print, Google and Ethereum options with no payment or 
         expect(panel.querySelector("canvas")).toBe(canvas);
         expect(panel.textContent).toContain("260 pts");
         expect(panel.textContent).not.toMatch(
-            /Simulate mint|Pay & mint|Publish photo/
+            /Simulate mint|Pay & mint|Publish photo|Save PNG/
         );
         const click = (title: string) =>
             act(() =>

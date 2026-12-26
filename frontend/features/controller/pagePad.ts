@@ -72,7 +72,7 @@ export function focusedDock(doc: Document = document): HTMLElement | null {
  * loaded under the world it opened, and that world loads under the lobby:
  * only the one on top listens.
  */
-export function ownsPad(win: Window = window): boolean {
+export function padInFront(win: Window = window): boolean {
     if (win.document.visibilityState === "hidden") return false;
     try {
         if (win.frameElement?.closest('[aria-hidden="true"]')) return false;
@@ -83,6 +83,16 @@ export function ownsPad(win: Window = window): boolean {
     return !win.document.querySelector(
         "[data-pad-frame='on'],[data-pad-remap]"
     );
+}
+
+// The console and the Local players sidebar move through their controls
+// themselves.
+// The parked Home behind the lobby removes this marker.
+export const consoleInput = (doc: Document = document) =>
+    doc.querySelector("[data-console-input],[data-player-setup]");
+
+export function ownsPad(win: Window = window): boolean {
+    return padInFront(win) && !consoleInput(win.document);
 }
 
 interface World {
@@ -183,10 +193,13 @@ const KEYS: Record<Direction, string> = {
     left: "ArrowLeft",
     right: "ArrowRight",
 };
-/** A key press the page already answers, so a pad does the same. */
+/**
+ * A key press the page already answers, so a pad does the same. False when
+ * something on the page took it (`preventDefault`).
+ */
 export function pressKey(key: string, doc: Document = document) {
     const target = doc.activeElement ?? doc.body;
-    for (const type of ["keydown", "keyup"])
+    const [free] = ["keydown", "keyup"].map((type) =>
         target.dispatchEvent(
             new KeyboardEvent(type, {
                 key,
@@ -194,7 +207,104 @@ export function pressKey(key: string, doc: Document = document) {
                 bubbles: true,
                 cancelable: true,
             })
-        );
+        )
+    );
+    return free;
+}
+
+let byPad = false;
+/**
+ * True while the page presses something because a button went down on the
+ * controller it reads itself. The browser calls such a press a script's
+ * (`isTrusted` is false), so a control only a visitor may press, like a
+ * priced one, asks this as well. No frame or message can set it.
+ */
+export const pressedByPad = () => byPad;
+function forPad<T>(press: () => T): T {
+    byPad = true;
+    try {
+        return press();
+    } finally {
+        byPad = false;
+    }
+}
+
+/**
+ * How long a checkout's main button has to have stood there, with no press in
+ * that time, before a press counts. One press pays then, and never one meant
+ * for the world or for the step before.
+ */
+const SETTLE_MS = 350;
+let main: { button: HTMLElement; says: string; since: number } | undefined;
+function mainAction(panel: HTMLElement, now: number) {
+    const button = panel.querySelector<HTMLElement>(
+        "[data-main-action]:not([disabled])"
+    );
+    const says = button?.textContent;
+    if (!button) main = undefined;
+    else if (main?.button !== button || main.says !== says)
+        main = { button, says, since: now };
+    return main;
+}
+const CONTROL = ["a", "button", "input", "select", "textarea", "[tabindex='0']"]
+    .map((one) => one + ":not([disabled])")
+    .join();
+/**
+ * Asked on every frame a controller has a panel open. A checkout starts with
+ * the focus on its title, which a controller can't press: its main button is
+ * chosen instead, unless the visitor is on another control.
+ */
+export function chooseMainAction(
+    panel: HTMLElement,
+    now = performance.now()
+): void {
+    const button = mainAction(panel, now)?.button;
+    const at = panel.ownerDocument.activeElement;
+    if (!button || at === button) return;
+    if (at !== panel && panel.contains(at) && at.matches(CONTROL)) return;
+    if (focusables(panel).includes(button))
+        button.focus({ preventScroll: true });
+}
+
+/** A on what has the focus. */
+export function padPress(element: HTMLElement, now = performance.now()) {
+    const panel = openOverlay(element.ownerDocument);
+    if (panel?.querySelector("[data-main-action]")) {
+        const action = mainAction(panel, now);
+        const chosen = focusables(panel).includes(element);
+        if (!chosen) chooseMainAction(panel, now);
+        if (
+            !chosen ||
+            (element === action?.button && now - action.since < SETTLE_MS)
+        ) {
+            if (action) action.since = now;
+            return;
+        }
+    }
+    forPad(() => element.click());
+}
+
+const isModal = (dialog: HTMLDialogElement) => {
+    try {
+        return dialog.matches(":modal");
+    } catch {
+        return dialog.open; // a browser from before `:modal`
+    }
+};
+/**
+ * B on an open panel: Escape. A browser also closes a dialog on its own
+ * Escape, which a made-up key press isn't, so that part is done here.
+ */
+export function padBack(doc: Document = document) {
+    const panel = openOverlay(doc);
+    if (!panel || !forPad(() => pressKey("Escape", doc))) return;
+    const dialog = panel.closest<HTMLDialogElement>("dialog[open]");
+    if (
+        dialog &&
+        isModal(dialog) &&
+        dialog.dispatchEvent(new Event("cancel", { cancelable: true }))
+    )
+        dialog.close();
 }
 const selectedCard = (doc: Document) =>
     doc

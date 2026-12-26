@@ -3,11 +3,13 @@ import {
     useLayoutEffect,
     useState,
     useRef,
+    useSyncExternalStore,
     type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { formatEther } from "ethers/lib/utils";
 import Icon from "@features/landing-carousel/components/Icon";
+import { PadOr } from "@features/controller/PadGlyph";
 import { ActionButton } from "../interface/gameControls";
 import dynamic from "next/dynamic";
 import CommerceSignIn from "../commerce/CommerceSignIn";
@@ -30,10 +32,11 @@ import {
     previewIssues,
 } from "../commerce/mainnet/previewIssues";
 import type { EmbeddedTempo } from "../commerce/mainnet/embedded";
-import type { MainnetVisit } from "../commerce/mainnet/visit";
+import type { BirdVisit } from "../commerce/mainnet/visit";
 import { balanceChanged, useAccountWallet } from "../commerce/accountWallet";
+import { birdNews, birdStatus } from "./birdNews";
 import { watchBirds } from "./host";
-import { readReceipt } from "./receipt";
+import { birdPurchase, type BirdPurchase, type Progress } from "./purchase";
 import { OBSERVATIONS, type Sighting } from "./birds";
 import {
     birdSession,
@@ -41,7 +44,6 @@ import {
     InsufficientBalance,
     samePair,
     type BirdSession,
-    type Receipt,
     type Review,
 } from "./session";
 
@@ -59,7 +61,7 @@ type Request = {
 };
 type Props = {
     frame: RefObject<HTMLIFrameElement>;
-    birdVisit?: RefObject<Pick<MainnetVisit, "openBirdReview">>;
+    birdVisit?: RefObject<BirdVisit>;
     fundingProfile?: FundingProfile;
     account?: string;
     onBusyChange: (visible: boolean) => void;
@@ -99,6 +101,7 @@ const issues = {
     "swap-gas": "We couldn’t verify the fees. No payment was requested.",
     route: "We couldn’t confirm the total. Please try again.",
     busy: "Finish the other wallet action first.",
+    unavailable: "We couldn’t reach your wallet. Try again in a moment.",
 };
 
 type Notice = { summary: string; detail?: string; confirm?: boolean };
@@ -143,6 +146,11 @@ function AdvancedSummary() {
 type Access = {
     connect: () => Promise<BirdSession>;
     current: () => BirdSession;
+    /** The bird that is being paid for, whichever control started it. */
+    purchase: () => BirdPurchase | undefined;
+    follow: (purchase: BirdPurchase) => void;
+    /** Whether a sheet is over the header, where the news would go. */
+    cover: (covered: boolean) => void;
     addFunds: (signal: AbortSignal) => Promise<void | BirdDeposit>;
     parkLimit?: () =>
         | { cap: bigint; remaining: bigint; expires: number }
@@ -190,11 +198,82 @@ export function BirdCheckout({
         let wallet: EmbeddedTempo;
         let session: BirdSession;
         let lifetime: AbortController;
-        let park: ReturnType<MainnetVisit["openBirdReview"]>;
+        let park: ReturnType<BirdVisit["openBirdReview"]>;
         let disposed = false;
+        // A bird that has been paid for belongs to the visit. Its control
+        // can close, and the header carries on from there.
+        let running: {
+            purchase: BirdPurchase;
+            header?: ReturnType<BirdVisit["followBird"]>;
+            told?: boolean;
+            dismissed?: boolean;
+        };
+        let watched: Sighting;
+        let covered = false;
+        // What came in behind a sheet, which may outlast the payment.
+        let untold: (() => void) | undefined;
+        function cover(value: boolean) {
+            covered = value;
+            if (covered) return;
+            untold?.();
+            untold = undefined;
+        }
+        function report() {
+            if (!running?.header) return;
+            const { purchase, header, told, dismissed } = running;
+            const { step, receipt } = purchase.progress();
+            const over = step === "collected" || step === "ended";
+            header.status(
+                watched || over ? undefined : birdStatus(purchase),
+                step === "converting" || step === "observing"
+            );
+            if (told || !over) return;
+            if (step === "ended" && watched) {
+                // Its own control is still there to say why.
+                const { sighting } = purchase;
+                if (!sighting || samePair(sighting, watched))
+                    running.told = true;
+            }
+            if (running.told) return;
+            running.told = true;
+            // Nobody needs telling about what they called off themselves.
+            const news = !receipt && dismissed ? undefined : birdNews(purchase);
+            if (!news) return;
+            if (covered) untold = () => header.tell(news);
+            else header.tell(news);
+        }
+        function follow(purchase: BirdPurchase) {
+            const own = (running = {
+                purchase,
+                header: birdVisit?.current?.followBird(purchase.sighting?.name),
+            });
+            let { step } = purchase.progress();
+            const stop = purchase.subscribe(() => {
+                const next = purchase.progress();
+                // Only a receipt that has come in moves the balance.
+                if (
+                    next.step !== step &&
+                    (next.step === "observing" ||
+                        next.step === "collected" ||
+                        (next.step === "ended" &&
+                            next.receipt &&
+                            next.receipt.record.status !== "pending"))
+                )
+                    balanceChanged();
+                step = next.step;
+                if (running === own) report();
+            });
+            void purchase.done.then(() => {
+                stop();
+                own.header?.end();
+                if (running === own) running = undefined;
+            });
+            report();
+        }
         function reset() {
             const old = wallet;
             wallet = undefined;
+            running?.purchase.stop();
             // A page or connection change discards the current review.
             // Only an explicit removal or a payment error revokes the limit.
             session?.detach();
@@ -206,6 +285,9 @@ export function BirdCheckout({
             !birdVisit || park?.current(wallet) ? session : undefined;
         const accessForFrame: Access = {
             current,
+            purchase: () => running?.purchase,
+            follow,
+            cover,
             parkLimit: birdVisit
                 ? () => {
                       const limit = park?.funds.current();
@@ -265,7 +347,9 @@ export function BirdCheckout({
                     !task.signal.aborted &&
                     frame.current === source &&
                     source.isConnected &&
-                    (!birdVisit || !!park?.current(verified));
+                    (!birdVisit ||
+                        !!park?.current(verified) ||
+                        !!running?.header?.current(verified));
                 session = birdSession(
                     verified,
                     balance,
@@ -331,7 +415,10 @@ export function BirdCheckout({
                 park = birdVisit.current?.openBirdReview(!!leave);
                 if (!park && leave) return;
                 if (!park) throw Error("busy");
-                if (leave && !park.inline()) {
+                const paid = running?.purchase.sighting;
+                // Back at the bird they are paying for, its control picks up
+                // where it was.
+                if (leave && !park.inline() && !(paid && samePair(paid, s))) {
                     park.release();
                     park = undefined;
                     return;
@@ -346,11 +433,34 @@ export function BirdCheckout({
                 paused: park?.paused,
                 pause: park?.pause,
             };
-            setRequest({ s, finish, leave, submitted, restore: park?.restore });
+            const dismiss = () => {
+                if (running) running.dismissed = true;
+            };
+            setRequest({
+                s,
+                submitted,
+                restore: park?.restore,
+                finish(confirmed) {
+                    dismiss();
+                    finish(confirmed);
+                },
+                leave:
+                    leave &&
+                    (() => {
+                        dismiss();
+                        leave();
+                    }),
+            });
+            watched = s;
+            cover(!leave);
+            report();
             return () => {
                 if (!session) reset();
                 park?.release();
                 park = undefined;
+                watched = undefined;
+                cover(false);
+                report();
                 setRequest(undefined);
                 onBusyChange(false);
                 source.inert = was;
@@ -403,6 +513,14 @@ function paymentSource(q: Review) {
 }
 
 const checking = "Getting total…";
+// People buy a bird, not a conversion, so both halves of it read the same.
+const words: Partial<Record<Progress["step"], string>> = {
+    paying: "Paying…",
+    converting: "Paying…",
+    observing: "Observing…",
+    confirming: "Confirming…",
+};
+const nobody = () => () => {};
 
 export function ObservationPanel({
     request,
@@ -422,7 +540,7 @@ export function ObservationPanel({
     const inline = !!leave && !details;
     const dialog = useRef<HTMLDialogElement>(null);
     const job = useRef<AbortController>();
-    const [busy, setBusy] = useState("");
+    const [doing, setDoing] = useState("");
     const [status, message] = useState<Notice>();
     const [funds, needsFunds] = useState<boolean | InsufficientBalance>(false);
     const [deposit, setDeposit] = useState<BirdDeposit>();
@@ -440,9 +558,34 @@ export function ObservationPanel({
         review: Review;
         limit: ReturnType<BirdSession["limit"]>;
     }>();
-    const [record, display] = useState<Receipt>();
-    // A previous observation can still be settling when we meet a new bird.
-    const shown = record?.step === "observation" ? record.record.sighting : s;
+    // What is being paid for: this bird, or one before it that has to be
+    // settled first. It goes on by itself once this control has closed.
+    const [followed, follow] = useState(() => {
+        const running = access.purchase();
+        return running?.progress().step === "ended" ? undefined : running;
+    });
+    const progress = useSyncExternalStore(followed?.subscribe ?? nobody, () =>
+        followed?.progress()
+    );
+    useEffect(() => () => followed?.leave(), [followed]);
+    // A conversion found after a reload doesn't say which bird it was for.
+    const mine =
+        !!followed &&
+        (followed.sighting ? samePair(followed.sighting, s) : !inline);
+    const step = mine ? progress.step : undefined;
+    const record = mine ? progress.receipt : undefined;
+    const busy =
+        doing ||
+        (!followed
+            ? ""
+            : mine
+            ? words[step] ?? ""
+            : progress.step === "ended"
+            ? checking
+            : birdStatus(followed));
+    // This browser has the receipt from an earlier visit.
+    const [known, know] = useState(false);
+    const asked = useRef<string>();
     const selection = useRef(0);
     const [, tick] = useState(0);
     useEffect(() => {
@@ -459,20 +602,28 @@ export function ObservationPanel({
     useLayoutEffect(() => {
         if (deposit) return;
         const el = dialog.current;
-        if (inline)
-            el.querySelector("[data-observe]")?.setAttribute("autofocus", "");
+        // Never on Close, or on the account: the sheet starts at its title.
+        el.querySelector(inline ? "[data-observe]" : "h2")?.setAttribute(
+            "autofocus",
+            ""
+        );
         if (provider) el.show();
         else el.showModal();
         return () => el.close();
     }, [provider, inline, deposit]);
     const session = access.current();
     const limit = session?.limit() ?? access.parkLimit?.();
-    const pending = record?.record.status === "pending";
+    const collected = step === "collected";
+    const pending = !collected && record?.record.status === "pending";
     const topped = record?.record.status === "delivered";
-    const confirmed =
-        record?.step === "observation" &&
-        record.record.status === "confirmed" &&
-        samePair(record.record.sighting, s);
+    const confirmed = collected || known;
+    useEffect(() => access.cover(!inline), [access, inline]);
+    // The observation itself can move the bird, so from here on the
+    // encounter no longer has to find it where it was.
+    const observed = collected || step === "confirming";
+    useEffect(() => {
+        if (observed) request.submitted?.();
+    }, [observed, request]);
     const close = () => {
         job.current?.abort();
         finish(confirmed);
@@ -485,7 +636,7 @@ export function ObservationPanel({
         return () => clearTimeout(timer);
     }, [inline, confirmed, finish]);
     const once = !limit && !enabled;
-    const review = quote?.review;
+    const review = record ? undefined : quote?.review;
     // A saved allowance can change while the quote is open, even when
     // the new cap matches the previous one. Check again at activation.
     const matches = (live: ReturnType<BirdSession["limit"]>) =>
@@ -498,7 +649,7 @@ export function ObservationPanel({
         quote.limit?.cap === live?.cap &&
         quote.limit?.remaining === live?.remaining &&
         quote.limit?.expires === live?.expires;
-    const expired = !!review && (!session || !matches(limit));
+    const expired = !!review && !followed && (!session || !matches(limit));
     const shortfall =
         funds instanceof InsufficientBalance && funds.expires > now()
             ? funds
@@ -520,7 +671,7 @@ export function ObservationPanel({
         show(undefined);
         selection.current++;
         message(undefined);
-        display(undefined);
+        follow(undefined);
         needsFunds(false);
     };
     // An explicit Observe can take focus during the initial wallet reconnect.
@@ -533,73 +684,57 @@ export function ObservationPanel({
         const task = (job.current = new AbortController());
         const timer = setTimeout(() => task.abort(), 100000);
         const version = selection.current;
-        setBusy(label);
+        setDoing(label);
         message(undefined);
         needsFunds(false);
         void work(task.signal)
-            .catch((e) => {
-                if (version !== selection.current) return;
-                let previous: Receipt;
-                try {
-                    previous = access.current()?.unresolved();
-                } catch {}
-                if (previous) display(previous);
-                show(undefined);
-                message(
-                    previous
-                        ? { summary: "Check this payment before trying again." }
-                        : paymentIssue(e?.message)
-                );
-                needsFunds(
-                    e instanceof InsufficientBalance
-                        ? e
-                        : e?.message === "funds"
-                );
+            .catch((error) => {
+                if (version === selection.current) fail(error);
             })
             .finally(() => {
                 clearTimeout(timer);
                 if (job.current === task) {
                     job.current = undefined;
-                    setBusy("");
+                    setDoing("");
                 }
             });
     }
-    async function poll(
-        client: BirdSession,
-        signal: AbortSignal,
-        attempts: number,
-        purchase?: Review
-    ) {
-        const receipt = await readReceipt(client, signal, attempts);
-        if (signal.aborted || !receipt) return;
-        if (receipt.record.status !== "pending") {
-            balanceChanged();
-            if (
-                purchase &&
-                receipt.step === "funding" &&
-                receipt.record.status === "delivered"
-            ) {
-                // Only this still-open, explicitly approved payment can
-                // finish. Reopening a saved receipt always just reads it.
-                setBusy("Recording observation…");
-                display(receipt);
-                const next = await client.finishPurchase(purchase, signal);
-                if (signal.aborted) return;
-                if (next) {
-                    if (next.step === "observation") request.submitted?.();
-                    display(next);
-                    setBusy("Confirming…");
-                    await poll(client, signal, 8);
-                    return;
-                }
-            }
-            display(receipt);
-            return;
-        }
-        display(receipt);
-        message({
-            summary: "Still pending. Check the receipt before retrying.",
+    function fail(error: Error) {
+        const code = error?.message;
+        show(undefined);
+        if (inline && code === "collected") return know(true);
+        message(paymentIssue(code));
+        needsFunds(
+            error instanceof InsufficientBalance ? error : code === "funds"
+        );
+    }
+    // Nothing left the wallet. When only the price ran out in the moment of
+    // the press, a new one on the same button says enough.
+    const stopped = step === "ended" && !record ? progress : undefined;
+    useEffect(() => {
+        if (!stopped) return;
+        const error = stopped.error as Error;
+        follow(undefined);
+        if (inline && error?.message === "expired") show(undefined);
+        else fail(error);
+    }, [stopped]);
+    // One bird at a time: this one gets its price once that one is settled.
+    useEffect(() => {
+        if (!followed || mine) return;
+        let here = true;
+        void followed.done.then(() => {
+            if (!here) return;
+            follow(undefined);
+            if (followed.progress().receipt?.record.status === "pending")
+                message(paymentIssue("pending"));
         });
+        return () => {
+            here = false;
+        };
+    }, [followed, mine]);
+    function start(purchase: BirdPurchase) {
+        access.follow(purchase);
+        follow(purchase);
     }
     function prepare() {
         if (job.current) return;
@@ -607,12 +742,11 @@ export function ObservationPanel({
         const version = selection.current;
         run(checking, async (signal) => {
             const client = await access.connect();
+            // One called off just now still has to let go of the wallet.
+            await access.purchase()?.done;
             if (signal.aborted || version !== selection.current) return;
-            const existing = client.unresolved();
-            if (existing) {
-                display(existing);
-                return;
-            }
+            const receipt = client.unresolved();
+            if (receipt) return start(birdPurchase(client, receipt));
             const live = client.limit();
             if (!live && (inline || access.parkLimit?.()))
                 throw Error("account");
@@ -634,17 +768,25 @@ export function ObservationPanel({
         (!inline || !!limit) &&
         draft === undefined &&
         !review &&
-        !record &&
+        !followed &&
         !busy &&
-        !status;
+        !status &&
+        !known;
     useEffect(() => {
         if (!needsQuote) return;
         const timer = setTimeout(prepare, inline ? 0 : 400);
         return () => clearTimeout(timer);
     }, [needsQuote, enabled, cap, s, access, inline]);
+    // Somebody may stand at a bird for a while. Its price renews itself.
+    const renewing =
+        inline && expired && !busy && !!limit && !!access.inlineReady?.();
+    useEffect(() => {
+        if (renewing) prepare();
+    }, [renewing]);
 
     function submit() {
         if (
+            job.current ||
             (inline && (!limit || !access.inlineReady?.())) ||
             !session ||
             !review ||
@@ -656,29 +798,23 @@ export function ObservationPanel({
             tick((n) => n + 1);
             return;
         }
-        run("Processing…", async (signal) => {
-            const result = await session.sign(review, signal);
-            if (signal.aborted) return;
-            if (result.step === "observation") request.submitted?.();
-            show(undefined);
-            display(result);
-            setBusy("Confirming…");
-            await poll(session, signal, 8, review);
-        });
+        message(undefined);
+        needsFunds(false);
+        start(birdPurchase(session, review));
     }
     const title = record
-        ? pending || (topped && busy)
+        ? collected
+            ? "Collected"
+            : pending || (topped && busy)
             ? "Observing…"
             : topped
             ? "Observation paused"
-            : record.record.status === "confirmed"
-            ? "Collected"
             : record.record.status === "refund"
             ? "Refund reported"
             : record.step === "funding"
             ? "Conversion unsuccessful"
             : "Payment failed"
-        : shown.name;
+        : s.name;
     const tx =
         record?.step === "legacy"
             ? record.record.receipt.transaction
@@ -720,20 +856,16 @@ export function ObservationPanel({
         });
     }
     const runAction = () => {
-        if (pending)
-            return run("Checking receipt…", (signal) =>
-                poll(session, signal, 1)
-            );
-        if (topped || expired) return prepare();
+        if (pending || topped || expired) return prepare();
         if (review) return submit();
         if (funds) return addFunds();
         prepare();
     };
     const item =
-        !confirmed && items.birds[shown.bird]
+        !confirmed && items.birds[s.bird]
             ? {
-                  name: shown.name + " · " + shown.place,
-                  image: "/" + items.birds[shown.bird].image,
+                  name: s.name + " · " + s.place,
+                  image: "/" + items.birds[s.bird].image,
               }
             : undefined;
     if (deposit)
@@ -761,26 +893,24 @@ export function ObservationPanel({
             !!status ||
             (!busy && (!!record || !limit || !access.inlineReady?.()));
         const ready = review && !expired && !busy && !issue;
+        if (ready) asked.current = balanceText(estimatedTotal(review));
         return (
             <ObservationAction
                 dialog={dialog}
                 name={s.name}
                 place={s.place}
                 confirmed={confirmed}
-                price={ready ? balanceText(estimatedTotal(review)) : undefined}
+                // The last price stays up for the second a new one takes.
+                price={
+                    ready || (!issue && (renewing || pricing))
+                        ? asked.current
+                        : undefined
+                }
                 swapping={ready && !!fund}
-                label={
-                    busy ||
-                    (issue
-                        ? "View details"
-                        : expired
-                        ? "Refresh price"
-                        : checking)
-                }
-                disabled={confirmed || !!busy || (!ready && !issue && !expired)}
-                choose={
-                    ready ? submit : issue ? () => showDetails(true) : prepare
-                }
+                sent={!!record}
+                label={busy || (issue ? "View details" : checking)}
+                disabled={confirmed || (!ready && !issue)}
+                choose={ready ? submit : () => showDetails(true)}
                 leave={() => {
                     job.current?.abort();
                     leave();
@@ -802,6 +932,14 @@ export function ObservationPanel({
             onClick={(e) => {
                 if (e.target === dialog.current) close();
             }}
+            onKeyDown={(e) => {
+                // While the wallet is at work the dialog isn't modal, and
+                // only a modal one closes on Escape by itself.
+                if (!provider || e.key !== "Escape" || e.defaultPrevented)
+                    return;
+                e.preventDefault();
+                close();
+            }}
         >
             <aside>
                 <header>
@@ -810,18 +948,20 @@ export function ObservationPanel({
                         <CheckoutProfile account={account} item={item} />
                     )}
                     <button type="button" aria-label="Close" onClick={close}>
-                        <Icon name="close" size={20} />
+                        <PadOr name="menu-back">
+                            <Icon name="close" size={20} />
+                        </PadOr>
                     </button>
                 </header>
                 <div className="scroll">
                     <div className="content">
                         <div className="hero">
                             <ObservationArt
-                                key={shown.sanctuary + "/" + shown.bird}
-                                sighting={shown}
+                                key={s.sanctuary + "/" + s.bird}
+                                sighting={s}
                             />
-                            <h2>{shown.name}</h2>
-                            <p>{shown.place}</p>
+                            <h2 tabIndex={-1}>{s.name}</h2>
+                            <p>{s.place}</p>
                         </div>
                         {!signedIn ? (
                             <>
@@ -832,8 +972,12 @@ export function ObservationPanel({
                             <>
                                 <strong role="status">{title}</strong>
                                 <p>
-                                    {pending
-                                        ? "Waiting for confirmation."
+                                    {collected
+                                        ? "Saved to your wallet."
+                                        : pending
+                                        ? busy
+                                            ? "Waiting for confirmation. You can close this and walk on."
+                                            : "No confirmation yet. Check again in a while."
                                         : topped
                                         ? busy
                                             ? "Checking the bird…"
@@ -842,9 +986,7 @@ export function ObservationPanel({
                                         ? "Check your activity to confirm the refund."
                                         : record.step === "funding"
                                         ? "We couldn’t confirm delivery. Check your wallet before trying again."
-                                        : record.record.status === "failed"
-                                        ? "The payment failed. You may still have paid a fee."
-                                        : "Saved to your wallet."}
+                                        : "The payment failed. You may still have paid a fee."}
                                 </p>
                                 {record.step === "funding" && (
                                     <details className="bird-details">
@@ -1171,15 +1313,16 @@ export function ObservationPanel({
                                             aria-hidden="true"
                                         />
                                     ) : (
-                                        price &&
-                                        !funds && (
-                                            <img
-                                                src="/icons/lock.svg"
-                                                alt=""
-                                                width="17"
-                                                height="17"
-                                            />
-                                        )
+                                        <PadOr name="menu-select">
+                                            {price && !funds && (
+                                                <img
+                                                    src="/icons/lock.svg"
+                                                    alt=""
+                                                    width="17"
+                                                    height="17"
+                                                />
+                                            )}
+                                        </PadOr>
                                     )}
                                     {busy || action}
                                 </span>

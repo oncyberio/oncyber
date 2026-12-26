@@ -1,4 +1,9 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+    useEffect,
+    useState,
+    useSyncExternalStore,
+    type ReactNode,
+} from "react";
 import styled from "styled-components";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
 import {
@@ -29,17 +34,37 @@ export function usePadInHand(): PadFamily | null {
 export function PadGlyph({
     name,
     family,
+    exact = false,
 }: {
     name: string;
     family: PadFamily;
+    exact?: boolean;
 }) {
     return (
         <span
             className="pad-glyph"
             // Drawn by our own padGlyph; nothing of the visitor's goes in.
-            dangerouslySetInnerHTML={{ __html: padGlyph(name, family) }}
+            dangerouslySetInnerHTML={{
+                __html: padGlyph(name, family, { exact }),
+            }}
         />
     );
+}
+
+/**
+ * A control's icon, or the button that does the same while a controller is in
+ * the visitor's hands: `menu-back` on a cross or an arrow back, `menu-select`
+ * on what a press would do.
+ */
+export function PadOr({
+    name,
+    children,
+}: {
+    name: string;
+    children?: ReactNode;
+}) {
+    const family = usePadInHand();
+    return family ? <PadGlyph name={name} family={family} /> : <>{children}</>;
 }
 
 export type PadHint = [label: string, ...buttons: string[]];

@@ -6,8 +6,10 @@ the guest sidebar offers Google and Ethereum sign-in. After successful
 sign-in the same tab can restore the print for five minutes. Verify your
 Privy wallet to check the receiving address and test ETH balance. Eligible
 players can request a [starter top-up](./moments-sepolia.md). Publishing
-and minting each require a separate confirmation. Save PNG downloads an
-image locally. E drops the print and R plays again.
+and minting each require a separate confirmation. E drops the print and
+R plays again or requests a rematch. Solo cards mark a positive personal
+best as Top Score. Duel cards show the opponent’s display name and the
+result. The date is local to the player when the round ends.
 
 The host owns the dialog and routing. The simulator never signs, prompts a wallet,
 uploads a photo, authorizes a spend or claims a token. Gallery scores are
@@ -19,18 +21,21 @@ checkout is separate.
 Use `connectMoments()` from `@oncyber/game-runtime/moments` during game
 creation and call `dispose()` on teardown. The host advertises
 `moments-ready` (wire name `oncyber:game:moments-ready`) with mode `preview` after startup, and
-`off` on disconnect. Only show Collect while `available` is true.
+`off` on disconnect. Only show the NFT action while `available` is true.
 The game can use `printTicket` on a texture without a host. The configured
 [Sepolia deployment](./moments-sepolia.md) advertises `sepolia` for the guest
 sign-in panel and for verified accounts after preflight. This activates
-N · Mint. The flag conveys no authorization. Funding, publication and
+N · Mint NFT. The flag conveys no authorization. Funding, publication and
 minting each require a verified session and separate user action.
 
 From a user gesture call `open({kind:"gallery",score,cans},capture)`.
 The SDK sends `moment` (wire name `oncyber:game:moment`) to the exact page origin with a
 private MessagePort. A focused, visible, authorized frame can respond
-to a capture request with one 1000 × 800 ImageBitmap. Reject unexpected
-origins, ports and fields. Cancel on departure. The game receives only
+to a capture request with one ImageBitmap. When the host advertises
+`printedCard: true`, the SDK exposes `acceptsPrint` and the game can send
+its finished 1064 × 1064 print. The date and opponent remain in the image
+pixels. Older hosts and games exchange the original 1000 × 800 photo.
+Reject unexpected dimensions, origins, ports and fields. Cancel on departure. The game receives only
 a status. Wallet selection, ownership and signatures never cross the SDK.
 
 ## Shared versioned builds

@@ -61,6 +61,13 @@ export interface LobbyGroupTravel {
     /** Present only on a live trip, while it waits for these travellers to reconnect. */
     waitingFor?: LobbyGroupTravelWait[];
 }
+export interface LobbyGroupPreview {
+    groupId: string;
+    /** A public card ID to resolve against the recipient's catalog, or null to stop sharing. */
+    cardId: string | null;
+}
+export function isLobbyPreviewCardId(value: unknown): value is string;
+export function readLobbyGroupPreview(value: unknown): LobbyGroupPreview | null;
 export interface LobbyGroup {
     id: string;
     name: string;
@@ -69,6 +76,7 @@ export interface LobbyGroup {
     joinCode: string;
     messages: LobbyGroupMessage[];
     travel?: LobbyGroupTravel;
+    previewCardId?: string;
 }
 export interface LobbyGroupInvitation {
     id: string;
@@ -79,6 +87,8 @@ export interface LobbyGroupInvitation {
 }
 export interface LobbyGroupsSnapshot {
     supported: boolean;
+    groupPreviewSupported?: boolean;
+    gameTravelSupported?: boolean;
     groups: LobbyGroup[];
     invitations: LobbyGroupInvitation[];
     serverNow: number;

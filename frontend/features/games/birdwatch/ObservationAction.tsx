@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import styled from "styled-components";
 import { aboveDockBottom } from "@features/content-host/experienceChrome";
+import { PadGlyph, usePadInHand } from "@features/controller/PadGlyph";
+import { pressedByPad } from "@features/controller/pagePad";
 import Icon from "@features/landing-carousel/components/Icon";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
 
@@ -13,6 +15,7 @@ export function ObservationAction({
     price,
     confirmed,
     swapping,
+    sent,
     label,
     disabled,
     choose,
@@ -24,6 +27,8 @@ export function ObservationAction({
     price?: string;
     confirmed: boolean;
     swapping: boolean;
+    /** It is paid for, so leaving no longer calls anything off. */
+    sent?: boolean;
     label: string;
     disabled: boolean;
     choose(): void;
@@ -31,6 +36,8 @@ export function ObservationAction({
 }) {
     const action = useRef<HTMLButtonElement>(null);
     const armed = useRef(false);
+    const pad = usePadInHand();
+    const canObserve = !!price && !disabled && !confirmed;
     useLayoutEffect(() => {
         // Never turn the key that entered Watch, a held key, or a
         // double-click on Refresh into a purchase as the quote appears.
@@ -42,7 +49,7 @@ export function ObservationAction({
         return () => clearTimeout(timer);
     }, [price]);
     function activate() {
-        if (disabled || (price && !armed.current)) return;
+        if (disabled || confirmed || (price && !armed.current)) return;
         armed.current = false;
         choose();
     }
@@ -56,8 +63,26 @@ export function ObservationAction({
                 leave();
             }}
             onKeyDown={(event) => {
+                const focusedAction = event.target === action.current;
+                // The game uses Space to start watching at a bench. The
+                // auto-focused button must not turn it into a native click.
+                if (focusedAction && event.key === " ") {
+                    event.preventDefault();
+                    return;
+                }
+                // Also while the wallet is at work, when the dialog isn't
+                // modal and the browser wouldn't close it by itself.
+                if (
+                    event.key === "Escape" &&
+                    (event.isTrusted || pressedByPad())
+                ) {
+                    event.preventDefault();
+                    leave();
+                    return;
+                }
                 if (
                     !event.isTrusted ||
+                    event.defaultPrevented ||
                     event.altKey ||
                     event.ctrlKey ||
                     event.metaKey ||
@@ -68,8 +93,8 @@ export function ObservationAction({
                     event.preventDefault();
                     if (!event.repeat) leave();
                 } else if (
-                    (event.key === " " || event.key === "Enter") &&
-                    event.target === action.current
+                    (canObserve && event.key.toLowerCase() === "o") ||
+                    (focusedAction && event.key === "Enter")
                 ) {
                     event.preventDefault();
                     if (!event.repeat) activate();
@@ -79,8 +104,13 @@ export function ObservationAction({
             <small>{place}</small>
             <strong>{name}</strong>
             <div>
-                <button type="button" onClick={leave}>
-                    <kbd>E</kbd>Stop watching
+                <button type="button" aria-keyshortcuts="E" onClick={leave}>
+                    {pad ? (
+                        <PadGlyph name="menu-back" family={pad} />
+                    ) : (
+                        <kbd aria-hidden="true">E</kbd>
+                    )}
+                    {sent ? "Walk on" : "Stop watching"}
                 </button>
                 <button
                     ref={action}
@@ -88,19 +118,23 @@ export function ObservationAction({
                     data-observe=""
                     data-confirmed={confirmed || undefined}
                     aria-disabled={disabled}
+                    aria-keyshortcuts={canObserve ? "O" : undefined}
                     title={
                         swapping
                             ? "Includes fees. If the bird moves, any converted funds stay in your wallet."
                             : undefined
                     }
                     onClick={(event) => {
-                        if (event.isTrusted && event.detail < 2) activate();
+                        const pressed = event.isTrusted || pressedByPad();
+                        if (pressed && event.detail < 2) activate();
                     }}
                 >
                     {confirmed ? (
                         <Icon name="check" size={16} />
+                    ) : !price ? null : pad ? (
+                        <PadGlyph name="menu-select" family={pad} />
                     ) : (
-                        !disabled && <kbd>Space</kbd>
+                        <kbd aria-hidden="true">O</kbd>
                     )}
                     <span aria-live="polite">
                         {confirmed
@@ -188,6 +222,10 @@ const Actions = styled.dialog`
     button[data-confirmed] {
         color: ${lobby.color.live};
         cursor: default;
+    }
+    .pad-glyph {
+        display: inline-flex;
+        font-size: 20px;
     }
     kbd {
         border-radius: 12px;

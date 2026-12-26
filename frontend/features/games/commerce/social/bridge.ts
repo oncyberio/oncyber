@@ -79,8 +79,11 @@ export type Offer = Suggestion & {
     request: string;
     finish(result: Result): void;
     keepOpen?(): void;
+    /** Their own limit covers it: no sheet, and the payment is on its way. */
+    paying?(): void;
 };
 const social = PREFIX + "social-request";
+const prepare = PREFIX + "commerce-prepare";
 const uuid =
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export function parseOffer(
@@ -137,7 +140,8 @@ export function connectFrame(
     products: Products,
     open: (offer: Offer) => void,
     cancel: (id: string) => void,
-    reset: () => void
+    reset: () => void,
+    nearby?: () => void
 ) {
     const seen = new Set<string>();
     const prices = Object.fromEntries(
@@ -158,8 +162,16 @@ export function connectFrame(
     let last = -Infinity,
         inventory = -Infinity;
     const receive = (event: MessageEvent) => {
-        if (!fromFrame(event, frame) || event.ports.length !== 1) return;
+        if (!fromFrame(event, frame)) return;
         const { data } = event;
+        // Only a hint that someone stands at a counter. It opens nothing,
+        // spends nothing and gets no answer.
+        if (data?.type === prepare) {
+            if (Object.hasOwn(products, data.product) && foreground())
+                nearby?.();
+            return;
+        }
+        if (event.ports.length !== 1) return;
         if (data?.type !== social && data?.type !== PREFIX + "purchase") return;
         const [port] = event.ports,
             request = data.request,
@@ -204,11 +216,19 @@ export function connectFrame(
             if (data?.request === request && data.cancel === true)
                 cancel(request);
         };
-        const keepOpen = () => {
-            if (!settled) port.postMessage({ type, request, pending: true });
+        const pending = (state?: { paying: true }) => {
+            if (!settled)
+                port.postMessage({ type, request, pending: true, ...state });
         };
+        const keepOpen = () => pending();
+        const paying = () => pending({ paying: true });
         keepOpen();
-        open({ ...offer, request, finish, ...(native && { keepOpen }) });
+        open({
+            ...offer,
+            request,
+            finish,
+            ...(native && { keepOpen, paying }),
+        });
     };
     frame.addEventListener("load", loaded);
     window.addEventListener("message", receive);

@@ -6,7 +6,7 @@ import {
 } from "../../../games/runtime/src/pad";
 import { LOCAL_MAX, setPadPlayers } from "../../../games/runtime/src/players";
 import { rumble } from "../../../games/runtime/src/rumble";
-import { ownsPad } from "./pagePad";
+import { consoleInput, padInFront } from "./pagePad";
 
 /**
  * Several people on one computer, a controller each. The visitor is player
@@ -50,6 +50,8 @@ export const localAvatar = (id: string) =>
     LOCAL_AVATARS.find((one) => one.id === id) ?? LOCAL_AVATARS[0];
 
 export interface LocalPlayer {
+    /** A label on this device, never proof of identity or account access. */
+    displayName?: string;
     /** 2 to 4: "Player 2". */
     slot: number;
     /** `Gamepad.index`; -1 while it is unplugged. */
@@ -106,6 +108,10 @@ export function readLocalPlayers(value: unknown): LocalPlayer[] {
                 pad: Number.isInteger(one.pad) && one.pad >= 0 ? one.pad : -1,
                 padId: String(one.padId ?? "").slice(0, 200),
                 avatar: localAvatar(one.avatar).id,
+                ...(typeof one.displayName === "string" &&
+                one.displayName.trim()
+                    ? { displayName: one.displayName.trim().slice(0, 64) }
+                    : {}),
             },
         ];
     });
@@ -175,7 +181,7 @@ export function setLocalLimit(most: number) {
 }
 /** Whether one more could join here. */
 export const roomForLocal = () => freeSlot() > 0;
-const freeSlot = () => {
+export const freeSlot = () => {
     if (state.players.length + 1 >= limit) return 0;
     for (let slot = 2; slot <= LOCAL_MAX; slot++)
         if (!state.players.some((one) => one.slot === slot)) return slot;
@@ -260,6 +266,37 @@ function ask(index: number, padId: string, now: number) {
         asking: { slot: freeSlot(), pad: index, padId, avatar: firstAvatar() },
     });
 }
+function join(player: LocalPlayer) {
+    if (first === player.pad) first = -1;
+    same.delete(player.pad);
+    down.add(player.pad);
+    set({
+        adding: false,
+        asking: null,
+        players: [...state.players, player].sort((a, b) => a.slot - b.slot),
+    });
+    void rumble("select", { player: `player-${player.slot}` });
+}
+
+/** The console's own player sheet already obtained confirmation. */
+export function joinLocalPlayer(
+    index: number,
+    avatar: string,
+    displayName?: string
+) {
+    const device = indexed().find((one) => one.index === index);
+    const slot = freeSlot();
+    if (!device || !slot || state.players.some((one) => one.pad === index))
+        throw new Error("Controller or local player slot unavailable");
+    join({
+        slot,
+        pad: index,
+        padId: device.id,
+        avatar: localAvatar(avatar).id,
+        ...(displayName ? { displayName } : {}),
+    });
+}
+
 export function joinAsked() {
     const { asking } = state;
     if (!asking) return;
@@ -268,11 +305,7 @@ export function joinAsked() {
     } catch {
         // Asked again next time.
     }
-    set({
-        asking: null,
-        players: [...state.players, asking].sort((a, b) => a.slot - b.slot),
-    });
-    void rumble("select", { player: `player-${asking.slot}` });
+    join(asking);
     sayToPlayers(`Player ${asking.slot} is in. You go into games together.`);
 }
 /** Not someone else: the controller is player one's as well. */
@@ -291,7 +324,7 @@ export function turnAvatar(by: 1 | -1) {
 }
 
 /** One look at the controllers. Exported for tests; `watchLocalPlayers` runs it. */
-export function stepLocalPlayers(now: number) {
+export function stepLocalPlayers(now: number, manualJoin = false) {
     const pads = indexed();
     // Browsers list no pad at all until one is pressed on this page.
     if (!pads.length && !awaySince.size && !state.players.length) {
@@ -342,6 +375,23 @@ export function stepLocalPlayers(now: number) {
         if (players !== state.players) set({ players });
     }
 
+    // Home listens for A on a spare pad itself. Still track disconnects
+    // and held buttons so a transition can't ask or confirm a second time.
+    if (manualJoin && !state.adding && !state.asking) {
+        // Home reserves the first unclaimed pad even before P1 presses it.
+        // Otherwise, reconnecting P2 could claim P1's identical controller.
+        if (first < 0 && state.players.every((p) => here.has(p.pad))) {
+            first =
+                pads.find(
+                    ({ index }) => !state.players.some((p) => p.pad === index)
+                )?.index ?? -1;
+        }
+        for (const { index, pad } of pads) {
+            if (!pressed(pad)) continue;
+            down.add(index);
+        }
+        return;
+    }
     const { asking, adding } = state;
     if (asking) {
         const one = here.get(asking.pad);
@@ -375,7 +425,7 @@ export function watchLocalPlayers() {
     let frame = 0;
     const loop = () => {
         frame = requestAnimationFrame(loop);
-        if (ownsPad()) stepLocalPlayers(performance.now());
+        if (padInFront()) stepLocalPlayers(performance.now(), !!consoleInput());
     };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);

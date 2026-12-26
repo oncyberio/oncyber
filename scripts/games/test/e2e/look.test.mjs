@@ -265,7 +265,6 @@ const asked = {
         args: [{ level: 1 }],
         paper: "dark",
     },
-    bearer: { file: "src/world.js", exportName: "createBearer", args: [1.75] },
     yard: { file: "src/world.js", exportName: "createWorld", span: 30 },
     openCan: { file: SHAPES, exportName: "openCan" },
     insideOut: { file: SHAPES, exportName: "insideOut" },
@@ -439,27 +438,12 @@ test("called with arguments, on dark paper", { skip }, () => {
     assert.equal(facts.paper, "dark");
     assert.match(lines[2], /six views on dark paper;/);
     assert.deepEqual(report.notes, []);
+    // The report beside the sheet is what was returned.
+    assert.deepEqual(
+        JSON.parse(readFileSync(got.lit.reportPath, "utf8")),
+        report
+    );
 });
-
-test(
-    "the starter's figure is one piece: its head sits on its cloak",
-    { skip },
-    () => {
-        const { facts, report } = got.bearer;
-        near(facts.size[1], 1.75);
-        near(facts.min[1], 0);
-        assert.equal(facts.meshes, 5);
-        assert.deepEqual(report.faults, []);
-        // A head that floated a hand over the cloak was a note here.
-        assert.deepEqual(facts.apart, { groups: 0, gaps: null, found: [] });
-        assert.deepEqual(report.notes, []);
-        // The report beside the sheet is what was returned.
-        assert.deepEqual(
-            JSON.parse(readFileSync(got.bearer.reportPath, "utf8")),
-            report
-        );
-    }
-);
 
 test("the starter's yard, framed by --span", { skip }, () => {
     const { facts, report } = got.yard;
@@ -836,6 +820,6 @@ test("the command: `oncyber look` in the game's folder", { skip }, async () => {
     assert.equal(wrong.code, 1);
     assert.equal(
         wrong.stderr.trim(),
-        "oncyber: src/world.js has no export named createLamp. It exports createBearer, createLantern and createWorld: `npx oncyber look src/world.js createBearer`."
+        "oncyber: src/world.js has no export named createLamp. It exports createLantern and createWorld: `npx oncyber look src/world.js createLantern`."
     );
 });

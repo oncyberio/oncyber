@@ -129,6 +129,7 @@ const STATIC_REVALIDATED_SOURCES = [
     "/fonts/:path*",
     "/lobby/:path*",
     "/models/:path*",
+    "/console-home/:path*",
     "/envmaps/:path*",
     "/textures/:path*",
 ];
@@ -152,9 +153,14 @@ const ARENA_PREVIEW_BRANCHES = [
     ...GAMES_BRANCHES,
     "dev",
     "dev-commerce",
+    "console-home",
     // The multiplayer lag work; remove when the branch merges.
     "claude/project-thread-w2jhut",
 ];
+
+const onDevSite =
+    process.env.VERCEL_ENV === "preview" &&
+    process.env.VERCEL_GIT_COMMIT_REF === "dev";
 
 /** @type {import('next').NextConfig} */
 // The world host must be another site, not another name under this one.
@@ -238,6 +244,13 @@ const nextConfig = {
             ARENA_PREVIEW_BRANCHES.includes(process.env.VERCEL_GIT_COMMIT_REF)
                 ? "https://oncyber-arena.fly.dev"
                 : ""),
+        // Direct match links, tried on the dev site with Joga3000 (its id is
+        // still hotfoot) before anywhere else (docs/games/direct.md).
+        NEXT_PUBLIC_GAME_DIRECT:
+            process.env.NEXT_PUBLIC_GAME_DIRECT || (onDevSite ? "direct" : ""),
+        NEXT_PUBLIC_GAME_DIRECT_GAMES:
+            process.env.NEXT_PUBLIC_GAME_DIRECT_GAMES ||
+            (onDevSite ? "hotfoot" : ""),
         // Café Terrace leads the staff picks on previews; production
         // only once NEXT_PUBLIC_FEATURED_WORLDS=1 is set there.
         NEXT_PUBLIC_FEATURED_WORLDS:
@@ -246,6 +259,16 @@ const nextConfig = {
         // Games are launched: on everywhere. GAMES_PREVIEW=0 in the
         // environment hides them again (pages, builds, publishing).
         NEXT_PUBLIC_GAMES_PREVIEW: process.env.GAMES_PREVIEW === "0" ? "" : "1",
+        // Use the local editor as soon as the builder branch lands. Only
+        // console-home links across previews while the two are separate.
+        NEXT_PUBLIC_GAME_MAKER_HREF: fs.existsSync(
+            path.join(__dirname, "pages/create/world.tsx")
+        )
+            ? "/create/world"
+            : process.env.VERCEL_ENV === "preview" &&
+              process.env.VERCEL_GIT_COMMIT_REF === "console-home"
+            ? "https://oncyber-git-feat-cloud-world-builder-oncyber.vercel.app/create/world"
+            : "",
         NEXT_PUBLIC_AWE_PLAYER_ORIGIN:
             process.env.NEXT_PUBLIC_AWE_PLAYER_ORIGIN ||
             (process.env.VERCEL_ENV === "preview" &&

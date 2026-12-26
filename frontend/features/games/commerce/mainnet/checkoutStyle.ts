@@ -601,6 +601,14 @@ export const Sheet = styled.dialog`
         justify-content: center;
         gap: 8px;
     }
+    .pad-glyph {
+        display: inline-flex;
+        font-size: 20px;
+    }
+    /* A controller presses what is chosen, so only then says how. */
+    [data-main-action]:not(:focus) .pad-glyph {
+        display: none;
+    }
     .support {
         min-height: 48px;
     }

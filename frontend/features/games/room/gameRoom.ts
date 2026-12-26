@@ -178,7 +178,7 @@ export class GameRoom implements SocialRoom {
     private joined = false;
     private retry: ReturnType<typeof setTimeout> | null = null;
     /** Told each time the room connects (and null when it is lost). */
-    onRoom: ((room: Room | null) => void) | null = null;
+    onRoom: ((room: Room | null, reconnecting?: boolean) => void) | null = null;
     onPatch: (() => void) | null = null;
     // A seat is available before the game has placed its visitor.
     private pose: GamePose | null = null;
@@ -445,7 +445,8 @@ export class GameRoom implements SocialRoom {
                 };
         }
         this.room = null;
-        this.onRoom?.(null);
+        if (rejoin) this.onRoom?.(null, true);
+        else this.onRoom?.(null);
         this.voice?.close();
         this.voice = null;
         this.last.clear();
@@ -537,7 +538,7 @@ export class GameRoom implements SocialRoom {
             });
             void this.close();
         } else if (asked === "muted") {
-            if (this.state.voiceState === "live") void this.toggleVoice();
+            this.muteVoice();
         } else if (from !== room.sessionId) this.onCommand?.(from, command);
     }
 
@@ -822,6 +823,11 @@ export class GameRoom implements SocialRoom {
 
     /** Join the voice mesh without a microphone, so you hear people nearby. */
     listen = () => this.voice?.listen() ?? Promise.resolve();
+    /** A frame or moderator may silence a mic, including a pending reconnect. */
+    muteVoice = () => {
+        if (this.held) return this.cancelResume();
+        this.voice?.mute();
+    };
     /** Microphone on, or muted when it is on. */
     toggleVoice = async () => {
         if (this.held) return this.cancelResume();

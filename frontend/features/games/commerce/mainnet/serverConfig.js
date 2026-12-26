@@ -17,6 +17,20 @@ function credentials(env) {
     return { appId: tempoAppId, appSecret: secret };
 }
 
+// A pull request's build never sells or signs. While dev is on its way into
+// main, though, Vercel gives every build of dev that pull request's number:
+// it is still dev, at dev's own address. A fork's build has another address,
+// whatever its branch is called, and only runs once a maintainer allows it.
+function pullRequestBuild(env) {
+    return !!(
+        env.VERCEL_GIT_PULL_REQUEST_ID &&
+        !(
+            env.VERCEL_GIT_COMMIT_REF === "dev" &&
+            "https://" + env.VERCEL_BRANCH_URL === origins.dev
+        )
+    );
+}
+
 // One project setting selects the signing site. Never infer it from a
 // request, deployment alias, PR or arbitrary branch URL.
 function selectedOrigin(env) {
@@ -24,7 +38,7 @@ function selectedOrigin(env) {
         env.VERCEL !== "1" ||
         env.VERCEL_GIT_REPO_OWNER !== "oncyberio" ||
         env.VERCEL_GIT_REPO_SLUG !== "oncyber" ||
-        env.VERCEL_GIT_PULL_REQUEST_ID ||
+        pullRequestBuild(env) ||
         env.GAME_TEMPO_MAINNET === "off"
     )
         return;
@@ -119,6 +133,7 @@ function tempoPrivyApp(env) {
 }
 
 module.exports = {
+    pullRequestBuild,
     tempoAppId,
     tempoCheckoutHost,
     tempoOrigin,

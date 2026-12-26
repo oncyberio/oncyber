@@ -14,6 +14,7 @@ const { frameGallery, galleryPhoto } = await load(
 const { galleryPlan: g, laneOffsets } = await load("src/galleryPlan.ts");
 const { CanPlace, spots, stance } = await load("src/canPlace.ts");
 const { galleryPose } = await load("src/canPose.ts");
+const { tip, bore } = await load("src/galleryToy.ts");
 const { JSDOM } = createRequire(
     new URL("../../../../frontend/package.json", import.meta.url)
 )("jsdom");
@@ -248,7 +249,7 @@ for (const lane of laneOffsets) {
     );
     for (const aspect of [390 / 844, 16 / 9, 5 / 4]) {
         test(
-            "player and marquee in crop, counter in front of near plane " +
+            "shooter in crop, counter in front of near plane " +
                 lane +
                 " / " +
                 aspect.toFixed(2),
@@ -265,10 +266,17 @@ for (const lane of laneOffsets) {
                 }
                 const head = project(spot.x, 1.88, spot.z);
                 assert(cam.position.x < spot.x);
-                project(spot.x, 0, spot.z);
-                for (const sx of [-4.7, 4.7]) {
-                    project(sx, 9.3, 17.7);
-                    assert(project(sx, 7.49, 17.7) < head);
+                if (head < 0.2) {
+                    const face = project(spot.x, 1.55, spot.z);
+                    assert(face > 0.22 && face < 0.43);
+                    assert(project(spot.x, 0.84, spot.z) > 0.8);
+                } else {
+                    // Earlier park fixtures use a full-length photograph.
+                    project(spot.x, 0, spot.z);
+                    for (const sx of [-4.7, 4.7]) {
+                        project(sx, 9.3, 17.7);
+                        assert(project(sx, 7.49, 17.7) < head);
+                    }
                 }
                 // The whole near plane of the final 5:4 print must clear
                 // the counter, even on the oblique side of the photograph.
@@ -328,9 +336,17 @@ for (const fail of [false, true])
                 },
             };
             const saved = globalThis.document;
+            const liveCanvas = { width: 1440, height: 900 };
+            const copies = [];
             globalThis.document = {
                 createElement: () => ({
-                    getContext: () => ({ drawImage() {} }),
+                    getContext: () => ({
+                        drawImage(...args) {
+                            assert.equal(draws, 1);
+                            assert.equal(restores, 0);
+                            copies.push(args);
+                        },
+                    }),
                 }),
             };
             globalThis.createImageBitmap = async (c) => [c.width, c.height];
@@ -338,7 +354,7 @@ for (const fail of [false, true])
                 const shot = galleryPhoto({
                     park,
                     camera,
-                    canvas: { width: 1440, height: 900 },
+                    canvas: liveCanvas,
                     peers: new Map([[1, { avatar: { root } }]]),
                     pose() {
                         game.posed = true;
@@ -349,6 +365,13 @@ for (const fail of [false, true])
                 });
                 if (fail) await assert.rejects(shot, /simulated GPU error/);
                 else assert.deepEqual(await shot, [1000, 800]);
+                assert.equal(copies.length, fail ? 0 : 1);
+                if (!fail) {
+                    assert.equal(copies[0][0], liveCanvas);
+                    assert.deepEqual(copies[0].slice(1), [
+                        157.5, 0, 1125, 900, 0, 0, 1000, 800,
+                    ]);
+                }
                 assert.deepEqual(
                     [draws, restores, redraws, root.visible],
                     [1, 1, 1, true]
@@ -378,6 +401,7 @@ test("real round, in-hand 3D card and keyboard in both lanes, replay and existin
         format: "cjs",
         platform: "node",
         external: ["three"],
+        loader: { ".css": "empty" },
         plugins: [
             {
                 name: "no-gpu",
@@ -454,7 +478,7 @@ test("real round, in-hand 3D card and keyboard in both lanes, replay and existin
             let printed;
             let supported = false;
             if (slot !== null)
-                game.setMoments({
+                (game.setScorePhoto ?? game.setMoments)({
                     canPrint: true,
                     get available() {
                         return supported;
@@ -478,10 +502,27 @@ test("real round, in-hand 3D card and keyboard in both lanes, replay and existin
                     cancel() {},
                 });
             game.open(slot ?? 0);
-            const button = game.dialog.querySelector(".souvenir");
+            const mint = game.dialog.querySelector(".mint");
+            const button = mint ?? game.dialog.querySelector(".souvenir");
+            assert(!game.dialog.textContent.includes("Save PNG"));
             assert(button.hidden);
             game.key("Space");
+            if (game.state.theatre) {
+                for (let i = 0; i < 38; i++) game.tick(0.05);
+                assert.equal(game.state.score, 0);
+                game.key("ArrowRight");
+                game.key("KeyI");
+                assert(game.state.scoped);
+                game.key("Space");
+                for (let i = 0; i < 8; i++) game.tick(0.05);
+                assert.equal(game.state.score, 10);
+                game.key("KeyI");
+            }
+            callback = null;
             for (let i = 0; i < 800 && !game.state.finished; i++)
+                game.tick(0.05);
+            // The round has a short ending of its own before the photograph.
+            for (let i = 0; i < 60 && !callback; i++)
                 game.tick(0.05);
             const { score, cans, finished } = game.state;
             assert(finished && score > 0 && cans > 0);
@@ -495,9 +536,16 @@ test("real round, in-hand 3D card and keyboard in both lanes, replay and existin
                 supported = true;
                 game.tick(1 / 60);
                 assert(!button.hidden);
+                assert(!game.dialog.querySelector('[aria-keyshortcuts="P"]'));
                 assert.equal(
                     button.lastChild.textContent,
-                    slot === 1 ? "Mint" : "Collect"
+                    mint
+                        ? slot === 1
+                            ? "Mint NFT"
+                            : "Preview NFT"
+                        : slot === 1
+                        ? "Mint"
+                        : "Collect"
                 );
                 supported = false;
                 game.tick(1 / 60);
@@ -515,6 +563,10 @@ test("real round, in-hand 3D card and keyboard in both lanes, replay and existin
                     game.tick(1 / 60);
                     game.prepare();
                 }
+                game.dialog.dispatchEvent(
+                    new window.KeyboardEvent("keydown", { code: "KeyP" })
+                );
+                assert.equal(calls.length, 0);
                 assert.equal(page.visible, true);
                 page.updateMatrixWorld(true);
                 assert.equal(page.children[0].material.map.image, card);
@@ -541,7 +593,11 @@ test("real round, in-hand 3D card and keyboard in both lanes, replay and existin
                 const hand = bones
                     .get("rightMiddleProximal")
                     .getWorldPosition(new T.Vector3());
-                const grip = new T.Vector3(0.136, -0.117, 0)
+                const grip = (
+                    mint
+                        ? new T.Vector3(0.159, -0.009, -0.028)
+                        : new T.Vector3(0.136, -0.117, 0)
+                )
                     .applyQuaternion(page.quaternion)
                     .add(page.position);
                 assert(
@@ -631,6 +687,8 @@ for (const [lane, spot] of spots.entries()) {
             actor.scale.setScalar(1.75 / 1.97462);
             player.add(actor);
             const pose = galleryPose();
+            const prop = new T.Group();
+            prop.scale.setScalar(0.84);
             const camera = new T.PerspectiveCamera();
             frameGallery(camera, spot, 1.25);
             const target = new T.Vector3(
@@ -654,7 +712,7 @@ for (const [lane, spot] of spots.entries()) {
                         undefined,
                         target,
                         0,
-                        new T.Group(),
+                        prop,
                         false,
                         true
                     )
@@ -667,7 +725,12 @@ for (const [lane, spot] of spots.entries()) {
                 assert(Math.hypot(fingers.x - hip.x, fingers.z - hip.z) < 0.04);
                 const elbow = at("leftLowerArm").project(camera);
                 assert((elbow.x - wrist.project(camera).x) * 500 > 18);
-                assert(at("rightHand").project(camera).z > -1);
+                const cap = prop.localToWorld(new T.Vector3(0, bore, tip));
+                for (const point of [at("head"), at("rightHand"), cap]) {
+                    const p = point.project(camera);
+                    assert(Math.abs(p.x) < 0.92 && Math.abs(p.y) < 0.9);
+                    assert(p.z > -1 && p.z < 1);
+                }
                 pose.restore();
                 Array.from(bones.values()).forEach((b, i) =>
                     assert(b.quaternion.equals(before[i]))
@@ -677,7 +740,7 @@ for (const [lane, spot] of spots.entries()) {
     );
 }
 
-test("Summer VRM bind skeleton lifts the card, touches both lower corners and releases", () => {
+test("Summer VRM bind skeleton lifts the card, grips both edges and releases", () => {
     const { human, bones } = summerRig();
     const paper = reader();
     paper.page.scale.set(0.272 / sheetWidth, 0.272 / sheetHeight, 1);
@@ -688,9 +751,7 @@ test("Summer VRM bind skeleton lifts the card, touches both lower corners and re
         paper.pose(human, undefined, true);
         if (i === 39)
             for (const side of [1, -1]) {
-                const grip = new T.Vector3(side * 0.136, -0.117, 0)
-                    .applyQuaternion(paper.page.quaternion)
-                    .add(paper.page.position);
+                const grip = new T.Vector3(side * 0.136, -0.117, 0);
                 const finger = bones
                     .get(
                         side === 1
@@ -698,12 +759,20 @@ test("Summer VRM bind skeleton lifts the card, touches both lower corners and re
                             : "leftMiddleProximal"
                     )
                     .getWorldPosition(new T.Vector3());
-                const miss = finger.distanceTo(grip);
-                console.log(
-                    "Summer finger base to lower card edge (cm):",
-                    (miss * 100).toFixed(2)
-                );
-                assert(miss < 0.015);
+                paper.page.worldToLocal(finger).multiply(paper.page.scale);
+                // The older single-button fixture grips the lower corners.
+                // The new photo uses thumbs in front and fingers behind.
+                if (finger.z < -0.015) {
+                    grip.set(side * 0.159, -side * 0.009, -0.028);
+                    const thumb = bones
+                        .get(
+                            side === 1 ? "rightThumbDistal" : "leftThumbDistal"
+                        )
+                        .getWorldPosition(new T.Vector3());
+                    paper.page.worldToLocal(thumb).multiply(paper.page.scale);
+                    assert(thumb.y > -0.077 && thumb.z > 0);
+                }
+                assert(finger.distanceTo(grip) < 0.015);
             }
         paper.restore();
     }

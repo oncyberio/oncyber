@@ -22,6 +22,8 @@ type Name =
     | "check"
     | "back"
     | "forward"
+    | "sound"
+    | "muted"
     | "play"
     | "plus"
     | "portal"
@@ -32,7 +34,12 @@ type Name =
     | "book"
     | "help"
     | "signin"
-    | "pin";
+    | "mail"
+    | "pin"
+    | "chat"
+    | "invite"
+    | "link"
+    | "share";
 const paths: Record<Name, JSX.Element> = {
     people: (
         <>
@@ -165,15 +172,40 @@ const paths: Record<Name, JSX.Element> = {
             <path d="M3 12h11m-4-4 4 4-4 4" />
         </>
     ),
+    mail: (
+        <>
+            <rect x="3" y="5" width="18" height="14" rx="2.5" />
+            <path d="m4 7.5 8 6 8-6" />
+        </>
+    ),
     pin: (
         <>
             <path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11Z" />
             <circle cx="12" cy="10" r="2" />
         </>
     ),
+    chat: (
+        <path d="M7 4h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-7l-5 3v-3.5A4 4 0 0 1 3 14V8a4 4 0 0 1 4-4zM8 11h.1M12 11h.1M16 11h.1" />
+    ),
+    invite: (
+        <>
+            <circle cx="8.5" cy="7" r="3.5" />
+            <path d="M2 20v-1a6.5 6.5 0 0 1 13 0v1M15.5 11.5h6m-3-3v6" />
+        </>
+    ),
+    link: (
+        <path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" />
+    ),
+    share: (
+        <path d="M12 15V3.5M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+    ),
     chevron: <path d="m6 9 6 6 6-6" />,
     check: <path d="m5 12 4 4L19 6" />,
     forward: <path d="M4 12h16m-6-6 6 6-6 6" />,
+    sound: (
+        <path d="M3 9v6h4l5 4V5L7 9zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14" />
+    ),
+    muted: <path d="M3 9v6h4l5 4V5L7 9zM16 9l6 6m-6 0 6-6" />,
     play: <path d="m7 4 13 8-13 8Z" />,
     back: <path d="M20 12H4m6-6-6 6 6 6" />,
 };

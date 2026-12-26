@@ -1,7 +1,11 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { createGlobalStyle } from "styled-components";
 import { baseTokens as base } from "@styles/tokens";
-import { activePad, onDeviceChange } from "../../../games/runtime/src/pad";
+import {
+    activePad,
+    lastDevice,
+    onDeviceChange,
+} from "../../../games/runtime/src/pad";
 import {
     createPadNavigator,
     focusables,
@@ -27,6 +31,7 @@ import {
 import { usePadConnected } from "./usePadConnected";
 import {
     backToWorld,
+    chooseMainAction,
     focusDock,
     focusedDock,
     landingGrid,
@@ -34,6 +39,8 @@ import {
     openOverlay,
     wrapFocus,
     ownsPad,
+    padBack,
+    padPress,
     padWorld,
     pressDock,
     pressKey,
@@ -66,6 +73,7 @@ export function startPagePad() {
                 )?.focus();
             }
         }
+        if (top && lastDevice() === "gamepad") chooseMainAction(top);
         if (top) return top;
         const dock =
             focusedDock() ??
@@ -108,9 +116,10 @@ export function startPagePad() {
             )
                 blur();
         },
+        onPress: padPress,
         onBack() {
             if (!openOverlay()) return blur();
-            pressKey("Escape");
+            padBack();
             backToWorld();
         },
         onDirection(direction) {
@@ -221,9 +230,10 @@ export default function ControllerHost() {
 
 /* Browsers hide the ring after a mouse click; a controller always needs it.
    What marks its choice another way (the landing's cards, a panel whose rows
-   fill white) says data-pad-plain. */
+   fill white) says data-pad-plain. A panel and its title take the focus when
+   it opens, and are nothing to choose. */
 const PadFocus = createGlobalStyle`
-    html[data-input="gamepad"] :is(a, button, input, select, textarea, [role], [tabindex]):focus:not(canvas):not([data-grid-scroll]):not([data-pad-plain]):not([data-pad-plain] *):not([data-card-id]) {
+    html[data-input="gamepad"] :is(a, button, input, select, textarea, [role], [tabindex]):focus:not(canvas, dialog, [role="dialog"], h1, h2, h3):not([data-grid-scroll]):not([data-pad-plain]):not([data-pad-plain] *):not([data-card-id]) {
         outline: ${base.focus.width}px solid ${base.color.ink} !important;
         outline-offset: ${base.focus.offsetLoose}px !important;
     }

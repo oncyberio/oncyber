@@ -67,6 +67,13 @@
             "page": "commerce/WorldCheckout.tsx",
             "doc": "docs/games/commerce.md"
         },
+        "commerce-prepare": {
+            "from": "game",
+            "sdk": "commerce.ts",
+            "note": "A visitor is within reach of something for sale. The page may wake what a purchase needs. It never opens anything and never answers.",
+            "page": "commerce/social/bridge.ts",
+            "doc": "docs/games/social-sdk.md"
+        },
         "park-teleport": {
             "from": "both",
             "sdk": null,
@@ -243,6 +250,12 @@
             "sdk": "../../kits/physics/src/link.ts",
             "page": "room/gameMatch.ts",
             "doc": "docs/games/physics.md"
+        },
+        "room-time": {
+            "from": "both",
+            "sdk": "partyLink.ts",
+            "page": "room/gameMatch.ts",
+            "doc": "docs/games/contract.md"
         },
         "match-limit": {
             "from": "page",

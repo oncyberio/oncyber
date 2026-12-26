@@ -349,6 +349,15 @@ describe("voice after a room socket interruption", () => {
         }
     );
 
+    it("a forwarded mute cancels held input and never resumes it", async () => {
+        const { game, track } = interrupted();
+        game.muteVoice();
+        game.muteVoice();
+        expect(track.stop).toHaveBeenCalledTimes(1);
+        expect(game.state.voiceState).toBe("off");
+        await game.close();
+    });
+
     it("disables the held input and permits cancel during the retry", async () => {
         const { game, voice, track } = interrupted();
         expect(voice.close).toHaveBeenCalled();
@@ -467,6 +476,7 @@ describe("moderator commands", () => {
             listen: jest.fn(),
             close: jest.fn(),
             toggle: jest.fn(),
+            mute: jest.fn(),
             talking: { talking: () => false },
             updateVolumes: jest.fn(),
         };
@@ -636,9 +646,10 @@ describe("moderator commands", () => {
             })
         );
         handlers.get("chat-peer")({ from: "mod", to: "other", data: mute });
-        expect(voice.toggle).not.toHaveBeenCalled();
+        expect(voice.mute).not.toHaveBeenCalled();
         handlers.get("chat-peer")({ from: "mod", to: "me", data: mute });
-        expect(voice.toggle).toHaveBeenCalledTimes(1);
+        expect(voice.mute).toHaveBeenCalledTimes(1);
+        expect(voice.toggle).not.toHaveBeenCalled();
         await game.close();
     });
 

@@ -7,6 +7,7 @@ import {
     RECIPIENT,
     OUSD,
     MAX_CAP,
+    address,
     previewSigner,
     same,
 } from "../../mainnet/terms";
@@ -20,6 +21,7 @@ import {
 } from "../../mainnet/serverConfig";
 import { GameWalletConflict, gameSession, gameSubject } from "./oncyberSession";
 import { principal, deliveryFor } from "./identity";
+import { privyClient, readLogin } from "./privy";
 import { tempoSigner, profileBalance } from "./tempoAccount";
 
 const request = z.union([
@@ -48,14 +50,27 @@ const request = z.union([
 
 async function identify(account: string) {
     const { db, auth: firebase } = await import("@utils/firebaseAdmin");
-    const doc = await db.collection("users").doc(account).get();
+    const ref = db.collection("users").doc(account);
+    const readGoogle = () => firebase().getUser(account);
+    const readLinks = () => ref.collection("linkedAccounts").limit(65).get();
+    // Anyone who isn't known by a wallet address signed in with Google. None
+    // of their three reads needs another's answer, so they start together.
+    const early = !address(account) && {
+        google: readGoogle(),
+        links: readLinks(),
+    };
+    if (early) {
+        early.google.catch(() => {});
+        early.links.catch(() => {});
+    }
+    const doc = await ref.get();
     if (!doc.exists) throw Error("account");
     const data = doc.data()!;
     if (data.type !== "web2")
         return { person: principal(account, data, []), googleEmail: undefined };
-    const google = await firebase().getUser(account);
+    const google = await (early ? early.google : readGoogle());
     if (google.disabled) throw Error("account");
-    const links = await doc.ref.collection("linkedAccounts").limit(65).get();
+    const links = await (early ? early.links : readLinks());
     if (links.size > 64) throw Error("account");
     const provider = google.providerData.find(
         (p) => p.providerId === "google.com"
@@ -132,8 +147,24 @@ export default async function embedded(
             ("account" in parsed.data && parsed.data.account !== account)
         )
             return res.status(403).end();
-        const { person, googleEmail } = await identify(account);
         const credentials = tempoPrivyApp(process.env);
+        const key = process.env.PRIVY_GAME_JWT_PRIVATE_KEY;
+        const configured =
+            !!key?.trim() && process.env.PRIVY_GAME_SESSION_KEY?.length >= 32;
+        const confirmed = hasGameLogin(req.cookies, account);
+        // Who the visitor is and whose wallet their token opens are separate
+        // lookups that change nothing, so a payment waits for the slower one
+        // instead of both. Every check below still has to pass, in turn.
+        const identity = identify(account);
+        identity.catch(() => {});
+        const login =
+            parsed.data.action === "verify" &&
+            credentials &&
+            configured &&
+            confirmed
+                ? await readLogin(credentials, parsed.data.token)
+                : undefined;
+        const { person, googleEmail } = await identity;
         if (!credentials) {
             // No checkout is possible here. This is the amount usable in
             // this preview, never an assertion about the on-chain balance.
@@ -145,7 +176,6 @@ export default async function embedded(
                 });
             return res.status(503).json({ issue: "preview-app" });
         }
-        const key = process.env.PRIVY_GAME_JWT_PRIVATE_KEY;
         const app: EmbeddedApp = {
             appId: credentials.appId,
             account,
@@ -154,13 +184,8 @@ export default async function embedded(
         };
         stage = "preview-provider";
         if (parsed.data.action !== "balance") {
-            if (
-                !key?.trim() ||
-                !(process.env.PRIVY_GAME_SESSION_KEY?.length >= 32)
-            )
-                return deny("preview-config");
-            if (!hasGameLogin(req.cookies, account))
-                return deny("preview-login");
+            if (!configured) return deny("preview-config");
+            if (!confirmed) return deny("preview-login");
         }
         if (parsed.data.action === "available") return res.json(app);
         if (parsed.data.action === "swapQuote") {
@@ -172,8 +197,7 @@ export default async function embedded(
             if (typeof quote === "number") return res.status(quote).end();
             return res.json(quote);
         }
-        const { PrivyClient } = await import("./provider");
-        const privy = new PrivyClient(credentials);
+        const privy = await privyClient(credentials);
         if (parsed.data.action === "balance") {
             const units = await profileBalance(privy, person, app.appId);
             return res.json({ account, units });
@@ -199,12 +223,9 @@ export default async function embedded(
             return res.json({ ...app, jwt });
         }
         stage = "preview-session";
-        const verified = await privy
-            .utils()
-            .auth()
-            .verifyAccessToken(parsed.data.token);
+        const verified = await login.verified;
         stage = "preview-provider";
-        const user = await privy.users()._get(verified.user_id);
+        const user = await login.user;
         if (user.is_guest || user.frozen_at || user.id !== verified.user_id)
             return deny("preview-session");
         stage = "preview-verify";

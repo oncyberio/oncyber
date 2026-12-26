@@ -27,6 +27,11 @@ export function visitFunds(
     let held = false;
     let revoked = false;
     let claimed = false;
+    // Asked for a hold, and nobody answered.
+    let unsure = false;
+    let claiming: Promise<void> | undefined;
+    // A payment that was called off while its hold was on its way.
+    let undo: (() => void) | undefined;
     let saving: Promise<void> | undefined;
     let writing = false;
     const checkpoint = saved?.checkpoint;
@@ -35,20 +40,46 @@ export function visitFunds(
         Number.isSafeInteger(at) &&
         at < expires &&
         (!checkpoint || checkpoint.current());
-    const publish = () => {
+    // The copy from before is still right when nothing has changed since, so
+    // `again` can fail without ending the limit.
+    const publish = (again = false) => {
         if (!checkpoint) return;
         writing = true;
-        saving = checkpoint
+        const save = checkpoint
             .replace({ remaining, credit, paused })
             .catch(() => {
+                // A newer save or a removal carries on from this one, and
+                // answers for both.
+                if (revoked || again || save !== saving) return;
                 revoked = true;
                 checkpoint.detach?.();
                 saved.failed();
             })
             .finally(() => {
-                writing = false;
+                if (save === saving) writing = false;
             });
+        saving = save;
     };
+    async function claim() {
+        await saving;
+        if (revoked || undo) throw Error("limit");
+        claimed = true;
+        try {
+            await checkpoint.replace("hold");
+        } catch (error) {
+            // Nobody answered, so nothing gets signed and the limit stays as
+            // it was. The next hold or save finds out which it is.
+            if (!["busy", "stale"].includes(error?.message)) {
+                unsure = true;
+                throw Error("unavailable");
+            }
+            // This tab never acquired the reservation. Its error cleanup must
+            // not erase the revision another tab is claiming.
+            revoked = true;
+            checkpoint.detach?.();
+            throw error;
+        }
+    }
     return {
         owner,
         cap,
@@ -58,6 +89,8 @@ export function visitFunds(
         remaining: () => remaining,
         credit: () => credit,
         pending: () => held,
+        /** Called off, and back as soon as its hold has been answered. */
+        returning: () => !!undo,
         pause(value: boolean) {
             if (held) throw Error("busy");
             paused = value;
@@ -75,24 +108,27 @@ export function visitFunds(
                     .finally(() => checkpoint.detach?.());
             }
         },
+        /** Wakes the server a purchase asks first. Changes nothing. */
+        async prepare() {
+            if (!held && !revoked && !writing) await checkpoint?.prepare?.();
+        },
         async beforeSign() {
             if (!checkpoint) return;
-            if (revoked || !held || claimed) throw Error("limit");
-            claimed = true;
-            await saving;
-            if (revoked) throw Error("limit");
+            if (revoked || !held || claiming || claimed) throw Error("limit");
+            claiming = claim();
             try {
-                await checkpoint.replace("hold");
-            } catch (error) {
-                // This tab never acquired the reservation. Its error cleanup
-                // must not erase the revision another tab is claiming.
-                revoked = true;
-                checkpoint.detach?.();
-                throw error;
+                await claiming;
+            } finally {
+                claiming = undefined;
+                const calledOff = undo;
+                undo = undefined;
+                calledOff?.();
             }
-            if (revoked) throw Error("limit");
+            if (revoked || !held) throw Error("limit");
         },
+        /** Resolves once nothing about it is on its way any more. */
         async flush() {
+            await claiming?.catch(() => {});
             await saving;
         },
         reserve(units: bigint, at: number, useCreditWei = 0n) {
@@ -106,12 +142,13 @@ export function visitFunds(
                 useCreditWei < 0n
             )
                 return;
+            const before = credit;
             held = true;
             remaining -= units;
             credit = credit > useCreditWei ? credit - useCreditWei : 0n;
             changed?.(remaining);
             let settled = false;
-            return (actual: bigint, addCreditWei = 0n) => {
+            function settle(actual: bigint, addCreditWei = 0n) {
                 if (
                     revoked ||
                     settled ||
@@ -131,7 +168,28 @@ export function visitFunds(
                 publish();
                 changed?.(remaining);
                 return true;
+            }
+            function putBack() {
+                if (revoked) return saved?.failed();
+                remaining += units;
+                credit = before;
+                held = false;
+                if (claimed) publish(unsure);
+                claimed = unsure = false;
+                changed?.(remaining);
+            }
+            // Only for a payment that never left the wallet. Puts back what
+            // was held, so a bird that flew off costs nobody their limit.
+            // One still being set aside goes back once that has an answer,
+            // and nothing else is paid from the limit until then.
+            settle.cancel = () => {
+                if (revoked || settled) return false;
+                settled = true;
+                if (claiming) undo = putBack;
+                else putBack();
+                return true;
             };
+            return settle;
         },
     };
 }

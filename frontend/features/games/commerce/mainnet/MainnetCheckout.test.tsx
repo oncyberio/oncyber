@@ -26,6 +26,13 @@ jest.mock("../ConfirmAccount", () => ({
         </>
     ),
 }));
+// Opening a checkout fetches the wallet's code ahead. Its own test stands in
+// for the provider, and Jest would keep the real one it had seen here.
+const mockAskEarly = jest.fn();
+jest.mock("../moments/sepolia/EmbeddedTempo", () => ({
+    askEarly: (account: string) => mockAskEarly(account),
+    connectEmbedded: jest.fn(),
+}));
 // The real one loads its part of the page on demand.
 jest.mock("next/dynamic", () => (load) => {
     const { lazy, Suspense } = jest.requireActual("react");
@@ -75,6 +82,7 @@ function checkout(initial: Partial<State> = {}) {
         connect: jest.fn(),
         fund: jest.fn(),
         dismissUnconfirmed: jest.fn(),
+        checkAgain: jest.fn(),
         chooseEmbedded: jest.fn(),
         revoke: jest.fn(),
         addEmbeddedFunds: jest.fn(),
@@ -256,6 +264,37 @@ describe("one-shot hosted checkout", () => {
     );
 });
 
+test.each([
+    { account: "player", mode: "1", asked: [["player"]] },
+    { account: "player", mode: "", asked: [] },
+    { account: undefined, mode: "1", asked: [] },
+])(
+    "fetches the wallet ahead only when it will be used",
+    async ({ account, mode, asked }) => {
+        const env = process.env;
+        const visit = mainnetVisit(jest.fn(), () => true, jest.fn());
+        let ahead: () => void;
+        const factory = jest
+            .spyOn(visits, "mainnetVisit")
+            .mockImplementationOnce((_load, _active, _update, options) => {
+                ahead = options.preload;
+                return visit;
+            });
+        process.env = { ...env, NEXT_PUBLIC_GAME_TEMPO_EMBEDDED: mode };
+        mockAskEarly.mockClear();
+        try {
+            act(() => root.render(<MainnetCheckout account={account} />));
+            expect(mockAskEarly).not.toHaveBeenCalled();
+            await act(async () => ahead());
+            await act(async () => {});
+            expect(mockAskEarly.mock.calls).toEqual(asked);
+        } finally {
+            process.env = env;
+            factory.mockRestore();
+        }
+    }
+);
+
 test("refreshes the profile once per embedded balance change or confirmed purchase", () => {
     const account = "player";
     const receipt = "0x" + "34".repeat(32);
@@ -357,6 +396,20 @@ test("only a verified purchase appears beneath the account after the sheet exits
             limit: expect.anything(),
         });
         act(() => jest.advanceTimersByTime(1000));
+        expect(onActivity).toHaveBeenLastCalledWith(
+            expect.objectContaining({ limit: expect.anything(), paid: true })
+        );
+        // A bird's receipt says nothing about the sheet that is closing.
+        show({ open: true, ...eligible, buying: true, grant });
+        show({
+            open: false,
+            grant,
+            purchase: { automatic: true, bird: { name: "Ziggy" } },
+        });
+        expect(host.querySelector("dialog")).not.toBeNull();
+        expect(button("Paid 2¢")).toBeUndefined();
+        act(() => jest.advanceTimersByTime(1000));
+        expect(host.querySelector("dialog")).toBeNull();
         expect(onActivity).toHaveBeenLastCalledWith(
             expect.objectContaining({ limit: expect.anything(), paid: true })
         );
@@ -486,6 +539,24 @@ test("an unresolved payment only guards the ordinary checkout", () => {
     act(() => button("I reviewed my activity").click());
     expect(visit.dismissUnconfirmed).toHaveBeenCalledTimes(1);
     expect(visit.confirm).not.toHaveBeenCalled();
+});
+
+test("a drink whose receipt is late is looked for again, not written off", () => {
+    const receipt = "0x" + "34".repeat(32);
+    const { visit } = checkout({ checking: true, awaiting: true, receipt });
+    expect(host.textContent).toContain("Your payment was sent.");
+    expect(host.textContent).not.toContain("A previous payment");
+    expect(button("I reviewed my activity")).toBeUndefined();
+    expect(button(pay)).toBeUndefined();
+    expect(
+        host.querySelector<HTMLAnchorElement>("#payment-status a").href
+    ).toBe("https://explore.tempo.xyz/tx/" + receipt);
+    expect(host.querySelector("[data-main-action]")).toBe(
+        button("Check again")
+    );
+    act(() => button("Check again").click());
+    expect(visit.checkAgain).toHaveBeenCalledTimes(1);
+    expect(visit.dismissUnconfirmed).not.toHaveBeenCalled();
 });
 
 test.each([false, true])(

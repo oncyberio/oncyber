@@ -13,6 +13,7 @@ import {
     type ObservationRecord,
 } from "./observationJournal";
 import {
+    FOLLOW_UP,
     getPrivyFunding,
     isPrivyFunding,
     type PrivyFunding,
@@ -45,7 +46,8 @@ import type { ParkFunds, VisitFunds } from "../commerce/mainnet/visitFunds";
 
 const now = () => Math.floor(Date.now() / 1000);
 export type Receipt =
-    | { step: "observation"; record: ObservationRecord }
+    // `included`: verified in the newest block, written down one block later.
+    | { step: "observation"; record: ObservationRecord; included?: true }
     | { step: "legacy"; record: RelayRecord }
     | { step: "funding"; record: SwapRecord };
 export type Review = Readonly<{
@@ -88,8 +90,23 @@ export class InsufficientBalance extends Error {
     }
 }
 
-const focused = () => !document.hidden && document.hasFocus();
+// An observation that Ethereum still hasn't heard of after this long never
+// got there. The next one takes the same place in the wallet's line, so only
+// one of the two could ever go through.
+const LOST = 10 * 60_000;
+
+export const focused = () => !document.hidden && document.hasFocus();
 const gesture = () => focused() && navigator.userActivation?.isActive === true;
+
+// ETH that has just arrived isn't on every node at once.
+async function arrived(owner: string, wei: bigint, signal: AbortSignal) {
+    for (let look = 0; look < 4; look++) {
+        if (look) await new Promise((done) => setTimeout(done, 1500));
+        if (await hasDeliveredEth(owner, wei, signal)) return true;
+        if (signal.aborted) break;
+    }
+    return false;
+}
 
 export function birdSession(
     wallet: EmbeddedTempo,
@@ -107,8 +124,9 @@ export function birdSession(
         funds?: VisitFunds;
     };
     let current: Review;
-    // An approval lives only in the original open checkout. A stored receipt
-    // can prove delivery but can never recreate the authority to observe.
+    // An approval lives only in this page, with the press that gave it. A
+    // stored receipt can prove delivery but can never recreate the authority
+    // to observe.
     type Delivery = {
         review: Review;
         signal: AbortSignal;
@@ -303,11 +321,17 @@ export function birdSession(
         });
         return current;
     }
-    function sign(review: Review, signal: AbortSignal) {
-        return submit(review, signal);
+    // `sent` is called as the payment leaves the wallet. Up to then aborting
+    // the signal cancels it. After it, only the receipt says what happened.
+    function sign(review: Review, signal: AbortSignal, sent?: () => void) {
+        return submit(review, signal, undefined, sent);
     }
 
-    async function finishPurchase(review: Review, signal: AbortSignal) {
+    async function finishPurchase(
+        review: Review,
+        signal: AbortSignal,
+        sent?: () => void
+    ) {
         const approval = paid;
         paid = undefined;
         if (
@@ -320,18 +344,19 @@ export function birdSession(
             !active() ||
             !same(owner, wallet.address) ||
             !focused() ||
-            review.expires <= now() ||
+            review.expires + FOLLOW_UP <= now() ||
             (review.once ? !!limit() : !limit())
         )
             return;
         current = review;
-        return submit(review, signal, approval);
+        return submit(review, signal, approval, sent);
     }
 
     async function submit(
         review: Review,
         signal: AbortSignal,
-        delivery?: Delivery
+        delivery?: Delivery,
+        sent?: () => void
     ): Promise<Receipt> {
         const continuing = delivery !== undefined;
         if (
@@ -347,23 +372,50 @@ export function birdSession(
         const rev = generation;
         const { bird, cap, expires } = review;
         const funding = continuing ? undefined : review.funding;
+        const grace = continuing ? FOLLOW_UP : 0;
         try {
             return await withTransferLock(owner, async () => {
                 valid(bird.sighting);
-                const legal = () =>
+                let result: Receipt;
+                const unchanged = () =>
                     rev === generation &&
                     active() &&
                     same(owner, wallet.address) &&
-                    focused() &&
+                    (!review.once || !grant) &&
+                    (!park || park.current() === grant?.funds);
+                const legal = () =>
+                    unchanged() &&
                     !signal.aborted &&
                     current === review &&
-                    (!review.once || !grant) &&
-                    (!park || park.current() === grant?.funds) &&
-                    expires > now() &&
-                    (!review.funding || isPrivyFunding(review.funding));
+                    // Once it is on its way, looking elsewhere changes
+                    // nothing and the price has done its job.
+                    (!!result ||
+                        (focused() &&
+                            expires + grace > now() &&
+                            (!review.funding ||
+                                isPrivyFunding(review.funding, grace))));
                 if (!legal() || (!continuing && !gesture()))
                     throw Error("expired");
-                if (!continuing && !grant && !review.once) {
+                if (funding) {
+                    // Never pay to move ETH for an observation that has
+                    // already migrated while the quote was being read. Ask
+                    // before anything is set aside.
+                    const pairs = await readBirds(signal);
+                    if (
+                        !pairs.some(
+                            (s) =>
+                                samePair(s, bird.sighting) &&
+                                s.block >= bird.sighting.block &&
+                                s.name === bird.sighting.name &&
+                                s.place === bird.sighting.place &&
+                                s.fee === bird.sighting.fee
+                        ) ||
+                        !legal()
+                    )
+                        throw Error("expired");
+                }
+                const starting = !continuing && !grant && !review.once;
+                if (starting) {
                     if (park) {
                         join(park.start(cap));
                         if (!legal()) throw Error("expired");
@@ -384,7 +436,10 @@ export function birdSession(
                       birdBudget(
                           owner,
                           cap,
-                          Math.min(expires, now() + LIFETIME)
+                          Math.min(
+                              expires + (funding ? FOLLOW_UP : 0),
+                              now() + LIFETIME
+                          )
                       )
                     : grant?.budget;
                 const funds = grant?.funds;
@@ -399,7 +454,7 @@ export function birdSession(
                         delivery.delivered < review.funding.output ||
                         budget.cost(due, review.rate) >
                             review.total - review.debit ||
-                        !(await hasDeliveredEth(owner, due, signal)) ||
+                        !(await arrived(owner, due, signal)) ||
                         !legal()
                     )
                         throw Error("expired");
@@ -411,31 +466,15 @@ export function birdSession(
                     ? Object.freeze({
                           ...bird,
                           balance: bird.sighting.fee + bird.gas,
+                          expires: bird.expires + grace,
                       })
                     : bird;
                 const direct =
                     !funding &&
                     budget.reserveObservation(funded, review.rate, now());
-                if (!top && !direct) throw Error("limit");
-                let result: Receipt;
+                const hold = top || direct;
+                if (!hold) throw Error("limit");
                 try {
-                    if (funding) {
-                        // Never pay to move ETH for an observation that has
-                        // already migrated while the quote was being read.
-                        const pairs = await readBirds(signal);
-                        if (
-                            !pairs.some(
-                                (s) =>
-                                    samePair(s, bird.sighting) &&
-                                    s.block >= bird.sighting.block &&
-                                    s.name === bird.sighting.name &&
-                                    s.place === bird.sighting.place &&
-                                    s.fee === bird.sighting.fee
-                            ) ||
-                            !legal()
-                        )
-                            throw Error("expired");
-                    }
                     if (funds?.persistent) {
                         // A prepaid mint may cost zero additional dollars.
                         // Its reserved ETH still has to survive a reload.
@@ -461,7 +500,6 @@ export function birdSession(
                                             lookup === signal &&
                                             !signal.aborted &&
                                             rev === generation &&
-                                            focused() &&
                                             result?.step === "funding" &&
                                             result.record.receipt.actionId &&
                                             fill >= funding.output &&
@@ -477,6 +515,7 @@ export function birdSession(
                                         return true;
                                     },
                                 };
+                                sent?.();
                             },
                             legal,
                             bird
@@ -500,14 +539,28 @@ export function birdSession(
                                     hash: p.transaction,
                                     release: () => direct.settle(),
                                 };
+                                sent?.();
                             },
                             legal,
                             continuing ? review.funding : undefined
                         );
+                        // Ethereum has it. The most it can cost was set aside
+                        // and counts as spent from here, so the rest of the
+                        // limit is free again while it confirms.
+                        if (result) {
+                            pending = undefined;
+                            if (!direct.settle() && grant?.budget === budget)
+                                clear();
+                        }
                     }
                 } catch (error) {
                     if (!result) {
-                        if (grant?.budget === budget) clear();
+                        // Nothing left the wallet. A bird that flew off in
+                        // the last second doesn't cost a visitor the limit
+                        // they had. One this press was about to start, or
+                        // one the account no longer matches, still goes.
+                        const kept = !starting && unchanged() && hold.cancel();
+                        if (!kept && grant?.budget === budget) clear();
                         throw error;
                     }
                 }
@@ -523,9 +576,30 @@ export function birdSession(
         }
     }
 
+    // The same payment, written down by another tab of this browser.
+    function elsewhere(from?: Receipt): Receipt | undefined {
+        if (from?.step === "observation") {
+            const record = lastObservation(owner);
+            if (record?.transaction === from.record.transaction)
+                return { step: "observation", record };
+        }
+        if (from?.step === "funding") {
+            const record = swapRecord(owner);
+            if (record?.receipt.reference === from.record.receipt.reference)
+                return { step: "funding", record };
+        }
+    }
+
     // Persisted references and hashes are for lookup only. A late receipt can settle its
     // own reservation in this tab, never recreate a grant after a reload.
-    async function check(signal: AbortSignal): Promise<Receipt> {
+    // Reading takes no lock, so a receipt that is slow to come never turns
+    // away another payment. Writing it down does.
+    async function check(
+        signal: AbortSignal,
+        from?: Receipt
+    ): Promise<Receipt> {
+        const here = () =>
+            !signal.aborted && active() && same(owner, wallet.address);
         if (
             !active() ||
             !same(owner, wallet.address) ||
@@ -533,69 +607,75 @@ export function birdSession(
             !navigator.locks?.request
         )
             throw Error("inactive");
-        return withTransferLock(owner, async () => {
-            const item = unresolved();
-            if (!item) throw Error("unconfirmed");
-            let tx: string, success: boolean, gas: bigint, delivered: bigint;
-            if (item.step === "funding") {
-                if (!wallet.swapStatus) throw Error("swap-unavailable");
-                const r = await wallet.swapStatus(item.record.receipt, signal);
-                if (
-                    signal.aborted ||
-                    !active() ||
-                    !same(owner, wallet.address) ||
-                    r.status === "pending"
-                )
-                    return item;
-                if (r.status === "delivered") {
-                    if (
-                        !(await hasDeliveredEth(owner, r.output, signal)) ||
-                        signal.aborted ||
-                        !active() ||
-                        !same(owner, wallet.address)
-                    )
-                        return item;
-                    delivered = r.output;
-                    gas = r.gas;
-                }
+        const item = unresolved() ?? elsewhere(from);
+        // Another tab settled it, or there never was one.
+        if (!item) throw Error("settled");
+        if (item.record.status !== "pending") return item;
+        type Settled = {
+            tx: string;
+            success: boolean;
+            gas?: bigint;
+            delivered?: bigint;
+        };
+        let finish: () => Settled;
+        if (item.step === "funding") {
+            if (!wallet.swapStatus) throw Error("swap-unavailable");
+            const r = await wallet.swapStatus(item.record.receipt, signal);
+            if (!here() || r.status === "pending") return item;
+            if (
+                r.status === "delivered" &&
+                (!(await hasDeliveredEth(owner, r.output, signal)) || !here())
+            )
+                return item;
+            finish = () => {
                 item.record = finishSwap(item.record, r);
-                tx = item.record.receipt.reference;
-                success = r.status === "delivered";
-            } else if (item.step === "legacy") {
-                const r = await checkRelayReceipt(item.record.receipt, signal);
-                if (
-                    signal.aborted ||
-                    !active() ||
-                    !same(owner, wallet.address) ||
-                    r.status === "pending"
-                )
-                    return item;
+                return {
+                    tx: item.record.receipt.reference,
+                    success: r.status === "delivered",
+                    ...(r.status === "delivered" && {
+                        delivered: r.output,
+                        gas: r.gas,
+                    }),
+                };
+            };
+        } else if (item.step === "legacy") {
+            const r = await checkRelayReceipt(item.record.receipt, signal);
+            if (!here() || r.status === "pending") return item;
+            finish = () => {
                 item.record = finishDeposit(
                     item.record,
                     r.status === "delivered" ? r : { status: "refund" }
                 );
-                tx = item.record.receipt.transaction;
-                success = r.status === "delivered";
-                gas = item.record.gas;
-            } else {
-                const rec = item.record;
-                const state = await checkObservation(
-                    rec.sighting,
-                    owner,
-                    rec.transaction,
-                    signal
-                );
-                if (
-                    signal.aborted ||
-                    !active() ||
-                    !same(owner, wallet.address) ||
-                    state === "pending"
-                )
-                    return item;
-                item.record = finishObservation(rec, state);
-                tx = rec.transaction;
-                success = state === "confirmed";
-            }
+                return {
+                    tx: item.record.receipt.transaction,
+                    success: r.status === "delivered",
+                    gas: item.record.gas,
+                };
+            };
+        } else {
+            const record = item.record;
+            const seen = await checkObservation(
+                record.sighting,
+                owner,
+                record.transaction,
+                signal
+            );
+            const state =
+                seen === "unknown" && Date.now() - record.started >= LOST
+                    ? "failed"
+                    : seen;
+            if (!here() || state === "pending" || state === "unknown")
+                return item;
+            if (state === "included") return { ...item, included: true };
+            finish = () => {
+                item.record = finishObservation(record, state);
+                // One that failed cost at most what was set aside for it.
+                return { tx: record.transaction, success: true };
+            };
+        }
+        return withTransferLock(owner, async () => {
+            if (!here()) return item;
+            const { tx, success, gas, delivered } = finish();
             if (pending) {
                 const reservation = pending;
                 pending = undefined;

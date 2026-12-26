@@ -138,8 +138,14 @@ lens. The avatar stage checks the same pose with a party of two
 
 **Use the runtime's phone controls.** Bind `jump` and `run` to
 `button:Jump` and `button:Run`. The SDK supplies their dock icons and
-names. Keep room for these buttons when displaying a game action.
-See Phones and gamepads (`docs/games/devices.md`).
+names, and puts the controls low, under resting thumbs. Keep room for these
+buttons when displaying a game action, and keep the score and the prompts
+out from under them. Buttons that mean something else for a while change
+their name with it (`showButtons`): Shoot with the ball, Tackle without it.
+Held upright, the camera steps back until the player sees what they choose
+from. See Phones and gamepads (`docs/games/devices.md`). Check: devices
+(`TOUCH_CONTROLS_HIGH`, `TOUCH_CONTROLS_COVER`) and safe area
+(`SAFE_AREA_NOTCH`).
 
 **An Oncyber avatar moves with the lobby's own animations.** The walk, run,
 jump, wave and emotes are Oncyber's files; the page hands them to the game

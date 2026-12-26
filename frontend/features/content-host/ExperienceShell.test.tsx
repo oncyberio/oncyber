@@ -16,6 +16,8 @@ import {
     SOUND_HINT_STORAGE_KEY,
 } from "@features/sound/soundHint";
 import { soundStore } from "@features/games/contract/gameAudio";
+import GameInputLayer from "@features/games/interface/GameInputLayer";
+import { GAME_MIC_KEY } from "@features/games/contract/gameInput";
 import {
     finishLobbyReturn,
     pendingLobbyReturn,
@@ -590,4 +592,79 @@ test("on a phone the chat folds into a dock button beside the mic", () => {
     } finally {
         window.matchMedia = matchMedia;
     }
+});
+
+test("game input yields Ctrl+M to the mic exactly once and keeps M for sound", async () => {
+    const sound = soundStore(),
+        toggle = jest.fn(),
+        muteOnly = jest.fn();
+    const frame = React.createRef<HTMLIFrameElement>();
+    const voice = {
+        id: "voice",
+        label: "Mute microphone",
+        active: true,
+        shortcut: GAME_MIC_KEY,
+        onClick: toggle,
+    };
+    const show = (room: boolean, disabled = false) =>
+        act(() =>
+            root.render(
+                <>
+                    <ExperienceShell
+                        title="Park"
+                        onExit={exit}
+                        soundKey={false}
+                        actions={room ? [{ ...voice, disabled }] : []}
+                    />
+                    <GameInputLayer
+                        game="park"
+                        send={jest.fn()}
+                        frame={frame}
+                        fromGame={() => true}
+                        muteMicrophone={room ? muteOnly : undefined}
+                    />
+                </>
+            )
+        );
+    const press = (
+        init: KeyboardEventInit,
+        target: EventTarget = document.body
+    ) => {
+        const event = new KeyboardEvent("keydown", {
+            code: "KeyM",
+            bubbles: true,
+            cancelable: true,
+            ...init,
+        });
+        act(() => {
+            target.dispatchEvent(event);
+        });
+        return event.defaultPrevented;
+    };
+    sound.set({ muted: false });
+    show(true);
+    await act(async () => {});
+    const chord = { ctrlKey: true };
+    expect(press(chord)).toBe(true);
+    expect(toggle).toHaveBeenCalledTimes(1);
+    expect(muteOnly).not.toHaveBeenCalled();
+    expect(sound.get().muted).toBe(false);
+    expect(press({})).toBe(true);
+    expect(sound.get().muted).toBe(true);
+    const input = document.createElement("input");
+    container.append(input);
+    expect(press(chord, input)).toBe(false);
+    press({ ...chord, repeat: true });
+    press({ ...chord, altKey: true });
+    press({ ...chord, shiftKey: true });
+    press({ ...chord, metaKey: true });
+    show(true, true);
+    press(chord);
+    expect(toggle).toHaveBeenCalledTimes(1);
+    expect(sound.get().muted).toBe(true);
+    show(false);
+    expect(press(chord)).toBe(true);
+    expect(sound.get().muted).toBe(false);
+    expect(toggle).toHaveBeenCalledTimes(1);
+    act(() => resetSoundHint());
 });

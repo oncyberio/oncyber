@@ -170,6 +170,51 @@ describe("featuredNames", () => {
 });
 
 describe("featuredSpacesStructuredData", () => {
+    it("keeps the first public link and expands only local thumbnail paths", () => {
+        const cover = "/api/games/releases/luna-luna-1987/123/thumbnail.jpg";
+        const game = {
+            title: "Luna Luna",
+            href: "/games/luna-luna-1987",
+            imageUrls: [cover],
+        };
+        const data = featuredSpacesStructuredData([
+            game,
+            { ...game, title: "Duplicate" },
+            { title: "External", href: "//elsewhere.example" },
+            { title: "External", href: "/\\elsewhere.example" },
+            {
+                title: "Art",
+                href: "/art",
+                imageUrls: ["//elsewhere.example/image"],
+            },
+            {
+                title: "Space",
+                href: "/space",
+                imageUrls: ["javascript:void(0)"],
+            },
+        ]);
+        expect(data.itemListElement).toEqual([
+            expect.objectContaining({
+                name: game.title,
+                position: 1,
+                url: searchUrl(game.href),
+                image: searchUrl(cover),
+            }),
+            {
+                "@type": "ListItem",
+                name: "Art",
+                position: 2,
+                url: searchUrl("/art"),
+            },
+            {
+                "@type": "ListItem",
+                name: "Space",
+                position: 3,
+                url: searchUrl("/space"),
+            },
+        ]);
+    });
+
     it("lists the spaces the home page features, in order", () => {
         const data: any = featuredSpacesStructuredData([
             {

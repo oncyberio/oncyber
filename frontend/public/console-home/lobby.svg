@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="752" viewBox="0 0 2400 752">
+  <title>Oncyber lobby</title>
+  <defs>
+    <radialGradient id="sky" cy="95%" r="94%">
+      <stop stop-color="#868e98"/>
+      <stop offset=".24" stop-color="#363a46"/>
+      <stop offset=".6" stop-color="#16151a"/>
+      <stop offset="1" stop-color="#070709"/>
+    </radialGradient>
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="#f2eff6" stop-opacity=".42"/>
+      <stop offset=".08" stop-color="#dad1f5" stop-opacity=".18"/>
+      <stop offset=".3" stop-color="#9eaac6" stop-opacity=".025"/>
+      <stop offset="1" stop-opacity=".25"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset=".32" stop-color="#c6ecd9"/>
+      <stop offset=".53" stop-color="#d6c3ff"/>
+      <stop offset=".68" stop-color="#ffded0"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <path id="arc" d="M-80 70Q 1200 900 2480 70V1200H-80Z"/>
+  </defs>
+  <rect width="2400" height="752" fill="url(#sky)"/>
+  <g fill="url(#light)" stroke="url(#edge)" stroke-width="1.6">
+    <use href="#arc" opacity=".34" transform="rotate(-9 1200 485)"/>
+    <use href="#arc" opacity=".57" transform="rotate(6 1200 485)"/>
+    <use href="#arc" transform="translate(0 80)"/>
+    <use href="#arc" opacity=".4" transform="translate(0 210)"/>
+  </g>
+</svg>

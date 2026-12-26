@@ -1,3 +1,5 @@
+import type { Outfit } from "@features/landing-carousel/console/AvatarLooks";
+import { shirts } from "@features/avatar-picker/regularShirts";
 import { claimPad } from "@features/controller/pagePad";
 import { useProfilePhoto } from "./profilePhoto";
 import { rememberTravelAvatar } from "@utils/travelAvatar";
@@ -42,9 +44,12 @@ import { UPDATE_USER_DATA, UserContext } from "@components/context/UserContext";
 import InAppLink from "@components/InAppLink";
 import InlineError from "@ui/components/InlineError";
 import { lobbyErrorMessage } from "./lobbyErrors";
+import { fallbackCover, screenCover } from "../landing-carousel/coverSources";
+import { isGame } from "../landing-carousel/console/catalog";
 import type { LandingCard } from "../landing-carousel/types";
 import Icon from "../landing-carousel/components/Icon";
 import LobbyScene from "./LobbyRenderer";
+import { partyCover, lobbyBackdrop } from "./lobbyWall";
 import type { LobbyDestination, LobbySceneProps } from "./sceneTypes";
 import { LOBBY_PARTY_ATTRIBUTE } from "@utils/lobbyDestinationBridge";
 import { readTransportStyle } from "./lobbyPreviewOptions";
@@ -91,6 +96,7 @@ import useLobbyToast, { LOBBY_TOAST_MS } from "./useLobbyToast";
 import { lobbyGroupPresence } from "./lobbyGroupPresence";
 import { isLobbyTravelLive } from "../../../multiplayer/protocol/lobby-groups";
 import PartyPanel from "@features/social/PartyPanel";
+import PlayersButton from "@features/local-players/PlayersButton";
 import { resolveLobbyAvatar } from "./avatarSelection";
 import VRMS from "@components/_3DExhibit-v2/three/factory/player/vrms.json";
 import { EMOTES } from "@components/_3DExhibit-v2/three/factory/player/instanceavatarvrm/constants";
@@ -125,6 +131,13 @@ export default function Lobby({
     initialReturn,
     profile,
     onProfileClose,
+    sharedSocial,
+    consoleEntrance,
+    consoleCard,
+    consoleGames,
+    inviteGroupId,
+    consoleOutfit,
+    onSceneUnavailable,
 }: {
     cards: LandingCard[];
     onExit: () => void;
@@ -133,6 +146,13 @@ export default function Lobby({
     /** A profile link (/@name): open the lobby's sidebar on that person. */
     profile?: { id: string; name: string; avatar?: string } | null;
     onProfileClose?: () => void;
+    sharedSocial?: ReturnType<typeof useLobbySocial>;
+    consoleEntrance?: "hold" | "release";
+    consoleCard?: LandingCard;
+    consoleGames?: LandingCard[];
+    inviteGroupId?: string;
+    consoleOutfit?: Outfit;
+    onSceneUnavailable?: () => void;
 }) {
     const account = useContext(UserContext);
     const { user, userData, token, authenticated, isAnonymous } = account;
@@ -188,6 +208,9 @@ export default function Lobby({
         // A renderer failure must expose the existing retry/exit controls.
         if (sceneError && initialReturn && returning) journey.cancel();
     }, [sceneError, initialReturn, returning, journey.cancel]);
+    useEffect(() => {
+        if (sceneError) onSceneUnavailable?.();
+    }, [sceneError, onSceneUnavailable]);
     const [sceneAttempt, setSceneAttempt] = useState(0);
     const [avatar, setAvatar] = useState<{
         id: string;
@@ -333,7 +356,13 @@ export default function Lobby({
     const [emote, setEmote] = useState({ index: -1, nonce: 0 });
     useEffect(() => {
         let cancelled = false;
-        void resolveLobbyAvatar(userData)
+        // A Jump In carries the actual model shown on Home, including a
+        // guest choice when storage is unavailable. Later picker changes
+        // and account updates resolve from the current profile as usual.
+        void resolveLobbyAvatar(
+            userData,
+            !avatar ? consoleOutfit?.character : undefined
+        )
             .then((source) => {
                 if (!cancelled) setAvatar(source);
             })
@@ -354,6 +383,9 @@ export default function Lobby({
     const [chatOpen, setChatOpen] = useState(false);
     const [peopleOpen, setPeopleOpen] = useState(false);
     const [exploreOpen, setExploreOpen] = useState(false);
+    const [wallPreview, setWallPreview] = useState<LandingCard>();
+    const wallPrompt = useRef<HTMLButtonElement>(null);
+    const homeChooser = !!consoleGames;
     const [exploreMounted, setExploreMounted] = useState(false);
     const dockBar = useRef<HTMLDivElement>(null);
     const restoreExploreFocus = useRef(false);
@@ -399,8 +431,8 @@ export default function Lobby({
         travelling
     );
     const away = entered || travelling;
-    const social = useLobbySocial({
-        enabled: true,
+    const localSocial = useLobbySocial({
+        enabled: !sharedSocial,
         ...groupPresence,
         identity: {
             userId: authenticated && !isAnonymous ? user?.id : undefined,
@@ -412,6 +444,29 @@ export default function Lobby({
             scale: (loadedAvatar || avatar)?.scale,
         },
     });
+    const social = sharedSocial || localSocial;
+    const presence = sharedSocial?.setLobbyPresence;
+    const updateSharedAvatar = sharedSocial?.updateAvatar;
+    const currentAvatar = loadedAvatar || avatar;
+    useEffect(() => {
+        if (currentAvatar && updateSharedAvatar)
+            updateSharedAvatar({
+                vrmUrl: currentAvatar.url,
+                scale: currentAvatar.scale,
+            });
+    }, [currentAvatar, updateSharedAvatar]);
+    useEffect(() => {
+        presence?.(groupPresence.present, groupPresence.location);
+    }, [
+        presence,
+        groupPresence.present,
+        groupPresence.location.state,
+        groupPresence.location.destination?.id,
+        sharedSocial?.sessionId,
+    ]);
+    // Tear down the voice tracks when returning to the console, even if
+    // the chat session itself stays connected.
+    useEffect(() => () => presence?.(false), [presence]);
     // A game the visitor travels into continues this chat and voice.
     useLobbySocialHandoff(journey.frameRef, social);
     const stopFlash = useCallback(
@@ -487,6 +542,11 @@ export default function Lobby({
     const groups = social.groups || [];
     const invitations = social.invitations || [];
     const selectedGroup = groups.find((group) => group.id === selectedGroupId);
+    const viewing =
+        selectedGroup || (groups.length === 1 ? groups[0] : undefined);
+    const sharedCard =
+        homeChooser && partyCover(viewing?.previewCardId, consoleGames, cards);
+    const featured = wallPreview ?? (homeChooser ? sharedCard : cards[0]);
     useEffect(() => {
         if (!social.groupsSupported) return;
         const code = new URL(window.location.href).searchParams.get("group");
@@ -768,6 +828,53 @@ export default function Lobby({
         }
         root?.toggleAttribute(LOBBY_PARTY_ATTRIBUTE, entered && !!travelParty);
     }, [entered, travelParty, journey.frameUrl]);
+    // A Home invitation is an explicit, one-shot click. Never infer it
+    // from a preview, a URL, or which group happens to be selected now.
+    const invited = useRef(false);
+    const targetParty = useRef<string>();
+    useEffect(() => {
+        if (
+            !ready ||
+            consoleEntrance ||
+            !inviteGroupId ||
+            !consoleCard ||
+            invited.current
+        )
+            return;
+        invited.current = true;
+        const group = groups.find((entry) => entry.id === inviteGroupId);
+        if (
+            !group ||
+            group.ownerId !== social.sessionId ||
+            group.members.length < 2 ||
+            !social.groupsSupported ||
+            journey.phase !== "idle"
+        ) {
+            setGroupError(
+                "This party is no longer available. Choose a world again from Home."
+            );
+            return;
+        }
+        targetParty.current = group.id;
+        setSelectedGroupId(group.id);
+        setPartyTrip({
+            id: consoleCard.id,
+            href: consoleCard.href,
+            title: consoleCard.title,
+            imageUrl: consoleCard.imageUrls[0],
+            creator: consoleCard.creator,
+        });
+    }, [
+        ready,
+        consoleEntrance,
+        inviteGroupId,
+        consoleCard,
+        groups,
+        social.sessionId,
+        social.groupsSupported,
+        journey.phase,
+    ]);
+
     // From inside a world, the visitor chose another one. The world has
     // handed the trip over and the lobby has come back; once it has, the
     // party is asked along, as for a world chosen here.
@@ -775,7 +882,13 @@ export default function Lobby({
         if (!partyTrip || journey.phase !== "idle") return;
         const destination = partyTrip;
         setPartyTrip(null);
-        const group = travelParty;
+        const target = targetParty.current;
+        targetParty.current = undefined;
+        const group = target
+            ? groups.find(
+                  (g) => g.id === target && g.ownerId === social.sessionId
+              )
+            : travelParty;
         if (!group) {
             setGroupError(
                 "Your party is no longer here. Choose the world again to go on your own."
@@ -912,7 +1025,9 @@ export default function Lobby({
         () => [document.getElementById("lobby-more"), dockBar.current],
         () => setMoreOpen(false)
     );
-    const openExplore = useCallback(() => {
+    const [openingHref, setOpeningHref] = useState<string>();
+    const openExplore = useCallback((href?: string) => {
+        setOpeningHref(href);
         setExploreMounted(true);
         setExploreOpen(true);
         setAvatarOpen(false);
@@ -920,6 +1035,7 @@ export default function Lobby({
         setFlashOpen(false);
         setPeopleOpen(false);
     }, []);
+    const browseWall = homeChooser ? onExit : () => openExplore(featured?.href);
     // Explore, opened by an admin to choose where everyone goes.
     const [exploreForEveryone, setExploreForEveryone] = useState(false);
     useEffect(() => {
@@ -1106,6 +1222,16 @@ export default function Lobby({
                 )
             )
                 return;
+            if (
+                homeChooser &&
+                event.key.toLowerCase() === "e" &&
+                wallPrompt.current?.style.visibility === "visible" &&
+                !ownsEnterKey(event.target)
+            ) {
+                event.preventDefault();
+                onExit();
+                return;
+            }
             if (travelling) {
                 if (event.key === "Escape") {
                     event.preventDefault();
@@ -1168,8 +1294,28 @@ export default function Lobby({
         closeAvatars,
         closeExplore,
         closeChat,
+        homeChooser,
         onExit,
     ]);
+
+    const browseFromWall =
+        ready &&
+        !sceneError &&
+        !consoleEntrance &&
+        !away &&
+        !revealing &&
+        !portal &&
+        !journey.selected &&
+        !groupModal &&
+        !lobbyInfoOpen &&
+        !avatarOpen &&
+        !peopleOpen &&
+        !exploreOpen &&
+        !emotesOpen &&
+        !moreOpen &&
+        !flashOpen &&
+        !phoneChatOpen &&
+        !chatOpen;
 
     // A controller: B calls a trip off, and never leaves the lobby itself.
     const cancelTrip = useRef<() => boolean>(() => false);
@@ -1253,6 +1399,20 @@ export default function Lobby({
                 <div className="room" aria-label="Oncyber shared lobby">
                     <LobbyScene
                         key={sceneAttempt}
+                        consoleEntrance={consoleEntrance}
+                        consoleWall={{
+                            src:
+                                (featured && screenCover(featured)) ||
+                                featured?.imageUrls?.[0] ||
+                                lobbyBackdrop,
+                            fallback: featured
+                                ? fallbackCover(featured.id)
+                                : lobbyBackdrop,
+                            pixelated: !!featured && !isGame(featured),
+                            prompt: wallPrompt,
+                            proximity: homeChooser,
+                            onBrowse: browseFromWall ? browseWall : undefined,
+                        }}
                         active={!entered && !revealing && !sceneError}
                         onTravelView={journey.setTravelView}
                         portal={travelling ? null : portal}
@@ -1298,6 +1458,12 @@ export default function Lobby({
                         onAvatarStatus={avatarStatus}
                         avatarUrl={avatar?.url}
                         avatarScale={avatar?.scale}
+                        avatarShirt={
+                            consoleOutfit &&
+                            avatar?.id === consoleOutfit.character.id
+                                ? shirts[consoleOutfit.shirt]?.paint
+                                : undefined
+                        }
                         profilePhoto={profilePhoto}
                         selfName={lobbyDisplayName(
                             authenticated && !isAnonymous
@@ -1434,6 +1600,32 @@ export default function Lobby({
                         exploreMounted || emotesOpen || flashOpen || undefined
                     }
                 >
+                    {sharedCard && !away && !exploreOpen && !avatarOpen && (
+                        <div role="status" className="party-preview">
+                            <Icon name="people" size={18} />
+                            <bdi>{sharedCard.title}</bdi>
+                        </div>
+                    )}
+                    {browseFromWall && (
+                        <button
+                            ref={wallPrompt}
+                            className="wall-prompt"
+                            type="button"
+                            aria-haspopup={homeChooser ? undefined : "dialog"}
+                            onClick={browseWall}
+                            onKeyDown={(event) => {
+                                if (event.key === "Enter" || event.key === " ")
+                                    event.stopPropagation();
+                            }}
+                        >
+                            <Icon
+                                name={homeChooser ? "back" : "search"}
+                                size={16}
+                            />
+                            {homeChooser ? "Back to Home" : "Browse worlds"}
+                            {homeChooser && !phoneControls && <kbd>E</kbd>}
+                        </button>
+                    )}
                     {moreOpen && (
                         <DockMorePanel
                             id="lobby-more"
@@ -1637,16 +1829,36 @@ export default function Lobby({
                                 className="dock-item"
                                 aria-hidden={phoneChatOpen || undefined}
                             >
-                                <span>Search worlds</span>
+                                <span>
+                                    {homeChooser
+                                        ? "Choose a world on Home"
+                                        : "Search worlds"}
+                                </span>
                                 <button
                                     ref={exploreButton}
                                     className="dock-button"
-                                    aria-label="Search worlds"
                                     data-dock-action="search"
-                                    aria-pressed={exploreOpen}
-                                    aria-expanded={exploreOpen}
-                                    aria-controls="lobby-explore"
-                                    onClick={openExplore}
+                                    aria-label={
+                                        homeChooser
+                                            ? "Choose a world on Home"
+                                            : "Search worlds"
+                                    }
+                                    aria-pressed={
+                                        homeChooser ? undefined : exploreOpen
+                                    }
+                                    aria-expanded={
+                                        homeChooser ? undefined : exploreOpen
+                                    }
+                                    aria-controls={
+                                        homeChooser
+                                            ? undefined
+                                            : "lobby-explore"
+                                    }
+                                    onClick={
+                                        homeChooser
+                                            ? onExit
+                                            : () => openExplore()
+                                    }
                                 >
                                     <Icon name="search" size={22} />
                                 </button>
@@ -1751,6 +1963,8 @@ export default function Lobby({
                         {exploreMounted && (
                             <LobbyExplorePanel
                                 active={exploreOpen}
+                                openingHref={openingHref}
+                                onPreview={setWallPreview}
                                 cards={cards}
                                 groupName={selectedGroup?.name}
                                 partyTrips={groups.flatMap((group) =>
@@ -1909,6 +2123,7 @@ export default function Lobby({
                                 : undefined
                         }
                     >
+                        <PlayersButton />
                         {authenticated && !isAnonymous && (
                             <PartyPanel
                                 experienceId={null}
@@ -2334,6 +2549,57 @@ const LobbySurface = styled.div`
         opacity: 0;
         transition: opacity 600ms ease 350ms;
         pointer-events: none;
+    }
+    .party-preview {
+        ${lobbyPanelSurface}
+        position: absolute;
+        pointer-events: none;
+        top: calc(88px + env(safe-area-inset-top));
+        left: max(16px, env(safe-area-inset-left));
+        max-width: 80vw;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 16px;
+        font-size: 14px;
+        border-radius: 30px;
+        bdi {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+    }
+    .wall-prompt {
+        kbd {
+            font: inherit;
+            border: 1px solid currentColor;
+            border-radius: 4px;
+            padding: 1px 5px;
+        }
+        ${lobbyPanelSurface}
+        position: absolute;
+        left: 0;
+        top: 0;
+        visibility: hidden;
+        pointer-events: auto;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        border-radius: 100px;
+        min-height: 44px;
+        padding: 0 17px;
+        font: inherit;
+        font-size: 14px;
+        color: ${lobby.color.ink};
+        cursor: pointer;
+        &:hover,
+        &:focus-visible {
+            background: ${lobby.glass.fallback};
+        }
+        &:focus-visible {
+            outline: 2px solid currentColor;
+            outline-offset: 3px;
+        }
     }
     .lobby-controls[data-visible] {
         opacity: 1;

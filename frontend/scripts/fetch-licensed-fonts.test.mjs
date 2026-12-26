@@ -16,33 +16,47 @@ const dev = {
     VERCEL_GIT_COMMIT_REF: "dev",
 };
 
-test("only the linked Oncyber dev preview discovers the archive", () => {
-    assert.equal(devArchive(dev), url);
-    for (const override of [
-        { VERCEL_ENV: "production" },
-        { VERCEL_GIT_COMMIT_REF: "dev-commerce" },
-        { VERCEL_GIT_REPO_OWNER: "fork" },
-        { VERCEL_GIT_REPO_SLUG: "other" },
-        { VERCEL_OIDC_TOKEN: "" },
-        { BLOB_STORE_ID: "" },
-        { BLOB_STORE_ID: "evil.example/path" },
-        { LICENSED_FONTS_TOKEN: "unrelated" },
-    ]) {
-        assert.equal(devArchive({ ...dev, ...override }), undefined);
+const consoleHome = { ...dev, VERCEL_GIT_COMMIT_REF: "console-home" };
+
+test("only the linked Oncyber dev and console-home previews discover the archive", () => {
+    for (const preview of [dev, consoleHome]) {
+        assert.equal(devArchive(preview), url);
+        for (const override of [
+            { VERCEL_ENV: "production" },
+            { VERCEL_GIT_COMMIT_REF: "dev-commerce" },
+            { VERCEL_GIT_COMMIT_REF: "console-home-copy" },
+            { VERCEL_GIT_REPO_OWNER: "fork" },
+            { VERCEL_GIT_REPO_SLUG: "other" },
+            { VERCEL_OIDC_TOKEN: "" },
+            { BLOB_STORE_ID: "" },
+            { BLOB_STORE_ID: "evil.example/path" },
+            { LICENSED_FONTS_TOKEN: "unrelated" },
+        ]) {
+            assert.equal(devArchive({ ...preview, ...override }), undefined);
+        }
     }
 });
 
-test("missing or changed automatic archives use the open fonts", async () => {
-    for (const status of [404, 403, 200]) {
-        let received;
-        const bytes = await loadArchive(dev, async (source, options) => {
-            received = [source.href, options.headers.authorization];
-            return new Response("unverified archive", { status });
-        });
-        assert.deepEqual(received, [url, "Bearer short-lived"]);
-        assert.equal(bytes, undefined);
-    }
-});
+for (const preview of [dev, consoleHome]) {
+    test(`${preview.VERCEL_GIT_COMMIT_REF} falls back when its archive is missing or changed`, async () => {
+        for (const status of [404, 403, 200]) {
+            let received;
+            const bytes = await loadArchive(
+                preview,
+                async (source, options) => {
+                    received = [
+                        source.href,
+                        options.headers.authorization,
+                        options.redirect,
+                    ];
+                    return new Response("unverified archive", { status });
+                }
+            );
+            assert.deepEqual(received, [url, "Bearer short-lived", "error"]);
+            assert.equal(bytes, undefined);
+        }
+    });
+}
 
 test("an explicit URL overrides discovery and still fails on errors", async () => {
     const source = "https://fonts.example.org/configured.tar.gz";

@@ -1,4 +1,6 @@
 import * as THREE from "three/webgpu";
+import { attribute, mix, texture, vec3, vec4 } from "three/tsl";
+import { shirtMasks } from "@features/avatar-picker/regularShirts";
 
 import {
     MeshLambertNodeMaterial,
@@ -166,4 +168,43 @@ export function applyNativeAvatarMaterials(
     // Metalness/roughness maps can share a texture with retained color/AO maps,
     // or a custom shader. Only release textures no resulting material references.
     disposeAvatarTextures(replacedTextures, retainedTextures);
+}
+
+/** The console and lobby share this rig's shirt vertices and baked dye formula.
+ * Only the local, unbatched avatar receives the material override. */
+export function applyRegularShirt(
+    root: THREE.Object3D,
+    url: string,
+    paint: string
+) {
+    const prefix = "/models/regulars/";
+    const local = url.startsWith(prefix)
+        ? url
+        : typeof window !== "undefined" &&
+          url.startsWith(window.location.origin + prefix)
+        ? url.slice(window.location.origin.length)
+        : "";
+    const model = local.match(/^\/models\/regulars\/([a-z]+)\.vrm$/);
+    const mask = model && shirtMasks["regulars-" + model[1]];
+    if (!mask || !paint) return;
+    const mesh = root.getObjectByProperty(
+        "isSkinnedMesh",
+        true
+    ) as THREE.SkinnedMesh;
+    const material = mesh?.material;
+    if (!(material instanceof MeshBasicNodeMaterial) || !material.map) return;
+    const [start, end, gain] = mask;
+    const count = mesh.geometry.attributes.position.count;
+    if (count < end) return;
+    const cloth = new Float32Array(count).fill(1, start, end);
+    mesh.geometry.setAttribute("shirt", new THREE.BufferAttribute(cloth, 1));
+    const texel = texture(material.map);
+    const luma = texel.rgb.dot(vec3(0.28, 0.56, 0.16));
+    const { r, g, b } = new THREE.Color(paint);
+    const dye = vec3(r, g, b).mul(luma.max(0.001).pow(0.65)).mul(gain);
+    material.colorNode = vec4(
+        mix(texel.rgb, dye, attribute("shirt", "float")),
+        texel.a
+    );
+    material.needsUpdate = true;
 }

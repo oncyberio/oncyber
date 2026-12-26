@@ -100,9 +100,7 @@ function render(value: any = account, props = {}) {
     );
 }
 function trigger() {
-    return container.querySelector<HTMLButtonElement>(
-        '[aria-haspopup="dialog"]'
-    );
+    return container.querySelector<HTMLButtonElement>(".account-profile");
 }
 function items() {
     return Array.from(
@@ -250,6 +248,28 @@ it("retains sign in for signed-out and anonymous users", () => {
     ).toBe(false);
     render({ ...account, isAnonymous: true });
     expect(trigger()).toBeNull();
+});
+
+it("opens sign-in beside the page on the console, from the visitor's portrait", () => {
+    const asked = () => mockModalProps[mockModalProps.length - 1];
+    render({ ...account, authenticated: false });
+    act(() => Simulate.click(container.querySelector(".sign-in")));
+    expect(asked()).toMatchObject({ open: true, sidebar: false });
+    act(() => asked().toggle());
+
+    render(
+        { ...account, authenticated: false },
+        { consolePortrait: "/me.webp" }
+    );
+    const portrait = container.querySelector(".sign-in");
+    expect(portrait.getAttribute("aria-expanded")).toBe("false");
+    act(() => Simulate.click(portrait));
+    expect(portrait.getAttribute("aria-expanded")).toBe("true");
+    expect(asked()).toMatchObject({
+        open: true,
+        sidebar: true,
+        photo: "/me.webp",
+    });
 });
 
 it("dismisses stale account navigation when the account changes", () => {
@@ -626,7 +646,7 @@ describe("commerce account controls", () => {
             );
             expect(
                 document.querySelector("[data-receipt]").textContent
-            ).toContain("Paid 2¢");
+            ).toContain("−2¢");
             expect(request).toHaveBeenCalledTimes(1);
             open();
             expect(profile.getAttribute("aria-expanded")).toBe("true");
@@ -661,7 +681,10 @@ describe("commerce account controls", () => {
             expect(row.querySelector(".balance-amount").textContent).toBe(
                 "$4.92"
             );
-            expect(receipt.textContent).toContain("Paid 2¢");
+            expect(receipt.textContent).toContain("−2¢");
+            expect(receipt.getAttribute("aria-label")).toContain(
+                "Lemonade paid · 2¢"
+            );
             expect(receipt.querySelector("img").getAttribute("src")).toBe(
                 "/game-media/lemonade.webp"
             );

@@ -162,6 +162,31 @@ test("a pending observation blocks new holds and a copied quote cannot replay af
     expect(budget.remaining()).toBe(MAX_CAP - 2_200_000n - 2n * next.units);
 });
 
+test("a payment that never left gives back the dollars and the prepaid ETH, once", () => {
+    const budget = visit(4_505_000n);
+    const swap = budget.reserveTopUp(topUp(), now);
+    expect(swap.cancel()).toBe(true);
+    expect(swap.cancel()).toBe(false);
+    expect(swap.settle(fee, 0n)).toBe(false);
+    expect(budget.remaining()).toBe(4_505_000n);
+    expect(budget.credit()).toBe(0n);
+    // A quote is still used up: Privy may have seen its reference.
+    expect(budget.reserveTopUp(topUp(), now)).toBeUndefined();
+    const next = topUp({ reference: freshId });
+    expect(budget.reserveTopUp(next, now).settle(fee, 0n)).toBe(true);
+    const mint = budget.reserveObservation(bird(), rate, now);
+    expect(budget.credit()).toBe(0n);
+    expect(mint.cancel()).toBe(true);
+    expect(mint.settle()).toBe(false);
+    expect(budget.credit()).toBe(fee);
+    expect(budget.remaining()).toBe(4_505_000n - next.units);
+    // Nothing was observed, so the same sighting can be asked for again.
+    const again = budget.reserveObservation(bird(), rate, now);
+    expect(again.settle()).toBe(true);
+    expect(again.cancel()).toBe(false);
+    expect(budget.reserveObservation(bird(), rate, now)).toBeUndefined();
+});
+
 test("rejects quoted costs over the cap, including one extra wei or fee unit", () => {
     const budget = visit(2_200_000n);
     expect(

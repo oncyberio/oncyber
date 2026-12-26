@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Icon from "@features/landing-carousel/components/Icon";
+import { PadOr } from "@features/controller/PadGlyph";
 import { ActionButton } from "../interface/gameControls";
 import { Sheet } from "../commerce/mainnet/checkoutStyle";
 import {
@@ -220,7 +221,9 @@ export function BirdFundingSheet({
                                 disabled={locked}
                                 onClick={previous}
                             >
-                                <Icon name="back" size={20} />
+                                <PadOr name="menu-back">
+                                    <Icon name="back" size={20} />
+                                </PadOr>
                             </button>
                             <h2 tabIndex={-1}>{title}</h2>
                         </div>
@@ -251,11 +254,13 @@ export function BirdFundingSheet({
                                 }}
                             >
                                 <span className="action-label">
-                                    {busy && (
+                                    {busy ? (
                                         <span
                                             className="spinner"
                                             aria-hidden="true"
                                         />
+                                    ) : (
+                                        <PadOr name="menu-select" />
                                     )}
                                     {busy ||
                                         panel?.action.label ||

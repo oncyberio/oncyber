@@ -92,10 +92,14 @@ export function toLandingCards(exhibits: any[]): LandingCard[] {
         const id = exhibit.id || exhibit.objectID;
         if (typeof id !== "string" || !id || seen.has(id)) return [];
         seen.add(id);
+        const cover = imageUrl(info.cHeroImg);
+        const wideCover = imageUrl(info.fHeroImg);
+        const original = imageUrl(info.heroImg);
+        // Studio captures a separate wide frame for the full-size screen.
+        const screenImageUrl = wideCover || cover || original;
         const imageUrls = Array.from(
             new Set(
-                [info.cHeroImg, info.fHeroImg, info.heroImg]
-                    .map(imageUrl)
+                [cover, wideCover, original]
                     .filter(Boolean)
                     .map((url) =>
                         resize(url, WORLD_COVER_WIDTH, undefined, "webp")
@@ -158,6 +162,7 @@ export function toLandingCards(exhibits: any[]): LandingCard[] {
                           .filter(Boolean)
                     : [],
                 imageUrls,
+                ...(screenImageUrl ? { screenImageUrl } : {}),
                 portrait: info.thumbnailOrientation === "portrait",
             },
         ];

@@ -88,6 +88,17 @@ export function applySafeInsets(
         );
 }
 
+/** The same with the device's own edges: a game opened by itself on a phone. */
+function applyDeviceInsets(element: {
+    style: { setProperty(name: string, value: string): void };
+}) {
+    for (const edge of EDGES)
+        element.style.setProperty(
+            SAFE_AREA_VARIABLES[edge],
+            `env(safe-area-inset-${edge}, 0px)`
+        );
+}
+
 interface FrameLike {
     contentWindow: {
         postMessage(message: unknown, target: string): void;
@@ -111,8 +122,9 @@ interface WindowLike {
 /**
  * Follows the page's safe-area insets. Call it once, as early as the game
  * runs: it sets the four CSS variables on the document's root element (0px
- * until the page speaks, and when the game runs on its own) and calls
- * `onChange` whenever they change.
+ * until the page speaks) and calls `onChange` whenever they change. A game
+ * that runs on its own has no page to ask: there they are the phone's own
+ * notch and home bar.
  *
  * The page says "oncyber:game:safe-area" (docs/games/contract.md). `game` is
  * for a game from before the contract only: its id, so "<id>:safe-area" is
@@ -137,7 +149,8 @@ export function watchSafeArea(
             : []),
     ]);
     let insets: SafeInsets = NO_INSETS;
-    if (root) applySafeInsets(root, insets);
+    if (root && view.parent === view) applyDeviceInsets(root);
+    else if (root) applySafeInsets(root, insets);
     const forward = () => {
         for (const frame of options.relay ?? [])
             frame.contentWindow?.postMessage(

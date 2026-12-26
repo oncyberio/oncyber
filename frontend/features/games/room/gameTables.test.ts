@@ -275,3 +275,27 @@ it("keeps a flood from the frame off the room", () => {
         { data: [2, 0, "ok"], to: "b" },
     ]);
 });
+
+it("keeps late table data out of a rematch, including the same activity", () => {
+    const { tables, posted } = bridge();
+    const room = fakeRoom();
+    tables.attach(room);
+    const announce = room.handlers.get("game-table")!;
+    const packet = room.handlers.get("game-table-data")!;
+    const state = {
+        activity: "boats",
+        self: "me",
+        members: [],
+        phase: "playing",
+    };
+    announce({ ...state, table: "t1" });
+    announce({ ...state, table: "t2" });
+    packet(["b", [999, 0, "old"], "t1"]);
+    packet(["b", [1, 0, "new"], "t2"]);
+    expect(posted.filter(([kind]) => kind === "table-data")).toEqual([
+        [
+            "table-data",
+            { table: "t2", activity: "boats", from: "b", data: [1, 0, "new"] },
+        ],
+    ]);
+});

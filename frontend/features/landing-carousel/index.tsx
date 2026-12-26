@@ -17,7 +17,14 @@ import {
 } from "./templateSearch";
 import type { LandingCard } from "./types";
 import { creationToggleStep, creationStep } from "./creationSteps";
-import Header from "./components/Header";
+import { homeQuery } from "./console/catalog";
+import ConsoleHome from "./console/Home";
+import { LocalPlayersProvider } from "@features/local-players/LocalPlayers";
+import { useJump } from "./console/useJump";
+import type { Outfit } from "./console/AvatarLooks";
+import type { PartyMember } from "./console/PartyFigures";
+import type { Panel } from "./console/Panels";
+import type { SocialMode, SocialConnection } from "./console/SocialSession";
 import { setControllerPanelOpen } from "@features/controller/controllerStore";
 import ImmersiveViewportStyle from "@features/content-host/ImmersiveViewportStyle";
 import dynamic from "next/dynamic";
@@ -71,6 +78,9 @@ import {
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { MOBILE_GRID_QUERY } from "./coverPreloads";
 
+const SocialSession = dynamic(() => import("./console/SocialSession"), {
+    ssr: false,
+});
 const Lobby = dynamic(() => import("../lobby/Lobby"), { ssr: false });
 
 const TemplateCatalog = dynamic(() => import("./components/TemplateCatalog"), {
@@ -136,12 +146,28 @@ export default function LandingCarouselPage(props: LandingPageProps) {
     );
 }
 
+const returnMs = 340;
+
+function outsideLobby(query: ReturnType<typeof useRouter>["query"]) {
+    const { lobby, group, profile, profileLink, ...rest } = query;
+    return rest;
+}
+
 function LandingContent(props: LandingPageProps) {
-    const discovery = useDiscovery(props);
-    const { userData } = useContext(UserContext);
+    const router = useRouter();
+    const consoleRoute =
+        !!props.consoleGames &&
+        (homeQuery(router.query) || router.query.lobby === "1");
+    // Console filters belong to the shelf. Query strings still deep-link to Discovery.
+    const discovery = useDiscovery(props, { syncUrl: !consoleRoute });
+    const { userData, user, isSignedIn } = useContext(UserContext);
+    const owner = isSignedIn ? user?.id : "guest";
+    const [outfit, setOutfit] = useState<Outfit>();
     const avatarIdentity = useRef(userData);
     avatarIdentity.current = userData;
+    const stageModel = props.consoleGames && outfit?.character.url;
     const avatarKey = JSON.stringify([
+        stageModel,
         userData?.settings?.vrm,
         (userData?.settings as any)?.avatar_size,
         userData?.avatarContractAddress,
@@ -153,9 +179,9 @@ function LandingContent(props: LandingPageProps) {
     const warmLobbyAvatar = useCallback(() => {
         if (document.hidden || warmedAvatar.current === avatarKey) return;
         warmedAvatar.current = avatarKey;
-        const identity = avatarIdentity.current;
+        const identity = stageModel || avatarIdentity.current;
         // Import only avatar assets/animation code. A lobby world, controls,
-        // multiplayer and microphone are never started from the landing.
+        // multiplayer and microphone are never started by preloading.
         void import("../lobby/LobbyRenderer")
             .then(({ preloadLobbyRendererAvatar }) =>
                 preloadLobbyRendererAvatar(identity)
@@ -165,7 +191,7 @@ function LandingContent(props: LandingPageProps) {
                 if (warmedAvatar.current === avatarKey)
                     warmedAvatar.current = null;
             });
-    }, [avatarKey]);
+    }, [avatarKey, stageModel]);
     const {
         filters,
         update,
@@ -179,13 +205,46 @@ function LandingContent(props: LandingPageProps) {
     } = discovery;
     const { t } = useCyberTranslation();
     const grid = useMobileLayout() ? MOBILE_GRID : GRID;
-    const router = useRouter();
     // A profile link to nobody carries ?lobby=1 too (see next.config.js);
     // its page is the not-found search, not the lobby.
     const inLobby = router.query.lobby === "1" && !props.notFound;
     const [browseVisible, setBrowseVisible] = useState(!inLobby);
     const [lobbyReady, setLobbyReady] = useState(false);
     const [lobbyClosing, setLobbyClosing] = useState(false);
+    const jump = useJump(inLobby, lobbyReady, lobbyClosing);
+    // Freeze the outfit on entry. Later lobby changes belong to the lobby.
+    const [arrival, setArrival] = useState<{
+        card?: LandingCard;
+        inviteGroupId?: string;
+        outfit?: Outfit;
+        owner: string;
+    }>();
+    const consoleLobby =
+        inLobby &&
+        router.pathname === "/" &&
+        homeQuery(outsideLobby(router.query));
+    const returning = consoleLobby && lobbyClosing && !!props.consoleGames;
+    const [chatDock, setChatDock] = useState<HTMLDivElement | null>(null);
+    const [socialMode, setSocialMode] = useState<SocialMode>();
+    const [panel, setPanel] = useState<Panel>();
+    const [partyMembers, setPartyMembers] = useState<readonly PartyMember[]>(
+        []
+    );
+    const [previewCardId, setPreviewCardId] = useState<string>();
+    const [hosting, setHosting] = useState<{ id: string; games: boolean }>();
+    const onHosting = useCallback((id?: string, games = false) => {
+        setHosting(id ? { id, games } : undefined);
+    }, []);
+    const [joined, setJoined] = useState(false);
+    const [unread, setUnread] = useState(0);
+    const openSocial = useCallback((mode: SocialMode) => {
+        setSocialMode(mode);
+        setJoined(true);
+    }, []);
+    const closeSocial = useCallback(() => setSocialMode(undefined), []);
+    useEffect(() => {
+        if (inLobby) closeSocial();
+    }, [inLobby, closeSocial]);
     const mainRef = useRef<HTMLElement>(null);
     useEffect(() => {
         mainRef.current?.toggleAttribute("inert", inLobby);
@@ -193,6 +252,7 @@ function LandingContent(props: LandingPageProps) {
             setBrowseVisible(true);
             setLobbyReady(false);
             setLobbyClosing(false);
+            setArrival(undefined);
             return;
         }
         const timeout = setTimeout(() => setBrowseVisible(false), 700);
@@ -206,17 +266,36 @@ function LandingContent(props: LandingPageProps) {
                 void router.push("/?lobby=1");
                 return;
             }
-            const query = { ...router.query };
+            const query = open
+                ? { ...router.query }
+                : outsideLobby(router.query);
             if (open) {
                 query.lobby = "1";
                 delete query.create;
-            } else delete query.lobby;
-            void router.push({ pathname: router.pathname, query }, undefined, {
-                shallow: true,
-                scroll: false,
-            });
+            }
+            // Direct lobby and profile links did not request a game shelf.
+            // Fetch it on exit, keeping filtered discovery and an existing
+            // console's cached cards on the shallow path.
+            const loadHome =
+                router.pathname === "/" &&
+                !props.consoleGames &&
+                homeQuery(query);
+            void router
+                .push({ pathname: router.pathname, query }, undefined, {
+                    shallow: !loadHome,
+                    scroll: false,
+                })
+                .then(
+                    (changed) => {
+                        if (!changed && !open) setLobbyClosing(false);
+                    },
+                    () => {
+                        if (open) jump.finish();
+                        else setLobbyClosing(false);
+                    }
+                );
         },
-        [router, props.notFound]
+        [router, props.notFound, props.consoleGames, jump.finish]
     );
     // A profile link (/@name) opens the lobby with their sidebar on the left.
     const visitedProfile =
@@ -229,19 +308,22 @@ function LandingContent(props: LandingPageProps) {
         });
     }, [router]);
     const leaveLobby = useCallback(() => {
-        setBrowseVisible(true);
+        if (!consoleLobby) setBrowseVisible(true);
         setLobbyClosing(true);
-    }, []);
+    }, [consoleLobby]);
     useEffect(() => {
-        if (!lobbyClosing) return;
+        if (!lobbyClosing || !inLobby) return;
+        // A direct link has no console loaded. Keep the lobby visible
+        // until Next has fetched the actual home page.
+        const delay = returning ? returnMs : consoleLobby ? 0 : 650;
         const timeout = setTimeout(
             () => setLobby(false),
             window.matchMedia("(prefers-reduced-motion: reduce)").matches
                 ? 0
-                : 650
+                : delay
         );
         return () => clearTimeout(timeout);
-    }, [lobbyClosing, setLobby]);
+    }, [inLobby, lobbyClosing, returning, consoleLobby, setLobby]);
     const step = creationStep(router.pathname, router.query.create);
     const templateContext = step === "gallery";
     const templateQuery =
@@ -341,6 +423,8 @@ function LandingContent(props: LandingPageProps) {
     );
     // Only the matches page; more would land after the sections.
     const pagedHasMore = notFoundMode ? false : hasMore;
+    // The staff feed's second page is Popular. It has its own console tab.
+    const consoleStaff = consoleRoute && filters.category === "staff";
     // The lobby's avatar and its animations are only fetched once a visitor
     // reaches for Jump In (pointer, focus or press): most visitors of the
     // grid never open the lobby, and the files competed with the covers.
@@ -354,6 +438,7 @@ function LandingContent(props: LandingPageProps) {
             !loading &&
             !loadingMore &&
             hasMore &&
+            !consoleStaff &&
             (!notFoundMode || searching) &&
             !error &&
             !loadMoreError &&
@@ -368,6 +453,7 @@ function LandingContent(props: LandingPageProps) {
         error,
         loadMoreError,
         cards.length,
+        consoleStaff,
         notFoundMode,
         searching,
         discoveryCards.length,
@@ -663,7 +749,9 @@ function LandingContent(props: LandingPageProps) {
             />
         </FooterLinks>
     );
-    const lobbyPopulation = useLobbyPopulation(!creating && !inLobby);
+    const home =
+        !!props.consoleGames && !props.notFound && homeQuery(router.query);
+    const lobbyPopulation = useLobbyPopulation(!creating && !inLobby && !home);
     const viewControls = (
         <ViewControls>
             {!creating && (
@@ -702,12 +790,133 @@ function LandingContent(props: LandingPageProps) {
         </ViewControls>
     );
 
-    return (
-        <LobbyPage
-            data-in-lobby={(inLobby && !lobbyClosing) || undefined}
-            data-lobby-closing={lobbyClosing || undefined}
-            data-lobby-ready={(lobbyReady && !lobbyClosing) || undefined}
+    const fallback = (
+        <noscript>
+            <FallbackLinks>
+                {/* Keep the About and publishing links available without JavaScript. */}
+                <a href="/about">
+                    <span>About Oncyber</span>
+                </a>
+                <a href="/llms.txt">
+                    <span>
+                        For AI agents: publish a 3D experience or change a space
+                        on Oncyber (llms.txt)
+                    </span>
+                </a>
+                {[
+                    ...props.initialFeed.cards,
+                    ...(props.notFound?.sections ?? []),
+                ].map((card) => (
+                    <a href={card.href} key={card.id}>
+                        <CoverImage card={card} />
+                        <span>{card.title}</span>
+                    </a>
+                ))}
+            </FallbackLinks>
+        </noscript>
+    );
+    // Keep the painted wall and avatar in place, with rendering and input
+    // suspended. Browser Back can then reveal the same frame immediately.
+    const hasConsole =
+        home || (!!props.consoleGames && (consoleLobby || !!jump.phase));
+    const parked = consoleLobby && !jump.phase && !returning;
+    const blocked = inLobby || !!jump.phase;
+    function enterLobby(card?: LandingCard, inviteGroupId?: string) {
+        closeSocial();
+        setArrival({ card, inviteGroupId, outfit, owner });
+        jump.start();
+        setLobby(true);
+    }
+    const consoleView = hasConsole && (
+        <ConsolePage
+            data-console-stage=""
+            data-leaving={jump.phase}
+            data-parked={parked || undefined}
+            data-returning={returning || undefined}
+            aria-hidden={blocked || undefined}
+            ref={(element) => {
+                element?.toggleAttribute("inert", blocked);
+            }}
         >
+            <a className="skip-link" href="#worlds">
+                {t("Skip to worlds")}
+            </a>
+            <ConsoleHome
+                panel={panel}
+                setPanel={setPanel}
+                games={props.consoleGames}
+                cards={cards}
+                galleryCategory={filters.category}
+                changeGalleryCategory={(category) => update({ category })}
+                staffPicks={
+                    consoleStaff && !loading && !error
+                        ? cards
+                        : props.initialFilters.category === "staff" &&
+                          !props.initialError
+                        ? props.initialFeed.cards
+                        : undefined
+                }
+                warmLobby={warmLobbyAvatar}
+                jump={jump.phase}
+                paused={parked}
+                returning={returning}
+                onOutfitChange={setOutfit}
+                partyMembers={partyMembers}
+                social={socialMode}
+                chatDock={setChatDock}
+                openSocial={openSocial}
+                closeSocial={closeSocial}
+                unread={unread}
+                onPreviewCard={setPreviewCardId}
+                hosting={joined ? hosting : undefined}
+                enterLobby={enterLobby}
+                loading={loading || loadingMore}
+                error={error || loadMoreError}
+                retry={loadMoreError ? loadMore : discovery.retry}
+                hasMore={hasMore && !consoleStaff}
+                loadMore={loadMore}
+            />
+            {fallback}
+        </ConsolePage>
+    );
+    const renderLobby = (sharedSocial?: SocialConnection) => (
+        <Lobby
+            sharedSocial={sharedSocial}
+            consoleGames={consoleLobby ? props.consoleGames ?? [] : undefined}
+            consoleCard={arrival?.card}
+            inviteGroupId={
+                arrival?.owner === owner ? arrival?.inviteGroupId : undefined
+            }
+            consoleOutfit={
+                arrival?.owner === owner ? arrival?.outfit : undefined
+            }
+            consoleEntrance={
+                jump.phase
+                    ? jump.phase === "arriving"
+                        ? "release"
+                        : "hold"
+                    : undefined
+            }
+            onSceneUnavailable={jump.finish}
+            initialReturn={pendingLobbyReturn()}
+            cards={cards.length ? cards : props.initialFeed.cards}
+            onExit={leaveLobby}
+            onReady={() => setLobbyReady(true)}
+            profile={
+                visitedProfile && {
+                    id: visitedProfile.id,
+                    name: visitedProfile.username
+                        ? `@${visitedProfile.username}`
+                        : visitedProfile.id,
+                    avatar: visitedProfile.avatar,
+                }
+            }
+            onProfileClose={closeProfile}
+        />
+    );
+
+    const discoveryView = !home && (
+        <>
             {inLobby && <ImmersiveViewportStyle />}
             <a
                 className="skip-link"
@@ -768,7 +977,8 @@ function LandingContent(props: LandingPageProps) {
             <main
                 ref={mainRef}
                 aria-hidden={inLobby || undefined}
-                id="worlds"
+                hidden={consoleLobby}
+                id={hasConsole ? undefined : "worlds"}
                 aria-label={t(
                     creating ? "Create with Oncyber" : "Explore Oncyber worlds"
                 )}
@@ -782,7 +992,7 @@ function LandingContent(props: LandingPageProps) {
                             </TemplateStatus>
                         )}
                     <div className="results" aria-busy={!creating && loading}>
-                        {sceneMounted.current && (
+                        {!consoleLobby && sceneMounted.current && (
                             <Scene
                                 active={showGrid && browseVisible}
                                 interactionsBlocked={inLobby}
@@ -986,32 +1196,7 @@ function LandingContent(props: LandingPageProps) {
                             {viewControls}
                         </EmptyFooter>
                     )}
-                    <noscript>
-                        <FallbackLinks>
-                            {/* The footer is drawn in the browser; this is
-                                its about link for whoever reads the HTML. */}
-                            <a href="/about">
-                                <span>About Oncyber</span>
-                            </a>
-                            {/* An agent asked to publish here reads the
-                                HTML: the way in for it. */}
-                            <a href="/llms.txt">
-                                <span>
-                                    For AI agents: publish a 3D experience or
-                                    change a space on Oncyber (llms.txt)
-                                </span>
-                            </a>
-                            {[
-                                ...props.initialFeed.cards,
-                                ...(props.notFound?.sections ?? []),
-                            ].map((card) => (
-                                <a href={card.href} key={card.id}>
-                                    <CoverImage card={card} />
-                                    <span>{card.title}</span>
-                                </a>
-                            ))}
-                        </FallbackLinks>
-                    </noscript>
+                    {fallback}
                 </BrowseSurface>
             </main>
             {!inLobby && (
@@ -1036,27 +1221,85 @@ function LandingContent(props: LandingPageProps) {
                     }
                 />
             )}
-            {inLobby && (
-                <Lobby
-                    initialReturn={pendingLobbyReturn()}
-                    cards={cards.length ? cards : props.initialFeed.cards}
-                    onExit={leaveLobby}
-                    onReady={() => setLobbyReady(true)}
-                    profile={
-                        visitedProfile && {
-                            id: visitedProfile.id,
-                            name: visitedProfile.username
-                                ? `@${visitedProfile.username}`
-                                : visitedProfile.id,
-                            avatar: visitedProfile.avatar,
+        </>
+    );
+
+    return (
+        <LocalPlayersProvider
+            enabled={home || inLobby || !!jump.phase}
+            phonePairing
+            shade={inLobby}
+            onOpen={() => {
+                // One sidebar at a time. Back returns to Party.
+                if (socialMode !== "party") return;
+                closeSocial();
+                return () => openSocial("party");
+            }}
+        >
+            <LobbyPage
+                data-console-home={home || undefined}
+                data-entering={jump.phase}
+                data-in-lobby={
+                    (inLobby && (!lobbyClosing || consoleLobby)) || undefined
+                }
+                data-lobby-closing={
+                    (lobbyClosing && !consoleLobby) || undefined
+                }
+                data-lobby-ready={(lobbyReady && !lobbyClosing) || undefined}
+            >
+                {consoleView}
+                {discoveryView}
+                {(inLobby || (joined && home)) && (
+                    <SocialSession
+                        controls={() => {
+                            closeSocial();
+                            setPanel("controls");
+                        }}
+                        chatDock={home && !blocked ? chatDock : null}
+                        openSocial={openSocial}
+                        onJoined={setJoined}
+                        onPartyMembers={setPartyMembers}
+                        stageModel={stageModel}
+                        reviewTrip={
+                            home && !blocked ? () => enterLobby() : undefined
                         }
-                    }
-                    onProfileClose={closeProfile}
-                />
-            )}
-        </LobbyPage>
+                        mode={socialMode}
+                        previewCardId={home ? previewCardId : undefined}
+                        onHosting={onHosting}
+                        close={closeSocial}
+                        lobby={inLobby ? renderLobby : undefined}
+                        onUnread={setUnread}
+                    />
+                )}
+            </LobbyPage>
+        </LocalPlayersProvider>
     );
 }
+
+const ConsolePage = styled(Page)`
+    &[data-parked] {
+        visibility: hidden;
+        opacity: 0;
+    }
+    &[data-returning] {
+        pointer-events: none;
+        transition: opacity ${returnMs}ms ease;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        &[data-returning] {
+            transition: none;
+        }
+    }
+    && {
+        position: absolute;
+        inset: 0;
+        z-index: var(--console-layer);
+        background: transparent;
+        height: 100dvh;
+        min-height: 0;
+        overscroll-behavior: none;
+    }
+`;
 
 const EnterPortalIcon = styled.span`
     display: block;
@@ -1200,6 +1443,19 @@ const FallbackLinks = styled.div`
 `;
 
 const LobbyPage = styled(Page)`
+    --console-layer: 40;
+    &&[data-console-home] {
+        min-height: 0;
+        height: 100dvh;
+    }
+    &[data-entering] > header,
+    &[data-entering] [data-lobby-surface] > :not(.room),
+    &[data-entering] [data-lobby-surface] ~ * {
+        visibility: hidden;
+    }
+    &[data-entering] [data-lobby-surface][data-ready] .room {
+        transition: none;
+    }
     .landing-footer > :first-child {
         justify-self: start;
     }
