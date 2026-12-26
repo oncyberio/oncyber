@@ -242,8 +242,9 @@ export default function SocialSession({
             )}
             {!inside && mode === "party" && (
                 <PartySidebar
-                    // Another account or connection starts afresh.
-                    key={JSON.stringify([account, sessionId])}
+                    // Keep the dialog in place as the lobby assigns its first
+                    // session ID. Only a different account reopens it.
+                    key={String(account)}
                     line={line}
                     social={social}
                     unread={unread}

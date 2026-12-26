@@ -204,3 +204,21 @@ test("card labels keep names and counts while the phrase is translated", () => {
     expect(localizeCardText("Continue editing", es)).toBe("Seguir editando");
     expect(localizeCardText(undefined, es)).toBeUndefined();
 });
+
+it.each(["hotfoot", "hoop3000"])(
+    "falls back to the real %s artwork on a missing release cover",
+    (id) => {
+        const card = {
+            ...BUILD_CARDS[0],
+            id: "game-" + id,
+            href: "/games/" + id,
+            imageUrls: ["/missing.jpg"],
+        };
+        act(() => root.render(<CoverImage card={card as any} onStage />));
+        const image = container.querySelector("img");
+        act(() => Simulate.error(image));
+        expect(image.getAttribute("src")).toBe(
+            `/console-home/screens/${id}.webp`
+        );
+    }
+);

@@ -1,6 +1,7 @@
 // tokens-ok-file: surface pigments, skies and light in the three.js world.
 // This module is also copied into the creator's standalone SDK project.
 import * as THREE from "three";
+import SimplexNoise from "simplex-noise";
 import type { Plan } from "./plan";
 
 type Item = Plan["items"][number];
@@ -1015,64 +1016,60 @@ const skies = {
     },
 };
 
-/** The floor of games/empty-space/src/world.js, drawn by the preview's
- * WebGLRenderer. Both use metres in world XZ, including the stamp at the
- * centre of each five-metre tile. No texture or scenery is needed. */
+/** The original Studio empty room. Match the seed, falloff and UV grid in
+ * the Cyber terrain component's floor.worker.js and grid material. */
 function gridFloor(root: THREE.Group, time: Plan["time"]) {
+    const geometry = new THREE.PlaneGeometry(1, 1, 100, 100);
+    geometry.rotateX(-PI / 2);
+    const vertices = geometry.getAttribute("position");
+    const noise = new SimplexNoise("4321");
+    const radius = Math.SQRT2 / 2;
+    const start = radius * 0.5 - 0.1;
+    const end = radius + 0.1;
+    for (let i = 0; i < vertices.count; ++i) {
+        const x = vertices.getX(i);
+        const z = vertices.getZ(i);
+        // The original worker's Smoothstep is a clamped linear ramp.
+        const rise = THREE.MathUtils.clamp(
+            (Math.hypot(x, z) - start) / (end - start),
+            0,
+            1
+        );
+        const y = (noise.noise3D(x * 5, 0, z * 5) + 1) * rise * 150;
+        vertices.setXYZ(i, x * 1000, y, z * 1000);
+    }
+    geometry.computeVertexNormals();
+
     const material = new THREE.ShaderMaterial({
+        side: THREE.DoubleSide,
         uniforms: {
-            base: { value: new THREE.Color(0x1b1b1b) },
-            minor: { value: new THREE.Color(0x363636) },
-            major: { value: new THREE.Color(0x666666) },
-            stamp: { value: new THREE.Color(0xbdbdbd) },
+            divisions: { value: 180 },
+            ink: { value: new THREE.Color(0xbbbbbb) },
         },
         vertexShader: `
-            varying vec2 at;
+            uniform float divisions;
+            varying vec2 cell;
             void main() {
-                vec4 world = modelMatrix * vec4(position, 1.0);
-                at = world.xz;
-                gl_Position = projectionMatrix * viewMatrix * world;
+                cell = (uv - 0.5) * divisions;
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
             }
         `,
         fragmentShader: `
-            varying vec2 at;
-            uniform vec3 base, minor, major, stamp;
-
-            float lines(float spacing, float width) {
-                vec2 cell = at / spacing;
-                vec2 wanted = vec2(width / spacing);
-                vec2 pixel = vec2(length(vec2(dFdx(cell.x), dFdy(cell.x))),
-                                  length(vec2(dFdx(cell.y), dFdy(cell.y))));
-                vec2 drawn = clamp(wanted, pixel, vec2(0.5));
-                vec2 soft = 1.5 * pixel;
-                vec2 away = 1.0 - abs(fract(cell) * 2.0 - 1.0);
-                vec2 line = (1.0 - smoothstep(drawn - soft, drawn + soft, away))
-                          * clamp(wanted / drawn, 0.0, 1.0);
-                vec2 shown = mix(line, wanted, clamp(pixel * 2.0 - 1.0, 0.0, 1.0));
-                return max(shown.x, shown.y);
-            }
-
-            float mark() {
-                vec2 tile = (fract(at / 5.0) - 0.5) * 5.0;
-                vec2 p = abs(tile / (1.4 / 3.625) / vec2(1.0253, 1.0));
-                float ring = distance(p, vec2(0.7678, 0.0));
-                float hole = min(ring - 0.534, max(p.x - 0.7678, p.y - 0.1409));
-                float edge = max(ring - 1.0, -hole);
-                float soft = max(fwidth(edge), 0.0001);
-                return 1.0 - smoothstep(-soft, soft, edge);
-            }
-
+            uniform vec3 ink;
+            varying vec2 cell;
             void main() {
-                vec3 paint = mix(base, minor, lines(1.0, 0.02));
-                paint = mix(paint, major, lines(5.0, 0.05));
-                paint = mix(paint, stamp, mark());
-                gl_FragColor = vec4(paint * (1.0 - smoothstep(1.0, 41.0, length(at))), 1.0);
+                // Differentiate before wrapping. Suppress each axis separately
+                // as its lines crowd together along the distant slopes.
+                vec2 pixel = max(fwidth(cell), vec2(0.00001));
+                vec2 distanceToLine = abs(fract(cell + 0.5) - 0.5);
+                vec2 line = 1.0 - smoothstep(vec2(0.0), vec2(1.1), distanceToLine / pixel);
+                line = mix(line, vec2(0.08), smoothstep(vec2(0.18), vec2(0.65), pixel));
+                gl_FragColor = vec4(ink * max(line.x, line.y), 1.0);
                 #include <colorspace_fragment>
             }
         `,
     });
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), material);
-    floor.rotation.x = -PI / 2;
+    const floor = new THREE.Mesh(geometry, material);
     // Light the visitor and any subsequent additions independently of
     // the grid so its greys hold under a change of time.
     const sky = new THREE.HemisphereLight(0xffffff, 0x9a9aa0, 1.2);

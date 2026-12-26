@@ -172,7 +172,7 @@ test("copies the selected brief and never deselects the last control", async () 
     const content = dialog.querySelector("textarea").value;
     expect(content).toContain(`${window.location.origin}/games/llms.txt`);
     expect(content).toContain("Keep my working game intact");
-    expect(content).not.toContain("empty Oncyber grid");
+    expect(content).not.toContain("original Oncyber Studio grid");
     expect(content).toContain("a shared world");
     expect(content).toContain("Race");
     expect(content).toContain("Village");
@@ -318,8 +318,8 @@ test("a new empty game keeps the grid, player and camera in the copied brief", a
     await click("Skip");
     await click("Preview prompt");
     const text = view.querySelector("dialog textarea") as HTMLTextAreaElement;
-    expect(text.value).toContain("empty Oncyber grid");
+    expect(text.value).toContain("original Oncyber Studio grid");
     expect(text.value).toContain("player's avatar");
-    expect(text.value).toContain("zoomed-out isometric view");
+    expect(text.value).toContain("halfway between eye level and isometric");
     expect(text.value).not.toContain("Carnival");
 });

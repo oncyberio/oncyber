@@ -1,14 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import {
-    OrthographicCamera,
-    PerspectiveCamera,
-    Scene,
-    WebGLRenderer,
-} from "three";
+import { PerspectiveCamera, Scene, WebGLRenderer } from "three";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import type { Plan } from "@features/world-builder/plan";
 import { buildScene } from "@features/world-builder/scene";
-import { fitIsometric } from "@features/world-builder/isoCamera";
+import { fitGridCamera } from "@features/world-builder/gridCamera";
 import { usePreviewAvatar } from "./previewAvatar";
 import type { Outfit } from "./AvatarLooks";
 import type { BriefCamera } from "./briefCamera";
@@ -22,7 +17,7 @@ function mount(canvas: HTMLCanvasElement, fail: () => void) {
     const renderer = new WebGLRenderer({ canvas, context, antialias: true });
     const scene = new Scene();
     const camera = new PerspectiveCamera(53, 1, 0.1, 300);
-    const iso = new OrthographicCamera(-1, 1, 1, -1, 0.1, 300);
+    const grid = new PerspectiveCamera();
     let active: Plan,
         actor: Actor,
         entered = 0;
@@ -44,11 +39,11 @@ function mount(canvas: HTMLCanvasElement, fail: () => void) {
                 reduced.matches || !actor
                     ? 1
                     : 1 + 1.5 * Math.max(0, 1 - (now - entered) / 420) ** 3;
-            if (iso.zoom !== zoom) {
-                iso.zoom = zoom;
-                iso.updateProjectionMatrix();
+            if (grid.zoom !== zoom) {
+                grid.zoom = zoom;
+                grid.updateProjectionMatrix();
             }
-            renderer.render(scene, active.theme === "empty" ? iso : camera);
+            renderer.render(scene, active.theme === "empty" ? grid : camera);
             last = now;
         }
         if (!reduced.matches) frame = requestAnimationFrame(draw);
@@ -63,7 +58,7 @@ function mount(canvas: HTMLCanvasElement, fail: () => void) {
             height = canvas.clientHeight;
         if (!width || !height) return;
         camera.aspect = width / height;
-        fitIsometric(iso, camera.aspect, model?.objects);
+        fitGridCamera(grid, camera.aspect, model?.objects);
         camera.position.set(0, 5.7, Math.max(25, 30 / camera.aspect));
         camera.lookAt(0, 2, 0);
         camera.updateProjectionMatrix();
@@ -90,7 +85,7 @@ function mount(canvas: HTMLCanvasElement, fail: () => void) {
                 active = plan;
                 model = buildScene(scene, plan);
                 if (plan.theme === "empty")
-                    fitIsometric(iso, camera.aspect, model.objects);
+                    fitGridCamera(grid, camera.aspect, model.objects);
             }
             if (next?.root !== actor?.root) {
                 if (actor) scene.remove(actor.root);

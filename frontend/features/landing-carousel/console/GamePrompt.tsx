@@ -54,7 +54,7 @@ export default function GamePrompt({
             ...(!existing && state.plan?.theme === "empty"
                 ? [
                       t(
-                          "Start with the empty Oncyber grid and the player's avatar in a zoomed-out isometric view."
+                          "Start on the original Oncyber Studio grid with wireframe hills against a black sky. Show the player's avatar in a pulled-back perspective view, halfway between eye level and isometric."
                       ),
                   ]
                 : []),

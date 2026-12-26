@@ -82,6 +82,16 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
+it("keeps the open Party sidebar mounted as the lobby assigns a session", () => {
+    Object.assign(mockSocial, { sessionId: "", status: "connecting" });
+    render({ mode: "party" });
+    const sidebar = container.querySelector("section");
+    expect(sidebar).toBeTruthy();
+    Object.assign(mockSocial, { sessionId: "guest", status: "connected" });
+    render({ mode: "party" });
+    expect(container.querySelector("section")).toBe(sidebar);
+});
+
 it("passes the same session into the room, keeps a joined party, and preserves unread direct messages when reading another chat", () => {
     const lobby = jest.fn(() => <div>Lobby</div>);
     render();

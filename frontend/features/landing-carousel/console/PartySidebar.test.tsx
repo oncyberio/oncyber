@@ -96,6 +96,45 @@ afterEach(() => {
 });
 afterAll(() => container.remove());
 
+test("the first connection keeps the invitation above lobby progress and keyboard focus inside", () => {
+    const line = partyLine();
+    show(line, {}, { status: "connecting", sessionId: "", players: [] });
+    const sidebar = dialog();
+    const local = named("Play locally");
+    const status = sidebar.querySelector(".connection");
+    expect(
+        local.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(words()).toContain("Play together");
+    expect(document.activeElement).toBe(named("Invite with a link"));
+    const portrait = () =>
+        sidebar.querySelector(".faces img")?.getAttribute("src");
+    const placeholder = portrait();
+    expect(placeholder).toBeTruthy();
+    local.focus();
+    show(line, {}, { players: [lobby.players[0]] });
+    expect(dialog()).toBe(sidebar);
+    expect(portrait()).toBe(placeholder);
+    expect(document.activeElement).toBe(local);
+    expect(words()).not.toContain("Connecting…");
+    expect(line.create).not.toHaveBeenCalled();
+});
+
+test("a pending first invitation survives connecting, then clears on disconnect", async () => {
+    const line = partyLine();
+    show(line, {}, { status: "connecting", sessionId: "", players: [] });
+    const sidebar = dialog();
+    await press("Invite with a link");
+    show(line);
+    expect(words()).toContain("Starting a party…");
+    await act(async () => show({ ...line, view: leading() }));
+    expect(writeText).toHaveBeenCalledWith(invited);
+    expect(named("Link copied")).toBeTruthy();
+    show(line, {}, { status: "offline", sessionId: "", players: [] });
+    expect(named("Link copied")).toBeUndefined();
+    expect(dialog()).toBe(sidebar);
+});
+
 test("one press starts a party and copies its link, even when the page hears of the party later", async () => {
     const line = partyLine();
     show(line);

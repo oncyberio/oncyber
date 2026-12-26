@@ -14,8 +14,16 @@ export function fallbackCover(id: string): string {
 }
 
 /** Real covers always win; the same local fallback serves DOM and WebGL cards. */
-export function coverSources(card: Pick<LandingCard, "id" | "imageUrls">) {
-    return [...card.imageUrls, fallbackCover(card.id)];
+export function coverSources(
+    card: Pick<LandingCard, "id" | "imageUrls"> &
+        Partial<Pick<LandingCard, "href">>
+) {
+    const sources = [...card.imageUrls];
+    // If a featured release is missing its small cover or it fails to load,
+    // use the same artwork as the TV before trying a generic placeholder.
+    const screen = gameScreen(card.href)?.src;
+    if (screen && !sources.includes(screen)) sources.push(screen);
+    return [...sources, fallbackCover(card.id)];
 }
 
 /**
