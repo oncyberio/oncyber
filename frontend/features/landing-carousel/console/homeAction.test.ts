@@ -82,7 +82,7 @@ test("alone it plays, or finds a match, and says what a game needs", () => {
     });
     expect(homeAction(tag)).toMatchObject({
         label: "Play",
-        note: { kind: "reason", text: "Needs 3 players" },
+        note: { kind: "reason", text: "Needs 3 players", people: 1 },
     });
     expect(homeAction(gallery)).toEqual({
         kind: "go",
@@ -104,7 +104,7 @@ test("players on this screen count as people", () => {
     });
     expect(homeAction(puzzle, { local: 1 })).toMatchObject({
         label: "Play",
-        note: { kind: "reason", text: "Single player" },
+        note: { kind: "reason", text: "Single player", people: 2 },
     });
     // Two friends online and two here are four.
     expect(
@@ -115,7 +115,7 @@ test("players on this screen count as people", () => {
     ).toMatchObject({
         kind: "go",
         label: "Play alone",
-        note: { kind: "reason", text: "For 2 or 4 players" },
+        note: { kind: "reason", text: "For 2 or 4 players", people: 3 },
     });
 });
 
@@ -132,7 +132,7 @@ test("the leader brings everyone to a game that takes them", () => {
         kind: "go",
         label: "Play alone",
         href: "/games/puzzle",
-        note: { kind: "reason", text: "Single player" },
+        note: { kind: "reason", text: "Single player", people: 2 },
     });
     const four = [
         person("me", { leader: true }),

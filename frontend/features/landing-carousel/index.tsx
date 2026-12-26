@@ -22,7 +22,6 @@ import ConsoleHome from "./console/Home";
 import { LocalPlayersProvider } from "@features/local-players/LocalPlayers";
 import { useJump } from "./console/useJump";
 import type { Outfit } from "./console/AvatarLooks";
-import type { PartyMember } from "./console/PartyFigures";
 import type { Panel } from "./console/Panels";
 import type { SocialMode, SocialConnection } from "./console/SocialSession";
 import { setControllerPanelOpen } from "@features/controller/controllerStore";
@@ -57,6 +56,8 @@ import { setDefaultFeedCategory } from "./data";
 import useDiscovery from "./hooks/useDiscovery";
 import useWordMatches from "./hooks/useWordMatches";
 import { useLobbyPopulation } from "@features/lobby/useLobbyPopulation";
+import { readPartyInvite } from "@features/party-ui/partyLinks";
+import { partyPresent } from "@features/party/partyPresence";
 import { pendingLobbyReturn } from "@utils/lobbyReturnTransition";
 import useDestinationPreviews from "./hooks/useDestinationPreviews";
 import useYourSpaces from "./hooks/useYourSpaces";
@@ -226,26 +227,44 @@ function LandingContent(props: LandingPageProps) {
     const returning = consoleLobby && lobbyClosing && !!props.consoleGames;
     const [chatDock, setChatDock] = useState<HTMLDivElement | null>(null);
     const [socialMode, setSocialMode] = useState<SocialMode>();
+    const [person, setPerson] = useState<string>();
     const [panel, setPanel] = useState<Panel>();
     const [joinPad, setJoinPad] = useState<number>();
-    const [partyMembers, setPartyMembers] = useState<readonly PartyMember[]>(
-        []
-    );
+    const [invitable, setInvitable] = useState<number>();
     const [previewCardId, setPreviewCardId] = useState<string>();
     const [hosting, setHosting] = useState<{ id: string; games: boolean }>();
     const onHosting = useCallback((id?: string, games = false) => {
         setHosting(id ? { id, games } : undefined);
     }, []);
+    // The connection to the lobby. It opens for whoever chats or looks at
+    // their party, comes with a friend's link, or already has a party.
     const [joined, setJoined] = useState(false);
     const [unread, setUnread] = useState(0);
-    const openSocial = useCallback((mode: SocialMode) => {
+    const openSocial = useCallback((mode: SocialMode, person?: string) => {
         setSocialMode(mode);
+        setPerson(person);
         setJoined(true);
     }, []);
     const closeSocial = useCallback(() => {
         setJoinPad(undefined);
         setSocialMode(undefined);
+        setPerson(undefined);
     }, []);
+    const { party: code } = router.query;
+    const friendLink =
+        typeof code === "string"
+            ? readPartyInvite("party=" + encodeURIComponent(code))
+            : undefined;
+    useEffect(() => {
+        if (friendLink || partyPresent()) setJoined(true);
+    }, [friendLink]);
+    const dropFriendLink = useCallback(() => {
+        const { party, ...query } = router.query;
+        void router.replace({ pathname: router.pathname, query }, undefined, {
+            shallow: true,
+            scroll: false,
+        });
+    }, [router]);
     useEffect(() => {
         if (inLobby) closeSocial();
     }, [inLobby, closeSocial]);
@@ -870,7 +889,7 @@ function LandingContent(props: LandingPageProps) {
                 paused={parked}
                 returning={returning}
                 onOutfitChange={setOutfit}
-                partyMembers={partyMembers}
+                invitable={joined ? invitable : undefined}
                 social={socialMode}
                 chatDock={setChatDock}
                 openSocial={openSocial}
@@ -1253,6 +1272,10 @@ function LandingContent(props: LandingPageProps) {
                 {discoveryView}
                 {(inLobby || (joined && home)) && (
                     <SocialSession
+                        link={home ? friendLink : undefined}
+                        onLinkDone={dropFriendLink}
+                        leaving={!!jump.phase}
+                        person={person}
                         joinPad={joinPad}
                         finishJoin={() => setJoinPad(undefined)}
                         controls={() => {
@@ -1262,7 +1285,7 @@ function LandingContent(props: LandingPageProps) {
                         chatDock={home && !blocked ? chatDock : null}
                         openSocial={openSocial}
                         onJoined={setJoined}
-                        onPartyMembers={setPartyMembers}
+                        onInvitable={setInvitable}
                         stageModel={stageModel}
                         reviewTrip={
                             home && !blocked ? () => enterLobby() : undefined

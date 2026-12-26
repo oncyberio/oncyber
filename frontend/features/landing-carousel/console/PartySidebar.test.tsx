@@ -172,6 +172,18 @@ test("a party that can't start says why beside the button, and tries again", asy
     expect(dialog().querySelector('[role="alert"]')).toBeNull();
 });
 
+test("a party that never shows up is not waited for for ever", async () => {
+    jest.useFakeTimers();
+    show(partyLine());
+    await press("Invite with a link");
+    await act(async () => jest.advanceTimersByTime(8000));
+    expect(dialog().querySelector('[role="alert"]').textContent).toContain(
+        "Couldn’t start a party. Try again."
+    );
+    expect(named("Invite with a link")).toBeTruthy();
+    expect(writeText).not.toHaveBeenCalled();
+});
+
 test("the first invitation by name starts the party, and lapses after two minutes", async () => {
     jest.useFakeTimers();
     const line = partyLine();

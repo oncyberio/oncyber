@@ -1,36 +1,31 @@
 import { useId } from "react";
 import Link from "@components/InAppLink";
 import { useCyberTranslation } from "@components/context/I18nContext";
+import { useLocalPlayers } from "@features/local-players/LocalPlayers";
+import InlineError from "@ui/components/InlineError";
 import Icon from "../components/Icon";
 import type { LandingCard } from "../types";
-import { orbitMs } from "./useJump";
+import Hint from "./Hint";
+import type { HomeAction, HomeNote } from "./homeAction";
 import type { Navigation } from "./navigation";
-import { useLocalPlayers } from "@features/local-players/LocalPlayers";
-import { PadGlyph } from "@features/controller/PadGlyph";
-import { buttonLabel, type PadFamily } from "../../../../games/runtime/src/pad";
+import { shortcuts } from "./shortcuts";
+import { orbitMs } from "./useJump";
+import type { PartyFailure } from "./usePartyActions";
 
 type Tab = Navigation["previous"] | "create";
 export function Tabs({
     tabs,
-    hints,
-    family = "generic",
     active,
     select,
 }: {
     tabs: Navigation["previous"][];
-    hints: boolean;
-    family?: PadFamily;
     active: Tab;
     select: (value: Tab) => void;
 }) {
     const { t } = useCyberTranslation();
     return (
         <nav aria-label={t("Main")}>
-            {hints && (
-                <kbd aria-hidden="true">
-                    {buttonLabel("left-bumper", family, { exact: true })}
-                </kbd>
-            )}
+            <Hint name="sections" />
             {tabs.map((value) => (
                 <button
                     key={value}
@@ -49,185 +44,269 @@ export function Tabs({
                 <Icon name="plus" />
                 {t("Create")}
             </button>
-            {hints && (
-                <kbd aria-hidden="true">
-                    {buttonLabel("right-bumper", family, { exact: true })}
-                </kbd>
-            )}
+            <Hint name="sections" part={1} />
         </nav>
+    );
+}
+
+/** How many wait behind a button. A number for the eye, words for the ear. */
+function Badge({
+    id,
+    count,
+    words,
+}: Record<"id" | "words", string> & { count: number }) {
+    if (!count) return null;
+    return (
+        <>
+            <span hidden id={id}>
+                {words}
+            </span>
+            <span className="unread" aria-hidden="true">
+                {count > 99 ? "99+" : count}
+            </span>
+        </>
     );
 }
 
 export function Tools({
     search,
-    warm,
-    enter,
+    chat,
+    chatOpen,
+    unread = 0,
 }: {
     search: () => void;
-    warm: () => void;
-    enter: () => void;
+    chat: () => void;
+    chatOpen?: boolean;
+    unread?: number;
 }) {
     const { t } = useCyberTranslation();
+    const unreadId = useId();
     return (
         <>
             <button
                 className="plain find tool-icon"
                 aria-label={t("Search")}
+                aria-keyshortcuts={shortcuts.search.key}
+                title={t("Search")}
                 onClick={search}
             >
                 <Icon name="search" />
+                <Hint name="search" />
             </button>
             <button
-                className="portal plain"
-                onPointerEnter={warm}
-                onPointerDown={warm}
-                onFocus={warm}
-                onClick={enter}
-                aria-label={t("Jump In")}
-                title={t("Join the shared lobby")}
+                type="button"
+                className="plain tool-icon"
+                data-console-chat=""
+                aria-label={t("Chat")}
+                aria-keyshortcuts={shortcuts.chat.key}
+                title={t("Chat")}
+                aria-expanded={!!chatOpen}
+                aria-haspopup="dialog"
+                aria-describedby={unread ? unreadId : undefined}
+                onClick={chat}
             >
-                <span aria-hidden="true" />
-                <span className="portal-label">{t("Jump In")}</span>
+                <Icon name="chat" />
+                <Badge
+                    id={unreadId}
+                    count={unread}
+                    words={t("{count} unread", { count: unread })}
+                />
+                <Hint name="chat" />
             </button>
         </>
     );
 }
 
-interface SocialProps {
-    chat: () => void;
-    unread: number;
+interface PartyButtonProps {
+    party: () => void;
     partyOpen: boolean;
-    online?: number;
+    /** Friends in the party, the visitor not among them. */
+    friends?: number;
+    /** Parties that ask the visitor in. */
+    invites?: number;
 }
 
 export function PartyButton({
-    chat,
-    unread,
+    party,
     partyOpen,
-    online = 0,
-}: SocialProps) {
+    friends = 0,
+    invites = 0,
+}: PartyButtonProps) {
     const { t } = useCyberTranslation();
     const guests = useLocalPlayers()?.session.players.length ?? 0;
-    const companions = guests + online;
+    const companions = guests + friends;
     const countId = useId();
-    const unreadId = useId();
-    const descriptions = [companions > 0 && countId, unread > 0 && unreadId]
+    const invitesId = useId();
+    const descriptions = [companions > 0 && countId, invites > 0 && invitesId]
         .filter(Boolean)
         .join(" ");
     return (
         <button
             type="button"
             className="plain"
-            data-console-chat=""
             data-console-party=""
             aria-expanded={partyOpen}
-            aria-label={t("Party and chat")}
-            title={t("Party and chat")}
+            aria-keyshortcuts={shortcuts.party.key}
             aria-describedby={descriptions || undefined}
             aria-haspopup="dialog"
-            onClick={chat}
+            onClick={party}
         >
-            <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                aria-hidden="true"
-            >
-                <circle cx="8.5" cy="7" r="3.5" />
-                <path d="M2 20v-1a6.5 6.5 0 0 1 13 0v1M15.5 11.5h6m-3-3v6" />
-            </svg>
+            <Icon name="invite" strokeWidth="1.5" />
             <span className="social-label">{t("Party")}</span>
             {companions > 0 && (
                 <span
                     id={countId}
                     className="local-count"
                     aria-label={t(
-                        online ? "{count} in party" : "{count} local players",
-                        {
-                            count: companions + 1,
-                        }
+                        friends ? "{count} in party" : "{count} local players",
+                        { count: companions + 1 }
                     )}
                 >
                     {companions + 1}
                 </span>
             )}
-            {unread > 0 && (
-                <>
-                    <span hidden id={unreadId}>
-                        {t("{count} unread", { count: unread })}
-                    </span>
-                    <span className="unread" aria-hidden="true">
-                        {unread > 99 ? "99+" : unread}
-                    </span>
-                </>
-            )}
+            <Badge
+                id={invitesId}
+                count={invites}
+                words={t(
+                    invites === 1 ? "1 invitation" : "{count} invitations",
+                    { count: invites }
+                )}
+            />
+            <Hint name="party" />
         </button>
     );
 }
 
-interface Props extends SocialProps {
-    current: LandingCard;
-    hints: boolean;
-    family?: PadFamily;
-    keyboardHints?: boolean;
+/** The one quiet thing that a party adds beside the main button. */
+function PartyNote({
+    note,
+    busy,
+    setReady,
+    trip,
+}: {
+    note: HomeNote;
+    busy?: boolean;
+    setReady: (ready: boolean) => void;
+    trip: () => void;
+}) {
+    const { t } = useCyberTranslation();
+    switch (note.kind) {
+        case "join":
+            return (
+                <Link className="plain party-note" href={note.href}>
+                    {t("Join {title}", { title: note.title })}
+                </Link>
+            );
+        case "ready":
+            return (
+                <button
+                    type="button"
+                    className="plain party-note"
+                    aria-pressed={note.ready}
+                    aria-disabled={busy || undefined}
+                    onClick={() => setReady(!note.ready)}
+                >
+                    <Icon name="check" />
+                    {t(note.ready ? "Ready" : "I’m ready")}
+                    {note.ready && (
+                        <small>
+                            {t("Waiting for {name}", { name: note.leader })}
+                        </small>
+                    )}
+                </button>
+            );
+        case "count":
+            return (
+                <span className="party-note" role="status">
+                    {note.ready === note.count
+                        ? t("Everyone is ready.")
+                        : t("{ready} of {count} ready", {
+                              ready: note.ready,
+                              count: note.count,
+                          })}
+                </span>
+            );
+        case "reason":
+            return (
+                <span className="party-note" data-reason="">
+                    {note.people > 1
+                        ? t("{reason}, you are {count}", {
+                              reason: t(note.text),
+                              count: note.people,
+                          })
+                        : t(note.text)}
+                </span>
+            );
+        case "trip":
+            return (
+                <button
+                    type="button"
+                    className="plain party-note"
+                    onClick={trip}
+                >
+                    <Icon name="plus" />
+                    {t("Invite party")}
+                </button>
+            );
+    }
+}
+
+interface Props extends PartyButtonProps {
+    current: LandingCard | null;
+    /** What the main button does. A template opens by `launch` instead. */
+    plan?: HomeAction;
+    /** What it says. */
+    action: string;
+    /** The party is on its way. */
+    starting?: boolean;
+    launch: () => void;
+    /** The leader takes everyone along. */
+    bring: () => void;
+    /** The same through the lobby, on a server without lasting parties. */
+    trip: () => void;
+    setReady: (ready: boolean) => void;
+    readying?: boolean;
+    /** What the party couldn't do just now. */
+    failure?: PartyFailure;
     muted: boolean;
     toggle: () => void;
     showBack?: boolean;
     details: () => void;
-    action: string;
-    launch: () => void;
     setDeparting?: (active: boolean) => void;
-    inviteParty?: () => void;
     back: () => void;
 }
 export function Footer({
     current,
-    partyOpen,
-    chat,
-    unread,
-    hints,
-    family = "generic",
-    keyboardHints,
+    plan,
+    action,
+    starting,
+    launch,
+    bring,
+    trip,
+    setReady,
+    readying,
+    failure,
     muted,
     toggle,
     showBack = true,
-    online,
     details,
-    action,
-    launch,
     setDeparting,
-    inviteParty,
     back,
+    ...party
 }: Props) {
     const { t } = useCyberTranslation();
     const sound = t(muted ? "Enable sound" : "Mute sound");
-    const key = (button: string, keyboard: string) =>
-        hints || keyboardHints ? (
-            <kbd className={hints ? "face" : ""} aria-hidden="true">
-                {hints ? (
-                    <PadGlyph name={button} family={family} exact />
-                ) : (
-                    keyboard
-                )}
-            </kbd>
-        ) : null;
     const primary = (
         <>
-            {key("button-a", "↵")}
+            <Hint name="select" />
             {action}
         </>
     );
     return (
         <footer>
             <div className="utility">
-                <PartyButton
-                    chat={chat}
-                    unread={unread}
-                    partyOpen={partyOpen}
-                    online={online}
-                />
+                <PartyButton {...party} />
                 <button
                     className="plain"
                     title={sound}
@@ -258,25 +337,32 @@ export function Footer({
             <div className="shortcuts">
                 {current ? (
                     <>
-                        {inviteParty && (
-                            <button
-                                type="button"
-                                className="plain invite-party"
-                                onClick={inviteParty}
-                            >
-                                <Icon name="plus" />
-                                {t("Invite party")}
-                            </button>
+                        {failure && (
+                            <InlineError
+                                className="party-error"
+                                message={failure.message}
+                                onRetry={failure.retry}
+                                retryLabel={t("Retry")}
+                            />
+                        )}
+                        {plan?.note && (
+                            <PartyNote
+                                note={plan.note}
+                                busy={readying}
+                                setReady={setReady}
+                                trip={trip}
+                            />
                         )}
                         <button
                             className="plain details"
                             onClick={details}
                             aria-label={t("Details")}
+                            aria-keyshortcuts={shortcuts.details.key}
                         >
-                            {key("button-x", "I")}
+                            <Hint name="details" />
                             <span>{t("Details")}</span>
                         </button>
-                        {current.templateStatus ? (
+                        {!plan ? (
                             <button
                                 className="launch"
                                 data-launch=""
@@ -286,14 +372,27 @@ export function Footer({
                             >
                                 {primary}
                             </button>
+                        ) : starting || plan.kind !== "go" ? (
+                            <button
+                                className="launch"
+                                data-launch=""
+                                aria-disabled={starting || undefined}
+                                onClick={() => {
+                                    if (starting) return;
+                                    if (plan.kind === "trip") trip();
+                                    else bring();
+                                }}
+                            >
+                                {primary}
+                            </button>
                         ) : (
                             <Link
                                 className="launch"
                                 data-launch=""
-                                href={current.href}
+                                href={plan.href}
                                 spaceEntrance={
                                     setDeparting && {
-                                        title: current.title,
+                                        title: plan.title ?? current.title,
                                         departure: {
                                             duration: orbitMs,
                                             setActive: setDeparting,
@@ -307,8 +406,12 @@ export function Footer({
                     </>
                 ) : (
                     showBack && (
-                        <button className="plain" onClick={back}>
-                            {key("button-b", "Esc")}
+                        <button
+                            className="plain"
+                            aria-keyshortcuts="Escape"
+                            onClick={back}
+                        >
+                            <Hint name="back" />
                             {t("Back")}
                         </button>
                     )

@@ -59,7 +59,7 @@ const Key = styled.kbd`
     height: 1.78em;
     padding: 0 0.45em;
     border-radius: 0.4em;
-    border: 1px solid ${base.color.line.hover};
+    border: 1px solid var(--hint-line, ${base.color.line.hover});
     font: 500 0.78em/1 var(--oc-font);
     letter-spacing: 0;
     color: inherit;

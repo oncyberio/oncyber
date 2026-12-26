@@ -20,8 +20,8 @@ export type HomeNote =
     | { kind: "ready"; ready: boolean; leader: string }
     /** For the leader: how many of the party are ready. */
     | { kind: "count"; ready: number; count: number }
-    /** Why the party can't play this one as they are. */
-    | { kind: "reason"; text: string }
+    /** Why it isn't for this many people, as they are. */
+    | { kind: "reason"; text: string; people: number }
     /** Asks the party along to a gallery, through the lobby. */
     | { kind: "trip" };
 
@@ -86,7 +86,9 @@ export function homeAction(
     const partySize = playersHere(party, local);
     const action = primaryAction(card, { partySize });
     const { fits, reason } = partyFit(card, partySize);
-    const why: HomeNote = reason ? { kind: "reason", text: reason } : undefined;
+    const why: HomeNote = reason
+        ? { kind: "reason", text: reason, people: partySize }
+        : undefined;
 
     if (!friends.length)
         return game

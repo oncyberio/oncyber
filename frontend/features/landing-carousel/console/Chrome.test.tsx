@@ -1,11 +1,14 @@
 /** @jest-environment jsdom */
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { Footer, Tabs, Tools } from "./Chrome";
+import { HintProvider, type HintDevice } from "./Hint";
 
 jest.mock("@components/InAppLink", () => ({
     __esModule: true,
-    default: ({ spaceEntrance, ...props }) => <a {...props} />,
+    default: ({ spaceEntrance, ...props }) => (
+        <a data-entrance={spaceEntrance?.title} {...props} />
+    ),
 }));
 
 const view = document.createElement("div");
@@ -16,6 +19,7 @@ beforeAll(() => {
     document.body.appendChild(view);
 });
 beforeEach(() => {
+    jest.clearAllMocks();
     root = createRoot(view);
 });
 afterEach(() => act(() => root.unmount()));
@@ -23,114 +27,109 @@ afterAll(() => view.remove());
 
 const footer = {
     current: null,
-    hints: true,
     muted: true,
     toggle: jest.fn(),
     details: jest.fn(),
     action: "Play",
     launch: jest.fn(),
+    bring: jest.fn(),
+    trip: jest.fn(),
+    setReady: jest.fn(),
+    setDeparting: jest.fn(),
     back: jest.fn(),
     partyOpen: false,
-    chat: jest.fn(),
-    unread: 0,
+    party: jest.fn(),
 };
-
-test("Party is the only player shortcut and the footer keeps sound and About", () => {
-    const party = jest.fn();
+const game = { title: "Hotfoot", href: "/games/hotfoot" } as any;
+const plan = { kind: "go" as const, label: "Play", href: game.href };
+type FooterProps = Partial<ComponentProps<typeof Footer>>;
+const render = (props: FooterProps = {}, device: HintDevice = {}) =>
     act(() =>
         root.render(
-            <>
+            <HintProvider value={device}>
                 <header>
                     <Tabs
-                        hints
                         tabs={["Games", "Galleries"]}
                         active="Games"
                         select={jest.fn()}
                     />
-                    <Tools
-                        search={jest.fn()}
-                        warm={jest.fn()}
-                        enter={jest.fn()}
-                    />
+                    <Tools search={jest.fn()} chat={jest.fn()} />
                 </header>
-                <Footer {...footer} chat={party} partyOpen />
-            </>
+                <Footer {...footer} {...props} />
+            </HintProvider>
         )
     );
+const main = () => view.querySelector<HTMLElement>("[data-launch]");
+const note = () => view.querySelector<HTMLElement>(".party-note");
+const hints = (selector: string) =>
+    Array.from(
+        view.querySelectorAll(selector + " [data-hint]"),
+        (el) =>
+            el.querySelector("svg")?.getAttribute("aria-label") ??
+            el.textContent
+    );
+
+test("leads to search, chat, the party, sound and About, and nowhere into an empty lobby", () => {
+    render({ partyOpen: true });
     const labels = (selector: string) =>
-        Array.from(
-            view.querySelectorAll(selector),
-            (el) => el.getAttribute("aria-label") || el.textContent
-        );
+        Array.from(view.querySelectorAll(selector), (el) => {
+            const words = el.cloneNode(true) as HTMLElement;
+            words
+                .querySelectorAll("[data-hint]")
+                .forEach((key) => key.remove());
+            return el.getAttribute("aria-label") || words.textContent;
+        });
     expect(labels("header button")).toEqual([
         "Games",
         "Galleries",
         "Create",
         "Search",
-        "Jump In",
+        "Chat",
     ]);
     expect(labels("footer .utility > *")).toEqual([
-        "Party and chat",
+        "Party",
         "Enable sound",
         "About Oncyber",
     ]);
-    const trigger = view.querySelector<HTMLButtonElement>(
-        "[data-console-party]"
-    );
-    expect(view.querySelector(".clock")).toBeNull();
-    expect(trigger).toBe(view.querySelector("[data-console-chat]"));
-    expect(trigger.title).toBe("Party and chat");
-    expect(trigger.textContent).toBe("Party");
+    const party = view.querySelector<HTMLElement>("[data-console-party]");
+    expect(party.getAttribute("aria-expanded")).toBe("true");
+    act(() => party.click());
+    expect(footer.party).toHaveBeenCalledTimes(1);
+    expect(view.querySelector("[data-console-chat]").textContent).toBe("T");
     expect(view.querySelector('[aria-label="Controls"]')).toBeNull();
-    expect(view.querySelector('[aria-label="View all"]')).toBeNull();
-    expect(view.querySelectorAll('[aria-label="Search"]')).toHaveLength(1);
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    trigger.click();
-    expect(party).toHaveBeenCalledTimes(1);
+    expect(view.innerHTML).not.toMatch(/Jump In|lobby=1/);
 });
 
-test("a compact badge describes the full unread count and clears at zero", () => {
-    act(() => root.render(<Footer {...footer} unread={127} />));
-    const chat = view.querySelector('[aria-label="Party and chat"]');
-    expect(chat.querySelector(".unread").textContent).toBe("99+");
-    expect(
-        document.getElementById(chat.getAttribute("aria-describedby"))
-            .textContent
-    ).toBe("127 unread");
-    act(() => root.render(<Footer {...footer} />));
-    expect(chat.querySelector(".unread")).toBeNull();
-    expect(chat.hasAttribute("aria-describedby")).toBe(false);
-});
-
-test("hints only show the active device", () => {
-    const render = (hints: boolean, keyboardHints: boolean) => {
+test("the chat says how much is unread, and nothing at zero", () => {
+    const chat = jest.fn();
+    const tools = (unread: number) =>
         act(() =>
             root.render(
-                <Footer
-                    {...footer}
-                    hints={hints}
-                    keyboardHints={keyboardHints}
+                <Tools
+                    search={jest.fn()}
+                    chat={chat}
+                    chatOpen
+                    unread={unread}
                 />
             )
         );
-        return view.querySelector("kbd")?.textContent;
-    };
-    expect(render(false, false)).toBeUndefined();
-    expect(render(false, true)).toBe("Esc");
-    expect(render(true, false)).toBe("B");
+    tools(127);
+    const button = view.querySelector<HTMLElement>('[aria-label="Chat"]');
+    expect(button.querySelector(".unread").textContent).toBe("99+");
+    expect(
+        document.getElementById(button.getAttribute("aria-describedby"))
+            .textContent
+    ).toBe("127 unread");
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    act(() => button.click());
+    expect(chat).toHaveBeenCalledTimes(1);
+    tools(0);
+    expect(button.querySelector(".unread")).toBeNull();
+    expect(button.hasAttribute("aria-describedby")).toBe(false);
 });
 
-test("Party announces both the player count and unread messages", () => {
-    act(() =>
-        root.render(
-            <Footer
-                {...footer}
-                online={2}
-                unread={4}
-                current={{ title: "Joga3000", href: "/games/hotfoot" } as any}
-            />
-        )
-    );
+test("Party announces both how many are in and who is asking", () => {
+    render({ friends: 2, invites: 1 });
     const party = view.querySelector("[data-console-party]");
     expect(party.querySelector(".local-count").textContent).toBe("3");
     const descriptions = party.getAttribute("aria-describedby").split(" ");
@@ -139,11 +138,29 @@ test("Party announces both the player count and unread messages", () => {
             const label = document.getElementById(id);
             return label.getAttribute("aria-label") || label.textContent;
         })
-    ).toEqual(["3 in party", "4 unread"]);
-    expect(view.querySelector(".shortcuts .search")).toBeNull();
-    expect(view.querySelector("[data-launch]").getAttribute("href")).toBe(
-        "/games/hotfoot"
-    );
+    ).toEqual(["3 in party", "1 invitation"]);
+    render();
+    expect(party.hasAttribute("aria-describedby")).toBe(false);
+});
+
+test("every main action shows its key, and the button once a controller is used", () => {
+    const shown = () => [
+        hints("nav"),
+        hints("header .find"),
+        hints("[data-console-chat]"),
+        hints("[data-console-party]"),
+        hints(".details"),
+        hints("[data-launch]"),
+    ];
+    render({ current: game, plan });
+    expect(shown()).toEqual([["Q", "E"], ["/"], ["T"], ["P"], ["I"], ["↵"]]);
+    expect(main().getAttribute("aria-label")).toBeNull();
+    render({ current: game, plan }, { controller: "xbox" });
+    expect(shown().at(-1)).toEqual(["A"]);
+    render({ showBack: true });
+    expect(hints(".shortcuts")).toEqual(["Esc"]);
+    render({ showBack: true }, { controller: "xbox" });
+    expect(hints(".shortcuts")).toEqual(["B"]);
 });
 
 test.each([
@@ -153,41 +170,114 @@ test.each([
     ["joy-con-left", "Right button", "Left button", "SL", "SR"],
 ] as const)(
     "shows the physical %s menu buttons",
-    (family, confirm, detail, left, right) => {
-        act(() =>
-            root.render(
-                <>
-                    <Tabs
-                        hints
-                        family={family}
-                        tabs={["Games", "Galleries"]}
-                        active="Games"
-                        select={jest.fn()}
-                    />
-                    <Footer
-                        {...footer}
-                        family={family}
-                        current={
-                            { title: "Hotfoot", href: "/games/hotfoot" } as any
-                        }
-                    />
-                </>
-            )
-        );
-        expect(
-            view.querySelector("[data-launch] svg").getAttribute("aria-label")
-        ).toBe(confirm);
-        expect(
-            view.querySelector(".details svg").getAttribute("aria-label")
-        ).toBe(detail);
-        expect(
-            [...view.querySelectorAll("nav kbd")].map((el) => el.textContent)
-        ).toEqual([left, right]);
-        if (family === "playstation") {
-            expect(
-                view.querySelector("[data-launch] svg path")?.getAttribute("d")
-            ).toBe("M8 8l8 8M16 8l-8 8");
-            expect(view.querySelector("[data-launch] svg text")).toBeNull();
+    (controller, confirm, detail, left, right) => {
+        render({ current: game, plan }, { controller });
+        expect(hints("[data-launch]")).toEqual([confirm]);
+        expect(hints(".details")).toEqual([detail]);
+        expect(hints("nav")).toEqual([left, right]);
+        if (controller === "playstation") {
+            expect(main().querySelector("svg path").getAttribute("d")).toBe(
+                "M8 8l8 8M16 8l-8 8"
+            );
+            expect(main().querySelector("svg text")).toBeNull();
         }
     }
 );
+
+test("the main button plays, plainly, or opens a template", () => {
+    render({ current: game, plan });
+    expect(main().getAttribute("href")).toBe("/games/hotfoot");
+    expect(main().dataset.entrance).toBe("Hotfoot");
+    // Words and a key, no picture.
+    expect(main().textContent).toBe("↵Play");
+    expect(main().querySelector("svg, img")).toBeNull();
+    render({
+        current: { ...game, templateStatus: "free" },
+        action: "Use template",
+    });
+    act(() => main().click());
+    expect(footer.launch).toHaveBeenCalledTimes(1);
+});
+
+test("the leader takes the party along, once, and hears when it couldn't", () => {
+    const bring = {
+        ...plan,
+        kind: "bring" as const,
+        note: { kind: "count" as const, ready: 2, count: 4 },
+    };
+    render({ current: game, plan: bring, action: "Play together" });
+    expect(main().tagName).toBe("BUTTON");
+    expect(note().textContent).toBe("2 of 4 ready");
+    act(() => main().click());
+    expect(footer.bring).toHaveBeenCalledTimes(1);
+    render({
+        current: game,
+        plan: { ...bring, note: { ...bring.note, ready: 4 } },
+        action: "Starting…",
+        starting: true,
+    });
+    expect(note().textContent).toBe("Everyone is ready.");
+    expect(main().getAttribute("aria-disabled")).toBe("true");
+    act(() => main().click());
+    expect(footer.bring).toHaveBeenCalledTimes(1);
+    const retry = jest.fn();
+    render({
+        current: game,
+        plan: bring,
+        failure: { at: "play", message: "Couldn’t take your party.", retry },
+    });
+    const alert = view.querySelector('[role="alert"]');
+    expect(alert.textContent).toContain("Couldn’t take your party.");
+    act(() => alert.querySelector("button").click());
+    expect(retry).toHaveBeenCalledTimes(1);
+});
+
+test("on an older lobby the party goes by a trip", () => {
+    render({ current: game, plan: { ...plan, kind: "trip" } });
+    act(() => main().click());
+    expect(footer.trip).toHaveBeenCalledTimes(1);
+    expect(footer.bring).not.toHaveBeenCalled();
+    // To a gallery the visitor goes alone, unless they ask the others.
+    render({ current: game, plan: { ...plan, note: { kind: "trip" } } });
+    expect(note().textContent).toBe("Invite party");
+    act(() => note().click());
+    expect(footer.trip).toHaveBeenCalledTimes(2);
+});
+
+test("a member gets ready and is told whom they wait for", () => {
+    const waiting = (ready: boolean) => ({
+        ...plan,
+        note: { kind: "ready" as const, ready, leader: "Sam" },
+    });
+    render({ current: game, plan: waiting(false), action: "Play alone" });
+    expect(main().textContent).toContain("Play alone");
+    expect(note().textContent).toBe("I’m ready");
+    act(() => note().click());
+    expect(footer.setReady).toHaveBeenLastCalledWith(true);
+    render({ current: game, plan: waiting(true) });
+    expect(note().textContent).toBe("ReadyWaiting for Sam");
+    expect(note().getAttribute("aria-pressed")).toBe("true");
+    act(() => note().click());
+    expect(footer.setReady).toHaveBeenLastCalledWith(false);
+});
+
+test("leads to the others' game, and says why one isn't for this many", () => {
+    render({
+        current: game,
+        plan: {
+            ...plan,
+            note: { kind: "join", title: "Hoops", href: "/games/hoops?room=1" },
+        },
+    });
+    expect(note().textContent).toBe("Join Hoops");
+    expect(note().getAttribute("href")).toBe("/games/hoops?room=1");
+    const reason = (text: string, people: number) =>
+        render({
+            current: game,
+            plan: { ...plan, note: { kind: "reason", text, people } },
+        });
+    reason("Up to 2 players", 4);
+    expect(note().textContent).toBe("Up to 2 players, you are 4");
+    reason("Needs 3 players", 1);
+    expect(note().textContent).toBe("Needs 3 players");
+});

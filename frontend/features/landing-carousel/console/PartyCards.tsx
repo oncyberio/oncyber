@@ -177,7 +177,7 @@ export function JoinLinkCard({
 }
 
 /** Joining another party leaves the one the visitor is in with friends. */
-export function leaving(
+function leaving(
     line: PartyLine | null,
     t: ReturnType<typeof useCyberTranslation>["t"]
 ) {
