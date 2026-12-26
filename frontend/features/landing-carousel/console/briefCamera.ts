@@ -1,14 +1,17 @@
 import { createRef } from "react";
+import { gridPortrait } from "@features/world-builder/gridView";
 import { motion, readyAt, phaseAt } from "./briefMachine";
 
 export function createBriefCamera() {
     return {
         figure: createRef<HTMLDivElement>(),
         glass: createRef<HTMLDivElement>(),
-        closeup: createRef<HTMLDivElement>(),
         screen: createRef<HTMLDivElement>(),
-        lens: createRef<HTMLCanvasElement>(),
+        choices: createRef<HTMLElement>(),
+        drawGrid: undefined as ((zoom: number) => void) | undefined,
         setInWorld: undefined as ((ready: boolean) => void) | undefined,
+        avatarScale: 1,
+        portrait: 0.8855,
         started: 0,
         reduced: false,
         stride: undefined as typeof import("./walk.json") | undefined,
@@ -22,36 +25,41 @@ export function crossing(camera: BriefCamera, now: number, still: boolean) {
     return elapsed < readyAt ? motion(elapsed) : undefined;
 }
 
-// Keep layout reads out of the frame loop. The figure and its magnification
-// share a foot position, even if the phone rotates partway through the walk.
+// One silhouette crosses the rim. Its feet and height follow the projection
+// of the grid's player until the world can take over at the end of the zoom.
 export function moveToGlass(
     camera: BriefCamera,
     update: (elapsed: number) => void
 ) {
     const figure = camera.figure.current;
     const glass = camera.glass.current;
-    const closeup = camera.closeup.current;
     const room = glass.parentElement;
     const stage = room.parentElement;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let x = 0,
         y = 0,
-        scale = 1,
+        height = 0,
+        aspect = 1,
+        body = 1,
         frame = 0;
     camera.started = performance.now();
 
     function place(ms: number) {
         const { shade, glass: light, travel, zoom } = motion(ms);
+        const menu = camera.choices.current;
+        if (menu) menu.style.opacity = String(1 - shade);
         stage.style.setProperty("--shade", String(shade));
+        figure.style.setProperty("--pool", String(shade * (1 - zoom)));
         glass.style.opacity = String(light);
         room.style.transform = `scale(${1 - 0.1 * zoom})`;
-        const size = 1 + (scale - 1) * travel;
+        const player = 1 + (camera.avatarScale - 1) * zoom;
+        const target = gridPortrait(aspect, zoom, 1.8 * player);
+        camera.drawGrid?.(zoom);
+        const scale = (target.height * height) / (body * camera.portrait);
+        const down = y + target.feet * height;
         figure.style.transform = `translate(${x * travel}px,${
-            y * travel
-        }px) scale(${size})`;
-        closeup.style.transform = `translate(${x * (travel - 1)}px,${
-            y * (travel - 1)
-        }px) scale(${(1.2 * size) / scale})`;
+            down * travel
+        }px) scale(${1 + (scale - 1) * travel})`;
     }
 
     const elapsed = (now: number) =>
@@ -68,8 +76,10 @@ export function moveToGlass(
     }
     function resize() {
         x = glass.offsetLeft + glass.offsetWidth / 2 - figure.offsetLeft;
-        y = glass.offsetTop + closeup.offsetTop - figure.offsetTop;
-        scale = (closeup.offsetHeight || 1) / (figure.offsetHeight || 1);
+        y = glass.offsetTop - figure.offsetTop;
+        height = glass.offsetHeight;
+        aspect = glass.offsetWidth / height || 1;
+        body = figure.offsetHeight || 1;
         place(elapsed(performance.now()));
     }
     function start() {
@@ -91,20 +101,6 @@ export function moveToGlass(
         stage.style.removeProperty("--shade");
         room.style.removeProperty("transform");
         figure.style.removeProperty("transform");
+        figure.style.removeProperty("--pool");
     };
-}
-
-// Copy before returning the WebGL drawing buffer to the browser. The small
-// canvas follows the figure behind the rounded clip, never the whole screen.
-export function copyToGlass(camera: BriefCamera, source: HTMLCanvasElement) {
-    const lens = camera?.lens.current;
-    if (!lens || !source.width || !source.height) return;
-    const context = lens.getContext("2d");
-    if (!context) return;
-    if (lens.width !== source.width || lens.height !== source.height) {
-        lens.width = source.width;
-        lens.height = source.height;
-    }
-    context.globalCompositeOperation = "copy";
-    context.drawImage(source, 0, 0);
 }

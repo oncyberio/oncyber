@@ -69,29 +69,23 @@ export const Stage = styled.div`
             inset: 0;
             transform-origin: var(--brief-inset) 50%;
         }
-        [data-console-figure],
-        .closeup {
+        [data-console-figure] {
+            z-index: 2;
             transform-origin: 50% 95.55%;
         }
-        &[data-in-world] {
-            [data-console-figure],
-            .closeup {
-                visibility: hidden;
-            }
+        &[data-in-world] [data-console-figure] {
+            visibility: hidden;
         }
         [data-console-figure]::before {
             content: "";
             position: absolute;
-            opacity: var(--shade, 0);
+            opacity: var(--pool, 0);
             inset: -12% -70%;
             background: radial-gradient(
                 ellipse,
                 ${stage.pool},
                 transparent 68%
             );
-        }
-        [data-console-figure]:has([data-profile-preview]) {
-            z-index: 2;
         }
         .brief-glass {
             position: absolute;
@@ -140,14 +134,6 @@ export const Stage = styled.div`
                 transparent 75%,
                 ${base.color.line.faint}
             );
-        }
-        .closeup {
-            --feet: 85%;
-            --body: min(67%, calc(var(--brief-glass) * 0.84));
-            --center: 50%;
-        }
-        .closeup > :is(canvas, img) {
-            -webkit-box-reflect: none;
         }
         @media ${portraitStage} {
             .camera {
@@ -232,6 +218,10 @@ export const Figure = styled.div`
     pointer-events: none;
     transition: top var(--avatar-travel), left var(--avatar-travel),
         height var(--avatar-travel);
+    /* A profile avatar's tail can swing past the portrait on the turn. */
+    &[data-profile-solo] {
+        left: min(var(--center), calc(100% - 0.3 * var(--body)));
+    }
     > canvas,
     > img {
         position: absolute;
@@ -239,9 +229,11 @@ export const Figure = styled.div`
         width: 100%;
         height: 100%;
         pointer-events: none;
-        -webkit-box-reflect: below -9% linear-gradient(transparent 82%, ${lobby
-                        .control.dockPressedBorder}
-                    97%);
+        -webkit-box-reflect: below var(--reflection, -9%)
+            linear-gradient(
+                transparent 82%,
+                ${lobby.control.dockPressedBorder} 97%
+            );
     }
     > img[data-profile-preview] {
         width: 80%;

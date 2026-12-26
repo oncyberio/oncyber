@@ -45,10 +45,17 @@ type Event =
 const dark = 300,
     start = 460,
     stop = start + 1500;
-export const readyAt = stop + 420;
+export const readyAt = stop + 720;
 function ease(ms: number, from: number, to: number) {
     const t = Math.min(1, Math.max(0, (ms - from) / (to - from)));
     return t * t * (3 - 2 * t);
+}
+
+function stride(t: number) {
+    const ramp = 0.15;
+    if (t < ramp) return (t * t) / (2 * ramp * (1 - ramp));
+    if (t > 1 - ramp) return 1 - stride(1 - t);
+    return (t - ramp / 2) / (1 - ramp);
 }
 
 export function motion(ms: number) {
@@ -61,8 +68,8 @@ export function motion(ms: number) {
             (1 - ease(ms, stop - 190, stop)),
         turn:
             ease(ms, dark, start + 160) * (1 - ease(ms, stop - 240, stop + 50)),
-        // Ease off the mark and into the last step, keeping an even stride between.
-        travel: travel * 0.7 + 0.3 * ease(travel, 0, 1),
+        // Ease into the first step and out of the last, steady in between.
+        travel: stride(travel),
         seconds: travel * 1.55,
         zoom: ease(ms, stop - 210, readyAt),
     };

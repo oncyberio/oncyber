@@ -10,6 +10,7 @@ import React, {
 import { UPDATE_USER_DATA, UserContext } from "@components/context/UserContext";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
+import { lobbyAvatarScale } from "@utils/avatarSize";
 import { readTravelAvatar } from "@utils/travelAvatar";
 import { useProfilePhoto } from "@features/lobby/profilePhoto";
 import type { LobbyAvatarIdentity } from "@features/lobby/avatarSelection";
@@ -186,6 +187,12 @@ export default function AvatarStage({
             undefined
     );
     const wearingProfile = !!profile && !(editing && draft);
+    useEffect(() => {
+        if (!camera) return;
+        camera.avatarScale = lobbyAvatarScale(userData?.settings);
+        // The two portrait cameras leave different margins around the player.
+        camera.portrait = wearingProfile ? 0.908 : 0.8855;
+    }, [camera, wearingProfile, userData?.settings?.avatar_size]);
     const outfit = editing && draft ? draft : saved;
     const model = outfit === initialOutfit ? stageDefault : outfit.character;
     const mode = usePreviewMode();
@@ -452,6 +459,10 @@ export default function AvatarStage({
                 <Figure
                     ref={camera?.figure}
                     data-console-figure={ready ? "live" : "still"}
+                    data-profile-solo={
+                        (wearingProfile && !together && !turning && !editing) ||
+                        undefined
+                    }
                 >
                     <div className="shadow" />
                     <canvas
@@ -516,19 +527,6 @@ export default function AvatarStage({
                         aria-hidden="true"
                     >
                         <div ref={camera.screen} />
-                        <Figure className="closeup" ref={camera.closeup}>
-                            <div className="shadow" />
-                            <canvas
-                                ref={camera.lens}
-                                hidden={!ready && !wearingProfile}
-                            />
-                            {!ready && !wearingProfile && (
-                                <img
-                                    src={avatarStill(outfit.character)}
-                                    alt=""
-                                />
-                            )}
-                        </Figure>
                     </div>
                 )}
             </div>

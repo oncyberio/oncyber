@@ -13,7 +13,8 @@ import { cubicBezier } from "framer-motion";
 import { orbitMs } from "./useJump";
 import { avatarTurnCurve, type Character } from "./AvatarLooks";
 import { makeIdle } from "./idle";
-import { copyToGlass, crossing, type BriefCamera } from "./briefCamera";
+import { avatarFrame, followGrid } from "./avatarFrame";
+import { crossing, type BriefCamera } from "./briefCamera";
 import { readyAt } from "./briefMachine";
 import { createLeap } from "./gamePose";
 import type { Cap } from "./BuilderCap";
@@ -131,6 +132,7 @@ export function createAvatarRenderer(
     camera.lookAt(0, 1.04, 0);
 
     const loader = new GLTFLoader();
+    const follow = followGrid(camera);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const phone = window.matchMedia(phoneHome);
     const dye = { value: new Color() };
@@ -189,6 +191,7 @@ export function createAvatarRenderer(
         progress = from + (target - from) * blend;
         const pose = leap.step(now - last, game && !target, still, model);
         const motion = crossing(brief, now, still);
+        follow(motion?.zoom ?? (brief ? 1 : 0));
         model.rotation.y =
             (front +
                 (Math.PI / 2 - front) * (motion?.turn || 0) +
@@ -219,6 +222,7 @@ export function createAvatarRenderer(
             if (renderer) renderer.render(scene, camera);
             else {
                 scene.updateMatrixWorld(true);
+                camera.updateMatrixWorld();
                 avatar.raster(tinted.value ? dye.value : null, avatar.cap);
             }
         } catch {
@@ -229,7 +233,6 @@ export function createAvatarRenderer(
             lost();
             return false;
         }
-        if (brief) copyToGlass(brief, canvas);
         last = now;
         return true;
     }
@@ -280,15 +283,18 @@ export function createAvatarRenderer(
                 phone.matches ? innerWidth * 1.5 : Infinity
             )
         );
-        const width = Math.round(height * 0.58);
-        if (width > 0 && (canvas.height !== height || canvas.width !== width)) {
-            if (renderer) renderer.setSize(width, height, false);
-            else {
-                canvas.width = width;
-                canvas.height = height;
-            }
-            resume();
+        if (height <= 0) return;
+        const frame = renderer
+            ? avatarFrame(camera, canvas, height, false)
+            : { width: Math.round(height * 0.58), height };
+        if (canvas.height === frame.height && canvas.width === frame.width)
+            return;
+        if (renderer) renderer.setSize(frame.width, frame.height, false);
+        else {
+            canvas.width = frame.width;
+            canvas.height = frame.height;
         }
+        resume();
     }
     function lost(event?: Event) {
         event?.preventDefault();

@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from "react";
 import dynamic from "next/dynamic";
 import PanelBoundary from "./PanelBoundary";
 import MakerIcons from "./MakerIcons";
@@ -50,11 +56,13 @@ function Choices({
     links,
     expandFrom,
     initialTarget,
+    exiting,
     onStep,
     onPreview,
     onGameFocus,
 }: Pick<Props, "onPreview" | "onStep" | "onGameFocus"> & {
     initialTarget?: Destination;
+    exiting?: BriefCamera;
     options: Choice[];
     title: string;
     links: React.ReactNode;
@@ -66,11 +74,23 @@ function Choices({
     const current =
         options.find((option) => option.target === selected) ?? options[0];
     useEffect(() => {
+        if (exiting) return;
         row.current
             ?.querySelector<HTMLElement>(".choice[data-preview]")
             ?.focus({ preventScroll: true });
-    }, []);
+    }, [exiting]);
     useEffect(() => onPreview(current.cover), [current.cover, onPreview]);
+    useLayoutEffect(() => {
+        if (!exiting) return;
+        const section = exiting.choices.current;
+        if (section?.contains(document.activeElement))
+            (document.activeElement as HTMLElement).blur();
+        section?.setAttribute("inert", "");
+        return () => {
+            section?.removeAttribute("inert");
+            section?.style.removeProperty("opacity");
+        };
+    }, [exiting]);
     useEffect(() => {
         if (current.target !== "game" || !onGameFocus) return;
         onGameFocus(true);
@@ -78,7 +98,7 @@ function Choices({
     }, [current.target, onGameFocus]);
 
     return (
-        <ChoiceStage aria-labelledby="create-title">
+        <ChoiceStage ref={exiting?.choices} aria-labelledby="create-title">
             <div className="intro">
                 <h2 id="create-title">{title}</h2>
                 <p>{t(current.description)}</p>
@@ -158,8 +178,15 @@ export default function Create({
     const expandFrom = useRef<DOMRect>();
     const frame = useRef<HTMLElement>(null);
     const maker = process.env.NEXT_PUBLIC_GAME_MAKER_HREF;
-    const menu = step === "create" || !games;
-    const methods = step === "game" && !!maker;
+    const [leaving, setLeaving] = useState(false);
+    const finishFade = useCallback(() => setLeaving(false), []);
+    const exiting = leaving ? camera : undefined;
+    const menu = step === "create" || !games || (exiting && !maker);
+    const methods = (step === "game" || exiting) && !!maker;
+    function choose(target: Destination) {
+        setLeaving(target === "brief" || (target === "game" && !maker));
+        onStep(target);
+    }
     useLayoutEffect(() => {
         const el = frame.current,
             from = expandFrom.current;
@@ -207,6 +234,7 @@ export default function Create({
             </CloudFrame>
         );
 
+    let choices: React.ReactNode;
     if (menu) {
         const options: Choice[] = [
             {
@@ -236,17 +264,18 @@ export default function Create({
                 thumbnail: "/console-home/game-jump.webp",
                 target: "game",
             });
-        return (
+        choices = (
             <Choices
                 key="create"
-                onGameFocus={onGameFocus}
+                exiting={exiting}
+                onGameFocus={exiting ? undefined : onGameFocus}
                 initialTarget={
                     options.find((option) => option.cover === initialCover)
                         ?.target
                 }
                 title={t("What will you make?")}
                 options={options}
-                onStep={onStep}
+                onStep={choose}
                 onPreview={onPreview}
                 links={
                     <>
@@ -256,17 +285,17 @@ export default function Create({
                 }
             />
         );
-    }
-    if (methods) {
-        return (
+    } else if (methods) {
+        choices = (
             <Choices
                 key="methods"
+                exiting={exiting}
                 initialTarget={method}
                 expandFrom={expandFrom}
                 title={t("Make a game")}
                 onStep={(target) => {
                     setMethod(target);
-                    onStep(target);
+                    choose(target);
                 }}
                 onPreview={onPreview}
                 options={[
@@ -306,11 +335,18 @@ export default function Create({
     }
 
     return (
-        <GameBrief
-            outfit={outfit}
-            camera={camera}
-            portrait={portrait}
-            onMessage={onMessage}
-        />
+        <>
+            {choices}
+            {games && (
+                <GameBrief
+                    active={!choices || !!exiting}
+                    outfit={outfit}
+                    camera={camera}
+                    portrait={portrait}
+                    onMessage={onMessage}
+                    onDark={finishFade}
+                />
+            )}
+        </>
     );
 }

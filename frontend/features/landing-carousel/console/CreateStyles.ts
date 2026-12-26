@@ -12,6 +12,10 @@ export const ChoiceStage = styled.section`
     margin: auto var(--pad) 0;
     padding-block: 10px;
     flex: none;
+    &[inert] {
+        pointer-events: none;
+        will-change: opacity;
+    }
     .intro {
         margin-bottom: clamp(24px, 9dvh, 130px);
         text-shadow: ${ui.textShadow};

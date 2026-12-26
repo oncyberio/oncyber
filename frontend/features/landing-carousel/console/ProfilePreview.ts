@@ -6,7 +6,8 @@ import {
     type LobbyAvatar,
 } from "@features/lobby/webgpu/avatarAdapter";
 import { avatarTurnCurve } from "./AvatarLooks";
-import { copyToGlass, crossing, type BriefCamera } from "./briefCamera";
+import { avatarFrame, followGrid } from "./avatarFrame";
+import { crossing, type BriefCamera } from "./briefCamera";
 
 import { orbitMs } from "./useJump";
 import { bindGamePose, createLeap } from "./gamePose";
@@ -29,6 +30,7 @@ export function createProfilePreview(
     const camera = new PerspectiveCamera(21, 0.58, 0.1, 30);
     camera.position.set(0, 1.05, 5.35);
     camera.lookAt(0, 0.91, 0);
+    const follow = followGrid(camera);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let model: LobbyAvatar;
     const leap = createLeap();
@@ -57,6 +59,7 @@ export function createProfilePreview(
             model.root
         );
         const step = crossing(brief, now, still);
+        follow(step?.zoom ?? (brief ? 1 : 0));
         const front = Math.PI - 0.39;
         model.root.rotation.y =
             front +
@@ -75,7 +78,6 @@ export function createProfilePreview(
             pose.restore();
         }
         renderer.render(scene, camera);
-        if (brief) copyToGlass(brief, canvas);
         if (!ready) {
             ready = true;
             onReady();
@@ -91,7 +93,9 @@ export function createProfilePreview(
         const h = Math.round(
             Math.min(1280, innerHeight * 1.2, innerWidth * 1.6)
         );
-        renderer.setSize(Math.round(h * 0.58), h, false);
+        if (h <= 0) return;
+        const { width, height } = avatarFrame(camera, canvas, h, true);
+        renderer.setSize(width, height, false);
         resume();
     }
     return {

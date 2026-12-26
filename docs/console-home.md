@@ -29,6 +29,13 @@ halfway between eye level and isometric. Answering the genre or player
 count keeps the scene empty. Picking Carnival, Garden or Village explicitly
 loads that template. Going back to the location question restores the grid.
 
+The title and choices dim with the lights. One avatar crosses the glass,
+then the camera pulls back while keeping the hills in sight. The stage and
+the 3D view share the projection in `features/world-builder/gridView.ts`.
+Check a wide profile such as Clay Pup on a tablet too. Its nose, tail and
+shoes should stay visible during the turn. Back during the fade should
+restore focus to Game. Reduced motion goes straight to the first question.
+
 `briefMachine.ts` holds the plan and `BriefWorld.tsx` renders it. The guided
 brief and the scene editor share `previewAvatar.ts` and the perspective camera
 in `features/world-builder/gridCamera.ts`. New drafts use `starter()`. Saved

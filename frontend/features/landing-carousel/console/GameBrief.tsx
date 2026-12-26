@@ -1,8 +1,16 @@
-import { useLayoutEffect, useReducer, useRef, useState } from "react";
+import {
+    useEffect,
+    useLayoutEffect,
+    useReducer,
+    useRef,
+    useState,
+} from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { useKeyboardLift } from "@utils/browser/keyboardLift";
+import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
+import { starter } from "@features/world-builder/plan";
 import { ActionButton } from "@styles/brand";
 import Icon from "../components/Icon";
 import type { Outfit } from "./AvatarLooks";
@@ -23,6 +31,7 @@ import GamePrompt from "./GamePrompt";
 import stride from "./walk.json";
 
 const BriefWorld = dynamic(() => import("./BriefWorld"), { ssr: false });
+const emptyGrid = starter("empty");
 
 function Scene({
     state,
@@ -31,20 +40,19 @@ function Scene({
 }: {
     state: Brief;
     outfit?: Outfit;
-    camera: BriefCamera;
+    camera?: BriefCamera;
 }) {
     const { t } = useCyberTranslation();
-    const { answers, plan } = state;
-    if (!plan) return null;
+    const { answers } = state;
     const [game, place, players, controls] = answers;
     const group = players === "With friends" || players === "Shared world";
     return (
         <Picture>
             <BriefWorld
-                plan={plan}
+                plan={answers.length ? state.plan : emptyGrid}
                 outfit={outfit}
                 camera={camera}
-                settled={["settled", "asking", "done"].includes(state.phase)}
+                settled={state.phase === "asking" || state.phase === "done"}
             />
             {game && (
                 <div className="caption">
@@ -79,15 +87,19 @@ function Scene({
 }
 
 export default function GameBrief({
+    active,
     outfit,
     camera,
     portrait,
     onMessage,
+    onDark,
 }: {
+    active: boolean;
     outfit?: Outfit;
     camera?: BriefCamera;
     portrait?: string;
     onMessage(message: string): void;
+    onDark(): void;
 }) {
     const { t, i18n } = useCyberTranslation();
     const [state, dispatch] = useReducer(transition, initialBrief);
@@ -95,14 +107,46 @@ export default function GameBrief({
     const [devices, setDevices] = useState(["Desktop", "Controller"]);
     const content = useRef<HTMLDivElement>(null);
     useKeyboardLift();
+
+    // Keep the portal target stable. The first grid draw and the selected
+    // avatar can finish offscreen while Create is open, before the click.
+    const [screen] = useState(() => document.createElement("div"));
+    const [warm, setWarm] = useState(false);
+    useEffect(() => {
+        const { connection } = navigator as Navigator & {
+            connection?: { saveData?: boolean; effectiveType?: string };
+        };
+        if (
+            !window.WebGL2RenderingContext ||
+            !connectionAllowsPrefetch(connection)
+        )
+            return;
+        if (!window.requestIdleCallback) return setWarm(true);
+        const id = window.requestIdleCallback(() => setWarm(true), {
+            timeout: 600,
+        });
+        return () => window.cancelIdleCallback(id);
+    }, []);
     useLayoutEffect(() => {
+        if (!active) {
+            dispatch({ type: "exit" });
+            setExisting(false);
+            setDevices(["Desktop", "Controller"]);
+            return;
+        }
         dispatch({ type: "start", reduced: !camera });
         if (!camera) return;
+        camera.screen.current.appendChild(screen);
         camera.stride = stride;
-        return moveToGlass(camera, (elapsed) =>
-            dispatch({ type: "tick", elapsed })
-        );
-    }, [camera]);
+        const stop = moveToGlass(camera, (elapsed) => {
+            if (camera.choices.current) onDark();
+            dispatch({ type: "tick", elapsed });
+        });
+        return () => {
+            stop();
+            screen.remove();
+        };
+    }, [active, camera, screen, onDark]);
 
     const { phase, answers, edits, editing, error } = state;
     const step = answers.length;
@@ -148,21 +192,16 @@ export default function GameBrief({
             });
         }
     }
-    const screen = camera?.screen.current;
     const visible = phase === "asking" || phase === "done";
-    return (
+    const conversation = (active || warm) && (
         <Conversation
-            data-machine="game-brief"
+            style={active ? undefined : { display: "none" }}
+            data-machine={active ? "game-brief" : undefined}
             data-state={phase}
             data-command={editing || undefined}
             aria-label={t("Game brief")}
         >
-            {screen &&
-                createPortal(
-                    <Scene state={state} outfit={outfit} camera={camera} />,
-                    screen
-                )}
-            {visible && (
+            {visible && active && (
                 <div className="dialogue" ref={content}>
                     <div className="progress">
                         {step > 0 && !editing && !edits.length && (
@@ -284,6 +323,16 @@ export default function GameBrief({
                 </div>
             )}
         </Conversation>
+    );
+    return (
+        <>
+            {(camera || warm) &&
+                createPortal(
+                    <Scene state={state} outfit={outfit} camera={camera} />,
+                    screen
+                )}
+            {conversation}
+        </>
     );
 }
 

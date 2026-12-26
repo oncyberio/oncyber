@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PerspectiveCamera, Scene, WebGLRenderer } from "three";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import type { Plan } from "@features/world-builder/plan";
@@ -20,7 +20,7 @@ function mount(canvas: HTMLCanvasElement, fail: () => void) {
     const grid = new PerspectiveCamera();
     let active: Plan,
         actor: Actor,
-        entered = 0;
+        zoom = 0;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let model: ReturnType<typeof buildScene>,
         last = 0,
@@ -35,30 +35,26 @@ function mount(canvas: HTMLCanvasElement, fail: () => void) {
                     : Math.min(0.08, (now - last) / 1000),
                 "IDLE"
             );
-            const zoom =
-                reduced.matches || !actor
-                    ? 1
-                    : 1 + 1.5 * Math.max(0, 1 - (now - entered) / 420) ** 3;
-            if (grid.zoom !== zoom) {
-                grid.zoom = zoom;
-                grid.updateProjectionMatrix();
-            }
             renderer.render(scene, active.theme === "empty" ? grid : camera);
             last = now;
         }
-        if (!reduced.matches) frame = requestAnimationFrame(draw);
+        if (!reduced.matches && (actor || active.theme !== "empty"))
+            frame = requestAnimationFrame(draw);
     }
     function refresh() {
         cancelAnimationFrame(frame);
         last = 0;
         draw(performance.now());
     }
+    function fit() {
+        fitGridCamera(grid, camera.aspect, model?.objects, zoom);
+    }
     function resize() {
         const width = canvas.clientWidth,
             height = canvas.clientHeight;
         if (!width || !height) return;
         camera.aspect = width / height;
-        fitGridCamera(grid, camera.aspect, model?.objects);
+        fit();
         camera.position.set(0, 5.7, Math.max(25, 30 / camera.aspect));
         camera.lookAt(0, 2, 0);
         camera.updateProjectionMatrix();
@@ -79,20 +75,29 @@ function mount(canvas: HTMLCanvasElement, fail: () => void) {
     reduced.addEventListener("change", refresh);
     canvas.addEventListener("webglcontextlost", fail);
     return {
-        show(plan: Plan, next: Actor) {
+        // Called from the walk's frame, including its last one. The empty
+        // floor is still until the camera moves, then draws on every frame.
+        drawGrid(progress: number) {
+            if (zoom === progress) return;
+            zoom = progress;
+            fit();
+            refresh();
+        },
+        prepare(player: Actor) {
+            // Start compiling the player's shaders while the ground is empty.
+            renderer.compile(player.root, grid, scene);
+        },
+        show(plan: Plan, next: Actor, settled: boolean) {
+            if (settled) zoom = 1;
             if (plan !== active) {
                 model?.dispose();
                 active = plan;
                 model = buildScene(scene, plan);
-                if (plan.theme === "empty")
-                    fitGridCamera(grid, camera.aspect, model.objects);
             }
+            if (plan.theme === "empty") fit();
             if (next?.root !== actor?.root) {
                 if (actor) scene.remove(actor.root);
-                if (next) {
-                    scene.add(next.root);
-                    entered = performance.now();
-                }
+                if (next) scene.add(next.root);
             }
             actor = next;
             refresh();
@@ -119,7 +124,7 @@ export default function BriefWorld({
 }: {
     plan: Plan;
     outfit?: Outfit;
-    camera: BriefCamera;
+    camera?: BriefCamera;
     settled: boolean;
 }) {
     const canvas = useRef<HTMLCanvasElement>(null);
@@ -128,7 +133,7 @@ export default function BriefWorld({
     const { t } = useCyberTranslation();
     const avatar = usePreviewAvatar(outfit, !failed && plan.theme === "empty");
     const actor = settled ? avatar : undefined;
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (failed) return;
         try {
             world.current = mount(canvas.current, () => setFailed(true));
@@ -140,15 +145,32 @@ export default function BriefWorld({
             world.current = undefined;
         };
     }, [failed]);
-    useEffect(() => {
+    useLayoutEffect(() => {
+        if (failed || !world.current) return;
         try {
-            world.current?.show(plan, actor);
-            camera.setInWorld?.(!!actor);
+            world.current.show(plan, actor, settled);
+            if (camera) {
+                camera.drawGrid = world.current.drawGrid;
+                camera.setInWorld?.(!!actor);
+            }
         } catch {
             setFailed(true);
         }
-        return () => camera.setInWorld?.(false);
-    }, [plan, actor, camera]);
+        return () => {
+            if (camera) {
+                camera.drawGrid = undefined;
+                camera.setInWorld?.(false);
+            }
+        };
+    }, [plan, actor, camera, settled, failed]);
+    useEffect(() => {
+        if (!avatar || settled) return;
+        try {
+            world.current?.prepare(avatar);
+        } catch {
+            setFailed(true);
+        }
+    }, [avatar, settled]);
     return failed ? (
         <span className="fallback">{t("Enable WebGL to see the scene.")}</span>
     ) : (

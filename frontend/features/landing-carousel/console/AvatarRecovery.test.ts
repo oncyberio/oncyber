@@ -13,6 +13,8 @@ import { phoneHome } from "./display";
 import { createAvatarRenderer } from "./AvatarRenderer";
 import { createBriefCamera } from "./briefCamera";
 import { orbitMs } from "./useJump";
+import { readyAt } from "./briefMachine";
+import { gridView } from "@features/world-builder/gridCamera";
 
 // Exercise the real render loop and loading lifecycle with no GPU or network.
 const mockRender = jest.fn();
@@ -291,28 +293,31 @@ test("without any canvas API the stage keeps its static fallback", () => {
     expect(load).not.toHaveBeenCalled();
 });
 
-test("the same avatar turns, walks and is copied into the glass on each draw until departure", async () => {
+test("one avatar crosses the glass and pitches with the grid until departure", async () => {
     jest.setSystemTime(0);
     await stage.change(stageDefault);
-    const drawImage = jest.fn();
-    const lens = document.createElement("canvas");
-    Object.assign(lens, { getContext: () => ({ drawImage }) });
     const brief = createBriefCamera();
-    Object.assign(brief.lens, { current: lens });
+    const camera = mockRender.mock.lastCall[1];
+    const pitch = camera.rotation.x;
+    const surfaces = jest.spyOn(document, "createElement");
     stage.setBrief(brief);
     const start = model.rotation.y;
     jest.advanceTimersByTime(1010);
     expect(model.rotation.y).toBeCloseTo(Math.PI / 2);
     expect(mockIdle.mock.calls.at(-1)[3]).toBe(1);
-    expect(drawImage).toHaveBeenLastCalledWith(canvas, 0, 0);
-    expect(mockRender.mock.invocationCallOrder.at(-1)).toBeLessThan(
-        drawImage.mock.invocationCallOrder.at(-1)
-    );
-    jest.advanceTimersByTime(1600);
+    expect(camera.rotation.x).toBeCloseTo(pitch);
+    mockRender.mockClear();
+    jest.advanceTimersByTime(1200);
+    expect(camera.rotation.x).toBeLessThan(pitch);
+    expect(camera.rotation.x).toBeGreaterThan(-gridView.pitch);
+    expect(mockRender.mock.calls.length).toBeGreaterThan(70);
+    jest.advanceTimersByTime(readyAt - 2210 + 60);
     expect(model.rotation.y).toBeCloseTo(start);
+    expect(camera.rotation.x).toBeCloseTo(-gridView.pitch);
     stage.setBrief(undefined);
-    drawImage.mockClear();
     jest.advanceTimersByTime(500);
-    expect(drawImage).not.toHaveBeenCalled();
+    expect(camera.rotation.x).toBeCloseTo(pitch);
+    expect(surfaces).not.toHaveBeenCalledWith("canvas");
+    surfaces.mockRestore();
     expect(load).toHaveBeenCalledTimes(1);
 });
