@@ -19,7 +19,8 @@ const SpaceInfoSidebar = dynamic(
  * the space details, plus Teleport while they are in this world.
  */
 export default function PersonSidebar() {
-    const { selectedUser, setSelectedUser, setCurrentTab } = usePanel();
+    const { selectedUser, setSelectedUser, setCurrentTab, toggleAuth } =
+        usePanel();
     const { userData } = useContext(UserContext);
     const { chat } = useMultiplayer();
     const world = useWorld();
@@ -61,19 +62,29 @@ export default function PersonSidebar() {
 
     if (!profile) return null;
     const label = t`TELEPORT`;
+    const actions =
+        profile.guest === "self" ? (
+            <button
+                type="button"
+                onClick={() => {
+                    close();
+                    toggleAuth?.();
+                }}
+            >
+                Sign in
+            </button>
+        ) : here ? (
+            <button type="button" onClick={teleport}>
+                {label.charAt(0).toUpperCase() + label.slice(1)}
+            </button>
+        ) : undefined;
     return (
         <SpaceInfoSidebar
             id="person-info"
             key={profile.id}
             fallback={{ title: profile.name }}
             initialProfile={profile}
-            profileActions={
-                here ? (
-                    <button type="button" onClick={teleport}>
-                        {label.charAt(0).toUpperCase() + label.slice(1)}
-                    </button>
-                ) : undefined
-            }
+            profileActions={actions}
             onClose={close}
         />
     );

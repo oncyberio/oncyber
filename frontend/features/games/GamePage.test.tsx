@@ -685,6 +685,20 @@ test.each([
     }
 );
 
+test("the park turns an arrival that isn't a Regular into one, with the dissolve", async () => {
+    localStorage.clear();
+    await mount(PARK);
+    await fromGame({ type: "oncyber:game:hello", contract: 3 });
+    await wait();
+    expect(last("oncyber:game:identity").avatarUrl).toBe("/avatars/me.vrm");
+    await fromGame({ type: "oncyber:game:ready" });
+    await wait(1100);
+    const turn = last("oncyber:game:avatar");
+    expect(turn).toMatchObject({ transition: "collision" });
+    expect(turn.avatarUrl).toMatch(/^\/models\/regulars\//);
+    expect(localStorage.getItem("oncyber:luna-regular")).toBe(turn.avatarId);
+});
+
 test("the park teaches walking on entry and flight only on request from its own frame", async () => {
     localStorage.clear();
     await mount(PARK);

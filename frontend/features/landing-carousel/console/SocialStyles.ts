@@ -64,8 +64,8 @@ export const TripNotice = styled.div`
         border: 1px solid ${line.default};
         background: ${ui.hover};
         cursor: pointer;
-        font: 400 14px/1.25 var(--oc-font);
-        letter-spacing: -0.02em;
+        font: ${weight.regular} ${base.font.size.body}px / 1.5 var(--oc-font);
+        letter-spacing: normal;
         bdi {
             min-width: 0;
             max-width: 35ch;
@@ -75,7 +75,7 @@ export const TripNotice = styled.div`
         }
         span {
             flex: none;
-            font-size: 13px;
+            font: ${weight.medium} ${base.font.size.md}px / 1.35 var(--oc-font);
             padding: 9px 12px;
             border-radius: 24px;
             color: ${frame};

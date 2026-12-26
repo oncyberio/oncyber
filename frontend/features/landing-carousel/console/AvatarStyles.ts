@@ -39,7 +39,7 @@ const nameTag = css`
     color: ${base.color.white};
     font-size: clamp(12px, 0.95vw, 16px);
     font-weight: ${base.font.weight.medium};
-    letter-spacing: -0.015em;
+    letter-spacing: normal;
     line-height: 1.2;
     white-space: nowrap;
     svg {
@@ -430,7 +430,7 @@ export const Places = styled.div`
         background: none;
         color: ${base.color.white};
         font: inherit;
-        letter-spacing: -0.015em;
+        letter-spacing: normal;
         cursor: pointer;
         pointer-events: auto;
         touch-action: manipulation;

@@ -555,6 +555,82 @@ test("a game that locks the pointer from its own pointerdown asks once, and a lo
     keys.dispose();
 });
 
+test("a lock lost to a hidden tab comes back when the visitor returns, Escape's does not", async () => {
+    const f = fakeFrame();
+    let requests = 0;
+    let focused = true;
+    f.document.hidden = false;
+    f.document.hasFocus = () => focused;
+    const canvas = {
+        requestPointerLock() {
+            requests++;
+            f.document.pointerLockElement = canvas;
+            return Promise.resolve();
+        },
+    };
+    const answered = () => new Promise((done) => setTimeout(done, 0));
+    const keys = bindPageKeys({
+        game: "ace",
+        input,
+        window: f.window,
+        action() {},
+    });
+    keys.lockPointer(canvas);
+    await answered();
+    assert.equal(requests, 1);
+    // The browser drops the lock, then the frame blurs and the tab hides.
+    const away = () => {
+        f.document.pointerLockElement = null;
+        f.document.fire("pointerlockchange");
+        focused = false;
+        f.window.fire("blur");
+        f.document.hidden = true;
+        f.document.fire("visibilitychange");
+    };
+    const returns = () => {
+        f.document.hidden = false;
+        f.document.fire("visibilitychange");
+        // Shown, but the frame has no focus yet: no request.
+        assert.equal(requests, before);
+        focused = true;
+        f.window.fire("focus");
+    };
+    away();
+    let before = requests;
+    returns();
+    assert.equal(requests, 2);
+    await answered();
+    // Only once: a later focus asks nothing.
+    f.window.fire("focus");
+    assert.equal(requests, 2);
+    // Escape, then the tab hides much later: the visitor let go on purpose.
+    f.document.pointerLockElement = null;
+    f.document.fire("pointerlockchange");
+    const realNow = Date.now;
+    Date.now = () => realNow() + 5000;
+    try {
+        focused = false;
+        f.document.hidden = true;
+        f.document.fire("visibilitychange");
+        before = requests;
+        returns();
+        assert.equal(requests, 2);
+    } finally {
+        Date.now = realNow;
+    }
+    // A pause while away (a page menu) cancels it too.
+    keys.lockPointer(canvas);
+    await answered();
+    assert.equal(requests, 3);
+    away();
+    f.page({ type: "ace:input", paused: true, reason: "menu" });
+    f.page({ type: "ace:input", paused: false });
+    before = requests;
+    returns();
+    assert.equal(requests, 3);
+    keys.dispose();
+});
+
 test("a session takes no input while paused and tells the game", async () => {
     const calls = [];
     const session = new RuntimeSession(

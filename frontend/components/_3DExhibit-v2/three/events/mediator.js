@@ -65,6 +65,8 @@ import conf from '@3gl/utils/params'
 
 import Events from  '@3events'
 
+import { clickClaimed } from './clickClaims'
+
 import { isLandscape } from '@3gl/utils/platform'
 
 import { Vector3 } from 'three'
@@ -364,7 +366,8 @@ class mediator {
 
 		if(this.mouseClickStorage != null){
 
-			emitter.emit(Events.CLICK, this.mouseClickStorage )
+			// a name tag ( or other claim ) took it: nothing behind it reacts
+			if( !clickClaimed( this.mouseClickStorage ) ) emitter.emit(Events.CLICK, this.mouseClickStorage )
 
 			this.mouseClickStorage = null
 		}

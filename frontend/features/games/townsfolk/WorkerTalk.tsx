@@ -362,11 +362,14 @@ export function useWorkerTalk(props: Host) {
     ) {
         const abort = new AbortController();
         cancel.current = () => abort.abort();
-        // The park guide and the on-device park prompt are Luna-only.
-        let line = npcCast ? undefined : guideAnswer(person, turns);
+        // A signed-in visitor talks with the model on every turn. It is given
+        // the guide's answer (utils/townsfolk/server.ts), so directions stay
+        // right and fixed lines don't break the conversation in two. Guests,
+        // or a visit with no model, hear the guide itself.
+        let line: string | undefined;
         let given: Gesture | undefined,
             modelLine = "";
-        if (!line && host.current.account) {
+        if (host.current.account) {
             try {
                 const api = (await import("@api/townsfolk/_api")).default;
                 if (id !== generation.current) return;
@@ -389,6 +392,8 @@ export function useWorkerTalk(props: Host) {
             }
         }
         if (id !== generation.current) return;
+        // The park guide and the on-device park prompt are Luna-only.
+        if (!line && !npcCast) line = guideAnswer(person, turns);
         if (line && repeats(turns, line)) line = undefined;
         if (!line && !npcCast)
             line = await localReply(person, turns, seen, abort.signal);
