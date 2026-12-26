@@ -189,7 +189,7 @@ const close = 0.224;
 /** How flat a ring on the floor looks. */
 export const ringTilt = 0.3;
 /** Height of the words over the ring, and the least the ring takes across. */
-export const labelHeight = 30;
+const labelHeight = 30;
 const touch = 44;
 /** The shelf moves up this much to show the last chat message under it. */
 const messageLine = 28;

@@ -22,8 +22,8 @@ path says otherwise.
 
 ## When Home connects to the lobby
 
-Home asks nothing of the lobby server by itself. `SocialSession` opens the
-connection when the visitor opens the chat or the Party page, when they come
+Until someone wants it, Home only reads the lobby's public head count, for the
+number beside the +. `SocialSession` opens the connection when the visitor opens the chat or the Party page, when they come
 with a friend's link (`/?party=<code>`), and when they already have a party
 from another page (`partyPresent()`). It stays the same socket on the way
 into the lobby and back.

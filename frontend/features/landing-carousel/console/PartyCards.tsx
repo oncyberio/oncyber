@@ -13,7 +13,7 @@ import { usePartyActions } from "./usePartyActions";
  * A question from a party: one sentence, and yes or no. It looks the same in
  * the Party sidebar, in the chat and over Home, where it floats.
  */
-export function PartyCard({
+function PartyCard({
     floating,
     title,
     detail,
