@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import styled, { keyframes } from "styled-components";
 import Icon from "@features/landing-carousel/components/Icon";
 import {
@@ -44,7 +44,11 @@ export function walletActivity(
             aria-live="polite"
         >
             <OrbitBolt size={17} />
-            {paused ? "Paused" : left}
+            {paused ? (
+                "Paused"
+            ) : (
+                <Allowance key={String(grant.remaining)} left={left} />
+            )}
         </Limit>
     );
     if (purchase) {
@@ -86,7 +90,6 @@ export function walletActivity(
                     >
                         <span className="copy">
                             <span>{receipt.name}</span>
-                            {remaining && <small>{remaining}</small>}
                         </span>
                         <span className="charge">{receipt.charge}</span>
                         <span
@@ -148,11 +151,53 @@ export function walletActivity(
     };
 }
 
+/** Only mount on grant, resume or a changed allowance. Re-rendering the
+ * surrounding game, including for a pending payment, never restarts it. */
+function Allowance({ left }: { left: string }) {
+    const [recent, setRecent] = useState(true);
+    useEffect(() => {
+        const timeout = window.setTimeout(() => setRecent(false), 4200);
+        return () => window.clearTimeout(timeout);
+    }, []);
+    return (
+        <span data-recent={recent || undefined} aria-hidden="true">
+            {left}
+        </span>
+    );
+}
+
 const Limit = styled.button`
     display: inline-flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 4px;
+    gap: 0;
+    &[data-limit="paused"] {
+        gap: 4px;
+    }
+    > span {
+        overflow: hidden;
+        opacity: 0;
+        max-width: 0;
+        margin-left: 0;
+        @media (prefers-reduced-motion: no-preference) {
+            transition: opacity var(--oc-standard) var(--oc-ease),
+                max-width var(--oc-enter) var(--oc-ease),
+                margin-left var(--oc-enter) var(--oc-ease);
+        }
+    }
+    > span[data-recent],
+    &:focus-visible > span {
+        opacity: 1;
+        max-width: 24ch;
+        margin-left: 4px;
+    }
+    @media (hover: hover) {
+        &:hover > span {
+            opacity: 1;
+            max-width: 24ch;
+            margin-left: 4px;
+        }
+    }
     padding: 0;
     border: 0;
     background: none;
@@ -291,11 +336,6 @@ const Activity = styled.div`
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-    }
-    .copy > small {
-        font-size: ${base.font.size.xs}px;
-        font-weight: ${base.font.weight.regular};
-        color: ${base.color.secondary};
     }
     .charge {
         color: ${landing.console.active};

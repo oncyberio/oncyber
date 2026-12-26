@@ -73,7 +73,7 @@ test("the inline dollar limit opens Manage independently of the verified receipt
         );
         expect(receipt.querySelector(".charge").textContent).toBe("−2¢");
         expect(receipt.textContent).not.toContain("Paid");
-        expect(receipt.querySelector("small").textContent).toBe("6.98$ left");
+        expect(receipt.textContent).not.toContain("left");
         expect(receipt.getAttribute("aria-label")).toContain(
             "Auto-pay, 6.98$ left"
         );
@@ -105,7 +105,7 @@ test("the inline dollar limit opens Manage independently of the verified receipt
         expect(birdPill.querySelector(".copy > span").textContent).toBe(
             "Ziggy"
         );
-        expect(birdPill.querySelector("small").textContent).toBe("6.98$ left");
+        expect(birdPill.textContent).not.toContain("left");
         expect(birdPill.querySelector(".charge").textContent).toBe("−$1.93");
         expect(
             birdPill.querySelector("[data-portrait] img").getAttribute("src")
@@ -128,6 +128,48 @@ test("the inline dollar limit opens Manage independently of the verified receipt
     } finally {
         act(() => root.unmount());
         host.remove();
+        (globalThis as any).IS_REACT_ACT_ENVIRONMENT = before;
+    }
+});
+
+test("remaining auto-pay appears briefly per change and stays accessible on the bolt", () => {
+    jest.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const before = (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const draw = (changes: Partial<State> = {}) => {
+        const limit = walletActivity(
+            { open: false, embedded: true, grant, ...changes },
+            jest.fn()
+        ).limit;
+        act(() => root.render(limit));
+    };
+    const visible = () => !!host.querySelector("[data-limit] [data-recent]");
+    try {
+        draw();
+        const button = host.querySelector("button");
+        expect(visible()).toBe(true);
+        act(() => jest.advanceTimersByTime(3000));
+        draw({ busy: "Verifying…" });
+        act(() => jest.advanceTimersByTime(1200));
+        expect(visible()).toBe(false);
+        expect(button.getAttribute("aria-label")).toContain("6.98$ left");
+        draw({ grant: { ...grant, remaining: 80000n } });
+        expect(visible()).toBe(true);
+        expect(host.querySelector("button")).toBe(button);
+        expect(button.textContent).toBe("0.08$ left");
+        act(() => jest.advanceTimersByTime(5000));
+        expect(visible()).toBe(false);
+        draw({ paused: true });
+        expect(button.textContent).toBe("Paused");
+        draw();
+        expect(visible()).toBe(true);
+    } finally {
+        act(() => root.unmount());
+        host.remove();
+        jest.useRealTimers();
         (globalThis as any).IS_REACT_ACT_ENVIRONMENT = before;
     }
 });
