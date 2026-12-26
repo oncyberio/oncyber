@@ -20,6 +20,8 @@ type Fit = {
     depth: number;
     height: number;
     band: number;
+    // How high the head bone is, for those who are taller than the others.
+    head?: number;
     tuck?: [number, number][];
 };
 const fruit: Fit = {
@@ -50,6 +52,42 @@ const fits: Record<string, Fit> = {
         ],
     },
     summer: { ...moon, tuck: [[505, 589]] },
+    zenith: {
+        width: 0.188,
+        depth: 0.192,
+        height: 0.17,
+        band: 0.185,
+        head: 2.0324,
+    },
+    reed: {
+        width: 0.182,
+        depth: 0.182,
+        height: 0.15,
+        band: 0.25,
+        head: 1.8781,
+    },
+    onyx: {
+        width: 0.188,
+        depth: 0.192,
+        height: 0.16,
+        band: 0.19,
+        head: 1.7626,
+    },
+    rex: {
+        width: 0.214,
+        depth: 0.214,
+        height: 0.19,
+        band: 0.185,
+        head: 1.8339,
+        tuck: [[718, 992]],
+    },
+    bramble: {
+        width: 0.214,
+        depth: 0.214,
+        height: 0.19,
+        band: 0.185,
+        head: 1.7375,
+    },
 };
 
 function smooth(a: number, b: number, x: number) {
@@ -61,7 +99,7 @@ function smooth(a: number, b: number, x: number) {
 // restore it when reversing, even if the visitor changes tabs mid-gesture.
 function tuckCrown(body: Body, fit: Fit) {
     const position = body.geometry.attributes.position;
-    const floor = 1.57849 + fit.band - 0.008;
+    const floor = (fit.head ?? 1.57849) + fit.band - 0.008;
     const changes: number[] = [];
     for (let i = 0; i < position.count; i++) {
         const x = position.getX(i),

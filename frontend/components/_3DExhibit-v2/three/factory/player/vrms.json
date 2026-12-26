@@ -128,6 +128,38 @@
         "description": "Zenith from The Regulars, the tall one, from somewhere else.",
         "urlCompressed": "/models/regulars/zenith.vrm"
     },
+    "regulars-reed": {
+        "id": "regulars-reed",
+        "name": "Reed",
+        "url": "/models/regulars/reed.vrm",
+        "image": "/models/regulars/reed.webp",
+        "description": "Reed from The Regulars, a green snake in a basketball jersey.",
+        "urlCompressed": "/models/regulars/reed.vrm"
+    },
+    "regulars-onyx": {
+        "id": "regulars-onyx",
+        "name": "Onyx",
+        "url": "/models/regulars/onyx.vrm",
+        "image": "/models/regulars/onyx.webp",
+        "description": "Onyx from The Regulars, a black mamba with gold eyes.",
+        "urlCompressed": "/models/regulars/onyx.vrm"
+    },
+    "regulars-rex": {
+        "id": "regulars-rex",
+        "name": "Rex",
+        "url": "/models/regulars/rex.vrm",
+        "image": "/models/regulars/rex.webp",
+        "description": "Rex from The Regulars, with a crown that floats.",
+        "urlCompressed": "/models/regulars/rex.vrm"
+    },
+    "regulars-bramble": {
+        "id": "regulars-bramble",
+        "name": "Bramble",
+        "url": "/models/regulars/bramble.vrm",
+        "image": "/models/regulars/bramble.webp",
+        "description": "Bramble from The Regulars, with a very big beard.",
+        "urlCompressed": "/models/regulars/bramble.vrm"
+    },
     "pepe": {
         "id": "pepe",
         "name": "Roller Pepe",

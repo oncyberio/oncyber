@@ -1,4 +1,5 @@
 import {
+    LUNA_BASKETBALL_AVATARS,
     LUNA_REGULARS,
     LUNA_STAFF_AVATARS,
     isLunaRegular,
@@ -24,7 +25,7 @@ test("the park's picker leaves out its workers and the CC0 set only", () => {
 test("the Regulars are Summer and her friends, never a worker", () => {
     const ids = LUNA_REGULARS.map((avatar) => avatar.id);
     expect(ids[0]).toBe("regulars-summer");
-    expect(ids).toHaveLength(11);
+    expect(ids).toHaveLength(10);
     for (const id of LUNA_STAFF_AVATARS) expect(ids).not.toContain(id);
 });
 
@@ -37,6 +38,18 @@ test("a Regular stays as they are, by path or full address", () => {
         null
     );
     expect(isLunaRegular("/models/regulars/pip.vrm")).toBe(false);
+});
+
+test("the basketball players are there to pick, never by chance", () => {
+    const turned = LUNA_REGULARS.map((avatar) => avatar.id);
+    expect(LUNA_BASKETBALL_AVATARS).toHaveLength(5);
+    for (const id of LUNA_BASKETBALL_AVATARS) {
+        const url = `/models/regulars/${id.slice("regulars-".length)}.vrm`;
+        expect(isLunaRegular(url)).toBe(true);
+        expect(lunaPickerHides(id)).toBe(false);
+        expect(lunaArrivalAvatar(url, memory())).toBe(null);
+        expect(turned).not.toContain(id);
+    }
 });
 
 test("anyone else turns into one Regular, the same one next time", () => {
@@ -54,6 +67,6 @@ test("anyone else turns into one Regular, the same one next time", () => {
     );
     expect(again?.id).toBe(first?.id);
     expect(lunaArrivalAvatar(undefined, null, () => 0.999)?.id).toBe(
-        LUNA_REGULARS[10].id
+        LUNA_REGULARS[9].id
     );
 });

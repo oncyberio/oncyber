@@ -47,7 +47,11 @@ credit:
 | `regulars/luna-boats.vrm` | Luna Boats | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
 | `regulars/pip.vrm` | Pip | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
 | `regulars/zenith.vrm` | Zenith | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
-| `regulars/clothes.png` | The light on Zenith's clothes, to dye them another colour | Oncyber Regulars | CC0 |
+| `regulars/reed.vrm` | Reed | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
+| `regulars/onyx.vrm` | Onyx | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
+| `regulars/rex.vrm` | Rex | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
+| `regulars/bramble.vrm` | Bramble | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
+| `regulars/clothes.png` | The light on the clothes of these five, to dye them another colour | Oncyber Regulars | CC0 |
 
 ## Used by Oncyber with permission
 
