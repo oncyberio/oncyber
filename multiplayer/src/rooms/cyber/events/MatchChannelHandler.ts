@@ -3,6 +3,7 @@ import { Client, Room } from "colyseus";
 
 import { MATCH_BURST, MATCH_MAX_BYTES, MATCH_RATE, isPartyRoom } from "../match/limits";
 import { PacketBudget, PartyRoster } from "../match/roster";
+import { relayed } from "../../../metrics";
 import { ServerPhysics } from "../../../physics/serverPhysics";
 
 // A party's room (see frontend/features/games/room/gameParty.ts) gets two things
@@ -139,11 +140,13 @@ export class MatchChannel {
         if (!sender || !state) return;
         const now = Date.now();
         const data = message?.data;
+        let size = 0;
         let allowed = sender.seat === "player" && Array.isArray(data);
         if (allowed) allowed = state.budget.take(now);
         if (allowed) {
             try {
-                allowed = JSON.stringify(data).length <= MATCH_MAX_BYTES;
+                size = JSON.stringify(data).length;
+                allowed = size <= MATCH_MAX_BYTES;
             } catch (err) {
                 allowed = false;
             }
@@ -162,10 +165,14 @@ export class MatchChannel {
         // A retry may narrow delivery, never broaden room authorization.
         const sessions = this.signals.enabled ? message.sessions : undefined;
         if (sessions !== undefined && (!Array.isArray(sessions) || sessions.length > 7)) return;
+        let sent = 0;
         for (const peer of this.room.clients) {
             if (peer === client || (sessions && !sessions.includes(peer.sessionId))) continue;
             const member = this.roster.bySession(peer.sessionId);
-            if (member && (!to || member.id === to)) peer.send("game-match", envelope);
+            if (!member || (to && member.id !== to)) continue;
+            peer.send("game-match", envelope);
+            sent++;
         }
+        relayed.party.add(size, sent);
     }
 }

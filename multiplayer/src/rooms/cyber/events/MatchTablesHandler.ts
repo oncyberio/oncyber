@@ -5,6 +5,7 @@ import { MATCH_BURST, MATCH_MAX_BYTES, MATCH_RATE, isGameRoom, isPartyRoom } fro
 import { PacketBudget, seatId } from "../match/roster";
 import { MatchTables, TableChanges, TableMail } from "../match/tables";
 import { assetUrl } from "./MatchChannelHandler";
+import { relayed } from "../../../metrics";
 
 // Matchmaking in a game's room, public or a party's: players gather at a
 // table for the game or for one part of it ("boats"), the room counts down
@@ -118,10 +119,12 @@ export class MatchTablesHandler {
         const route = this.tables.recipients(client.sessionId, to);
         if (!route || !state) return;
         const data = message?.data;
+        let size = 0;
         let allowed = Array.isArray(data) && state.data.take(now);
         if (allowed) {
             try {
-                allowed = JSON.stringify(data).length <= MATCH_MAX_BYTES;
+                size = JSON.stringify(data).length;
+                allowed = size <= MATCH_MAX_BYTES;
             } catch (err) {
                 allowed = false;
             }
@@ -136,6 +139,7 @@ export class MatchTablesHandler {
             return;
         }
         const envelope = this.signals.enabled ? [route.from, data, this.tables.tableOf(client.sessionId).id] : [route.from, data];
+        relayed.table.add(size, route.sessions.length);
         for (const session of route.sessions) this.room.clients.find((c) => c.sessionId === session)?.send("game-table-data", envelope);
     }
 }
