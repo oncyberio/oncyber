@@ -3,6 +3,8 @@
 const assert = require("node:assert/strict");
 process.env.MAX_PLAYERS = "200";
 process.env.GAME_DIRECT = "1";
+// The lab has no TURN to issue, only the one LAB_TURN names.
+process.env.GAME_DIRECT_STRANGERS = "direct";
 require("ts-node/register/transpile-only");
 const { CyberRoom } = require("../src/rooms/cyber");
 require("../src/identity/worldAccess").setWorldAccessLookup(async () => ({

@@ -1,7 +1,7 @@
-import { MatchSignals } from "../match/signaling";
+import { MatchSignals, matchRoute } from "../match/signaling";
 import { Client, Room } from "colyseus";
 
-import { MATCH_BURST, MATCH_MAX_BYTES, MATCH_RATE, isGameRoom } from "../match/limits";
+import { MATCH_BURST, MATCH_MAX_BYTES, MATCH_RATE, isGameRoom, isPartyRoom } from "../match/limits";
 import { PacketBudget, seatId } from "../match/roster";
 import { MatchTables, TableChanges, TableMail } from "../match/tables";
 import { assetUrl } from "./MatchChannelHandler";
@@ -44,8 +44,9 @@ export class MatchTablesHandler {
 
     private signals: MatchSignals;
 
-    private constructor(private room: Room) {
-        this.signals = new MatchSignals(room, "game-table-rtc", (session) => {
+    private constructor(private room: Room, party: boolean) {
+        // Tables in a public room seat people who never chose each other.
+        this.signals = new MatchSignals(room, "game-table-rtc", matchRoute(party), (session) => {
             const table = this.tables.tableOf(session);
             const member = this.tables.memberOf(session);
             return table && member ? { id: member.id, scope: table.id } : null;
@@ -57,7 +58,7 @@ export class MatchTablesHandler {
 
     /** Null for a room that isn't a game's: galleries keep no tables. */
     static for(room: Room, label: unknown) {
-        return isGameRoom(label) ? new MatchTablesHandler(room) : null;
+        return isGameRoom(label) ? new MatchTablesHandler(room, isPartyRoom(label)) : null;
     }
 
     join(client: Client, options: any) {
@@ -107,7 +108,7 @@ export class MatchTablesHandler {
     private post(mail: TableMail) {
         if (!mail.length) return;
         const clients = new Map(this.room.clients.map((c) => [c.sessionId, c]));
-        for (const [session, message] of mail) clients.get(session)?.send("game-table", this.signals.enabled && message.self ? { ...message, rtc: 1 } : message);
+        for (const [session, message] of mail) clients.get(session)?.send("game-table", message.self ? { ...message, ...this.signals.notice } : message);
     }
 
     private relay(client: Client, message: any) {

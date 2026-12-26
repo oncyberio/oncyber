@@ -1,4 +1,4 @@
-import { MatchSignals } from "../match/signaling";
+import { MatchSignals, matchRoute } from "../match/signaling";
 import { Client, Room } from "colyseus";
 
 import { MATCH_BURST, MATCH_MAX_BYTES, MATCH_RATE, isPartyRoom } from "../match/limits";
@@ -63,7 +63,7 @@ export class MatchChannel {
     private signals: MatchSignals;
 
     private constructor(private room: Room) {
-        this.signals = new MatchSignals(room, "game-match-rtc", (session) => {
+        this.signals = new MatchSignals(room, "game-match-rtc", matchRoute(true), (session) => {
             const member = this.roster.bySession(session);
             return member?.seat === "player" ? { id: member.id, scope: "party" } : null;
         });
@@ -129,7 +129,7 @@ export class MatchChannel {
         const view = this.roster.view();
         for (const client of this.room.clients) {
             const self = this.roster.bySession(client.sessionId);
-            if (self) client.send("game-roster", { ...view, self: self.id, ...(this.signals.enabled ? { rtc: 1 } : {}) });
+            if (self) client.send("game-roster", { ...view, self: self.id, ...this.signals.notice });
         }
     }
 
