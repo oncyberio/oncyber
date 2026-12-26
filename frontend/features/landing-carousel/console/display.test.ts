@@ -74,7 +74,7 @@ describe("cylindrical preview", () => {
             // The name on a board, and the striker with the ball.
             hotfoot: [0.354, 0.522, 0.36, 0.69],
             // The name on the mural, and the player who dunks beside it.
-            hoop3000: [0.345, 0.62, 0.38, 0.69],
+            hoop3000: [0.352, 0.632, 0.37, 0.72],
         };
         HOME_GAME_IDS.forEach((id) => {
             const screen = gameScreen("/games/" + id);
