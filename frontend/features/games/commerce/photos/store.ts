@@ -7,7 +7,8 @@
 import { createHash, randomUUID } from "crypto";
 import type { Firestore } from "firebase-admin/firestore";
 import type { DeskStore } from "./desk";
-import type { Paid, Sending } from "./payment";
+import type { Paid } from "./payment";
+import type { Sending } from "./photo";
 
 export type OrderRow = {
     order: string;

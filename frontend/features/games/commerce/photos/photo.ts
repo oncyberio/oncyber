@@ -21,6 +21,9 @@ export type PhotoOrder = {
     token?: string;
 };
 
+/** The payment that the page signed, named to the server as it is sent. */
+export type Sending = { transaction: string; expires: number };
+
 /** What the page has to know before the game may offer it. */
 export type PhotoStand = {
     ready: boolean;
@@ -51,6 +54,21 @@ export function isPhotoOrder(value: unknown): value is PhotoOrder {
         (row.state === "minted"
             ? address(row.collection) && token(row.token)
             : row.token === undefined)
+    );
+}
+
+export function isPhotoStand(value: unknown): value is PhotoStand {
+    const stand = value as PhotoStand;
+    return (
+        !!stand &&
+        typeof stand === "object" &&
+        typeof stand.ready === "boolean" &&
+        typeof stand.waiting === "boolean" &&
+        Number.isSafeInteger(stand.cents) &&
+        address(stand.minter) &&
+        (stand.collection === undefined
+            ? !stand.ready
+            : address(stand.collection))
     );
 }
 

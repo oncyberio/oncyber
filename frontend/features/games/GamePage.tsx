@@ -1,6 +1,6 @@
 import { claimPad } from "@features/controller/pagePad";
 import { playArrival } from "@features/controller/travelHaptics";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import styled from "styled-components";
 import { nodeEnv } from "@env";
@@ -153,6 +153,11 @@ import { ActionButton, GameNotice } from "./interface/gameControls";
 
 const BirdCheckout = dynamic(
     () => import("./birdwatch/BirdCheckout").then((m) => m.BirdCheckout),
+    { ssr: false }
+);
+const PhotoCheckout = dynamic(
+    () =>
+        import("./commerce/photos/PhotoCheckout").then((m) => m.PhotoCheckout),
     { ssr: false }
 );
 const PEER_INTERVAL = 100;
@@ -1445,7 +1450,10 @@ export default function GamePage({
         () => () => cancelPhoto.current?.(),
         [GAME, frameSrc, checkoutBusy, error, departure.leaving]
     );
-    const collecting = hasPostcard && selling;
+    // Where photos are really sold, a visitor never sees the simulator.
+    const [photoShop, setPhotoShop] = useState(false);
+    const openPhotoShop = useCallback(() => setPhotoShop(true), []);
+    const collecting = hasPostcard && selling && !photoShop;
     const checkoutEnabled =
         selling &&
         (legacy || (shared && shared.includes("commerce"))) &&
@@ -1625,6 +1633,20 @@ export default function GamePage({
                     account={isSignedIn ? accountId : undefined}
                     frame={frame}
                     onBusyChange={setCheckoutBusy}
+                />
+            )}
+            {watchingBirds && birdPark && hasPostcard && (
+                <PhotoCheckout
+                    key={JSON.stringify(["photos", GAME, frameSrc])}
+                    generation={postcardDocument}
+                    birdVisit={birdVisit}
+                    fundingProfile={fundingProfile}
+                    account={isSignedIn ? accountId : undefined}
+                    anonymous={isAnonymous}
+                    frame={frame}
+                    busy={() => checkoutActive.current || gamePauseHeld()}
+                    onBusyChange={setCheckoutBusy}
+                    onShop={openPhotoShop}
                 />
             )}
             {gameWallet && (

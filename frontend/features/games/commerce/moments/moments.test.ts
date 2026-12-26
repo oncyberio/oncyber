@@ -78,7 +78,7 @@ class Frame {
     height = 800;
     close = jest.fn();
 }
-function setup(cover?: string) {
+function setup(cover?: string, more: object = {}) {
     const frame = document.createElement("iframe");
     document.body.append(frame);
     frame.focus();
@@ -96,7 +96,13 @@ function setup(cover?: string) {
     proto.close = jest.fn();
     const resume = jest.fn(),
         pause = jest.fn(() => resume);
-    const stop = mountMomentPreview({ frame, cover, busy: () => false, pause });
+    const stop = mountMomentPreview({
+        frame,
+        cover,
+        busy: () => false,
+        pause,
+        ...more,
+    });
     const send = (origin = "null", source = frame.contentWindow) => {
         const port = {
             postMessage: jest.fn(),
@@ -198,6 +204,120 @@ test("preview draws the reported score, simulates both outcomes and releases the
     expect(document.querySelector("dialog")).toBeNull();
     expect(h.resume).toHaveBeenCalledTimes(1);
     h.stop();
+});
+
+describe("a photo for sale", () => {
+    const location = Object.getOwnPropertyDescriptor(window, "location")!;
+    const ready = "oncyber:game:moments-ready";
+    let post: jest.SpyInstance;
+    beforeEach(() => {
+        // Jest 27 lacks per-file jsdom URL options.
+        Object.defineProperty(window, "location", {
+            configurable: true,
+            value: new URL(
+                "https://oncyber-git-dev-commerce-oncyber.vercel.app/games/x"
+            ),
+        });
+    });
+    afterEach(() => Object.defineProperty(window, "location", location));
+    const sell = (present: jest.Mock, more: object = {}) => {
+        const h = setup("cover.webp", { present, cents: 200, ...more });
+        post = jest
+            .spyOn(h.frame.contentWindow!, "postMessage")
+            .mockImplementation(() => {});
+        return h;
+    };
+
+    test("comes with its price, which only the page can say", () => {
+        const frame = document.createElement("iframe");
+        document.body.append(frame);
+        post = jest
+            .spyOn(frame.contentWindow!, "postMessage")
+            .mockImplementation(() => {});
+        const host = {
+            frame,
+            present: jest.fn(),
+            busy: () => false,
+            pause: () => () => {},
+        };
+        const detach = mountMomentPreview({ ...host, cents: 200 });
+        const trial = mountMomentPreview(host);
+        expect(post.mock.calls).toEqual([
+            [
+                {
+                    type: ready,
+                    mode: "ethereum",
+                    cents: 200,
+                    printedCard: true,
+                },
+                "*",
+            ],
+            [{ type: ready, mode: "sepolia", printedCard: true }, "*"],
+        ]);
+        detach();
+        expect(post).toHaveBeenLastCalledWith(
+            { type: ready, mode: "off" },
+            "*"
+        );
+        trial();
+        // And nowhere but on the address that sells.
+        Object.defineProperty(window, "location", {
+            configurable: true,
+            value: new URL("https://example.org/"),
+        });
+        post.mockClear();
+        mountMomentPreview({ ...host, cents: 200 })();
+        expect(post).not.toHaveBeenCalled();
+        frame.remove();
+    });
+
+    test("tells the game when it was bought, and only then", () => {
+        const present = jest.fn();
+        const h = sell(present);
+        for (const [result, told] of [
+            ["collected", "collected"],
+            [undefined, "closed"],
+            // A button hands over its own event.
+            [new MouseEvent("click"), "closed"],
+        ]) {
+            const away = jest.fn();
+            present.mockReturnValueOnce(away);
+            const port = h.send();
+            port.onmessage({ data: new Frame() });
+            const [, round, close, cover] =
+                present.mock.calls[present.mock.calls.length - 1];
+            expect(round).toEqual({ score: 731, cans: 13 });
+            expect(cover).toBe("cover.webp");
+            expect(port.postMessage.mock.calls).toEqual([["capture"]]);
+            close(result);
+            expect(port.postMessage).toHaveBeenLastCalledWith(told);
+            expect(port.close).toHaveBeenCalledTimes(1);
+            expect(away).toHaveBeenCalledTimes(1);
+            // It is over, whatever else is pressed.
+            close("collected");
+            expect(port.postMessage).toHaveBeenCalledTimes(2);
+            h.frame.focus();
+            jest.spyOn(performance, "now").mockReturnValue(
+                performance.now() + 2000
+            );
+        }
+        h.stop();
+    });
+
+    test("whose sheet can't open lets the game go on", () => {
+        const present = jest.fn(() => {
+            throw Error("busy");
+        });
+        const h = sell(present as any);
+        const port = h.send();
+        const data = new Frame();
+        port.onmessage({ data });
+        expect(port.postMessage).toHaveBeenLastCalledWith("failed");
+        expect(data.close).toHaveBeenCalledTimes(1);
+        expect(h.pause).toHaveBeenCalledTimes(1);
+        expect(h.resume).toHaveBeenCalledTimes(1);
+        h.stop();
+    });
 });
 
 test("navigation cancels the preview and releases pause", () => {

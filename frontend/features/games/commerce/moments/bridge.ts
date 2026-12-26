@@ -30,10 +30,20 @@ export function readMoment(data: unknown) {
     return { score, cans };
 }
 
+type Round = { score: number; cans: number };
 type Host = {
     frame: HTMLIFrameElement;
     cover?: string;
-    present?: typeof showMoment;
+    /** Shows the print, and answers with what takes it away again. */
+    present?: (
+        frame: ImageBitmap,
+        round: Round,
+        /** "collected" tells the game that this print is theirs now. */
+        close: (result?: "collected") => void,
+        cover?: string
+    ) => (() => void) | void;
+    /** What `present` sells it for. Without it, `present` is the trial. */
+    cents?: number;
     busy: () => boolean;
     pause: () => () => void;
 };
@@ -44,6 +54,7 @@ export function mountMomentPreview({
     busy,
     pause,
     present,
+    cents,
 }: Host) {
     const allowed = () =>
         (present
@@ -120,12 +131,15 @@ export function mountMomentPreview({
                 clearTimeout(timer);
                 timer = setTimeout(() => close(), present ? 540000 : 110000);
                 resume = pause();
-                destroy = (present ?? showMoment)(
-                    data,
-                    offer,
-                    () => close(),
-                    cover
-                );
+                destroy =
+                    (present ?? showMoment)(
+                        data,
+                        offer,
+                        // Buttons call it with their own events.
+                        (result) =>
+                            close(result === "collected" ? result : undefined),
+                        cover
+                    ) || undefined;
             } catch {
                 close("failed");
             } finally {
@@ -144,11 +158,14 @@ export function mountMomentPreview({
     window.addEventListener("pagehide", navigation);
     document.addEventListener("visibilitychange", visibility);
     frame.addEventListener("load", navigation);
-    // The only message to the opaque frame is a public capability flag.
+    // The only message to the opaque frame is what it may offer, and for how
+    // much. The game shows the price. It can't set one.
     frame.contentWindow?.postMessage(
         {
             type: GAME_MESSAGE_PREFIX + "moments-ready",
-            mode: present ? "sepolia" : "preview",
+            ...(present && cents
+                ? { mode: "ethereum", cents }
+                : { mode: present ? "sepolia" : "preview" }),
             printedCard: true,
         },
         "*"

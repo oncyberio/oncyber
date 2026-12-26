@@ -3,11 +3,10 @@
 // transaction it was.
 import { utils } from "ethers";
 import { OUSD, PHOTO_PRICE, RECIPIENT, hash, same } from "../mainnet/terms";
+import type { Sending } from "./photo";
 import type { Rpc } from "./rpc";
 
 export type Paid = { from: string; transaction: string };
-/** What the page signed and was about to send. */
-export type Sending = { transaction: string; expires: number };
 type Log = {
     address: string;
     topics: string[];

@@ -139,7 +139,8 @@ export function matchesPayment(
         args: { from: string; to: string; amount: bigint; memo: string };
     }[],
     owner: string,
-    memo: string
+    memo: string,
+    units: bigint = PRICE
 ) {
     const rows = events.filter(
         (e) => e.args.memo.toLowerCase() === memo.toLowerCase()
@@ -149,7 +150,7 @@ export function matchesPayment(
         rows.length === 1 &&
         same(rows[0].args.from, owner) &&
         same(rows[0].args.to, RECIPIENT) &&
-        rows[0].args.amount === PRICE
+        rows[0].args.amount === units
     );
 }
 
@@ -207,14 +208,16 @@ export interface TempoProvider {
     /**
      * `known` is a receipt already in hand. It passes the same checks. False,
      * or any other error, means that nobody can tell yet. A payment that can't
-     * happen any more throws what `neverPaid` knows.
+     * happen any more throws what `neverPaid` knows. `units` is the price, a
+     * drink's unless said otherwise.
      */
     verify(
         payment: Payment,
         memo: string,
         signal: AbortSignal,
         onFee?: (fee: bigint) => void,
-        known?: unknown
+        known?: unknown,
+        units?: bigint
     ): Promise<boolean>;
 }
 

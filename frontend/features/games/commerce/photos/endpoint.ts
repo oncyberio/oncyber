@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { auth } from "@utils/middlewares/authMiddleware";
 import { hash } from "../mainnet/terms";
-import type { Sending } from "./payment";
+import type { Sending } from "./photo";
 import { photoSettings, type PhotoSettings } from "./settings";
 import { photoService, Refusal, type PhotoService } from "./service";
 

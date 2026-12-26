@@ -4,7 +4,12 @@ import { createRoot } from "react-dom/client";
 import { createHash } from "crypto";
 import { TextEncoder } from "util";
 import { Activity } from "./Activity";
-import { readActivity, recordPurchase, recordCashout } from "./history";
+import {
+    readActivity,
+    recordCashout,
+    recordPhoto,
+    recordPurchase,
+} from "./history";
 import {
     beginTransfer,
     readTransfer,
@@ -14,7 +19,7 @@ import {
 import { walletView } from "./WalletView";
 import { mainnetVisit, type MainnetVisit } from "./visit";
 import { personalWallet } from "./personal";
-import { PRICE, type TempoProvider } from "./terms";
+import { PHOTO_PRICE, PRICE, type TempoProvider } from "./terms";
 
 const owner = "0x" + "ab".repeat(20);
 const other = "0x" + "cd".repeat(20);
@@ -103,6 +108,39 @@ test("history is private to a signed-in account and Tempo owner, and keeps no pr
         localStorage.key(0) + localStorage.getItem(localStorage.key(0));
     for (const value of [account, owner, "secret", "game input"])
         expect(stored).not.toContain(value);
+});
+
+test("a photo has its own row and its own price", async () => {
+    await recordPhoto("guest", payment);
+    expect(localStorage.length).toBe(0);
+    await recordPhoto(account, payment);
+    await recordPhoto(account, payment);
+    expect(await readActivity(account, owner)).toEqual([
+        {
+            category: "photo",
+            units: PHOTO_PRICE.toString(),
+            transaction: payment.transaction,
+            at: expect.any(Number),
+        },
+    ]);
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () =>
+        root.render(<Activity account={account} owner={owner} />)
+    );
+    expect(host.textContent).toContain("Photo");
+    expect(host.textContent).toContain("2.00");
+    act(() => root.unmount());
+    // Nobody can pass one price off as the other's.
+    const key = localStorage.key(0);
+    const [row] = JSON.parse(localStorage.getItem(key));
+    for (const changed of [
+        { ...row, category: "lemonade" },
+        { ...row, units: PRICE.toString() },
+    ]) {
+        localStorage.setItem(key, JSON.stringify([changed]));
+        expect(await readActivity(account, owner)).toEqual([]);
+    }
 });
 
 test("retains only the latest twelve distinct receipts", async () => {

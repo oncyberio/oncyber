@@ -17,12 +17,13 @@ import {
     printing,
     type Ethereum,
 } from "./ethereum";
-import type { Payments, Sending } from "./payment";
+import type { Payments } from "./payment";
 import {
     ORDER_LIFETIME,
     type PhotoOrder,
     type PhotoStand,
     type Round,
+    type Sending,
 } from "./photo";
 import type { OrderChange, OrderRow, OrderStore } from "./store";
 
