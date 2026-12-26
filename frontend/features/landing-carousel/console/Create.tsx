@@ -4,16 +4,18 @@ import PanelBoundary from "./PanelBoundary";
 import MakerIcons from "./MakerIcons";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
-import { ActionButton } from "@styles/brand";
+import GameBrief from "./GameBrief";
+import type { BriefCamera } from "./briefCamera";
 import Icon from "../components/Icon";
 import type { Destination } from "./navigation";
-import { CloudFrame, CreatePanel, ChoiceStage } from "./CreateStyles";
-import { Modal } from "./PanelStyles";
+import { CloudFrame, ChoiceStage } from "./CreateStyles";
 
 const CloudEditor = dynamic(() => import("./CloudEditor"), { ssr: false });
 const cloudCover = "/console-home/wonder-pier.webp";
 
 interface Props {
+    camera?: BriefCamera;
+    portrait?: string;
     step: "create" | "game" | "brief" | "cloud";
     onStep: (target: Destination) => void;
     initialCover?: string;
@@ -21,27 +23,6 @@ interface Props {
     onMessage: (message: string) => void;
     onGameFocus?(focused: boolean): void;
 }
-
-const STARTERS = [
-    {
-        name: "Start fresh",
-        cover: "/landing-build/blank-canvas-1280.webp",
-        goal: "make a new 3D game",
-    },
-    {
-        name: "Existing game",
-        cover: "/console-home/party-plaza.jpg",
-        goal: "bring my existing game",
-    },
-];
-
-const MODES = [
-    { name: "Solo", description: "single player" },
-    { name: "With friends", description: "multiplayer with friends" },
-    { name: "Shared world", description: "a shared world" },
-];
-
-const DEVICES = ["Desktop", "Mobile", "Controller"];
 
 function destination(href: string, label: string) {
     return (
@@ -159,6 +140,8 @@ function Choices({
 }
 
 export default function Create({
+    camera,
+    portrait,
     step,
     onStep,
     initialCover,
@@ -169,25 +152,11 @@ export default function Create({
     const { t } = useCyberTranslation();
     const games = gamesPreviewEnabled();
     const [method, setMethod] = useState<Destination>("cloud");
-    const [starter, setStarter] = useState(STARTERS[0]);
-    const [mode, setMode] = useState(MODES[1]);
-    const [devices, setDevices] = useState(["Desktop", "Controller"]);
-    const [manualCopy, setManualCopy] = useState(false);
-    const dialog = useRef<HTMLDialogElement>(null);
-    const text = useRef<HTMLTextAreaElement>(null);
-    const section = useRef<HTMLElement>(null);
     const expandFrom = useRef<DOMRect>();
     const frame = useRef<HTMLElement>(null);
     const maker = process.env.NEXT_PUBLIC_GAME_MAKER_HREF;
     const menu = step === "create" || !games;
     const methods = step === "game" && !!maker;
-    useEffect(() => {
-        if (!menu && !methods)
-            section.current
-                ?.querySelector("button")
-                ?.focus({ preventScroll: true });
-    }, [menu, methods]);
-
     useLayoutEffect(() => {
         const el = frame.current,
             from = expandFrom.current;
@@ -308,7 +277,7 @@ export default function Create({
                         description:
                             "Start a game or open a project with your coding agent.",
                         target: "brief",
-                        cover: STARTERS[0].cover,
+                        cover: "/landing-build/blank-canvas-1280.webp",
                     },
                 ]}
                 links={
@@ -329,196 +298,7 @@ export default function Create({
         );
     }
 
-    function toggleDevice(device: string) {
-        if (!devices.includes(device)) setDevices([...devices, device]);
-        else if (devices.length > 1)
-            setDevices(devices.filter((d) => d !== device));
-        else onMessage(t("Choose at least one control."));
-    }
-
-    // As on /about, use this site’s guides so preview deployments give
-    // the coding agent the right publishing destination.
-    function brief() {
-        const site = window.location.origin;
-        const controls = new Intl.ListFormat("en").format(devices);
-        return [
-            `Help me ${starter.goal} on Oncyber.`,
-            `Read ${site}/llms.txt and ${site}/games/llms.txt. Inspect this folder first.`,
-            starter.name === "Existing game"
-                ? "Keep my working game intact. Explain what you would adapt before editing."
-                : "If a project exists, ask what to keep before editing.",
-            `Build for ${mode.description}. Support ${controls} controls.`,
-            "Ask up to three short questions together about the game idea and anything still unclear. Wait for my answers.",
-            "Use Oncyber’s movement and animation when they fit. Explain how we’ll get to a playable link.",
-            "Handle setup, test the controls on my target devices, and guide me through publishing an unlisted draft for review.",
-        ].join("\n");
-    }
-
-    function preview(prompt: string, manual = false) {
-        if (!dialog.current) return;
-        text.current.value = prompt;
-        setManualCopy(manual);
-        if (!dialog.current.open) dialog.current.showModal();
-        if (manual) {
-            text.current.focus();
-            text.current.select();
-        }
-    }
-
-    async function copy() {
-        const prompt = brief();
-        try {
-            await navigator.clipboard.writeText(prompt);
-        } catch {
-            preview(prompt, true);
-            return;
-        }
-        dialog.current?.close();
-        onMessage(t("Prompt copied"));
-    }
-    const copyButton = (
-        <ActionButton
-            className="copy"
-            $shape="pill"
-            $variant="white"
-            onClick={copy}
-        >
-            <Icon name="copy" /> {t("Copy prompt")}
-        </ActionButton>
-    );
-
     return (
-        <CreatePanel
-            ref={section}
-            className="setup"
-            aria-labelledby="create-title"
-        >
-            <button
-                type="button"
-                className="quiet"
-                onClick={() => onStep("back")}
-            >
-                <Icon name="back" /> {t(maker ? "Make a game" : "Create")}
-            </button>
-            <h2 id="create-title">{t("Game brief")}</h2>
-            <p>{t("Copy a prompt for your coding agent.")}</p>
-            <div
-                className="starters"
-                role="group"
-                aria-label={t("Starting point")}
-            >
-                {STARTERS.map((option) => (
-                    <button
-                        key={option.name}
-                        type="button"
-                        className="card starter"
-                        aria-pressed={starter === option}
-                        onClick={() => setStarter(option)}
-                    >
-                        <img draggable={false} src={option.cover} alt="" />
-                        <span>{t(option.name)}</span>
-                    </button>
-                ))}
-            </div>
-            <div className="setting" role="group" aria-labelledby="create-mode">
-                <h3 id="create-mode">{t("Who’s playing?")}</h3>
-                <div>
-                    {MODES.map((option) => (
-                        <ActionButton
-                            key={option.name}
-                            className="chip"
-                            $shape="pill"
-                            aria-pressed={mode === option}
-                            onClick={() => setMode(option)}
-                        >
-                            {t(option.name)}
-                        </ActionButton>
-                    ))}
-                </div>
-            </div>
-            <div
-                className="setting"
-                role="group"
-                aria-labelledby="create-controls"
-            >
-                <h3 id="create-controls">{t("Controls")}</h3>
-                <div>
-                    {DEVICES.map((device) => (
-                        <ActionButton
-                            key={device}
-                            className="chip"
-                            $shape="pill"
-                            aria-pressed={devices.includes(device)}
-                            onClick={() => toggleDevice(device)}
-                        >
-                            {t(device)}
-                        </ActionButton>
-                    ))}
-                </div>
-            </div>
-            <div className="actions">
-                <div>
-                    {copyButton}
-                    <button
-                        type="button"
-                        className="quiet"
-                        aria-label={t("Preview prompt")}
-                        onClick={() => preview(brief())}
-                    >
-                        {t("Preview")}
-                    </button>
-                </div>
-                {destination("/about#about-bring", t("How publishing works"))}
-            </div>
-            <Modal
-                ref={dialog}
-                aria-labelledby="brief-title"
-                onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                        event.stopPropagation();
-                        event.preventDefault();
-                        event.currentTarget.close();
-                    }
-                }}
-                onClick={(event) => {
-                    if (event.target === event.currentTarget)
-                        event.currentTarget.close();
-                }}
-            >
-                <button
-                    type="button"
-                    className="plain dismiss"
-                    aria-label={t("Close preview")}
-                    onClick={() => dialog.current.close()}
-                >
-                    <Icon name="close" />
-                </button>
-                <div className="body">
-                    <h3 id="brief-title">{t("Your game brief")}</h3>
-                    <p>
-                        {t(
-                            starter.name === "Existing game"
-                                ? "Open your game folder in your coding agent and paste this prompt."
-                                : "Open an empty folder in your coding agent and paste this prompt."
-                        )}
-                    </p>
-                    {manualCopy && (
-                        <p role="alert">
-                            {t("Copy the selected text manually.")}
-                        </p>
-                    )}
-                    <textarea
-                        ref={text}
-                        aria-label={t("Prompt")}
-                        readOnly
-                        rows={7}
-                    />
-                    <div className="actions">
-                        {copyButton}
-                        {destination("/docs/build-a-game", t("Game docs"))}
-                    </div>
-                </div>
-            </Modal>
-        </CreatePanel>
+        <GameBrief camera={camera} portrait={portrait} onMessage={onMessage} />
     );
 }

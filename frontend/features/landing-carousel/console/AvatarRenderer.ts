@@ -13,6 +13,8 @@ import { cubicBezier } from "framer-motion";
 import { orbitMs } from "./useJump";
 import { avatarTurnCurve, type Character } from "./AvatarLooks";
 import { makeIdle } from "./idle";
+import { copyToGlass, crossing, type BriefCamera } from "./briefCamera";
+import { readyAt } from "./briefMachine";
 import { createLeap } from "./gamePose";
 import type { Cap } from "./BuilderCap";
 import { phoneHome } from "./display";
@@ -147,6 +149,7 @@ export function createAvatarRenderer(
     let failed: Character;
     let retry: number;
     let game = false;
+    let brief: BriefCamera;
     const leap = createLeap();
     let building = false,
         phase = 0;
@@ -185,10 +188,23 @@ export function createAvatarRenderer(
         const blend = still ? 1 : turnProgress(now - started);
         progress = from + (target - from) * blend;
         const pose = leap.step(now - last, game && !target, still, model);
+        const motion = crossing(brief, now, still);
         model.rotation.y =
-            (front + yaw + look * 0.14 - pose * 0.3) * (1 - progress) +
+            (front +
+                (Math.PI / 2 - front) * (motion?.turn || 0) +
+                yaw +
+                look * 0.14 -
+                pose * 0.3) *
+                (1 - progress) +
             back * progress;
-        avatar.animate(still ? 0 : now / 1000, look * (1 - progress), pose);
+        avatar.animate(
+            still ? 0 : now / 1000,
+            look * (1 - progress),
+            pose,
+            motion?.walk,
+            motion?.seconds,
+            brief?.stride
+        );
         if (avatar.gesture) {
             const step = Math.max(0, now - last);
             phase =
@@ -213,6 +229,7 @@ export function createAvatarRenderer(
             lost();
             return false;
         }
+        if (brief) copyToGlass(brief, canvas);
         last = now;
         return true;
     }
@@ -223,11 +240,16 @@ export function createAvatarRenderer(
         const gesturing =
             leap.weight !== Number(game && !target) ||
             (!!avatar?.gesture && phase !== Number(building && !target));
+        const walking = brief && now - brief.started < readyAt;
         const moving =
-            turning || dragging || gesturing || Math.abs(angle - yaw) > 0.001;
+            turning ||
+            dragging ||
+            gesturing ||
+            walking ||
+            Math.abs(angle - yaw) > 0.001;
         const interval = software
             ? 1000 / (moving ? 24 : 12)
-            : turning || dragging || gesturing
+            : turning || dragging || gesturing || walking
             ? 0
             : 1000 / (phone.matches && !moving && !focus ? 24 : 32);
         const settled = turning && now - started >= orbitMs;
@@ -417,6 +439,11 @@ export function createAvatarRenderer(
         builder,
         gameFocus(value: boolean) {
             game = value;
+        },
+        setBrief(value?: BriefCamera) {
+            brief = value;
+            if (value) focus = false;
+            if (reduced.matches || covered) draw(performance.now());
         },
         software: !!software,
         setCovered(value: boolean) {

@@ -1,6 +1,7 @@
 import styled, { keyframes } from "styled-components";
 import {
     baseTokens as base,
+    landingTokens,
     lobbyTokens as lobby,
     actionTokens as action,
 } from "@styles/tokens";
@@ -23,6 +24,107 @@ export const Stage = styled.div`
     --body: min(73dvh, 48vw);
     --center: 83.75%;
     --avatar-travel: ${stage.screenFade}ms ${base.motion.ease};
+
+    &[data-brief-stage] {
+        &::before {
+            background: ${base.color.black};
+            opacity: var(--shade, 0);
+            transition: none;
+        }
+        .camera {
+            position: absolute;
+            inset: 0;
+            transform-origin: var(--brief-inset) 50%;
+        }
+        [data-console-figure],
+        .closeup {
+            transform-origin: 50% 95.55%;
+        }
+        [data-console-figure]::before {
+            content: "";
+            position: absolute;
+            opacity: var(--shade, 0);
+            inset: -12% -70%;
+            background: radial-gradient(
+                ellipse,
+                ${stage.pool},
+                transparent 68%
+            );
+        }
+        [data-console-figure]:has([data-profile-preview]) {
+            z-index: 2;
+        }
+        .brief-glass {
+            position: absolute;
+            top: var(--head);
+            bottom: calc(var(--foot) + var(--bottom));
+            left: var(--brief-inset);
+            width: calc(var(--brief-glass) / 0.9);
+            opacity: 0;
+            isolation: isolate;
+            overflow: hidden;
+            border-radius: ${base.radius.panel}px;
+            background: radial-gradient(
+                    ellipse 64% 43% at 50% 87%,
+                    ${stage.pool},
+                    transparent
+                ),
+                radial-gradient(
+                    ellipse at 50% 5%,
+                    ${stage.pool},
+                    transparent 70%
+                ),
+                ${stage.dark};
+            box-shadow: 0 0 12dvh ${stage.pool};
+        }
+        .brief-glass::before,
+        .brief-glass::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+        }
+        .brief-glass::before {
+            top: 63%;
+            background: ${stage.floor};
+            mask-image: linear-gradient(transparent, ${base.color.line.hover});
+            transform: perspective(30dvh) rotateX(48deg) scale(1.6);
+        }
+        .brief-glass::after {
+            z-index: 3;
+            border-radius: inherit;
+            box-shadow: ${landingTokens.console.tileEdge},
+                inset 0 0 60px ${base.color.line.subtle};
+            background: linear-gradient(
+                124deg,
+                ${base.color.line.soft},
+                transparent 30%,
+                transparent 75%,
+                ${base.color.line.faint}
+            );
+        }
+        .closeup {
+            --feet: 85%;
+            --body: min(67%, calc(var(--brief-glass) * 0.84));
+            --center: 50%;
+        }
+        .closeup > :is(canvas, img) {
+            -webkit-box-reflect: none;
+        }
+        @media ${portraitStage} {
+            .camera {
+                transform-origin: 50% var(--head);
+            }
+            .brief-glass {
+                left: 50%;
+                top: calc(var(--head) + 5px);
+                margin-left: calc((100vw - 2 * var(--pad)) / -1.8);
+                width: calc((100vw - 2 * var(--pad)) / 0.9);
+                height: calc(var(--brief-top) / 0.9);
+                bottom: auto;
+                border-radius: ${base.radius.card}px;
+            }
+        }
+    }
 
     &[data-editing="true"] {
         z-index: 6;
