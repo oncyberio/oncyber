@@ -172,7 +172,7 @@ test("Save has its own key in Details, where Search has nothing to look for", ()
     expect(act$.search).not.toHaveBeenCalled();
 });
 
-test("on a controller the party's and the chat's buttons close them, and lead from one to the other", () => {
+test("on a controller the party's button closes it, and the chat's leads there", () => {
     const closed = jest.fn((event) => event.preventDefault());
     const page = (name: string) =>
         show(
@@ -194,15 +194,6 @@ test("on a controller the party's and the chat's buttons close them, and lead fr
     expect(act$.chat).toHaveBeenCalledTimes(1);
     pad("right-bumper");
     expect(act$.cycle).toHaveBeenLastCalledWith(1);
-    page("chat");
-    act(() => byId("inside").focus());
-    pad("left-stick-press");
-    expect(closed).toHaveBeenCalledTimes(2);
-    pad("button-select");
-    expect(act$.party).toHaveBeenCalledTimes(1);
-    // Shoulder buttons switch pages, and the chat isn't one of them.
-    pad("right-bumper");
-    expect(act$.cycle).toHaveBeenCalledTimes(1);
 });
 
 test("the window that opened last has the controller, whatever their order", () => {

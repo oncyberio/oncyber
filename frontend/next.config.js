@@ -158,6 +158,10 @@ const ARENA_PREVIEW_BRANCHES = [
     "claude/project-thread-w2jhut",
 ];
 
+const onDevSite =
+    process.env.VERCEL_ENV === "preview" &&
+    process.env.VERCEL_GIT_COMMIT_REF === "dev";
+
 /** @type {import('next').NextConfig} */
 // The world host must be another site, not another name under this one.
 const worldOrigin =
@@ -240,6 +244,13 @@ const nextConfig = {
             ARENA_PREVIEW_BRANCHES.includes(process.env.VERCEL_GIT_COMMIT_REF)
                 ? "https://oncyber-arena.fly.dev"
                 : ""),
+        // Direct match links, tried on the dev site with Joga3000 (its id is
+        // still hotfoot) before anywhere else (docs/games/direct.md).
+        NEXT_PUBLIC_GAME_DIRECT:
+            process.env.NEXT_PUBLIC_GAME_DIRECT || (onDevSite ? "direct" : ""),
+        NEXT_PUBLIC_GAME_DIRECT_GAMES:
+            process.env.NEXT_PUBLIC_GAME_DIRECT_GAMES ||
+            (onDevSite ? "hotfoot" : ""),
         // Café Terrace leads the staff picks on previews; production
         // only once NEXT_PUBLIC_FEATURED_WORLDS=1 is set there.
         NEXT_PUBLIC_FEATURED_WORLDS:

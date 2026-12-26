@@ -23,7 +23,7 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 // one and its release.json must be written again by that rule.
 const built = join(repo, "games/cli/test/fixtures/release");
 const manifest = JSON.parse(
-    readFileSync(join(repo, "games/lantern-tag/game.json"), "utf8")
+    readFileSync(join(repo, "games/empty-space/game.json"), "utf8")
 );
 const committed = JSON.parse(readFileSync(join(built, "release.json"), "utf8"));
 
@@ -57,7 +57,7 @@ for (const [name, sample] of Object.entries(portable)) {
 
 test("a build gives the files and the release id pnpm games:publish wrote", async () => {
     const release = await describeRelease({
-        id: "lantern-tag",
+        id: "empty-space",
         out: built,
         manifest,
     });
@@ -87,7 +87,7 @@ test("a build gives the files and the release id pnpm games:publish wrote", asyn
 
 test("the listing entry is the one pnpm games:catalog generates", async () => {
     const { entry } = await describeRelease({
-        id: "lantern-tag",
+        id: "empty-space",
         out: built,
         manifest,
     });
@@ -96,7 +96,7 @@ test("the listing entry is the one pnpm games:catalog generates", async () => {
     const { catalogEntry } = await import(
         join(repo, "scripts/games/listing.mjs")
     );
-    assert.deepEqual(entry, catalogEntry("lantern-tag", manifest));
+    assert.deepEqual(entry, catalogEntry("empty-space", manifest));
     for (const field of [
         "title",
         "tagline",
@@ -247,7 +247,7 @@ test("the game is the current folder; its id is package.json's, else the folder'
         assert.throws(() => readProject(dir), /no game\.json here/);
         const game = join(dir, "sky-run");
         cpSync(
-            join(repo, "games/lantern-tag/game.json"),
+            join(repo, "games/empty-space/game.json"),
             join(game, "game.json")
         );
         const project = readProject(game);

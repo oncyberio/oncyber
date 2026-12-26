@@ -13,6 +13,7 @@ import { beginTransfer } from "../commerce/mainnet/journal";
 import { recordDeposit } from "../commerce/mainnet/relayJournal";
 import { swapRecord } from "./swapJournal";
 import {
+    FOLLOW_UP,
     getPrivyFunding,
     isPrivyFunding,
     type PrivyFunding,
@@ -127,7 +128,8 @@ beforeEach(() => {
     (readBirds as jest.Mock).mockResolvedValue([sighting]);
     (getPrivyFunding as jest.Mock).mockImplementation(async () => funding());
     (isPrivyFunding as unknown as jest.Mock).mockImplementation(
-        (q) => q && Object.isFrozen(q) && q.expires > seconds()
+        (q, grace = 0) =>
+            q && Object.isFrozen(q) && q.expires + grace > seconds()
     );
     (screenTransfer as jest.Mock).mockResolvedValue("review");
     (checkObservation as jest.Mock).mockResolvedValue("confirmed");
@@ -435,7 +437,8 @@ test.each([
         await session.check(controller.signal);
         activation.isActive = false;
         if (reason === "closed sheet") controller.abort();
-        if (reason === "expired") jest.advanceTimersByTime(45_000);
+        if (reason === "expired")
+            jest.advanceTimersByTime((45 + FOLLOW_UP) * 1000);
         if (reason === "revoked limit") session.clear();
         if (reason === "disconnected") active.mockReturnValue(false);
         if (reason === "wallet changed") wallet.address = other;
@@ -456,6 +459,31 @@ test.each([
         expect(wallet.swap).toHaveBeenCalledTimes(1);
     }
 );
+
+test("a conversion that outlives its price still buys the bird that was approved", async () => {
+    const { session, review, wallet } = fixture();
+    const q = await review();
+    await session.sign(q, signal);
+    activation.isActive = false;
+    // Two Ethereum blocks later than the price was good for.
+    jest.advanceTimersByTime(45_000 + 24_000);
+    expect((await session.check(signal)).record.status).toBe("delivered");
+    // One node hasn't seen the ETH yet.
+    (hasDeliveredEth as jest.Mock).mockResolvedValueOnce(false);
+    const buying = session.finishPurchase(q, signal);
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+    expect(wallet.observe).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1500);
+    expect((await buying).step).toBe("observation");
+    expect(wallet.observe).toHaveBeenCalledWith(
+        q.bird,
+        signal,
+        expect.any(Function),
+        expect.any(Function),
+        q.funding
+    );
+    expect(session.limit().remaining).toBe(3_500n);
+});
 
 test("reconciling a swap after reload never restores purchase consent", async () => {
     const { session, review, wallet } = fixture();
@@ -621,6 +649,132 @@ test.each([
         expect(session.unresolved()).toBeUndefined();
     }
 );
+
+test.each(["conversion", "observation"])(
+    "a bird that flies off before the %s goes out costs nobody the limit they had",
+    async (leg) => {
+        const swapping = leg === "conversion";
+        const { session, review, wallet, eth } = fixture(3n * (fee + gas));
+        // The limit starts with an earlier bird.
+        await session.sign(await review(MAX_CAP), signal);
+        await session.check(signal);
+        const before = session.limit();
+        expect(before.remaining).toBe(MAX_CAP - 2_200_000n);
+        if (swapping) eth.mockReturnValue(gas);
+        (readBirds as jest.Mock).mockResolvedValue([another]);
+        const q = await review(MAX_CAP, another);
+        expect(!!q.funding).toBe(swapping);
+        const sent = jest.fn();
+        if (swapping) (readBirds as jest.Mock).mockResolvedValue([sighting]);
+        else wallet.observe.mockRejectedValueOnce(Error("expired"));
+        await expect(session.sign(q, signal, sent)).rejects.toThrow("expired");
+        expect(sent).not.toHaveBeenCalled();
+        expect(wallet.swap).not.toHaveBeenCalled();
+        expect(session.limit()).toEqual(before);
+        expect(session.unresolved()).toBeUndefined();
+        // The same bird can be asked for again, and paid for.
+        (readBirds as jest.Mock).mockResolvedValue([another]);
+        const again = await review(MAX_CAP, another);
+        wallet.observe.mockImplementationOnce(async (_q, _signal, record) => {
+            const next = { ...observed, transaction: hash("66") };
+            record(next);
+            return next;
+        });
+        await session.sign(again, signal, sent);
+        expect(sent).toHaveBeenCalledTimes(1);
+        expect(session.limit().remaining).toBe(before.remaining - again.debit);
+    }
+);
+
+test("a payment is called sent as it leaves the wallet, and looking away then changes nothing", async () => {
+    const { session, review, wallet } = fixture(fee + gas);
+    const q = await review();
+    const order: string[] = [];
+    wallet.observe.mockImplementationOnce(
+        async (_bird, _signal, before, allow) => {
+            order.push("signed");
+            before(observed);
+            expect(lastObservation(owner).status).toBe("pending");
+            jest.spyOn(document, "hasFocus").mockReturnValue(false);
+            jest.advanceTimersByTime(60_000);
+            expect(allow()).toBe(true);
+            order.push("answered");
+            return observed;
+        }
+    );
+    await session.sign(q, signal, () => order.push("sent"));
+    expect(order).toEqual(["signed", "sent", "answered"]);
+    expect(session.limit().remaining).toBe(105_000n);
+    expect((await session.check(signal)).record.status).toBe("confirmed");
+});
+
+test("an observation in the newest block is shown at once and written down a block later", async () => {
+    const { session, review } = fixture(fee + gas);
+    const sent = await session.sign(await review(), signal);
+    (checkObservation as jest.Mock).mockResolvedValueOnce("included");
+    expect(await session.check(signal)).toEqual({ ...sent, included: true });
+    expect(session.unresolved()).toEqual(sent);
+    expect(hasObservation(owner, sighting)).toBe(false);
+    expect((await session.check(signal)).record.status).toBe("confirmed");
+    expect(hasObservation(owner, sighting)).toBe(true);
+});
+
+test("an observation Ethereum never heard of gives up after ten minutes, not before", async () => {
+    const { session, review } = fixture(fee + gas);
+    const q = await review(MAX_CAP);
+    const sent = await session.sign(q, signal);
+    (checkObservation as jest.Mock).mockResolvedValue("unknown");
+    expect(await session.check(signal)).toEqual(sent);
+    jest.advanceTimersByTime(10 * 60_000 - 1);
+    expect(await session.check(signal)).toEqual(sent);
+    // One it knows about is only ever waited for.
+    jest.advanceTimersByTime(60_000);
+    (checkObservation as jest.Mock).mockResolvedValueOnce("pending");
+    expect(await session.check(signal)).toEqual(sent);
+    expect((await session.check(signal)).record.status).toBe("failed");
+    expect(session.unresolved()).toBeUndefined();
+    expect(session.limit().remaining).toBe(MAX_CAP - q.total);
+    expect((await review(MAX_CAP)).bird.sighting).toEqual(sighting);
+});
+
+test("a receipt is read beside another payment, and one that another tab wrote down is found", async () => {
+    const { session, review } = fixture(fee + gas);
+    const sent = await session.sign(await review(), signal);
+    const tab = fixture().session;
+    locks.request.mockImplementation(async (_name, _options, work) =>
+        work(null)
+    );
+    (checkObservation as jest.Mock).mockResolvedValueOnce("pending");
+    expect(await session.check(signal)).toEqual(sent);
+    // Only writing it down waits its turn.
+    await expect(session.check(signal)).rejects.toThrow("busy");
+    expect(session.unresolved()).toEqual(sent);
+    locks.request.mockImplementation(async (name, _options, work) =>
+        work({ name })
+    );
+    await tab.check(signal);
+    expect(session.unresolved()).toBeUndefined();
+    expect(await session.check(signal, sent)).toMatchObject({
+        step: "observation",
+        record: { status: "confirmed" },
+    });
+    await expect(session.check(signal)).rejects.toThrow("settled");
+    expect(session.limit().remaining).toBe(105_000n);
+});
+
+test("a conversion that another tab settled is found, and never paid out from here", async () => {
+    const { session, review, wallet } = fixture();
+    const q = await review();
+    const sent = await session.sign(q, signal);
+    await fixture().session.check(signal);
+    expect(await session.check(signal, sent)).toMatchObject({
+        step: "funding",
+        record: { status: "delivered" },
+    });
+    expect(session.limit()).toBeUndefined();
+    expect(await session.finishPurchase(q, signal)).toBeUndefined();
+    expect(wallet.observe).not.toHaveBeenCalled();
+});
 
 test.each(["expired", "stale", "owner", "fee", "pair", "blocked"])(
     "rejects %s terms before creating permission",
@@ -794,16 +948,11 @@ test.each(["funding", "observation"])(
 );
 
 test.each(["rejected", "failed"])(
-    "revokes local permission when settlement is unsuccessful (%s)",
+    "a conversion that didn't go through ends the limit (%s)",
     async (state) => {
-        const { session, review } = fixture(
-            state === "rejected" ? gas : fee + gas
-        );
+        const { session, review } = fixture();
         await session.sign(await review(), signal);
-        status.mockResolvedValueOnce({
-            status: "rejected",
-        });
-        (checkObservation as jest.Mock).mockResolvedValueOnce("failed");
+        status.mockResolvedValueOnce({ status: state });
         expect(await session.check(signal)).toMatchObject({
             record: { status: state },
         });
@@ -812,6 +961,22 @@ test.each(["rejected", "failed"])(
         expect(hasObservation(owner, sighting)).toBe(false);
     }
 );
+
+test("an observation that failed on Ethereum keeps the limit and counts the most it could cost", async () => {
+    const { session, review } = fixture(fee + gas);
+    const q = await review();
+    await session.sign(q, signal);
+    (checkObservation as jest.Mock).mockResolvedValueOnce("failed");
+    expect(await session.check(signal)).toMatchObject({
+        record: { status: "failed" },
+    });
+    expect(session.limit().remaining).toBe(cap - q.total);
+    expect(session.unresolved()).toBeUndefined();
+    expect(hasObservation(owner, sighting)).toBe(false);
+    // The next bird can be paid for with what is left.
+    const next = await session.review(another, cap, signal).catch((e) => e);
+    expect(next.message).toBe("limit");
+});
 
 test.each(["disconnected", "wrong account"])(
     "an invalid lookup cannot free the pending amount or activate prepaid credit (%s)",
@@ -959,26 +1124,72 @@ describe("Luna Luna's persistent bird allowance", () => {
     });
 
     test.each([gas, fee + gas])(
-        "a failed reservation or a changed wallet while saving cannot sign (%s wei)",
+        "a reservation nobody answered signs nothing and keeps the allowance (%s wei)",
+        async (wei) => {
+            const saved = { remaining: cap, credit: 0n, paused: false };
+            const { wallet, checkpoint, funds, shared, session, failed } = park(
+                wei,
+                saved
+            );
+            const q = await session.review(sighting, cap, signal);
+            checkpoint.replace.mockRejectedValueOnce(Error("storage"));
+            await expect(session.sign(q, signal)).rejects.toThrow(
+                "unavailable"
+            );
+            expect(wallet.swap).not.toHaveBeenCalled();
+            expect(wallet.observe).not.toHaveBeenCalled();
+            expect(session.unresolved()).toBeUndefined();
+            // The server may have taken it all the same.
+            expect(checkpoint.replace.mock.calls).toEqual([["hold"], [saved]]);
+            expect(funds.pending()).toBe(false);
+            expect(session.limit().remaining).toBe(cap);
+            expect(shared.remove).not.toHaveBeenCalled();
+            expect(failed).not.toHaveBeenCalled();
+        }
+    );
+
+    test.each([gas, fee + gas])(
+        "a changed wallet while reserving cannot sign and ends the allowance (%s wei)",
         async (wei) => {
             const { wallet, active, checkpoint, funds, shared, session } =
                 park(wei);
             const q = await session.review(sighting, cap, signal);
-            if (q.funding)
-                checkpoint.replace.mockRejectedValueOnce(Error("storage"));
-            else
-                checkpoint.replace.mockImplementationOnce(async () => {
-                    active.mockReturnValue(false);
-                });
-            await expect(session.sign(q, signal)).rejects.toThrow(
-                q.funding ? "storage" : "expired"
-            );
+            checkpoint.replace.mockImplementationOnce(async () => {
+                active.mockReturnValue(false);
+            });
+            await expect(session.sign(q, signal)).rejects.toThrow("expired");
             expect(shared.remove).toHaveBeenCalledWith(funds);
             expect(wallet.swap).not.toHaveBeenCalled();
             expect(wallet.observe).not.toHaveBeenCalled();
             expect(session.unresolved()).toBeUndefined();
         }
     );
+
+    test("a payment that never left puts the saved allowance back as it was", async () => {
+        const saved = { remaining: cap, credit: fee, paused: false };
+        const { wallet, checkpoint, funds, shared, session, failed } = park(
+            fee + gas,
+            saved
+        );
+        const q = await session.review(sighting, cap, signal);
+        wallet.observe.mockImplementationOnce(async () => {
+            expect(funds.credit()).toBe(0n);
+            expect(funds.remaining()).toBe(cap - q.total);
+            throw Error("expired");
+        });
+        await expect(session.sign(q, signal)).rejects.toThrow("expired");
+        expect(checkpoint.replace.mock.calls).toEqual([["hold"], [saved]]);
+        expect(funds.pending()).toBe(false);
+        expect(session.limit().remaining).toBe(cap);
+        expect(shared.remove).not.toHaveBeenCalled();
+        const again = await session.review(sighting, cap, signal);
+        await session.sign(again, signal);
+        expect(wallet.observe).toHaveBeenCalledTimes(2);
+        // Free for the next payment while this one confirms.
+        expect(funds.pending()).toBe(false);
+        expect(funds.remaining()).toBe(cap - again.total);
+        expect(failed).not.toHaveBeenCalled();
+    });
 
     test("a stale hold cannot sign against or remove a newly restored allowance", async () => {
         const { wallet, checkpoint, shared, session } = park(fee + gas);
@@ -999,8 +1210,12 @@ describe("Luna Luna's persistent bird allowance", () => {
         async (wei) => {
             const { wallet, checkpoint, failed, session } = park(wei);
             const q = await session.review(sighting, cap, signal);
-            await session.sign(q, signal);
+            // What is left is saved when the conversion has arrived, and
+            // for the observation itself as soon as it is on its way.
+            if (q.funding) await session.sign(q, signal);
+            else checkpoint.replace.mockResolvedValueOnce(undefined);
             checkpoint.replace.mockRejectedValueOnce(Error("storage"));
+            if (!q.funding) await session.sign(q, signal);
             const result = await session.check(signal);
             expect(result.record.status).toBe(
                 q.funding ? "delivered" : "confirmed"
@@ -1166,9 +1381,11 @@ describe("Luna Luna's shared visit limit", () => {
         p.remaining(seven - drink);
         activation.isActive = true;
         await session.sign(q, signal);
-        expect(review.inline()).toBe(false);
-        await session.check(signal);
         expect(q.total).toBe(2_200_000n);
+        // Counted as spent, and the rest is free while Ethereum confirms.
+        p.remaining(seven - drink - q.total);
+        expect(review.inline()).toBe(true);
+        await session.check(signal);
         p.remaining(seven - drink - q.total);
         review.release();
         await p.repeat();

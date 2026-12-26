@@ -299,7 +299,7 @@ export const CreatePanel = styled.section`
     }
     .starters {
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         margin: ${space.panel}px auto ${space.row}px;
         gap: ${space.medium}px;
     }
@@ -315,7 +315,7 @@ export const CreatePanel = styled.section`
         border-color: ${base.color.white};
     }
     .starter img {
-        aspect-ratio: 2.04;
+        aspect-ratio: 3.1;
     }
     .starter span {
         padding: ${space.medium}px;
@@ -406,7 +406,7 @@ export const CreatePanel = styled.section`
             border-radius: var(--oc-radius-control);
         }
         .starter img {
-            aspect-ratio: 1.3;
+            aspect-ratio: 2;
         }
         .starter span {
             padding: ${space.small}px 2px;

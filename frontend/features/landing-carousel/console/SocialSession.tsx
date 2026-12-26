@@ -1,18 +1,11 @@
-import {
-    useCallback,
-    useContext,
-    useEffect,
-    useRef,
-    useState,
-    type ReactNode,
-} from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { UserContext } from "@components/context/UserContext";
 import { useProfilePhoto } from "@features/lobby/profilePhoto";
 import useLobbySocial from "@features/lobby/useLobbySocial";
 import { usePartyLine } from "@features/party/partyLine";
+import HomeChat, { type HomeChatState } from "./HomeChat";
 import { InviteCards, JoinLinkCard } from "./PartyCards";
 import PartySidebar from "./PartySidebar";
-import Social from "./Social";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { FloatingNotices, TripNotice } from "./SocialStyles";
 import Icon from "../components/Icon";
@@ -26,6 +19,13 @@ import { lobbyAvatarScale } from "@utils/avatarSize";
 
 export type SocialMode = "chat" | "party";
 export type SocialConnection = ReturnType<typeof useLobbySocial>;
+/** What waits for the visitor, and whether they have someone to talk to. */
+export interface SocialAlerts {
+    chat: boolean;
+    messages: number;
+    /** Trips through the lobby that ask for an answer. */
+    trips: number;
+}
 
 /**
  * The one connection to the lobby, and what Home shows of it: the chat, the
@@ -36,10 +36,10 @@ export type SocialConnection = ReturnType<typeof useLobbySocial>;
  */
 export default function SocialSession({
     controls,
-    joinPad,
-    finishJoin,
     mode,
     person,
+    chat,
+    closeChat,
     chatDock,
     openSocial,
     previewCardId,
@@ -56,14 +56,13 @@ export default function SocialSession({
     stageModel,
 }: {
     controls?: () => void;
-    /** A second controller asked to join, on the Party page. */
-    joinPad?: number;
-    finishJoin?: () => void;
-    mode?: SocialMode;
+    mode?: "party";
     /** Whom the Party page shows first: someone picked on the stage. */
     person?: string;
+    chat?: HomeChatState;
+    closeChat: () => void;
     chatDock?: HTMLElement | null;
-    openSocial: (mode: SocialMode, person?: string) => void;
+    openSocial: (mode: SocialMode, on?: string) => void;
     previewCardId?: string;
     onHosting?: (id?: string, games?: boolean) => void;
     reviewTrip?: () => void;
@@ -74,7 +73,7 @@ export default function SocialSession({
     /** The code of a friend's link in the page's address. */
     link?: string;
     onLinkDone?: () => void;
-    onUnread: (count: number) => void;
+    onUnread: (alerts: SocialAlerts) => void;
     onJoined: (joined: boolean) => void;
     /** How many people here could be invited. Undefined while unknown. */
     onInvitable?: (count?: number) => void;
@@ -87,6 +86,7 @@ export default function SocialSession({
         useContext(UserContext);
     const avatar = useProfilePhoto(userData);
     const member = authenticated && !isAnonymous;
+    const account = member && user?.id;
     const social = useLobbySocial({
         enabled: true,
         identity: {
@@ -106,6 +106,7 @@ export default function SocialSession({
             travel.responses[sessionId] === "pending"
     );
     const offerCount = offers.length;
+    const hasParty = social.groups.length > 0;
     const trip =
         !inside && reviewTrip && offerCount > 0 ? (
             <TripNotice role="status">
@@ -131,7 +132,8 @@ export default function SocialSession({
             : undefined;
     useEffect(() => onInvitable?.(invitable), [invitable, onInvitable]);
     useEffect(() => () => onInvitable?.(undefined), [onInvitable]);
-    const [active, setActive] = useState("");
+    // The conversation on Home that is being read.
+    const [reading, setReading] = useState<string>();
     const [unread, setUnread] = useState<Record<string, number>>({});
     const joined = useRef(Date.now());
     const seen = useRef(new Map<string, number>());
@@ -177,85 +179,78 @@ export default function SocialSession({
         // Reading one conversation must not clear notifications for another.
         const counts: Record<string, number> = {};
         let total = 0;
+        let direct = false;
         for (const message of [...messages, ...groupMessages]) {
-            if (message.sessionId === sessionId) continue;
             const id = threadFor(message, sessionId);
+            direct ||= !!id?.startsWith("direct:");
+            if (message.sessionId === sessionId) continue;
             if (
                 !id ||
                 message.sentAt <= (seen.current.get(id) ?? joined.current)
             )
                 continue;
-            if (inside || (mode && id === active))
-                seen.current.set(id, message.sentAt);
+            if (inside || id === reading) seen.current.set(id, message.sentAt);
             else {
                 counts[id] = (counts[id] || 0) + 1;
-                total++;
+                // The lobby's talk is there to read, not to call them over.
+                if (id !== "global") total++;
             }
         }
         setUnread(counts);
-        // Invitations are counted on the Party button, which has the line.
-        onUnread(inside ? 0 : offerCount + total);
+        onUnread({
+            chat: direct || hasParty,
+            messages: total,
+            // Invitations are counted on the Party button, from the line.
+            trips: inside ? 0 : offerCount,
+        });
     }, [
         sessionId,
-        mode,
-        active,
+        reading,
         messages,
         groupMessages,
+        hasParty,
         offerCount,
         inside,
         onUnread,
     ]);
-    // Another account or connection starts its conversations anew.
-    const talk = JSON.stringify([member && user?.id, sessionId]);
-    const [picked, setPicked] = useState<{ talk: string; thread: string }>();
-    const onThread = useCallback(
-        (thread: string) => setPicked({ talk, thread }),
-        [talk]
-    );
     const linked = (floating?: boolean) =>
         !inside && <JoinLinkCard {...friendLink} floating={floating} />;
-    // The same questions wait wherever the visitor is: over Home, above the
-    // conversation, or on top of the Party page.
-    const notices = (
-        <>
-            {linked(true)}
-            {trip}
-            <InviteCards line={line} floating />
-        </>
-    );
     return (
         <>
             {lobby?.(social)}
+            {/* The same questions wait wherever the visitor is: over Home, or
+                on top of the Party page. */}
             {!inside && !leaving && !mode && (
-                <FloatingNotices>{notices}</FloatingNotices>
+                <FloatingNotices>
+                    {linked(true)}
+                    {trip}
+                    <InviteCards line={line} floating />
+                </FloatingNotices>
             )}
-            <Social
-                key={talk}
-                chatDock={inside ? null : chatDock}
-                openSocial={openSocial}
-                social={social}
-                mode={inside ? undefined : mode}
-                thread={picked?.talk === talk ? picked.thread : undefined}
-                onThread={onThread}
-                notices={notices}
-                unread={unread}
-                onView={setActive}
-                close={close}
-            />
+            {!inside && chatDock && (
+                <HomeChat
+                    // Someone else's account starts with an empty chat.
+                    key={String(account)}
+                    social={social}
+                    dock={chatDock}
+                    chat={chat}
+                    unread={unread}
+                    openSocial={openSocial}
+                    closeChat={closeChat}
+                    onReading={setReading}
+                />
+            )}
             {!inside && mode === "party" && (
                 <PartySidebar
+                    // Another account or connection starts afresh.
+                    key={JSON.stringify([account, sessionId])}
                     line={line}
                     social={social}
                     unread={unread}
                     person={person}
                     onPerson={(id) => openSocial("party", id)}
-                    joinPad={joinPad}
-                    finishJoin={finishJoin}
                     controls={controls}
-                    chat={(thread) => {
-                        onThread(thread);
-                        openSocial("chat");
-                    }}
+                    chat={(thread) => openSocial("chat", thread)}
                     notice={
                         <>
                             {linked()}

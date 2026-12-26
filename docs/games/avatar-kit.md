@@ -87,7 +87,9 @@ avatars.on((avatar) => kit.wear(avatar.url)); // swapped in place
 -   Say so in `game.json`: `"avatars": { "change": true }`. The check then
     hands the game another avatar and fails if it is not worn
     (`AVATAR_CHANGE`).
--   Worked example: the Avatar button in `games/lantern-tag/src/host.js`.
+-   Worked example: `games/empty-space/src/host.js`. The page's dock already
+    has the picker, so the starter draws no button. To open it from one of
+    yours, call `bridge.changeAvatar?.()`.
 
 ### Animations
 
@@ -136,16 +138,16 @@ avatars.on((avatar) => kit.wear(avatar.url)); // swapped in place
     ```
 
     The kit asks `services.motion` first. The starter's host
-    (`games/lantern-tag/src/host.js`) is wired this way, so a game made
+    (`games/empty-space/src/host.js`) is wired this way, so a game made
     with `oncyber new` has nothing to add. Don't write walk or run clips of
     your own for an Oncyber avatar: the check fails an avatar that moves on
     a game's clips (`AVATAR_MOTION`), unless `game.json` says why
     (`"avatars": { "motion": "own", "motionWhy": "<a sentence>" }`).
 
 -   The kit's `motion` option is only a stand-in for a page that hands
-    nothing over (the starter's `src/motion.js` makes a plain set in code).
-    The check's page and `npm run dev` hand over the package's copy of the
-    lobby's clips, so you see the real motion while you work.
+    nothing over. Leave it out, as the starter does: Oncyber's page always
+    hands them over, and the check's page and `npm run dev` hand over the
+    package's copy, so you see the real motion while you work.
 -   What others see is the motion your pose carries, not your bones. The
     pose sends one code: idle, walk, run, in the air, wave, or one of the
     lobby's emote names (`EMOTE_ORDER` in
@@ -206,10 +208,10 @@ instead of testing it:
 
 `games/kits/avatar/` is an optional library for three.js games. A game
 bundles it like any other source; the lifecycle runtime never imports it
-(the runtime has no renderer). In this repository, alias it in
-`vite.config.js` as the starter does (`games/lantern-tag/vite.config.js`),
-with `dedupe: ["three", "@pixiv/three-vrm"]` so the game and the kit share
-one copy of each (a game made with `oncyber new`: nothing to alias).
+(the runtime has no renderer). `oncyberGame()` in the game's `vite.config.js`
+makes it importable and keeps one copy of three.js and three-vrm between the
+game and the kit. With Vite settings of your own, alias it and set
+`dedupe: ["three", "@pixiv/three-vrm"]`.
 
 ```js
 import {
@@ -226,7 +228,6 @@ const kit = createAvatarKit({
     // context.services: identity.avatar, avatar(ref, signal), and
     // motion(set): the lobby's own clips, which the page hands over
     services,
-    motion: async () => createMotion(), // stand-ins where a page hands none
     nameTagMode: "sprite",
     load: (bytes) =>
         loadVRM(bytes, { ktx2, mtoonMaterialType: MToonNodeMaterial }),
@@ -235,7 +236,7 @@ const kit = createAvatarKit({
 scene.add(kit.self.root, kit.group); // the visitor, and everyone else
 await kit.loadSelf();
 
-// From the host (the starter: games/lantern-tag/src/host.js hands these to the game)
+// From the host (the starter: games/empty-space/src/host.js hands these to the game)
 page.on("peers", (players) => kit.setPeers(players)); // poses, names, avatars, talking
 function enter(continuity) {
     const view = continuity.arrival.view; // null on a direct visit
@@ -278,7 +279,7 @@ What it does:
 -   **Name tag and talking indicator** over each other player. The page
     decides who is talking; no audio reaches the game. The kit reads
     `talking` on each entry of `peers`. The starter's host
-    (`games/lantern-tag/src/host.js`) also sets it from the
+    (`games/empty-space/src/host.js`) also sets it from the
     voice helper (`connectVoice().isTalking(id)`,
     [voice-chat.md](voice-chat.md)) before handing the list to the kit.
     The name pill widens and fades in three rounded bars on its right.
@@ -408,9 +409,8 @@ says so, and the check holds it to wearing what it is handed:
 "avatars": { "others": "avatar", "arrival": "pose", "change": true }
 ```
 
-Lantern Tag does this (the Avatar button beside Lobby in the courtyard:
-`games/lantern-tag/src/host.js`, `src/game.js`), and so does every game
-started from it.
+The starter does this (`games/empty-space/src/host.js`, `src/game.js`), and
+so does every game made from it.
 
 Not built: the party's roster keeps the avatar a member joined with, and
 the page answers `hello` once per visit, so a frame that reloads is not

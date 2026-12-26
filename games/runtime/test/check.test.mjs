@@ -80,14 +80,14 @@ test("a game that threw is told apart from a step that did not hold, with what i
     assert.deepEqual(failed.stages.map(x => x.stage), ["boot", "scenario", "frames"]);
 
     // The game's own code threw: its name and message, its stack, and nothing measured after it.
-    const b = session({ update: n => { if (n === 2) lanternGlow.intensity = 3; } });
+    const b = session({ update: n => { if (n === 2) lampGlow.intensity = 3; } });
     await b.s.prepare(); await b.s.enter(continuity);
     const crashed = await runCheck({ session: b.s, backend: "test", bootMs: 1, frame, frames: 2, pauseHostClock() {},
         scenario: { version: 1, steps: [{ type: "wait", frames: 5 }] } });
     const threw = crashed.stages.find(x => x.stage === "scenario");
     assert.equal(threw.threw, true);
-    assert.equal(threw.error, "ReferenceError: lanternGlow is not defined");
-    assert.match(threw.stack, /^ReferenceError: lanternGlow is not defined\n\s+at .*check\.test\.mjs:\d+:\d+/);
+    assert.equal(threw.error, "ReferenceError: lampGlow is not defined");
+    assert.match(threw.stack, /^ReferenceError: lampGlow is not defined\n\s+at .*check\.test\.mjs:\d+:\d+/);
     assert.deepEqual(crashed.stages.map(x => x.stage), ["boot", "scenario"]);
     assert.equal(b.s.phase, "failed");
     assert.ok(b.s.failure instanceof ReferenceError);

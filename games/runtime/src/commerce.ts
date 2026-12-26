@@ -61,7 +61,8 @@ export function connectCommerce(declaration: Storefront, win: Window = window) {
 
     async function send<T extends object>(
         fields: Action | { product: string; cents: number },
-        read: (data: Record<string, unknown>, request: string) => T | null
+        read: (data: Record<string, unknown>, request: string) => T | null,
+        onPaying?: () => void
     ): Promise<SocialResult<T>> {
         if (
             !shop ||
@@ -111,6 +112,11 @@ export function connectCommerce(declaration: Storefront, win: Window = window) {
                     acknowledged = true;
                     clearTimeout(timer);
                     timer = setTimeout(unavailable, 180_000);
+                    if (data.paying === true) {
+                        const start = onPaying;
+                        onPaying = undefined;
+                        start?.();
+                    }
                     return;
                 }
                 const success = social ? data.ok : data.bought;
@@ -151,13 +157,35 @@ export function connectCommerce(declaration: Storefront, win: Window = window) {
         get pending() {
             return !!cancel;
         },
-        async buy(id: string): Promise<Purchase> {
+        /**
+         * Call when a visitor comes within reach of something for sale. The
+         * page wakes up what a purchase needs, so the first one is as quick
+         * as the next. Nothing opens and nothing is spent.
+         */
+        prepare(id: string) {
+            if (closed || !origin || !product(id)) return;
+            win.parent.postMessage(
+                { type: GAME_MESSAGE_PREFIX + "commerce-prepare", product: id },
+                origin
+            );
+        },
+        /**
+         * `onPaying` runs at once when the visitor's own limit covers the
+         * order, so no sheet opens. Start serving there, hand it over on
+         * `bought: true` about a second later, and take it back otherwise.
+         * Without a limit the page asks first and `onPaying` never runs.
+         */
+        async buy(
+            id: string,
+            { onPaying }: { onPaying?: () => void } = {}
+        ): Promise<Purchase> {
             const item = product(id);
             if (!item || item.collectible || item.goalCents)
                 return { bought: false, reason: "unavailable" };
             const result = await send(
                 { product: id, cents: item.cents },
-                receipt
+                receipt,
+                onPaying
             );
             return result.ok === true
                 ? { bought: true, order: result.order }

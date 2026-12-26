@@ -94,24 +94,24 @@ export const GAMES: Record<string, GameEntry> = {
             right: 16,
         },
     },
-    "lantern-tag": {
-        id: "lantern-tag",
-        title: "Lantern Tag",
-        tagline: "catch the lanterns before they fade",
+    "tile-rush": {
+        id: "tile-rush",
+        title: "Tile Rush",
+        tagline: "be the first on the lit tile",
         description:
-            "Lanterns light up around a night-time courtyard. Walk to one to catch it before it fades. A round lasts 90 seconds; play alone against the night or with your party.",
-        thumbnail: "/game-builds/lantern-tag/thumbnail.jpg",
+            "One tile of the floor lights up. The first to stand on it scores, and the next one lights. A round lasts a minute; play alone against the floor or with your party.",
+        thumbnail: "/game-builds/tile-rush/thumbnail.jpg",
         players: {
             min: 1,
             max: 8,
         },
         partySizes: [2, 3, 4, 5, 6, 7, 8],
         devices: ["desktop", "phone", "gamepad"],
-        tags: ["party", "arcade", "tag", "night"],
+        tags: ["party", "arcade", "tag"],
         room: null,
         relay: false,
-        crowdLabel: "in the courtyard",
-        socialRoom: "oncyber-lantern-tag-social-v1",
+        crowdLabel: "on the floor",
+        socialRoom: "oncyber-tile-rush-social-v1",
     },
     "loop-rally": {
         id: "loop-rally",

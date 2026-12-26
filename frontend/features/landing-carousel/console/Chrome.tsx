@@ -8,6 +8,7 @@ import type { LandingCard } from "../types";
 import Hint from "./Hint";
 import type { HomeAction, HomeNote } from "./homeAction";
 import type { Navigation } from "./navigation";
+import { PadOr } from "@features/controller/PadGlyph";
 import { shortcuts } from "./shortcuts";
 import { orbitMs } from "./useJump";
 import type { PartyFailure } from "./usePartyActions";
@@ -68,52 +69,61 @@ function Badge({
     );
 }
 
-export function Tools({
-    search,
-    chat,
-    chatOpen,
-    unread = 0,
-}: {
-    search: () => void;
-    chat: () => void;
-    chatOpen?: boolean;
-    unread?: number;
-}) {
+export function Tools({ search }: { search: () => void }) {
+    const { t } = useCyberTranslation();
+    return (
+        <button
+            className="plain find tool-icon"
+            aria-label={t("Search")}
+            aria-keyshortcuts={shortcuts.search.key}
+            title={t("Search")}
+            onClick={search}
+        >
+            <Icon name="search" />
+            <Hint name="search" />
+        </button>
+    );
+}
+
+interface ChatProps {
+    open: boolean;
+    unread: number;
+    toggle: () => void;
+}
+
+/** Left of Party. The chat opens out of it, and it becomes the way out. */
+export function ChatButton({ open, unread, toggle }: ChatProps) {
     const { t } = useCyberTranslation();
     const unreadId = useId();
+    const label = t(open ? "Close chat" : "Chat");
+    // Open, the chat itself says which conversation has something new.
+    const waiting = open ? 0 : unread;
     return (
-        <>
-            <button
-                className="plain find tool-icon"
-                aria-label={t("Search")}
-                aria-keyshortcuts={shortcuts.search.key}
-                title={t("Search")}
-                onClick={search}
-            >
-                <Icon name="search" />
-                <Hint name="search" />
-            </button>
-            <button
-                type="button"
-                className="plain tool-icon"
-                data-console-chat=""
-                aria-label={t("Chat")}
-                aria-keyshortcuts={shortcuts.chat.key}
-                title={t("Chat")}
-                aria-expanded={!!chatOpen}
-                aria-haspopup="dialog"
-                aria-describedby={unread ? unreadId : undefined}
-                onClick={chat}
-            >
-                <Icon name="chat" />
-                <Badge
-                    id={unreadId}
-                    count={unread}
-                    words={t("{count} unread", { count: unread })}
-                />
-                <Hint name="chat" />
-            </button>
-        </>
+        <button
+            type="button"
+            className="plain"
+            data-console-chat=""
+            aria-expanded={open}
+            aria-label={label}
+            aria-keyshortcuts={shortcuts.chat.key}
+            title={label}
+            aria-describedby={waiting ? unreadId : undefined}
+            onClick={toggle}
+        >
+            {open ? (
+                <PadOr name="menu-back">
+                    <Icon name="close" />
+                </PadOr>
+            ) : (
+                <Icon name="chat" strokeWidth="1.5" />
+            )}
+            <Badge
+                id={unreadId}
+                count={waiting}
+                words={t("{count} unread", { count: unread })}
+            />
+            {!open && <Hint name="chat" />}
+        </button>
     );
 }
 
@@ -253,6 +263,9 @@ function PartyNote({
 }
 
 interface Props extends PartyButtonProps {
+    chat?: ChatProps;
+    /** Where the chat opens, between its button and Party. */
+    chatDock?: (element: HTMLDivElement | null) => void;
     current: LandingCard | null;
     /** What the main button does. A template opens by `launch` instead. */
     plan?: HomeAction;
@@ -287,6 +300,8 @@ export function Footer({
     setReady,
     readying,
     failure,
+    chat,
+    chatDock,
     muted,
     toggle,
     showBack = true,
@@ -306,7 +321,11 @@ export function Footer({
     return (
         <footer>
             <div className="utility">
-                <PartyButton {...party} />
+                <div className="social">
+                    {chat && <ChatButton {...chat} />}
+                    <div className="chat-dock" ref={chatDock} />
+                    <PartyButton {...party} />
+                </div>
                 <button
                     className="plain"
                     title={sound}

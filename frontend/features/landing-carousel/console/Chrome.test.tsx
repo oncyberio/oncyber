@@ -40,6 +40,15 @@ const footer = {
     partyOpen: false,
     party: jest.fn(),
 };
+const described = (button: Element) =>
+    button
+        .getAttribute("aria-describedby")
+        .split(" ")
+        .map((id) => {
+            const label = document.getElementById(id);
+            return label.getAttribute("aria-label") || label.textContent;
+        });
+
 const game = { title: "Hotfoot", href: "/games/hotfoot" } as any;
 const plan = { kind: "go" as const, label: "Play", href: game.href };
 type FooterProps = Partial<ComponentProps<typeof Footer>>;
@@ -53,7 +62,7 @@ const render = (props: FooterProps = {}, device: HintDevice = {}) =>
                         active="Games"
                         select={jest.fn()}
                     />
-                    <Tools search={jest.fn()} chat={jest.fn()} />
+                    <Tools search={jest.fn()} />
                 </header>
                 <Footer {...footer} {...props} />
             </HintProvider>
@@ -69,7 +78,7 @@ const hints = (selector: string) =>
             el.textContent
     );
 
-test("leads to search, chat, the party, sound and About, and nowhere into an empty lobby", () => {
+test("leads to search, the party, sound and About, and nowhere into an empty lobby", () => {
     render({ partyOpen: true });
     const labels = (selector: string) =>
         Array.from(view.querySelectorAll(selector), (el) => {
@@ -84,7 +93,6 @@ test("leads to search, chat, the party, sound and About, and nowhere into an emp
         "Galleries",
         "Create",
         "Search",
-        "Chat",
     ]);
     expect(labels("footer .utility > *")).toEqual([
         "Party",
@@ -95,35 +103,33 @@ test("leads to search, chat, the party, sound and About, and nowhere into an emp
     expect(party.getAttribute("aria-expanded")).toBe("true");
     act(() => party.click());
     expect(footer.party).toHaveBeenCalledTimes(1);
-    expect(view.querySelector("[data-console-chat]").textContent).toBe("T");
+    // There is nobody to talk to yet.
+    expect(view.querySelector("[data-console-chat]")).toBeNull();
     expect(view.querySelector('[aria-label="Controls"]')).toBeNull();
     expect(view.innerHTML).not.toMatch(/Jump In|lobby=1/);
 });
 
-test("the chat says how much is unread, and nothing at zero", () => {
-    const chat = jest.fn();
-    const tools = (unread: number) =>
-        act(() =>
-            root.render(
-                <Tools
-                    search={jest.fn()}
-                    chat={chat}
-                    chatOpen
-                    unread={unread}
-                />
-            )
-        );
-    tools(127);
-    const button = view.querySelector<HTMLElement>('[aria-label="Chat"]');
+test("a round button left of Party opens the chat, and is the way out of it", () => {
+    const toggle = jest.fn();
+    const chat = { open: false, unread: 127, toggle };
+    render({ chat });
+    const [button, party] = view.querySelectorAll<HTMLButtonElement>(
+        ".utility .social button"
+    );
+    expect(button.getAttribute("aria-label")).toBe("Chat");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(party.hasAttribute("data-console-party")).toBe(true);
     expect(button.querySelector(".unread").textContent).toBe("99+");
-    expect(
-        document.getElementById(button.getAttribute("aria-describedby"))
-            .textContent
-    ).toBe("127 unread");
-    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(described(button)).toEqual(["127 unread"]);
     act(() => button.click());
-    expect(chat).toHaveBeenCalledTimes(1);
-    tools(0);
+    expect(toggle).toHaveBeenCalledTimes(1);
+    render({ chat: { ...chat, open: true } });
+    expect(view.querySelector("[data-console-chat]")).toBe(button);
+    expect(button.getAttribute("aria-label")).toBe("Close chat");
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    // The open chat says itself what is new, and where.
+    expect(button.querySelector(".unread")).toBeNull();
+    render({ chat: { ...chat, unread: 0 } });
     expect(button.querySelector(".unread")).toBeNull();
     expect(button.hasAttribute("aria-describedby")).toBe(false);
 });
@@ -132,13 +138,7 @@ test("Party announces both how many are in and who is asking", () => {
     render({ friends: 2, invites: 1 });
     const party = view.querySelector("[data-console-party]");
     expect(party.querySelector(".local-count").textContent).toBe("3");
-    const descriptions = party.getAttribute("aria-describedby").split(" ");
-    expect(
-        descriptions.map((id) => {
-            const label = document.getElementById(id);
-            return label.getAttribute("aria-label") || label.textContent;
-        })
-    ).toEqual(["3 in party", "1 invitation"]);
+    expect(described(party)).toEqual(["3 in party", "1 invitation"]);
     render();
     expect(party.hasAttribute("aria-describedby")).toBe(false);
 });
@@ -147,13 +147,12 @@ test("every main action shows its key, and the button once a controller is used"
     const shown = () => [
         hints("nav"),
         hints("header .find"),
-        hints("[data-console-chat]"),
         hints("[data-console-party]"),
         hints(".details"),
         hints("[data-launch]"),
     ];
     render({ current: game, plan });
-    expect(shown()).toEqual([["Q", "E"], ["/"], ["T"], ["P"], ["I"], ["↵"]]);
+    expect(shown()).toEqual([["Q", "E"], ["/"], ["P"], ["I"], ["↵"]]);
     expect(main().getAttribute("aria-label")).toBeNull();
     render({ current: game, plan }, { controller: "xbox" });
     expect(shown().at(-1)).toEqual(["A"]);

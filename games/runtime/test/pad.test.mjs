@@ -17,6 +17,7 @@ import {
 import {
     buttonLabel,
     connectedPads,
+    lastDevice,
     lookStick,
     nintendoButtons,
     padFamily,
@@ -512,4 +513,34 @@ test("motion is asked for, made safe, and forgotten when it stops", () => {
     const alone = { addEventListener() {} };
     alone.parent = alone;
     assert.deepEqual(watchPadMotion(alone).read(), {});
+});
+
+test("a key press that a controller's press became is still the controller", () => {
+    const page = new EventTarget();
+    globalThis.window = page;
+    const button = { pressed: true, value: 1 };
+    const pad = { id: "", index: 0, connected: true, buttons: [button] };
+    Object.defineProperty(globalThis.navigator, "getGamepads", {
+        configurable: true,
+        value: () => [{ ...pad, axes: [] }],
+    });
+    try {
+        lastDevice();
+        const press = () => page.dispatchEvent(new Event("pointerdown"));
+        const key = () => page.dispatchEvent(new Event("keydown"));
+        press();
+        key();
+        assert.equal(
+            lastDevice(),
+            "mouse",
+            "no keyboard while a button is down"
+        );
+        button.pressed = false;
+        button.value = 0;
+        key();
+        assert.equal(lastDevice(), "keyboard");
+    } finally {
+        delete globalThis.window;
+        delete globalThis.navigator.getGamepads;
+    }
 });

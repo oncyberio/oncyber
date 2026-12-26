@@ -1734,6 +1734,18 @@ test.each([
             expect(last("oncyber:game:moments-ready")?.mode).toBe(
                 collect ? "preview" : undefined
             );
+            if (collect) {
+                const ready = "oncyber:game:moments-ready";
+                const previous = last(ready);
+                await act(async () => {
+                    host.querySelector("iframe")!.dispatchEvent(
+                        new Event("load")
+                    );
+                });
+                await wait();
+                expect(last(ready)).not.toBe(previous);
+                expect(last(ready)?.mode).toBe("preview");
+            }
             expect(mockHealth).toHaveBeenCalled();
             for (const [id, , version] of mockHealth.mock.calls) {
                 expect(id).toBe(preview ? null : PARK);

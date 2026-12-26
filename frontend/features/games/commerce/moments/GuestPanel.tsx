@@ -23,7 +23,7 @@ function GuestPanel({ canvas, offer, close, signal }: Props) {
         <dialog
             open
             className="oc-moment"
-            aria-label="Collect your Moment"
+            aria-label="Mint your postcard"
             onKeyDown={(event) => {
                 event.stopPropagation();
                 if (event.key === "Escape") close();
@@ -32,7 +32,6 @@ function GuestPanel({ canvas, offer, close, signal }: Props) {
             <style>
                 {css +
                     `
-            dialog.oc-moment[open]{z-index:1000}
             .oc-moment .signin .actions{margin:0 0 10px}
             .oc-moment .signin button{width:100%}
             .oc-moment .signin button:disabled{opacity:.65}
@@ -40,7 +39,7 @@ function GuestPanel({ canvas, offer, close, signal }: Props) {
         `}
             </style>
             <header>
-                <h2>Collect your Moment</h2>
+                <h2>Mint your postcard</h2>
                 <button
                     autoFocus
                     className="icon"
@@ -56,7 +55,7 @@ function GuestPanel({ canvas, offer, close, signal }: Props) {
                     <h3>Schießbude · Luna Luna</h3>
                     <strong>
                         {offer.score.toLocaleString("en-US")} pts · {offer.cans}{" "}
-                        cans
+                        {offer.cans === 1 ? "hit" : "hits"}
                     </strong>
                 </section>
                 <section className="signin">
@@ -81,17 +80,6 @@ function GuestPanel({ canvas, offer, close, signal }: Props) {
             <footer>
                 <small>Ethereum Sepolia · Test ETH only</small>
                 <div className="actions">
-                    <button
-                        onClick={() => {
-                            const link = document.createElement("a");
-                            link.download =
-                                "luna-luna-gallery-" + offer.score + ".png";
-                            link.href = canvas.toDataURL("image/png");
-                            link.click();
-                        }}
-                    >
-                        Save PNG
-                    </button>
                     <button onClick={close}>Back to gallery</button>
                 </div>
             </footer>

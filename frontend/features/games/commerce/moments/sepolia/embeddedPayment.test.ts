@@ -2,7 +2,8 @@
 // Jest 27 resolves this unused viem import to source TS in ox.
 jest.mock("ox/tempo/VirtualAddress", () => ({}), { virtual: true });
 import { Transaction } from "viem/tempo";
-import { createPublicClient } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { createPublicClient, keccak256, parseSignature } from "viem";
 jest.mock("viem", () => ({
     ...jest.requireActual("viem"),
     createPublicClient: jest.fn(),
@@ -120,6 +121,7 @@ test("wrong chain, contract recipient, failed simulation, high fees or low funds
         getTransactionCount: jest.fn().mockResolvedValue(2),
         estimateContractGas: jest.fn().mockResolvedValue(40_000n),
         simulateContract: jest.fn().mockResolvedValue({}),
+        getBlock: jest.fn().mockResolvedValue({ timestamp: BigInt(now()) }),
         sendRawTransaction: jest.fn(),
     };
     (createPublicClient as jest.Mock).mockReturnValue(rpc);
@@ -162,4 +164,225 @@ test("wrong chain, contract recipient, failed simulation, high fees or low funds
         })
     );
     expect(rpc.sendRawTransaction).not.toHaveBeenCalled();
+});
+
+describe("one round of checks, one signature, one call that brings the receipt", () => {
+    // Public, offline test vector only. No account provider or live wallet.
+    const key = privateKeyToAccount(`0x${"01".padStart(64, "0")}`);
+    type Reviewed = Parameters<Parameters<typeof sendEmbedded>[2]>[0];
+    async function signed(reviewed: Reviewed) {
+        const { type: _, from: _from, gasLimit, ...fields } = reviewed;
+        const request = { ...fields, type: "tempo", gas: gasLimit } as const;
+        const bytes = await Transaction.serialize(request);
+        const { r, s, yParity } = parseSignature(
+            await key.sign({ hash: keccak256(bytes) })
+        );
+        return Transaction.serialize(request, {
+            type: "secp256k1",
+            signature: { r: BigInt(r), s: BigInt(s), yParity },
+        });
+    }
+
+    /** Time that passes only once everything is waiting for it. */
+    function clock() {
+        let time = 0;
+        const due: { at: number; go: () => void }[] = [];
+        return {
+            after: <T>(ms: number, value?: T) =>
+                new Promise<T>((resolve) =>
+                    due.push({ at: time + ms, go: () => resolve(value) })
+                ),
+            async until(work: Promise<unknown>) {
+                let done = false;
+                const end = () => (done = true);
+                work.then(end, end);
+                while (!done) {
+                    await new Promise(setImmediate);
+                    due.sort((a, b) => a.at - b.at);
+                    if (done || !due.length) continue;
+                    const next = due.shift();
+                    time = next.at;
+                    next.go();
+                }
+                return time;
+            },
+        };
+    }
+
+    /** `ahead` is how many seconds the chain's clock is ahead of this one. */
+    function network(ahead = 0) {
+        const time = clock();
+        const read = (value: unknown) => jest.fn(() => time.after(100, value));
+        const rpc = {
+            getChainId: read(4217),
+            getCode: read("0x"),
+            readContract: read(1_000_000n),
+            getGasPrice: read(1_000_000_000n),
+            getTransactionCount: read(2),
+            estimateContractGas: read(40_000n),
+            simulateContract: read({}),
+            getBlock: read({ timestamp: BigInt(now() + ahead) }),
+            sendRawTransaction: jest.fn(async ({ serializedTransaction }) =>
+                keccak256(serializedTransaction)
+            ),
+            sendRawTransactionSync: jest.fn(({ serializedTransaction }) =>
+                time.after(600, {
+                    status: "success",
+                    transactionHash: keccak256(serializedTransaction),
+                })
+            ),
+        };
+        (createPublicClient as jest.Mock).mockReturnValue(rpc);
+        const sign = jest.fn(async (request) => {
+            await time.after(200);
+            return signed(request);
+        });
+        const before = jest.fn();
+        const pay = (cleared?: Promise<unknown>) =>
+            sendEmbedded(
+                embeddedTerms(key.address, memo),
+                () => {},
+                sign,
+                before,
+                cleared
+            );
+        return { time, rpc, sign, before, pay };
+    }
+    const refused = (code: number) => Object.assign(Error("rpc"), { code });
+
+    test("a visitor waits for the slowest check, not for all of them in turn", async () => {
+        const { time, rpc, before, pay } = network();
+        const paying = pay(time.after(300));
+        // 300 for the slowest check, 200 to sign, 600 to send and settle.
+        expect(await time.until(paying)).toBe(1100);
+        const { transaction, address, expires, receipt } = await paying;
+        expect(address).toBe(key.address);
+        expect(receipt).toEqual({
+            status: "success",
+            transactionHash: transaction,
+        });
+        // The hash is on record before the network can take the payment.
+        expect(before.mock.calls).toEqual([
+            [{ address, transaction, expires }],
+        ]);
+        expect(before.mock.invocationCallOrder[0]).toBeLessThan(
+            rpc.sendRawTransactionSync.mock.invocationCallOrder[0]
+        );
+        expect(rpc.sendRawTransactionSync).toHaveBeenCalledTimes(1);
+        expect(rpc.sendRawTransaction).not.toHaveBeenCalled();
+    });
+
+    test.each([-90, 0, 90])(
+        "the chain takes it for 30 seconds of its own time (its clock is %s seconds ahead)",
+        async (ahead) => {
+            const { time, sign, pay } = network(ahead);
+            const paying = pay();
+            await time.until(paying);
+            const { expires } = await paying;
+            expect(Math.abs(expires - (now() + ahead + 30))).toBeLessThan(3);
+            expect(sign.mock.calls[0][0].validBefore).toBe(expires);
+        }
+    );
+
+    test("reads are asked again when a connection drops, a payment is never sent twice", async () => {
+        const { time, pay } = network();
+        (createPublicClient as jest.Mock).mockClear();
+        const paying = pay();
+        await time.until(paying);
+        const clients = (createPublicClient as jest.Mock).mock.calls.map(
+            ([{ transport }]) => transport({}).config.retryCount
+        );
+        expect(clients).toEqual([1, 0]);
+    });
+
+    test("nothing is signed while who is paying or the limit is still open", async () => {
+        const { time, rpc, sign, pay } = network();
+        const refusal = time.after(400).then(() => {
+            throw Error("limit");
+        });
+        const paying = pay(refusal);
+        paying.catch(() => {});
+        expect(await time.until(paying)).toBe(400);
+        await expect(paying).rejects.toThrow("limit");
+        expect(rpc.simulateContract).toHaveBeenCalledTimes(1);
+        expect(sign).not.toHaveBeenCalled();
+    });
+
+    test("a failed read is reported once nothing is being set aside any more", async () => {
+        const { time, rpc, sign, pay } = network();
+        rpc.simulateContract.mockRejectedValueOnce(Error("reverted"));
+        const held = jest.fn();
+        const paying = pay(time.after(400).then(held));
+        paying.catch(() => {});
+        await time.until(paying);
+        await expect(paying).rejects.toThrow("reverted");
+        expect(held).toHaveBeenCalledTimes(1);
+        expect(sign).not.toHaveBeenCalled();
+    });
+
+    test.each([-32601, -32004])(
+        "a node without the one-call method (%s) gets an ordinary send",
+        async (code) => {
+            const { time, rpc, pay } = network();
+            rpc.sendRawTransactionSync.mockRejectedValueOnce(refused(code));
+            const paying = pay();
+            await time.until(paying);
+            const sent = await paying;
+            expect(sent).not.toHaveProperty("receipt");
+            expect(rpc.sendRawTransaction.mock.calls).toEqual(
+                rpc.sendRawTransactionSync.mock.calls.map(
+                    ([{ serializedTransaction }]) => [{ serializedTransaction }]
+                )
+            );
+        }
+    );
+
+    test.each([4, 5, 6, -32000, undefined])(
+        "after any other failure (%s) the payment may be on its way and is never sent again",
+        async (code) => {
+            const { time, rpc, before, pay } = network();
+            rpc.sendRawTransactionSync.mockRejectedValueOnce(refused(code));
+            const paying = pay();
+            paying.catch(() => {});
+            await time.until(paying);
+            await expect(paying).rejects.toThrow("rpc");
+            expect(before).toHaveBeenCalledTimes(1);
+            expect(rpc.sendRawTransaction).not.toHaveBeenCalled();
+        }
+    );
+
+    test("a receipt for another payment is refused", async () => {
+        const { time, rpc, pay } = network();
+        rpc.sendRawTransactionSync.mockResolvedValueOnce({
+            status: "success",
+            transactionHash: `0x${"66".repeat(32)}`,
+        });
+        const paying = pay();
+        paying.catch(() => {});
+        await time.until(paying);
+        await expect(paying).rejects.toThrow("unconfirmed");
+        expect(rpc.sendRawTransaction).not.toHaveBeenCalled();
+    });
+
+    test("a reply that stays away leaves the receipt to be looked up", async () => {
+        const { time, rpc, pay } = network();
+        const late = jest.spyOn(globalThis, "setTimeout");
+        rpc.sendRawTransactionSync.mockReturnValueOnce(new Promise(() => {}));
+        const paying = pay();
+        for (let i = 0; i < 40; i++) {
+            const step = time.after(20);
+            await time.until(step);
+        }
+        const [[giveUp, ms]] = late.mock.calls;
+        late.mockRestore();
+        expect(ms).toBe(2500);
+        (giveUp as () => void)();
+        const sent = await paying;
+        expect(sent).toEqual({
+            address: key.address,
+            transaction: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+            expires: expect.any(Number),
+        });
+        expect(rpc.sendRawTransaction).not.toHaveBeenCalled();
+    });
 });

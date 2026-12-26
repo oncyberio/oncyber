@@ -47,6 +47,10 @@ export const Shell = styled.div`
     --tools: ${ui.space.tools};
     --tile-radius: ${ui.tileRadius};
     --tile-motion: calc(2 * var(--oc-standard)) var(--oc-ease);
+    /* The on-screen chat: its bar, and the column its lines stand in. */
+    --chat-gap: 10px;
+    --chat-bar: clamp(220px, 24vw, 340px);
+    --chat-room: calc(44px + var(--chat-gap) + var(--chat-bar));
     height: 100%;
     color: ${white};
     background: ${ui.background};
@@ -276,7 +280,7 @@ export const Shell = styled.div`
     /* Let the stage frame the sidebar without clipping the Home labels.
        For a quick reply keep the visible tiles in place for the next tap. */
     @media (min-width: 621px) {
-        &[data-social="party"] :is(.interface, [data-console-avatar]) {
+        &[data-beside] :is(.interface, [data-console-avatar]) {
             opacity: 0;
         }
         @media (prefers-reduced-motion: no-preference) {
@@ -285,57 +289,54 @@ export const Shell = styled.div`
             }
         }
     }
-    &[data-social="chat"] .utility {
-        visibility: hidden;
-    }
-    &[data-social="chat"] .shelf {
-        clip-path: inset(-32px -32px -32px calc(var(--pad) + 320px));
-        mask-image: linear-gradient(
-            to right,
-            transparent calc(var(--pad) + 320px),
-            ${white} calc(var(--pad) + 460px)
-        );
-    }
-    @media ${portraitStage}, (max-width: 790px) {
-        &[data-social="chat"] :is(.stage, footer) {
-            visibility: hidden;
+    /* The tiles move over for the chat. The title stands above it. */
+    .shelf,
+    .track,
+    .gallery-options {
+        transition: margin var(--oc-standard) var(--oc-ease),
+            padding var(--oc-standard) var(--oc-ease);
+        @media (prefers-reduced-motion: reduce) {
+            transition: none;
         }
     }
-    @media (max-height: 660px) {
-        &[data-social="chat"] .hero {
-            visibility: hidden;
+    &[data-chat="open"] {
+        .shelf {
+            margin-left: calc(var(--pad) + var(--chat-room));
+        }
+        .track {
+            padding-left: 28px;
+        }
+        .gallery-options {
+            margin-left: calc(var(--pad) + var(--chat-room) + 18px);
+            max-width: calc(100% - var(--pad) - var(--chat-room) - 36px);
         }
     }
-    .interface:has(.last-message) .stage {
+    .stage[data-expanded] :is(.shelf, .track) {
+        transition: none;
+    }
+    &[data-state="home"] .interface:has(.last-message) .stage {
         margin-bottom: calc(var(--foot) + var(--bottom) + 28px);
     }
-    .message-dock {
-        position: absolute;
-        z-index: 5;
-        bottom: calc(var(--foot) + var(--bottom) - 10px);
-        left: var(--pad);
-        max-width: calc(100% - 2 * var(--pad));
-        pointer-events: none;
+    &:not([data-state="home"]) .last-message {
+        display: none;
     }
-    .message-dock .last-message {
-        pointer-events: auto;
+    .interface > footer .last-message {
+        position: absolute;
+        left: 0;
+        bottom: calc(var(--foot) - 10px);
         max-width: min(520px, 100%);
+        min-height: 40px;
         height: 40px;
-        padding: 0 4px;
+        padding: 0;
         gap: 7px;
+        color: ${white};
         font-size: 14px;
         text-shadow: ${lobby.chat.textShadow};
         &[hidden] {
             display: none;
         }
-        img {
-            border-radius: 50%;
-            width: 20px;
-            height: 20px;
-            flex: none;
-        }
         strong,
-        span {
+        > span:last-child {
             white-space: nowrap;
             text-overflow: ellipsis;
             overflow: hidden;
@@ -346,10 +347,10 @@ export const Shell = styled.div`
             flex: none;
             font-weight: ${base.font.weight.medium};
         }
-        span {
+        > span:last-child {
             color: ${lobby.color.controlInk};
         }
-        &:hover span {
+        &:hover > span:last-child {
             color: ${white};
         }
     }
@@ -754,25 +755,66 @@ export const Shell = styled.div`
         .plain:hover {
             color: ${white};
         }
-        svg {
+        .shortcuts svg,
+        .utility > .plain svg,
+        .social > .plain svg {
             height: 1.45em;
             width: 1.45em;
         }
-        [data-console-party] {
+        .social {
+            display: flex;
+            align-items: center;
+        }
+        .chat-dock {
+            display: contents;
+        }
+        & :is([data-console-chat], [data-console-party]) {
             position: relative;
             border-radius: 99px;
             color: ${white};
+            background: linear-gradient(${line.soft}, transparent), ${ui.glass};
+            backdrop-filter: blur(18px);
+            box-shadow: inset 0 0 0 1px ${line.hover};
+            &:hover {
+                background-color: ${base.color.frame};
+                box-shadow: inset 0 0 0 1px ${white};
+            }
+        }
+        [data-console-party] {
             padding: 0 16px;
             gap: 8px;
             font-weight: ${base.font.weight.medium};
             letter-spacing: -0.02em;
-            background: linear-gradient(${line.soft}, transparent), ${ui.glass};
-            backdrop-filter: blur(18px);
-            box-shadow: inset 0 0 0 1px ${line.hover};
-            &[aria-expanded="true"],
-            &:hover {
+            &[aria-expanded="true"] {
                 background-color: ${base.color.frame};
                 box-shadow: inset 0 0 0 1px ${white};
+            }
+        }
+        [data-console-chat] {
+            flex: none;
+            width: 44px;
+            margin-right: var(--chat-gap);
+            animation: ${appear} ${base.motion.enter}ms ${base.motion.ease};
+            @media (prefers-reduced-motion: reduce) {
+                animation: none;
+            }
+            .pad-glyph {
+                display: inline-flex;
+                font-size: 22px;
+            }
+            /* The round button has no room inside for its key. */
+            [data-hint] {
+                position: absolute;
+                right: -5px;
+                bottom: -5px;
+                font-size: ${base.font.size.xs}px;
+                background: ${base.color.frame};
+                &[data-device="controller"] {
+                    background: ${white};
+                }
+                .pad-glyph {
+                    font-size: inherit;
+                }
             }
         }
         [data-console-party] .local-count {
@@ -893,6 +935,52 @@ export const Shell = styled.div`
         color: ${base.color.frame};
         pointer-events: none;
         max-width: 90%;
+    }
+    /* Over a page of text or the avatars, the lines need their own ground. */
+    &:not([data-state="home"]) .chat-view:not(:empty),
+    html[data-keyboard-open] &[data-chat="open"] .chat-view:not(:empty) {
+        padding-inline: 14px;
+        background: ${ui.glass};
+        backdrop-filter: blur(18px);
+        border-radius: 18px;
+        margin-bottom: 8px;
+    }
+    /* The chat bar rides on top of an on-screen keyboard. */
+    html[data-keyboard-open] &[data-chat="open"] {
+        .interface > footer {
+            height: 44px;
+            bottom: calc(var(--keyboard-lift, 0px) + 10px);
+        }
+        .stage,
+        .shortcuts {
+            visibility: hidden;
+        }
+    }
+    /* What stands beside the open chat gives way where room is short. */
+    @media (max-width: 1200px) {
+        &[data-chat="open"] .utility > .plain {
+            display: none;
+        }
+    }
+    @media ${portraitStage}, (max-width: 620px) {
+        &[data-chat="open"] {
+            .stage,
+            .shortcuts {
+                visibility: hidden;
+            }
+            .shortcuts {
+                position: absolute;
+            }
+            .interface > footer :is(.utility, .social) {
+                flex: 1;
+                min-width: 0;
+            }
+        }
+    }
+    @media (max-width: 374px) {
+        &[data-chat="open"] [data-console-party] {
+            display: none;
+        }
     }
     @media (max-width: 1100px) {
         --tools: 20px;
@@ -1050,7 +1138,7 @@ export const Shell = styled.div`
             > div {
                 gap: 0;
             }
-            .utility > .plain:not([data-console-party]),
+            .utility > .plain,
             .details {
                 width: clamp(36px, 11vw, 44px);
             }
@@ -1065,6 +1153,9 @@ export const Shell = styled.div`
                 padding: 0 12px;
                 gap: 6px;
                 font-size: 14px;
+            }
+            .social:has([data-console-chat]) .social-label {
+                display: none;
             }
             .launch {
                 min-width: 0;

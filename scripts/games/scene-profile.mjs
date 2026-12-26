@@ -29,6 +29,8 @@ export const SCENE_BUDGETS = {
     triangles: 700_000,
     /** ... and where desktops change sharply. */
     heavyTriangles: 1_500_000,
+    /** A pass this small is a visitor or two: drawing it again is nothing. */
+    smallPass: 10_000,
     /** A phone's canvas is drawn at no more than this many pixels per point. */
     phonePixelRatio: 2,
     /**
@@ -177,11 +179,12 @@ export function heavyFiles(files = []) {
 /**
  * How many times a frame draws the scene: the passes that draw at least
  * half of what the largest one does. A mirror, water or a shadow map each
- * add one; a full-screen effect (two triangles) does not.
+ * add one; a full-screen effect (two triangles) does not, and nor does the
+ * shadow of a visitor in an empty space.
  */
 export function sceneDraws(passes) {
     const largest = Math.max(0, ...passes.map((pass) => pass.triangles));
-    if (largest < 1000) return passes.length ? 1 : 0;
+    if (largest < SCENE_BUDGETS.smallPass) return passes.length ? 1 : 0;
     return passes.filter((pass) => pass.triangles >= largest / 2).length;
 }
 

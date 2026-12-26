@@ -239,14 +239,15 @@ const commands = {
             ? `Rewrite BRIEF.md for your place, then change src/world.js (the place),
   src/game.js (arrival, walking, what changes over time) and the interface
   in src/ui.html, src/ui.css and src/ui.js. Your own models
-  go in public/models/ (\`npx oncyber docs models\`).
-  npx oncyber look src/world.js createWorld`
-            : `Rewrite BRIEF.md for your game, then change src/world.js (the world),
-  src/round.js (the rules), src/match.js (the party's match) and
-  src/ui.html, src/ui.css and src/ui.js (layout, style and UI actions).
-  npx oncyber look src/world.js createLantern`;
-        console.log(`${at}/ created: the starter ${
-            experience ? "experience" : "game"
+  go in public/models/ (\`npx oncyber docs models\`).`
+            : `Rewrite BRIEF.md for your game, then build it: src/world.js (what people
+  see), src/rules.js (where they may walk, and your rules), src/game.js
+  (what happens) and src/ui.html, src/ui.css and src/ui.js (what is on the
+  screen). For rounds, scores and a winner: \`npx oncyber docs rounds\`.`;
+        console.log(`${at}/ created: ${
+            experience
+                ? "a rooftop at sunset"
+                : "an empty space, where people walk around and see each other"
         }, ${
             files.length
         } files. It passes \`npx oncyber check\` as it is. Next:
@@ -254,6 +255,7 @@ const commands = {
   npx oncyber docs      how a game fits Oncyber, and the helper for each thing
   npx oncyber dev       the game alone, on a local port
   ${change}
+  npx oncyber look src/world.js createWorld
                         one thing you shaped, alone, from six sides, with
                         its numbers: seconds, each time you change it
   npx oncyber check     builds, then checks; done is this exiting 0

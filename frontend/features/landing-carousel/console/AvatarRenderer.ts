@@ -81,6 +81,10 @@ function release(mesh: Body) {
     mesh.material.dispose();
 }
 
+// The canvas is cut to the Regulars of the picker. Whoever is taller than the
+// tallest of them stands as tall as that one, as avatars do in the lobby.
+const tallest = 2.034;
+
 const front = Math.PI - 0.39;
 const back = 2 * Math.PI;
 const turnEase = cubicBezier(...avatarTurnCurve);
@@ -356,6 +360,9 @@ export function createAvatarRenderer(
                 release(mesh);
                 throw new Error("Avatar texture unavailable");
             }
+            mesh.geometry.computeBoundingBox();
+            const height = mesh.geometry.boundingBox.max.y;
+            model.scale.setScalar(Math.min(1, tallest / height));
             try {
                 const animate = makeIdle(model);
                 if (renderer) shade(mesh, id, dye, tinted);

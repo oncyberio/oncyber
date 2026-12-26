@@ -43,9 +43,10 @@ look.setSize(width, height, phone);
 look.render(); // each frame, in place of renderer.render(scene, camera)
 ```
 
-Alias the kit in the game's `vite.config.js`, beside the other kits
-(`games/lantern-tag/vite.config.js`): `@oncyber/kit-look` to `games/kits/look/src/index.ts` and
-`@oncyber/kit-look/three` to `games/kits/look/src/three.ts`.
+`oncyberGame()` in the game's `vite.config.js` makes both importable. With
+Vite settings of your own, alias `@oncyber/kit-look` to
+`games/kits/look/src/index.ts` and `@oncyber/kit-look/three` to
+`games/kits/look/src/three.ts`.
 
 ## The short version
 

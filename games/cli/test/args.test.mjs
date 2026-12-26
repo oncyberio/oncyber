@@ -74,7 +74,7 @@ test("look takes a file, an export and how to draw it", () => {
         parseArgs([
             "look",
             "src/world.js",
-            "createLantern",
+            "createLamp",
             "--args",
             '{ "level": 1 }',
             "--paper=dark",
@@ -87,7 +87,7 @@ test("look takes a file, an export and how to draw it", () => {
         ]),
         {
             command: "look",
-            args: ["src/world.js", "createLantern"],
+            args: ["src/world.js", "createLamp"],
             flags: {
                 args: '{ "level": 1 }',
                 paper: "dark",

@@ -11,6 +11,7 @@ npm install
 npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
 npx oncyber dev        # the place alone: add ?arrive or ?party=3 to the address
 npx oncyber look src/world.js createWorld   # one thing alone: six views and its numbers, in seconds
+npm test               # where people may walk, without a browser
 npx oncyber check      # every check a published experience is held to; done is this exiting 0
 npx oncyber check --portability  # scan imports and replay a movement rule without a browser
 npx oncyber check --only party   # one stage again after a fix, in seconds
@@ -18,6 +19,9 @@ npx oncyber login      # once (add --code where no browser can reach you)
 npx oncyber publish    # build, check, upload; prints the link
 npx oncyber live --once --note "what changed"   # live drafts into your open ?live page (a development or preview site)
 ```
+
+This is the furnished starter. `npx oncyber new <id>` without
+`--experience` starts from an empty floor instead.
 
 Keep the camera choice in `src/game.js`. The button calls the same action
 as a controller. Pass values to `ui.screen(next)` and other methods as
@@ -45,8 +49,8 @@ The commands talk to the site `package.json` names (`"oncyber": { "site":
 to another one, and each site keeps its own login.
 
 Read first: `npx oncyber docs` (how an experience fits Oncyber and the
-helper for each thing; its section "An experience, not a game" is this
-starter), then `npx oncyber docs models` (your own .glb files),
+helper for each thing), then `npx oncyber docs experience` (places like
+this one), `npx oncyber docs models` (your own .glb files),
 `npx oncyber docs interface` and `npx oncyber docs good-game`.
 
 For multiplayer changes, read `npx oncyber docs multiplayer`. Keep the
@@ -80,22 +84,24 @@ Standalone builds offer a **View** button. Switch back to watch your avatar.
 
 ## Where to change things
 
-| File            | What                                                                 |
-| --------------- | -------------------------------------------------------------------- |
-| `BRIEF.md`      | What the place is. Rewrite it first; the check reads it.             |
-| `game.json`     | The manifest: name, listing, devices, input, party, assets, credits. |
-| `src/world.js`  | The place: everything a visitor sees, one function for each thing.   |
-| `src/ui.html`   | The title card, HUD, camera button and sign.                         |
-| `src/ui.css`    | The colours, type and motion that give your place its own look.      |
-| `src/ui.js`     | The interface: the title card and the sign on the roof.              |
-| `src/game.js`   | The lifecycle: arrival, walking, avatars, the sun, leaving.          |
-| `src/rules.js`  | Movement and collisions on the roof, tested without a browser.       |
-| `src/host.js`   | The browser host: the page bridge and every runtime helper.          |
-| `src/motion.js` | Fallback clips for hosts without the lobby's animations.             |
-| `src/sound.js`  | Every sound, synthesised.                                            |
-| `public/models` | Your model files, made light at build.                               |
-| `scenario.json` | The lifecycle scenario the check plays.                              |
-| `bot.json`      | The bot that walks around through declared input.                    |
+| File              | What                                                                  |
+| ----------------- | --------------------------------------------------------------------- |
+| `BRIEF.md`        | What the place is. Rewrite it first; the check reads it.              |
+| `game.json`       | The manifest: name, listing, devices, input, party, assets, credits.  |
+| `src/world.js`    | The place: everything a visitor sees, one function for each thing.    |
+| `src/rules.js`    | Where people arrive and may walk. Pure, tested.                       |
+| `src/game.js`     | The lifecycle: arrival, walking, avatars, the sun, leaving.           |
+| `src/ui.html`     | The title card, HUD, camera button and sign.                          |
+| `src/ui.css`      | The colours, type and motion that give your place its own look.       |
+| `src/ui.js`       | The interface: the title card and the sign on the roof.               |
+| `src/type.css`    | Its typeface.                                                         |
+| `src/sound.js`    | Every sound, synthesised.                                             |
+| `src/leaving.js`  | The fade around the avatar on the way back to the lobby.              |
+| `src/renderer.js` | The renderer.                                                         |
+| `src/host.js`     | The browser host: the page bridge and every runtime helper. Leave it. |
+| `public/models`   | Your model files, made light at build.                                |
+| `scenario.json`   | The lifecycle scenario the check plays.                               |
+| `bot.json`        | The bot that walks around through declared input.                     |
 
 The build goes to `dist/`, the check's report to `.oncyber/check.json`, its
 screenshots to `.check/` and a look's sheet to `.oncyber/look/`. Look at the

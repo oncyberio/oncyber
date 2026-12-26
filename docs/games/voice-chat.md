@@ -104,9 +104,7 @@ A match can do the group for you: `createMatchmaker({ voice: "group" })`
 puts its players in one group while it plays ([matchmaking.md](matchmaking.md)).
 On a stage, a moderator picks who speaks; everyone inside hears them.
 
-Add the alias to the game's `vite.config.js` next to the other runtime
-aliases (see `games/lantern-tag/vite.config.js`). Without the runtime, the same
-two messages work directly:
+Without the runtime, the same two messages work directly:
 
 | From | Kind          | Meaning                                                                  |
 | ---- | ------------- | ------------------------------------------------------------------------ |

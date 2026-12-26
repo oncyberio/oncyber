@@ -1,12 +1,12 @@
 import { commerceTokens as commerce } from "../../../../styles/tokens/commerce";
 import { creator, oncyber } from "./sepolia/payouts";
 import { exampleVisitor, routeMoment } from "./routing";
-import { printTicket } from "../../../../../games/runtime/src/momentPrint";
 import { commerceSidebar } from "../commerceSidebar";
 
 export const css =
     commerceSidebar("dialog.oc-moment") +
     `
+dialog.oc-moment[open] { z-index: 10030; }
 .oc-moment .result { align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
 .oc-moment .result strong { font-size: 16px; }
 .oc-moment .result small { display: block; margin-top: 2px; }
@@ -36,7 +36,7 @@ export const css =
 `;
 
 export function showMoment(
-    frame: ImageBitmap,
+    _frame: ImageBitmap,
     result: { score: number; cans: number },
     close: () => void,
     cover?: string
@@ -75,10 +75,6 @@ export function showMoment(
     exit.append(svg);
     exit.onclick = close;
 
-    // Only the host supplies cover art. The visitor's print stays on the
-    // 3D mesh. Recompose an off-DOM copy for the optional local download.
-    const canvas = document.createElement("canvas");
-    printTicket(canvas, frame, result.score, result.cans);
     const body = add(dialog, "div", "", "body");
     if (
         cover &&
@@ -96,7 +92,7 @@ export function showMoment(
     const line = add(summary, "div", "", "row result");
     const booth = add(line, "div");
     add(booth, "strong", "Schießbude");
-    add(booth, "small", result.cans === 1 ? "1 can" : result.cans + " cans");
+    add(booth, "small", result.cans === 1 ? "1 hit" : result.cans + " hits");
     add(line, "strong", result.score.toLocaleString("en-US") + " pts");
 
     const terms = add(body, "section");
@@ -140,13 +136,6 @@ export function showMoment(
     const footer = add(dialog, "footer");
     add(footer, "small", "Sepolia simulation · No upload, transaction or fee.");
     const actions = add(footer, "div", "", "actions");
-    const save = add(actions, "button", "Save PNG");
-    save.onclick = () => {
-        const link = document.createElement("a");
-        link.href = canvas.toDataURL("image/png");
-        link.download = "luna-luna-gallery-" + result.score + ".png";
-        link.click();
-    };
     const action = add(actions, "button", "Simulate mint", "primary");
     function review() {
         const route = routeMoment(exampleVisitor(accounts[1].checked));
@@ -203,6 +192,5 @@ export function showMoment(
         dialog.onclose = null;
         dialog.close();
         dialog.remove();
-        canvas.width = canvas.height = 0;
     };
 }

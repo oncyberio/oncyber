@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
+import { lobbyTokens } from "@styles/tokens";
 import { walletActivity } from "./WalletActivity";
 import type { State } from "./visit";
 
@@ -33,6 +34,15 @@ test("the inline dollar limit opens Manage independently of the verified receipt
         );
         return host.querySelector<HTMLButtonElement>("[data-limit]");
     };
+    const expectFloatingActivity = () => {
+        const status = host.querySelector('[role="status"]');
+        expect(getComputedStyle(status).textShadow.split(/,\s*/)).toEqual(
+            lobbyTokens.header.textShadow.split(/,\s*/)
+        );
+        const style = getComputedStyle(status.firstElementChild);
+        expect(style.backgroundColor).toBe("transparent");
+        expect(style.backgroundImage).not.toContain("gradient");
+    };
     try {
         const button = draw();
         expect(button.textContent).toBe("6.98$ left");
@@ -46,10 +56,12 @@ test("the inline dollar limit opens Manage independently of the verified receipt
         expect(manage).toHaveBeenCalledTimes(1);
         expect(draw({ paused: true }).textContent).toBe("Paused");
         draw({ notice: "Updated" });
+        expectFloatingActivity();
         expect(host.querySelector('[role="status"]').textContent).toBe(
             "Updated"
         );
         draw({ busy: "Verifying…" });
+        expectFloatingActivity();
         expect(host.querySelector('[role="status"]').textContent).toBe(
             "Verifying…"
         );
@@ -57,9 +69,14 @@ test("the inline dollar limit opens Manage independently of the verified receipt
             button
         );
         const receipt = host.querySelector("[data-receipt] button");
-        expect(receipt.textContent).toContain("Paid 2¢");
+        expect(receipt.querySelector(".copy").textContent).toBe("Lemonade");
+        expect(receipt.querySelector(".charge").textContent).toBe("−2¢");
+        expect(receipt.textContent).not.toContain("Paid");
         expect(receipt.textContent).not.toContain("left");
         expect(receipt.getAttribute("aria-label")).toContain("−0.1¢");
+        expect(receipt.getAttribute("aria-label")).toContain("Lemonade paid");
+        act(() => (receipt as HTMLButtonElement).click());
+        expect(manage).toHaveBeenCalledTimes(2);
         expect(
             draw({ grant: { ...grant, remaining: 79_578n } }).textContent
         ).toBe("0.08$ left");
@@ -70,6 +87,32 @@ test("the inline dollar limit opens Manage independently of the verified receipt
             "0.00$ left"
         );
         expect(draw({ grant: undefined })).toBeNull();
+        const status = () => host.querySelector('[role="status"]');
+        // A bird's receipt has the bird in it, and the price of its button.
+        const bird = { name: "Ziggy", price: "$1.93", image: "/ziggy.webp" };
+        draw({ purchase: { automatic: true, bird }, birdStatus: "Later" });
+        const pill = status().querySelector("button");
+        expect(status().hasAttribute("data-receipt")).toBe(true);
+        expect(pill.querySelector(".copy").textContent).toBe("Ziggy");
+        expect(pill.querySelector(".charge").textContent).toBe("−$1.93");
+        expect(
+            pill.querySelector("[data-portrait] img").getAttribute("src")
+        ).toBe("/ziggy.webp");
+        expect(pill.getAttribute("aria-label")).toBe(
+            "Ziggy collected · $1.93. Manage wallet"
+        );
+        // One followed since a reload has no price, and a new one no picture.
+        draw({ purchase: { bird: { name: "Pearl" } } });
+        expect(status().querySelector(".charge").textContent).toBe("Collected");
+        expect(status().querySelector("img")).toBeNull();
+        expect(
+            status().querySelector("button").getAttribute("aria-label")
+        ).toBe("Pearl collected. Manage wallet");
+        draw({ birdStatus: "Confirming Ziggy…" });
+        expect(status().textContent).toBe("Confirming Ziggy…");
+        // News is read before a bird that is still on its way.
+        draw({ birdStatus: "Confirming Ziggy…", notice: "Updated" });
+        expect(status().textContent).toBe("Updated");
     } finally {
         act(() => root.unmount());
         host.remove();

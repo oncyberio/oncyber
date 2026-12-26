@@ -2,10 +2,31 @@
 
 The same `LocalPlayersProvider` surrounds Console Home and the 3D lobby in
 `features/landing-carousel/index.tsx`. On Home, open **Party** in the
-bottom left and choose **Add a second player**. In the lobby, open
+bottom left and choose **Play locally**. In the lobby, open
 **People → Add local player**. On Home a second controller can also
-press A. With just one controller, choose
+press any button. With just one controller, choose
 **Use keyboard + controller** to let Player 1 keep the keyboard.
+
+## The sidebar
+
+`PlayerSetup` is the shared sidebar (`ui/components/Sidebar`) at the left,
+one page at a time:
+
+-   **Local players**: who plays on this screen, the seat that is free, and
+    without a second controller the guide that connects one.
+-   **Player 2**, for a controller on its way in: try on an avatar with left
+    and right, then **Play as guest** or **Sign in with phone**. An avatar
+    somebody here wears is never offered. On Home this page opens on its
+    own, and closes once they are in: they appear beside you on the stage.
+-   **Someone who joined**, and how to remove them.
+
+Any controller can move around, go back and say that everyone is in. Only
+the host's, or the one that is joining, presses the rest.
+
+Open it with `useLocalPlayers().open()`, or `open(index)` for one controller's
+own page. One sidebar is up at a time: the provider's `onOpen` closes the
+panel it was opened from and returns the way back to it, which is what
+**Back** does. Beside the stage nothing is dimmed (`shade`).
 
 ## Playing with friends
 
@@ -17,8 +38,8 @@ members can receive messages or invitations.
 
 On Games and Galleries, everyone in the party and every seat added on this
 device stands beside your avatar, and counts as a person when games are
-ordered and offered. Local seats use the same characters as the setup
-sheet, including while reconnecting a controller. Home matches online
+ordered and offered. Local seats use the same characters as the sidebar,
+including while reconnecting a controller. Home matches online
 models against the built-in catalog and uses a Regular for unrecognized
 models. How the party stands, joins and starts a game:
 [docs/console-home.md](../../../docs/console-home.md).

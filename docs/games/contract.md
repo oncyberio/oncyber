@@ -53,7 +53,7 @@ order matters and the checks depend on it:
 A visit opened with `?check=<stage>` is the check driving the game. Play
 `scenario.json` (`runCheck`) on the plain check visit only; skip it for the
 `avatars`, `party`, `results`, `locomotion`, `saved` and `process` visits.
-See the starter's `src/host.js` (`games/lantern-tag/src/host.js`).
+See the starter's `src/host.js` (`games/empty-space/src/host.js`).
 
 ### What the game may ask its host, in short
 
@@ -68,8 +68,8 @@ what it may ask for; the runtime refuses anything else with
 -   Every other name is the game's own. A call such as
     `services.call("travel", "lobby", null, signal)` reaches the
     `call(capability, operation, value)` in `src/host.js`, which answers it
-    with the runtime helper for it. The starter has `travel`, `results` and
-    `saved`.
+    with the runtime helper for it. The starter's answers `travel`,
+    `results` and `saved`; its `game.json` lists `travel`, the one it uses.
 -   To add one: list the name, answer it in the host's `call`, pass plain
     JSON both ways.
 
@@ -86,7 +86,7 @@ the same rules with a different screen, controller and renderer.
     Keep asset loading, saves and networking behind services or the party link.
 -   Let `host.js` talk to the page, `ui.js` draw the HUD and `sound.js`
     use the game's audio output. The starters put renderer setup in
-    `renderer.js` and painted textures in `world.js`. A new host can replace
+    `renderer.js` and what it draws in `world.js`. A new host can replace
     those pieces independently.
 
 Run `npx oncyber check --portability` while editing. It scans the source
@@ -260,7 +260,7 @@ verify a worker-only renderer or a canvas updated solely by texture copies.
    `page.arrivalReady()` once the arrival frame is drawn. The page's
    `entered` then reveals the game; `connectPage()` hands it on as the
    `revealed` event. The starter's `src/host.js`
-   (`games/lantern-tag/src/host.js`) is this order in full.
+   (`games/empty-space/src/host.js`) is this order in full.
 5. **Declare `arrival` and `party` in `game.json`:**
 
     ```json
@@ -312,7 +312,9 @@ reach.
 
 The starter's own names are `travel` (`lobby`: leave for the lobby),
 `results` (`begin`, `report`, `abandon`) and `saved` (`get`, `set`), each
-answered in `src/host.js` by the runtime helper for it. Nothing outside the
+answered in `src/host.js` by the runtime helper for it. It lists only
+`travel`: add `results` and `saved` when your game has rounds and something
+to keep. Nothing outside the
 game reads these names: they are not permissions the page grants. To add
 one, list it, answer it in the host's `call(capability, operation, value)`
 and throw for anything the host does not know (`HOST_SERVICE_UNAVAILABLE`
@@ -578,7 +580,7 @@ build was not rebuilt after the runtime changed ([../games.md](../games.md),
 | `games/runtime/test/parity.test.mjs`               | Both halves loaded and compared: version, prefix, limits, and every reader |
 | `games/runtime/test/contract.fixtures.json`        | The cases both halves must answer the same way                             |
 | `scripts/games/contract-check.mjs`                 | The check stage                                                            |
-| `games/lantern-tag/`                               | The reference: `src/host.js` (host), `src/game.js` (game), `scenario.json` |
+| `games/empty-space/`                               | The reference: `src/host.js` (host), `src/game.js` (game), `scenario.json` |
 
 ### Optional Luna Luna People actions
 

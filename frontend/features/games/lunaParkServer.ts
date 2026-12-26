@@ -11,7 +11,10 @@ import {
     LUNA_DEV_SAVES,
     PARK_DEPLOYMENT_ID,
 } from "./lunaBirdsRelease";
-import { commerceOrigin } from "./commerce/mainnet/serverConfig";
+import {
+    commerceOrigin,
+    pullRequestBuild,
+} from "./commerce/mainnet/serverConfig";
 import { PARK } from "./townsfolk/npcCast";
 
 export type ParkHeaders = Record<string, string | string[] | undefined>;
@@ -44,7 +47,7 @@ export function parkDeployment(headers?: ParkHeaders) {
         process.env.VERCEL_GIT_REPO_SLUG !== "oncyber" ||
         ((!commerce || process.env.VERCEL_BRANCH_URL) &&
             process.env.VERCEL_BRANCH_URL !== host) ||
-        process.env.VERCEL_GIT_PULL_REQUEST_ID ||
+        pullRequestBuild(process.env) ||
         headers?.host !== host ||
         (headers.origin !== undefined &&
             headers.origin !== "null" &&

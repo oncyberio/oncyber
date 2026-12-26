@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import type { CashoutQuote } from "./cashout";
-import type { Payment } from "./terms";
+import type { Payment, Sent } from "./terms";
 import type {
     PrivyFunding,
     SwapReceipt,
@@ -25,12 +25,23 @@ export interface EmbeddedTempo {
         amount: string,
         sourceAddress: string
     ): Promise<string>;
+    /**
+     * Someone is at the counter. Wakes the server, the wallet's session and
+     * the chain's connection with reads alone, so the first purchase is as
+     * quick as the next. Its outcome means nothing.
+     */
+    prepare?(): Promise<unknown>;
+    /**
+     * `hold` sets the spending limit aside. It runs beside the other checks
+     * and has to end well before the wallet signs.
+     */
     once(
         memo: string,
         signal: AbortSignal,
         beforeBroadcast?: (payment: Payment) => void,
-        allow?: () => boolean
-    ): Promise<Payment>;
+        allow?: () => boolean,
+        hold?: () => Promise<void>
+    ): Promise<Sent>;
     sendCashout(quote: CashoutQuote, signal: AbortSignal): Promise<Payment>;
     swap?(
         quote: PrivyFunding,

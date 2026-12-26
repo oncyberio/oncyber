@@ -114,7 +114,7 @@ the game leaves it free ([controllers.md](controllers.md#what-the-page-keeps)).
 
     A game on the lifecycle calls
     `bindSessionKeys(session, { game, prefix, input })` instead (the starter
-    does, in `games/lantern-tag/src/host.js`): the actions are the ones `runtime.input`
+    does, in `games/empty-space/src/host.js`): the actions are the ones `runtime.input`
     declares, they go to the session, the session takes no action or delta
     from any device while input is paused, and the game may implement
     `inputPaused(paused, reason)`. A game whose interface is a nested frame

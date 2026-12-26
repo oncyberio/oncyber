@@ -30,14 +30,19 @@ export function paymentReview(account?: string) {
         const raw = sessionStorage.getItem(key);
         interrupted = !!raw || sessionStorage.getItem(legacy) === "1";
         if (signedIn && raw && raw.length <= 360 && raw !== "1") {
-            const { owner, transaction, memo } = JSON.parse(raw);
+            const { owner, transaction, memo, expires } = JSON.parse(raw);
             if (
                 address(owner) &&
                 !same(owner, RECIPIENT) &&
                 hash(transaction) &&
-                hash(memo)
+                hash(memo) &&
+                (expires === undefined ||
+                    (Number.isSafeInteger(expires) && expires > 0))
             )
-                lookup = { payment: { address: owner, transaction }, memo };
+                lookup = {
+                    payment: { address: owner, transaction, expires },
+                    memo,
+                };
         }
     } catch {
         /* Malformed references leave the warning in place. */
@@ -53,12 +58,12 @@ export function paymentReview(account?: string) {
                         sessionStorage.removeItem(legacy);
                 } else if (signedIn && reference) {
                     const {
-                        payment: { address: owner, transaction },
+                        payment: { address: owner, transaction, expires },
                         memo,
                     } = reference;
                     sessionStorage.setItem(
                         key,
-                        JSON.stringify({ owner, transaction, memo })
+                        JSON.stringify({ owner, transaction, memo, expires })
                     );
                 } else sessionStorage.setItem(key, "1");
             } catch {

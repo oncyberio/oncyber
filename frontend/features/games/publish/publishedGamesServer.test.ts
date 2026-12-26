@@ -1462,9 +1462,7 @@ describe("the page and the releases route", () => {
         forgetPublishedGames();
         expect(await page("nobody-published-this")).toEqual({ notFound: true });
         // A catalogued game is still the catalog's.
-        expect(
-            (await page("lantern-tag")).props.game.registered
-        ).toBeUndefined();
+        expect((await page("padel")).props.game.registered).toBeUndefined();
     });
 
     test("a game of the site's own keeps its room and has its results recorded; anyone else's does not", async () => {
@@ -1527,7 +1525,7 @@ describe("the page and the releases route", () => {
         expect("saved" in (await page("my-game")).props.game).toBe(false);
         expect(await publishedSavedKeys("my-game")).toBeNull();
         expect(await publishedSavedKeys("nobody-published-this")).toBeNull();
-        expect(await publishedSavedKeys("lantern-tag")).toBeNull();
+        expect(await publishedSavedKeys("padel")).toBeNull();
     });
 
     test("its release is served with the release headers, from the local folder", async () => {

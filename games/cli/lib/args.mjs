@@ -12,13 +12,13 @@ const SITE_HELP =
 export const COMMANDS = {
     new: {
         usage: 'new <id> [--name "Name"] [--experience] [--site <site>]',
-        about: "Writes a working starter into ./<id> that passes the check as created: a small game with rounds, or with --experience a place to be together (no rounds, scores or results). The id is 3 to 32 lowercase letters, digits or dashes.",
+        about: "Writes a working starter into ./<id> that passes the check as created: an empty space where people walk around as their avatars and see each other, or with --experience a furnished one, a rooftop at sunset. The id is 3 to 32 lowercase letters, digits or dashes.",
         min: 1,
         max: 1,
         flags: { name: true, site: true, experience: false },
         help: {
             experience:
-                "start from a place to hang out instead of a game: a rooftop at sunset, everyone in the party together, a model loaded through the models kit",
+                "start from a furnished place instead of an empty one: a rooftop at sunset with a title card, sounds and a model loaded through the models kit",
             name: "the title visitors read (default: the id)",
             site: "the site the game's commands talk to, written into its package.json (default: oncyber, oncyber.io)",
         },
@@ -524,8 +524,8 @@ export function parseArgs(argv) {
 
 export const HELP = `oncyber: build a game for Oncyber
 
-  oncyber new <id> [--name "Name"]   a working starter game in ./<id>
-  oncyber new <id> --experience      a place to be together instead: no rounds
+  oncyber new <id> [--name "Name"]   an empty space to build on, in ./<id>
+  oncyber new <id> --experience      a rooftop at sunset to start from instead
   oncyber dev                        run the game alone on a local port
   oncyber dev --commerce --players 4  try the multiplayer checkout locally
   oncyber build                      build the game to ./dist

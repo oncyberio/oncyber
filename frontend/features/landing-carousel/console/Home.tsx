@@ -51,15 +51,14 @@ import useFeedback from "./useFeedback";
 import CardShelf from "./Shelf";
 import { useShelfOrder } from "./shelfOrder";
 import { Shell } from "./styles";
-import type { SocialMode } from "./SocialSession";
+import type { HomeChatState } from "./HomeChat";
+import type { SocialAlerts, SocialMode } from "./SocialSession";
 import type { JumpPhase } from "./useJump";
 import { usePartyActions } from "./usePartyActions";
 
 interface Props {
     panel?: Panel;
-    joinPad?: number;
     setPanel: (panel?: Panel) => void;
-    requestJoin: (index: number) => void;
     games: LandingCard[];
     galleryCategory: FeedCategory;
     changeGalleryCategory: (category: FeedCategory) => void;
@@ -73,14 +72,16 @@ interface Props {
     paused?: boolean;
     returning?: boolean;
     onOutfitChange?: (outfit: Outfit | undefined) => void;
+    chat?: HomeChatState;
+    closeChat: () => void;
     chatDock?: (element: HTMLDivElement | null) => void;
-    social?: SocialMode;
+    social?: "party";
     /** How many people in the lobby could be invited, once it says so. */
     invitable?: number;
-    /** The chat, or the Party page, which can show one person first. */
-    openSocial: (mode: SocialMode, person?: string) => void;
+    /** The chat, on one conversation, or the Party page, on one person. */
+    openSocial: (mode: SocialMode, on?: string) => void;
     closeSocial: () => void;
-    unread: number;
+    alerts?: SocialAlerts;
     loading: boolean;
     error: boolean;
     retry: () => void;
@@ -148,9 +149,7 @@ const HomePanel = dynamic(
 
 export default function Home({
     panel,
-    joinPad,
     setPanel,
-    requestJoin,
     games,
     cards,
     galleryCategory,
@@ -166,10 +165,12 @@ export default function Home({
     onOutfitChange,
     invitable,
     social,
+    chat,
+    closeChat,
     chatDock,
     openSocial,
     closeSocial,
-    unread,
+    alerts,
     loading,
     error,
     retry,
@@ -280,7 +281,7 @@ export default function Home({
         ? ["Games", "Galleries"]
         : ["Galleries"];
     const sections = [...tabs, "create", "party"] as const;
-    const active = social === "party" ? "party" : tab;
+    const active = social ? "party" : tab;
     function switchTo(target: (typeof sections)[number]) {
         if (target === "party") openSocial("party");
         else {
@@ -288,6 +289,12 @@ export default function Home({
             go(target === "create" && view === "create" ? "back" : target);
         }
     }
+    const chatOpen = !!chat?.open;
+    const toggleChat = () => (chatOpen ? closeChat() : openSocial("chat"));
+    // The first thing to make stands where the lines would. Its button stays.
+    useEffect(() => {
+        if (creating) closeChat();
+    }, [creating, closeChat]);
     const wide = (card: LandingCard) =>
         screenCover(card) ?? coverSources(card)[0];
     const [cover, ...otherCovers] = current
@@ -487,19 +494,17 @@ export default function Home({
     const { connected, family, hints, keyboard, setHints } = useController(
         root,
         {
-            requestJoin,
-            joinPad,
             paused: inputPaused,
             booting: !!jump,
             editing,
             browsing,
             launch,
             search,
-            chat: () => openSocial("chat"),
+            chat: toggleChat,
             party: () => openSocial("party"),
             details,
             move,
-            back,
+            back: chatOpen ? closeChat : back,
             cycle: (delta) =>
                 switchTo(
                     sections[
@@ -530,7 +535,8 @@ export default function Home({
             data-machine="home-console"
             data-console-input={!inputPaused || undefined}
             data-state={expanded ? "home" : view}
-            data-social={social}
+            data-chat={chatOpen ? "open" : undefined}
+            data-beside={social || local?.active ? "" : undefined}
             data-jump={departing ? "departing" : jump}
             data-editing={editing || undefined}
             data-pad={(connected && hints) || undefined}
@@ -603,14 +609,7 @@ export default function Home({
                     consolePortrait={portrait}
                     onHome={() => go(initial)}
                     menu={<Tabs tabs={tabs} active={tab} select={switchTo} />}
-                    search={
-                        <Tools
-                            search={search}
-                            chat={() => openSocial("chat")}
-                            chatOpen={social === "chat"}
-                            unread={unread}
-                        />
-                    }
+                    search={<Tools search={search} />}
                 />
                 <main
                     id="worlds"
@@ -704,7 +703,6 @@ export default function Home({
                         <p role="alert">{templates.error}</p>
                     )}
                 </main>
-                {browsing && <div ref={chatDock} className="message-dock" />}
                 <Footer
                     {...{
                         muted,
@@ -726,10 +724,23 @@ export default function Home({
                     readying={waiting("ready")}
                     current={browsing ? current : null}
                     showBack={creating}
+                    chatDock={chatDock}
+                    chat={
+                        // Once a party is on, or there is someone to answer.
+                        chat || alerts?.chat
+                            ? {
+                                  open: chatOpen,
+                                  unread: alerts?.messages ?? 0,
+                                  toggle: toggleChat,
+                              }
+                            : undefined
+                    }
                     party={() => switchTo("party")}
-                    partyOpen={social === "party"}
+                    partyOpen={!!social}
                     friends={friends}
-                    invites={party?.invites.length}
+                    invites={
+                        (party?.invites.length ?? 0) + (alerts?.trips ?? 0)
+                    }
                 />
             </div>
             {panel && (

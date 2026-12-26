@@ -1,84 +1,56 @@
 import { useEffect, useRef, type RefObject } from "react";
-import { useIsoLayoutEffect } from "@components/hooks/useIsoLayoutEffect";
 import {
     samplePad,
     type PadState,
 } from "@features/landing-carousel/console/navigation";
 import { controllers } from "./LocalPlayers";
 
-// The same dialog is also opened from inside the 3D lobby, where the
-// console's navigation loop is no longer mounted.
+/**
+ * Every controller in the sidebar around `content`: directions and B do what
+ * the arrow keys and Escape do there, and A presses what has focus. The setup
+ * also opens in the 3D lobby, where Home's own input loop isn't running.
+ *
+ * `press` gets A first, with the controller it came from. True keeps it.
+ */
 export function usePlayerInput(
-    ref: RefObject<HTMLDialogElement>,
-    back: () => void,
-    select: (index: number) => boolean
+    content: RefObject<HTMLElement>,
+    press: (controller: number) => boolean
 ) {
-    const actions = useRef({ back, select });
-    actions.current = { back, select };
-    useIsoLayoutEffect(() => {
-        const el = ref.current;
-        if (document.pointerLockElement) document.exitPointerLock?.();
-        el.showModal();
-        return () => el.close();
-    }, [ref]);
+    const latest = useRef(press);
+    latest.current = press;
     useEffect(() => {
-        const el = ref.current;
+        if (!navigator.getGamepads) return;
         const previous = new Map<number, PadState>();
         let frame: number;
-        function navigate(key: string) {
-            if (key === "Escape") {
-                actions.current.back();
-                return true;
-            }
-            const delta =
-                key === "ArrowLeft" || key === "ArrowUp"
-                    ? -1
-                    : key === "ArrowRight" || key === "ArrowDown"
-                    ? 1
-                    : 0;
-            const buttons = Array.from(
-                el.querySelectorAll<HTMLButtonElement>("button:enabled")
-            );
-            if (!buttons.length) return;
-            const current = buttons.indexOf(
-                document.activeElement as HTMLButtonElement
-            );
-            if (delta) {
-                buttons[
-                    (current + delta + buttons.length) % buttons.length
-                ]?.focus();
-                return true;
-            }
-            if (key === "Enter" && current >= 0) buttons[current].click();
-        }
-        function keydown(event: KeyboardEvent) {
-            if (event.isComposing) return;
-            event.stopPropagation();
-            if (event.key !== "Enter" && navigate(event.key))
-                event.preventDefault();
-        }
         function poll(now: number) {
             frame = requestAnimationFrame(poll);
-            if (document.hidden || !el.open) return;
+            const dialog = content.current?.closest("dialog");
+            if (document.hidden || !dialog) return;
             let consumed = false;
             for (const pad of controllers()) {
                 const last = previous.get(pad.index);
-                const state = samplePad(pad, now, last);
+                const { key, ...state } = samplePad(pad, now, last);
                 previous.set(pad.index, state);
-                // Showing a sheet must never confirm the action with the
-                // same A press that opened it.
-                if (!last || !state.key || consumed) continue;
-                consumed = true;
-                if (state.key === "Enter" && actions.current.select(pad.index))
+                // The press that opened the sidebar never confirms in it.
+                if (!last || !key || consumed || dialog.dataset.closing)
                     continue;
-                navigate(state.key);
+                consumed = true;
+                const active = dialog.contains(document.activeElement)
+                    ? (document.activeElement as HTMLElement)
+                    : dialog.querySelector("aside");
+                if (key === "Enter") {
+                    if (!latest.current(pad.index)) active.click();
+                } else if (key === "Escape" || key.startsWith("Arrow"))
+                    active.dispatchEvent(
+                        new KeyboardEvent("keydown", {
+                            key,
+                            bubbles: true,
+                            cancelable: true,
+                        })
+                    );
             }
         }
-        el.addEventListener("keydown", keydown);
-        if (navigator.getGamepads) frame = requestAnimationFrame(poll);
-        return () => {
-            cancelAnimationFrame(frame);
-            el.removeEventListener("keydown", keydown);
-        };
-    }, [ref]);
+        frame = requestAnimationFrame(poll);
+        return () => cancelAnimationFrame(frame);
+    }, [content]);
 }

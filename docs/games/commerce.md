@@ -1,10 +1,14 @@
 # Game commerce
 
-[Luna Luna on dev-commerce](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987)
-uses **real OUSD on Tempo mainnet** for lemonade. For your own games, use
-the [SDK and local simulator](social-sdk.md) to test purchases, inventory,
-gifts and shared goals with test credits. No game can select a network,
-request a signature or provide payment data at checkout.
+[Luna Luna on dev](https://oncyber-git-dev-oncyber.vercel.app/games/luna-luna-1987)
+uses **real OUSD on Tempo mainnet** for lemonade and birds. For your own
+games, use the [SDK and local simulator](social-sdk.md) to test purchases,
+inventory, gifts and shared goals with test credits. No game can select a
+network, request a signature or provide payment data at checkout.
+
+One preview signs payments at a time. Since December 25, 2026 that is
+[`dev`](#sign-on-dev-instead-of-dev-commerce). Where the setup below says
+`dev-commerce`, the same goes for `dev` while it signs.
 
 ## Checkout artwork
 
@@ -25,18 +29,24 @@ bird is available if the media fails. The frontend build runs
 observation templates and 100 portraits. The shooting booth uses the
 player's actual postcard preview.
 
-## Birdwatching on dev-commerce
+## Birdwatching on the signing site
 
-[Open Luna Luna](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987?privyTest=1).
+[Open Luna Luna](https://oncyber-git-dev-oncyber.vercel.app/games/luna-luna-1987).
 Look at a nearby bird. **Watch** appears when the bird is near the center
 of the view. Press **E** or tap **Watch**. At a bench, use **Space** to
 watch without changing seats. Press **E** to leave the close-up.
 
 With an active Luna Luna limit, the host shows a fee-inclusive dollar
 estimate beside **Observe onchain** when the bird lands. Pressing that
-priced button or **Space** pays for the observation immediately. Looking at
-a bird is free. If the quote expires, refresh the price before choosing
-again. Without an active limit the unpriced action opens checkout.
+priced button or **O** pays for the observation immediately. Looking at
+a bird is free. The price renews itself while the visitor watches. Without
+an active limit, **O** opens checkout for review. With a controller, **A**
+observes and **B** stops watching.
+
+Once the payment has left the wallet, the visitor can walk on. The header
+says which bird is being confirmed, then shows its portrait and price under
+the profile. Coming back to that bird picks its button up where it was.
+Another bird waits for the one before it.
 
 The park receives `bird-landings` with anonymous half-metre cells for
 stationary visitors, including the local player, from the room's accepted
@@ -46,7 +56,7 @@ can render. A change of perch never changes the onchain sanctuary ID.
 The contract decides the occupant. The park animates its arrival and
 departure. A visitor's camera has no effect on anyone else's bird.
 
-[Open the published game](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/birdwatching?privyTest=1).
+[Open the published game](https://oncyber-git-dev-oncyber.vercel.app/games/birdwatching).
 Choose a sanctuary with the arrows. Hold **Space** or **Hold to focus**
 to add a bird to your field notes for free. The illustrations are original.
 The live names, locations and observation price come from [Birds](https://www.birds.app/).
@@ -78,11 +88,12 @@ Practice mode works without a wallet or a live feed.
    gas. Confirmation requires the matching event and ERC-1155 mint to this
    wallet. If a receipt is pending, check its status before trying again.
 
-On dev-commerce, embedded mainnet checkout accepts observation requests
-from published Birdwatching release `dc6f323b2ee27d7c` and the reviewed
-Luna Luna build `d4c04c9e0475c5ec` bundled with this preview. The park must
-match the exact release, asset URL, features, room and save namespace in
-`lunaBirdsRelease.ts`. Opening a retained version does not enable observations.
+On the signing site, embedded mainnet checkout accepts observation requests
+from published Birdwatching release `dc6f323b2ee27d7c` and the Luna Luna
+build bundled with that preview: `LUNA_DEV_RELEASE` on `dev`, the reviewed
+`d4c04c9e0475c5ec` on `dev-commerce`. The park must match the exact release,
+asset URL, features, room and save namespace in `lunaBirdsRelease.ts`.
+Opening a retained version does not enable observations.
 Lemonade and observations take turns reserving funds against one verified
 game wallet. A single timer and remaining amount apply whichever purchase
 comes first. A pending reservation blocks the next charge. The host still
@@ -103,18 +114,27 @@ The game can cancel the invitation but cannot select a quote or sign.
 Once an observation is submitted, a new occupant at the sanctuary no
 longer dismisses the receipt check. Ethereum block notifications prompt
 an earlier read while the regular four-second checks remain available.
-Only the verified receipt and mint events can show **Collected**. In a
-world, checkout opens behind the existing profile, balance and remaining
-auto-pay amount. The close button sits across from them on the left.
+Only the verified receipt and mint events can show **Collected**. It shows
+from the first block that holds them and is written down one block later,
+in case that block is replaced. If nobody answers when the signed
+transaction is sent, the same bytes are sent again, so it can only go
+through once. One that Ethereum hasn't heard of after ten minutes counts as
+lost. In a world, checkout opens behind the existing profile, balance and
+remaining auto-pay amount. The close button sits across from them on the
+left.
 
 The host requests a quote only for the Oncyber account's existing verified
 Privy wallet. The server never submits swaps. The embedded user signer
 submits an exact-input request after review. Checkout stores the reference
-first. Only the original, still-active purchase can continue with the
-reviewed observation after verifying the swap action, delivery, fee,
-balance, current bird and transaction. An expired quote, interrupted
-checkout or incomplete delivery requires fresh approval. Reopening checkout
-can look up a pending receipt but cannot submit another transaction.
+first. Only the original purchase can continue with the reviewed
+observation after verifying the swap action, delivery, fee, balance, current
+bird and transaction. The price has to hold until the swap goes out. The
+observation may follow for two minutes more, because the ETH needs a block
+or two to arrive. After that, after a reload or after an incomplete delivery
+it takes a fresh approval. A status read that fails is asked again and
+changes nothing. A bird that left before anything was sent keeps the limit.
+Reopening checkout can look up a pending receipt but cannot submit another
+transaction.
 Keep the legacy Relay receipt reader
 for pending transfers from older releases. New Birdwatching swaps require
 no Relay credentials. Luna Luna uses Relay separately for inbound funding.
@@ -215,6 +235,10 @@ Never put the secret in a public variable, a game, or shared previews.
    The host checks the exact amount on each order.
    A repeat after the 2.6-second sip stays in the game. It may briefly
    wait for the previous browser activation to expire before signing.
+   The bottle comes up as you press, you can walk on with it, and it opens
+   when the payment's receipt arrives. A payment that hasn't left the wallet
+   five seconds after the press is called off. Nothing is spent then and the
+   limit stays as it was.
    When the selected limit exceeds your balance, **Top up balance**
    suggests the difference rounded down to whole cents.
    Check the quote and edit the amount as needed. Funding is separate
@@ -248,8 +272,14 @@ Never put the secret in a public variable, a game, or shared previews.
    auto-pay paused. A pending payment may still settle. Auto cash-out
    has its own separate control.
 6. **Stop waiting** ends the local wait. A submitted transaction can
-   still settle. The host retries a missing receipt once while the order
-   is open. For signed-in players with session storage, it also rechecks
+   still settle. While the order is open the host keeps asking for its
+   receipt, and hands the drink over when it comes. **Check again** asks at
+   once. A game wallet's payment holds for 30 seconds on the chain's own
+   clock. Once that time is up and the chain has no receipt, it can never go
+   through: checkout says that nothing was spent and gives the limit back.
+   A payment the chain turned down costs the network fee only.
+
+   For signed-in players with session storage, the host also rechecks
    a known transaction in the same tab after a reload. This never resends
    money or fulfills a new order. If the outcome stays uncertain, Pay
    stays disabled in checkout until you review your activity. Acknowledging
@@ -422,6 +452,12 @@ shared settings take effect on new builds. Pull request builds, forks,
 custom domains and local development are excluded from the handoff.
 The query flag grants no access to a wallet.
 
+`dev` itself is the exception to the pull request rule. While it has one
+open into `main`, Vercel gives every build of `dev` that number. Its shop
+stays open, because the build is still `dev` at its own address
+(`pullRequestBuild` in `serverConfig.js`). Every other pull request stays
+excluded, a fork's branch called `dev` included.
+
 **How verification works.** A successful Oncyber sign-in on the selected
 site sets a host-only, HttpOnly proof bound to the account and session.
 On an explicit wallet action, the host checks that proof, the Oncyber
@@ -441,14 +477,21 @@ wallet. Relay funding requires separate approval on the sending chain.
 The game never receives source-chain permissions. A bridge cannot trigger
 a purchase or refill the spending limit.
 
-On `dev-commerce`, the Luna host stores the approved cap, exact remaining
+On the signing site, the Luna host stores the approved cap, exact remaining
 microdollars, prepaid ETH credit, pause state, wallet address and random
 revision on this browser. The signed-in `/api/commerce/luna-allowance`
 route stores only a keyed commitment in the server-only Firestore ledger.
 Each restore checks that commitment and reconnects to the same wallet.
 Before signing, a browser lock and a Firestore transaction consume the
-old revision. A verified receipt lets the host save the new remainder.
-This prevents a second tab or a restored copy from spending an old amount.
+old revision. This prevents a second tab or a restored copy from spending an
+old amount. A verified receipt lets the host save the new remainder.
+
+The hold on the old revision runs beside the other checks, and the wallet
+signs only once the server has agreed to it. The remainder is saved in the
+background, so the drink doesn't wait for it. When a connection drops, the
+tab asks which revision the server took and goes on from that one. A
+purchase that never left the wallet gives its hold back. One that was sent
+counts for the most it can cost until its receipt says how much it was.
 Clearing site data or interrupting settlement can require a fresh approval.
 Reloading never resumes a purchase or signs a transaction.
 
@@ -583,6 +626,11 @@ use a short maintenance window.
     maximum gas cost against the reviewed fee ceiling, remaining allowance
     and wallet balance. Browser activation cannot prove which key was pressed. A game with a grant can request
     purchases up to that grant. Use individual payments for full review.
+-   The limit's hold, the check of who is paying and the chain's own numbers
+    are asked for together, and the wallet signs when all three agree. If the
+    signature takes more than three seconds, the host asks who is paying
+    again before it sends. The payment is sent once and never repeated. The
+    same call brings its receipt back.
 -   The drink signer can only pay for lemonade. Birds require the
     separate priced action described above. Other NFT mints, peer
     transfers and gifts cannot draw on this limit.
@@ -724,12 +772,13 @@ for separate purchase confirmation. Use the faucet for this pilot.
 
 ## Connecting the bottle control
 
-On the dev-commerce alias, Luna Luna uses a bundled build with its own
-multiplayer room and local saves. The page and the asset API both check the
-deployment ID and branch. The registry must still list an active park whose
-live release declares both `commerce` and `moments`. A pause on the park,
-the live release or the bundled release also stops this visit. The ordinary
-dev bundle and retained version previews cannot request checkout.
+On the `dev` and `dev-commerce` aliases, Luna Luna uses a bundled build with
+its own multiplayer room and local saves. The page and the asset API both
+check the deployment ID and branch. The registry must still list an active
+park whose live release declares both `commerce` and `moments`. A pause on
+the park, the live release or the bundled release also stops this visit. On
+`dev` the bundle can request checkout only while `dev` signs payments.
+Retained version previews cannot.
 
 The game's existing bottle prompt uses the SDK's `store.available` to
 show the price when the parent advertises a matching catalog. The host
@@ -767,10 +816,14 @@ const label = store.price("lemonade");
 openBottleButton.querySelector("[data-price]").textContent = label ?? "";
 openBottleButton.disabled = !label;
 
+// When the player comes within reach of the counter.
+store.prepare("lemonade");
+
 async function requestDrink() {
     if (!label || store.pending) return;
-    const result = await store.buy("lemonade");
+    const result = await store.buy("lemonade", { onPaying: raiseBottle });
     if (result.bought) return openBottle(result.order);
+    lowerBottle();
     if (result.reason === "unavailable") showMessage("Checkout unavailable");
     if (result.reason === "failed") showMessage("Payment unconfirmed");
     // A cancelled or busy request needs no further action.
@@ -782,8 +835,11 @@ async function requestDrink() {
 Keep the key hint, item label and price inside the same game control.
 Call `requestDrink` once from that control’s existing action, including tap
 and keyboard through `bindPageKeys`. Avoid a second button or key listener.
-Ignore key repeats. Keep the drink animation and inventory change behind
-`bought`. Each success carries one order id. The SDK returns `busy`,
+Ignore key repeats. `onPaying` runs when the player's own limit covers the
+order: bring the closed bottle up there, and lower it again if the payment
+doesn't go through ([why](social-sdk.md#make-a-purchase-feel-instant)). Keep
+opening it, the drink and any inventory change behind `bought`. Each success
+carries one order id. The SDK returns `busy`,
 `cancelled`, `failed` or `unavailable` on other paths. Never automatically
 retry a timeout. A standalone game receives no paid receipts.
 

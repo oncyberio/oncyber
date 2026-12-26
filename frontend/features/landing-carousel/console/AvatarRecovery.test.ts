@@ -89,6 +89,16 @@ test("the home model falls back to the original VRM if its texture fails", async
     expect(visible).toHaveBeenLastCalledWith(characters[0].id);
 });
 
+test("who is taller than the stage is drawn as tall as the others", async () => {
+    await stage.change(characters[1]);
+    expect(model.scale.y).toBe(1);
+    const [mesh] = model.children as SkinnedMesh[];
+    mesh.geometry = new BoxGeometry(1, 2 * 2.356, 1);
+    await stage.change(characters[2]);
+    expect(model.scale.y * 2.356).toBeCloseTo(2.034);
+    expect(model.scale.x).toBe(model.scale.y);
+});
+
 test("Create loads one cap on demand and reverses the gesture at the current phase", async () => {
     jest.setSystemTime(0);
     await stage.change(stageDefault);

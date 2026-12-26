@@ -3,8 +3,11 @@ import type { LandingCard } from "../types";
 /** Home's games by the name in their address. Joga3000 keeps its first one. */
 export const HOME_GAME_IDS = ["luna-luna-1987", "hotfoot", "hoop3000"] as const;
 
-/** A point of a picture, as shares of its width and height. */
-export type Focus = readonly [x: number, y: number];
+/**
+ * A point of a picture, as shares of its width and height, and how much
+ * closer to it a window may come that would show the whole picture.
+ */
+export type Focus = readonly [x: number, y: number, closer?: number];
 
 /**
  * The games with a picture as wide as Home's screen (3456 x 960) in
@@ -16,7 +19,10 @@ export type Focus = readonly [x: number, y: number];
 const focus: Partial<Record<(typeof HOME_GAME_IDS)[number], Focus>> = {
     // The gate, and the sign above it.
     "luna-luna-1987": [0.5, 0.34],
-    hotfoot: [0.5, 0.45],
+    // The striker on the ball, and the board with the name behind.
+    hotfoot: [0.46, 0.475],
+    // The name on the mural, and the dunk beside it.
+    hoop3000: [0.495, 0.51, 1.3],
 };
 
 /** The wide picture of one of Home's games, by the address it is played at. */

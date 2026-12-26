@@ -2,7 +2,7 @@ import styled from "styled-components";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { baseTokens as base, landingTokens } from "@styles/tokens";
 import Icon from "@features/landing-carousel/components/Icon";
-import { useLocalPlayers } from "./LocalPlayers";
+import { useLocalPlayers, warmPlayerSetup } from "./LocalPlayers";
 
 export default function PlayersButton({
     compact = false,
@@ -19,6 +19,14 @@ export default function PlayersButton({
     } = local;
     const joined = players.length > 0;
     const disconnected = players.some((p) => !devices.includes(p.controller));
+    const launch = {
+        type: "button" as const,
+        "data-local-launch": "",
+        "aria-haspopup": "dialog" as const,
+        onPointerEnter: warmPlayerSetup,
+        onFocus: warmPlayerSetup,
+        onClick: () => open(),
+    };
     if (compact) {
         const label = disconnected
             ? t("Reconnect a controller")
@@ -26,13 +34,7 @@ export default function PlayersButton({
             ? t("{count} local players", { count: players.length + 1 })
             : t("Add local player");
         return (
-            <button
-                type="button"
-                data-local-launch=""
-                className="plain"
-                aria-haspopup="dialog"
-                onClick={() => open()}
-            >
+            <button {...launch} className="plain">
                 <span className="play-art">
                     <svg
                         width="31"
@@ -57,12 +59,7 @@ export default function PlayersButton({
         );
     }
     return (
-        <Launch
-            type="button"
-            data-local-launch=""
-            aria-haspopup="dialog"
-            onClick={() => open()}
-        >
+        <Launch {...launch}>
             <span className="device">
                 <Icon name="game" size={26} />
             </span>

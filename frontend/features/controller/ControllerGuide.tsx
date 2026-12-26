@@ -1,5 +1,5 @@
 import React, { useId, useRef, useState } from "react";
-import styled, { keyframes } from "styled-components";
+import styled, { css, keyframes } from "styled-components";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import Icon from "@features/landing-carousel/components/Icon";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
@@ -269,8 +269,16 @@ function Diagram({ model, step }: { model: Model; step: number }) {
     );
 }
 
-/** The host owns connection detection. Pairing itself happens in OS settings. */
-export default function ControllerGuide() {
+/**
+ * The host owns connection detection. Pairing itself happens in OS settings.
+ * `stacked` keeps the picture above its steps in a short window, for a
+ * sidebar that has no room beside it.
+ */
+export default function ControllerGuide({
+    stacked = false,
+}: {
+    stacked?: boolean;
+}) {
     const { t } = useCyberTranslation();
     const [choice, select] = useState(0);
     const [step, setStep] = useState(0);
@@ -283,7 +291,7 @@ export default function ControllerGuide() {
         setStep(0);
     };
     return (
-        <Guide data-controller-guide="">
+        <Guide data-controller-guide="" $stacked={stacked}>
             <div role="group" aria-label={t("Controller type")}>
                 {models.map((item, index) => (
                     <button
@@ -401,7 +409,29 @@ const chase = keyframes`
 const reveal = keyframes`
     from { opacity: 0; transform: translateY(4px) scale(.98); }
 `;
-const Guide = styled.div`
+const beside = css`
+    @media (min-width: 640px) and (max-height: 500px) {
+        display: grid;
+        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+        grid-template-rows: auto 1fr auto;
+        column-gap: 12px;
+        [role="group"] {
+            grid-column: 1/-1;
+        }
+        .diagram {
+            grid-area: 2/1/4;
+            max-height: 126px;
+        }
+        .instructions {
+            align-self: center;
+            margin-top: 6px;
+        }
+        .advance {
+            align-self: end;
+        }
+    }
+`;
+const Guide = styled.div<{ $stacked: boolean }>`
     min-width: 0;
     color: ${base.color.paper};
     font: ${base.font.weight.regular} ${base.font.size.body}px / 1.4
@@ -580,26 +610,7 @@ const Guide = styled.div`
             margin-top: 8px;
         }
     }
-    @media (min-width: 640px) and (max-height: 500px) {
-        display: grid;
-        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-        grid-template-rows: auto 1fr auto;
-        column-gap: 12px;
-        [role="group"] {
-            grid-column: 1/-1;
-        }
-        .diagram {
-            grid-area: 2/1/4;
-            max-height: 126px;
-        }
-        .instructions {
-            align-self: center;
-            margin-top: 6px;
-        }
-        .advance {
-            align-self: end;
-        }
-    }
+    ${({ $stacked }) => !$stacked && beside}
     @media (prefers-reduced-motion: no-preference) {
         .diagram,
         .instruction {

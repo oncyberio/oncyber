@@ -13,6 +13,7 @@ import {
     scanText,
     stripComments,
 } from "./keysCheck.mjs";
+import { STARTER_ID } from "./layout.mjs";
 import { browserForTests, inCi } from "./test/browser.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -83,14 +84,12 @@ test("reports the file and line, and leaves comments and other events alone", ()
 });
 
 test("the starter takes keys only as declared actions", async () => {
-    for (const id of ["lantern-tag"]) {
-        const manifest = JSON.parse(
-            readFileSync(join(root, "games", id, "game.json"), "utf8")
-        );
-        const scan = await keysScan({ id, manifest });
-        assert.deepEqual(scan.findings, [], id);
-        assert.equal(scan.legacy, false);
-    }
+    const manifest = JSON.parse(
+        readFileSync(join(root, "games", STARTER_ID, "game.json"), "utf8")
+    );
+    const scan = await keysScan({ id: STARTER_ID, manifest });
+    assert.deepEqual(scan.findings, []);
+    assert.equal(scan.legacy, false);
 });
 
 test("reserved bindings in game.json are findings; a legacy game's are warnings", async () => {

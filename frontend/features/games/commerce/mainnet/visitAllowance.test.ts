@@ -58,6 +58,19 @@ test("one reservation at a time, with a single refund of verified fee headroom",
     expect(limit.reserve(item, 7)).toBeUndefined();
 });
 
+test("a payment that never left gives everything back, once", () => {
+    const limit = visitAllowance(item, 100n, 5n, 30);
+    const first = limit.reserve(item, 1);
+    expect(first.cancel()).toBe(true);
+    expect(first.cancel()).toBe(false);
+    expect(first.settle(0n)).toBeUndefined();
+    expect(first.allows(item, 1)).toBe(false);
+    const second = limit.reserve(item, 2);
+    expect(second.settle(1n)).toBe(79n);
+    expect(second.cancel()).toBe(false);
+    expect(limit.reserve(item, 3).settle(0n)).toBe(59n);
+});
+
 test("reserves the maximum fee even when all earlier fees were zero", () => {
     const limit = visitAllowance(item, 100n, 5n, 30);
     for (let i = 0; i < 4; ++i) limit.reserve(item, i).settle(0n);

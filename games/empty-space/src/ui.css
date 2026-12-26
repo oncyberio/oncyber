@@ -1,0 +1,31 @@
+/* How your interface looks. Give it a look of its own, drawn from your
+   game's world: docs/games/interface.md. */
+#ui {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    color: #fff;
+    font: 500 16px/1.4 system-ui, sans-serif;
+}
+#ui button {
+    pointer-events: auto;
+}
+/* Inside the edges the page keeps for its own (docs/games/safe-area.md). */
+.hud {
+    position: absolute;
+    top: calc(var(--oncyber-safe-top, 0px) + 12px);
+    right: calc(var(--oncyber-safe-right, 0px) + 12px);
+    bottom: calc(var(--oncyber-safe-bottom, 0px) + 12px);
+    left: calc(var(--oncyber-safe-left, 0px) + 12px);
+}
+/* Nothing over the picture until the visitor stands in the space, and
+   nothing while they leave it. The check measures what is hidden too
+   (`hud-measure`: laid out for one reading, not shown). */
+body[data-screen="boot"]:not(.hud-measure) .hud {
+    display: none;
+}
+body.leaving #ui,
+body.leaving .oncyber-controls,
+body[data-screen="boot"] .oncyber-controls {
+    display: none !important;
+}

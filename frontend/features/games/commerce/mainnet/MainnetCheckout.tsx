@@ -11,6 +11,7 @@ import dynamic from "next/dynamic";
 import { baseTokens as base } from "@styles/tokens";
 import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "../../interface/gameControls";
+import { PadOr } from "@features/controller/PadGlyph";
 import {
     balanceChanged,
     registerCounter,
@@ -33,6 +34,7 @@ import {
     rememberFundingAmount,
 } from "./FundingChoices";
 import { lunaStorage } from "./lunaAllowance";
+import { connectAhead } from "./connectAhead";
 import { CheckoutBrand, OncyberMark } from "./CheckoutBrand";
 import { CheckoutBalance } from "./CheckoutBalance";
 import { CheckoutProfile } from "./CheckoutProfile";
@@ -52,6 +54,7 @@ import {
 import {
     hostedAccount,
     mainnetVisit,
+    type BirdVisit,
     type State,
     type MainnetVisit,
 } from "./visit";
@@ -61,6 +64,11 @@ const ConfirmAccount = dynamic(
     () => import("../ConfirmAccount").then((m) => m.ConfirmAccount),
     { ssr: false }
 );
+
+// Both are large, so they load when a purchase looks likely, not with a game.
+const tempoSdk = () => import("@features/games/commerce/mainnet/sdk");
+const gameWallet = () =>
+    import("@features/games/commerce/moments/sepolia/EmbeddedTempo");
 
 // Refresh expiry and recovery controls even when the wallet stays open
 // untouched. Recheck after a mobile browser suspends and resumes timers.
@@ -488,7 +496,9 @@ export function CheckoutSheet({
                   },
               }
         : buyer && checking
-        ? { label: "I reviewed my activity", run: visit.dismissUnconfirmed }
+        ? view.awaiting
+            ? { label: "Check again", run: visit.checkAgain }
+            : { label: "I reviewed my activity", run: visit.dismissUnconfirmed }
         : buyer && openGameWallet
         ? { label: "Continue", run: () => visit.chooseEmbedded() }
         : buyer && lowBalance
@@ -517,6 +527,8 @@ export function CheckoutSheet({
         if (closing) return;
         visit.close();
     };
+    // Escape, and B on a controller: one step back while there is one.
+    const stepped = funding || !!wallet?.stage;
     return createPortal(
         <Sheet
             ref={ref}
@@ -538,7 +550,7 @@ export function CheckoutSheet({
             }
             onCancel={(event) => {
                 event.preventDefault();
-                if ((funding || wallet?.stage) && !busy && !closing) back();
+                if (stepped && !busy && !closing) back();
                 else dismiss();
             }}
             onClick={(event) => {
@@ -569,7 +581,13 @@ export function CheckoutSheet({
                         disabled={!!busy || closing}
                         onClick={dismiss}
                     >
-                        <Icon name="close" size={20} />
+                        {stepped ? (
+                            <Icon name="close" size={20} />
+                        ) : (
+                            <PadOr name="menu-back">
+                                <Icon name="close" size={20} />
+                            </PadOr>
+                        )}
                     </button>
                 </header>
                 <div className="scroll">
@@ -581,7 +599,9 @@ export function CheckoutSheet({
                                 disabled={locked}
                                 onClick={back}
                             >
-                                <Icon name="back" size={18} />
+                                <PadOr name="menu-back">
+                                    <Icon name="back" size={18} />
+                                </PadOr>
                                 Back
                             </button>
                         )}
@@ -595,7 +615,9 @@ export function CheckoutSheet({
                                     disabled={locked}
                                     onClick={back}
                                 >
-                                    <Icon name="back" size={20} />
+                                    <PadOr name="menu-back">
+                                        <Icon name="back" size={20} />
+                                    </PadOr>
                                 </button>
                             )}
                             {buyer && (
@@ -859,7 +881,9 @@ export function CheckoutSheet({
                         {buyer && checking && (
                             <div className="limit">
                                 <p role="status" id="payment-status">
-                                    A previous payment may still settle.{" "}
+                                    {view.awaiting
+                                        ? "Your payment was sent. We’re still waiting for its receipt, and your drink comes with it."
+                                        : "A previous payment may still settle."}{" "}
                                     {(receipt || !gameWallet) && (
                                         <a
                                             className="link"
@@ -972,17 +996,21 @@ export function CheckoutSheet({
                                                 className="spinner"
                                                 aria-hidden="true"
                                             />
-                                        ) : ready &&
-                                          buyer &&
-                                          !checking &&
-                                          !walletIssue ? (
-                                            <img
-                                                src="/icons/lock.svg"
-                                                alt=""
-                                                width="17"
-                                                height="17"
-                                            />
-                                        ) : null}
+                                        ) : (
+                                            <PadOr name="menu-select">
+                                                {ready &&
+                                                    buyer &&
+                                                    !checking &&
+                                                    !walletIssue && (
+                                                        <img
+                                                            src="/icons/lock.svg"
+                                                            alt=""
+                                                            width="17"
+                                                            height="17"
+                                                        />
+                                                    )}
+                                            </PadOr>
+                                        )}
                                         {pending ? (
                                             <span key={label}>{label}</span>
                                         ) : (
@@ -1080,7 +1108,7 @@ export function MainnetCheckout({
     onActivity?: (activity?: WalletActivity) => void;
     onBusyChange?: (busy: boolean) => void;
     onClose?: () => void;
-    birdVisit?: MutableRefObject<Pick<MainnetVisit, "openBirdReview">>;
+    birdVisit?: MutableRefObject<BirdVisit>;
 }) {
     const [view, set] = useState<State>({ open: false });
     // Keep only the presentation alive through the exit. Receipt verification
@@ -1089,7 +1117,7 @@ export function MainnetCheckout({
     const session = useRef(0);
     const visible = !!sheet;
     const closing = visible && !view.open;
-    const paid = closing && !!view.purchase;
+    const paid = closing && !!view.purchase && !view.purchase.bird;
     const ref = useRef<MainnetVisit>();
     const close = useRef(onClose);
     close.current = onClose;
@@ -1130,10 +1158,7 @@ export function MainnetCheckout({
         set({ open: false });
         let open = false;
         const visit = mainnetVisit(
-            async () =>
-                (
-                    await import("@features/games/commerce/mainnet/sdk")
-                ).openTempo(),
+            async () => (await tempoSdk()).openTempo(),
             foreground,
             (value) => {
                 if (value.open && !open) session.current++;
@@ -1163,11 +1188,18 @@ export function MainnetCheckout({
                     );
                 },
                 account,
+                preload() {
+                    connectAhead();
+                    // A failure here shows when the purchase needs it.
+                    tempoSdk().catch(() => {});
+                    if (embedded)
+                        gameWallet()
+                            .then(({ askEarly }) => askEarly(account))
+                            .catch(() => {});
+                },
                 connectEmbedded: embedded
                     ? async (signal, disconnected, expectedWallet) => {
-                          const { connectEmbedded } = await import(
-                              "@features/games/commerce/moments/sepolia/EmbeddedTempo"
-                          );
+                          const { connectEmbedded } = await gameWallet();
                           return connectEmbedded(
                               account,
                               signal,
@@ -1210,7 +1242,8 @@ export function MainnetCheckout({
                   () => {
                       visit.reset();
                       resume();
-                  }
+                  },
+                  visit.prepare
               )
             : undefined;
         const visibility = () =>
@@ -1220,6 +1253,7 @@ export function MainnetCheckout({
         window.addEventListener("storage", visit.resume);
         window.addEventListener("focus", resume);
         window.addEventListener("pageshow", resume);
+        window.addEventListener("online", visit.online);
         document.addEventListener("visibilitychange", visibility);
         if (!frame) visit.manage();
         else if (account) initial = setTimeout(resume, base.motion.standard);
@@ -1230,6 +1264,7 @@ export function MainnetCheckout({
             window.removeEventListener("storage", visit.resume);
             window.removeEventListener("focus", resume);
             window.removeEventListener("pageshow", resume);
+            window.removeEventListener("online", visit.online);
             document.removeEventListener("visibilitychange", visibility);
             ref.current = undefined;
             if (birdVisit?.current === visit) birdVisit.current = undefined;

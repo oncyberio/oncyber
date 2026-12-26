@@ -332,9 +332,10 @@ window.addEventListener("message", async ({ source, origin, data, ports }) => {
             purchase &&
             states[player].remaining >= data.cents &&
             states[player].expiresAt > Date.now()
-        )
+        ) {
             input.automatic = true;
-        else if (!(await review(player, input, peer)))
+            post({ pending: true, paying: true });
+        } else if (!(await review(player, input, peer)))
             return finish("cancelled");
         if (order.cancelled) return finish("cancelled");
         if (fault === "decline") {

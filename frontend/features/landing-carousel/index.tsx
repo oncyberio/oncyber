@@ -23,7 +23,12 @@ import { LocalPlayersProvider } from "@features/local-players/LocalPlayers";
 import { useJump } from "./console/useJump";
 import type { Outfit } from "./console/AvatarLooks";
 import type { Panel } from "./console/Panels";
-import type { SocialMode, SocialConnection } from "./console/SocialSession";
+import type { HomeChatState } from "./console/HomeChat";
+import type {
+    SocialAlerts,
+    SocialMode,
+    SocialConnection,
+} from "./console/SocialSession";
 import { setControllerPanelOpen } from "@features/controller/controllerStore";
 import ImmersiveViewportStyle from "@features/content-host/ImmersiveViewportStyle";
 import dynamic from "next/dynamic";
@@ -219,10 +224,11 @@ function LandingContent(props: LandingPageProps) {
         homeQuery(outsideLobby(router.query));
     const returning = consoleLobby && lobbyClosing && !!props.consoleGames;
     const [chatDock, setChatDock] = useState<HTMLDivElement | null>(null);
-    const [socialMode, setSocialMode] = useState<SocialMode>();
+    const [socialMode, setSocialMode] = useState<"party">();
     const [person, setPerson] = useState<string>();
+    // Set once they have opened it, and open or closed from then on.
+    const [chat, setChat] = useState<HomeChatState>();
     const [panel, setPanel] = useState<Panel>();
-    const [joinPad, setJoinPad] = useState<number>();
     const [invitable, setInvitable] = useState<number>();
     const [previewCardId, setPreviewCardId] = useState<string>();
     const [hosting, setHosting] = useState<{ id: string; games: boolean }>();
@@ -232,17 +238,22 @@ function LandingContent(props: LandingPageProps) {
     // The connection to the lobby. It opens for whoever chats or looks at
     // their party, comes with a friend's link, or already has a party.
     const [joined, setJoined] = useState(false);
-    const [unread, setUnread] = useState(0);
-    const openSocial = useCallback((mode: SocialMode, person?: string) => {
-        setSocialMode(mode);
-        setPerson(person);
+    const [alerts, setAlerts] = useState<SocialAlerts>();
+    // Party opens over the chat, which is still there once Party closes.
+    const openSocial = useCallback((mode: SocialMode, on?: string) => {
         setJoined(true);
+        setSocialMode(mode === "party" ? mode : undefined);
+        if (mode === "chat") setChat({ open: true, thread: on });
+        else setPerson(on);
     }, []);
     const closeSocial = useCallback(() => {
-        setJoinPad(undefined);
         setSocialMode(undefined);
         setPerson(undefined);
     }, []);
+    const closeChat = useCallback(
+        () => setChat((chat) => (chat?.open ? { open: false } : chat)),
+        []
+    );
     const { party: code } = router.query;
     const friendLink =
         typeof code === "string"
@@ -259,8 +270,10 @@ function LandingContent(props: LandingPageProps) {
         });
     }, [router]);
     useEffect(() => {
-        if (inLobby) closeSocial();
-    }, [inLobby, closeSocial]);
+        if (!inLobby) return;
+        closeSocial();
+        closeChat();
+    }, [inLobby, closeSocial, closeChat]);
     const mainRef = useRef<HTMLElement>(null);
     useEffect(() => {
         mainRef.current?.toggleAttribute("inert", inLobby);
@@ -791,6 +804,7 @@ function LandingContent(props: LandingPageProps) {
     const blocked = inLobby || !!jump.phase;
     function enterLobby(card?: LandingCard, inviteGroupId?: string) {
         closeSocial();
+        closeChat();
         setArrival({ card, inviteGroupId, outfit, owner });
         jump.start();
         setLobby(true);
@@ -811,12 +825,7 @@ function LandingContent(props: LandingPageProps) {
             </a>
             <ConsoleHome
                 panel={panel}
-                joinPad={joinPad}
                 setPanel={setPanel}
-                requestJoin={(index) => {
-                    setJoinPad(index);
-                    openSocial("party");
-                }}
                 games={props.consoleGames}
                 cards={cards}
                 galleryCategory={filters.category}
@@ -836,10 +845,12 @@ function LandingContent(props: LandingPageProps) {
                 onOutfitChange={setOutfit}
                 invitable={joined ? invitable : undefined}
                 social={socialMode}
+                chat={chat}
+                closeChat={closeChat}
                 chatDock={setChatDock}
                 openSocial={openSocial}
                 closeSocial={closeSocial}
-                unread={unread}
+                alerts={alerts}
                 onPreviewCard={setPreviewCardId}
                 hosting={joined ? hosting : undefined}
                 enterLobby={enterLobby}
@@ -1200,6 +1211,13 @@ function LandingContent(props: LandingPageProps) {
         <LocalPlayersProvider
             enabled={home || inLobby || !!jump.phase}
             phonePairing
+            shade={inLobby}
+            onOpen={() => {
+                // One sidebar at a time. Back returns to Party.
+                if (!socialMode) return;
+                closeSocial();
+                return () => openSocial("party");
+            }}
         >
             <LobbyPage
                 data-console-home={home || undefined}
@@ -1220,12 +1238,12 @@ function LandingContent(props: LandingPageProps) {
                         onLinkDone={dropFriendLink}
                         leaving={!!jump.phase}
                         person={person}
-                        joinPad={joinPad}
-                        finishJoin={() => setJoinPad(undefined)}
                         controls={() => {
                             closeSocial();
                             setPanel("controls");
                         }}
+                        chat={chat}
+                        closeChat={closeChat}
                         chatDock={home && !blocked ? chatDock : null}
                         openSocial={openSocial}
                         onJoined={setJoined}
@@ -1239,7 +1257,7 @@ function LandingContent(props: LandingPageProps) {
                         onHosting={onHosting}
                         close={closeSocial}
                         lobby={inLobby ? renderLobby : undefined}
-                        onUnread={setUnread}
+                        onUnread={setAlerts}
                     />
                 )}
             </LobbyPage>

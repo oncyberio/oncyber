@@ -107,12 +107,11 @@ const props: ComponentProps<typeof Home> = {
     galleryCategory: "staff",
     changeGalleryCategory: jest.fn(),
     setPanel: jest.fn(),
-    requestJoin: jest.fn(),
     warmLobby: jest.fn(),
     enterLobby: jest.fn(),
     openSocial: jest.fn(),
     closeSocial: jest.fn(),
-    unread: 0,
+    closeChat: jest.fn(),
     loading: false,
     error: false,
     retry: jest.fn(),
@@ -351,7 +350,8 @@ test("shows the party on the stage, and a + while there is a place left", () => 
 });
 
 test("every shortcut on the page does what it stands beside", () => {
-    render();
+    // The chat's button is there once somebody has written.
+    render({ alerts: { chat: true, messages: 1, trips: 0 } });
     const shown = (name: string) =>
         view.querySelector(`[data-hint="${name}"]`)?.textContent;
     expect(shown("party")).toBe("P");

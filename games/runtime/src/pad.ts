@@ -514,7 +514,19 @@ function watch() {
     )
         device = "touch";
     const opts = { capture: true, passive: true } as const;
-    window.addEventListener("keydown", () => noteDevice("keyboard"), opts);
+    window.addEventListener(
+        "keydown",
+        (event: KeyboardEvent) => {
+            // A page can turn a controller's press into a key press for its
+            // own panels. The controller is still what the visitor holds.
+            if (
+                event.isTrusted ||
+                !connectedPads().some((pad) => padActive(pad))
+            )
+                noteDevice("keyboard");
+        },
+        opts
+    );
     window.addEventListener(
         "pointerdown",
         (event: PointerEvent) =>

@@ -27,12 +27,13 @@ import {
     gameKits,
     writeBuildRecord,
 } from "../build-record.mjs";
+import { STARTER_ID } from "../layout.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
 test("a build made here was built from the source beside it", () => {
     const games = gameIds(repo);
-    assert.ok(games.includes("lantern-tag"), "the starter is missing");
+    assert.ok(games.includes(STARTER_ID), "the starter is missing");
     const drift = games
         .filter((id) =>
             existsSync(join(repo, "frontend/public/game-builds", id))

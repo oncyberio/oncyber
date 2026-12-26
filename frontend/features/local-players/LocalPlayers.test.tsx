@@ -26,15 +26,21 @@ jest.mock("qrcode", () => ({
 
 let root: ReturnType<typeof createRoot>;
 const container = document.createElement("div");
+// With a controller in hand its own button comes before the words.
 const button = (name: string) =>
-    [...container.querySelectorAll("button")].find(
-        (b) => b.textContent === name || b.getAttribute("aria-label") === name
+    [...document.querySelectorAll("button")].find(
+        (b) =>
+            b.textContent.endsWith(name) ||
+            b.getAttribute("aria-label") === name
     );
 const click = async (name: string) => act(async () => button(name).click());
-const setup = () => container.querySelector("dialog");
+const setup = () => document.querySelector<HTMLElement>("[data-player-setup]");
+const seats = () =>
+    container.querySelector("[data-console-party] .local-count")?.textContent;
 const original = Object.getOwnPropertyDescriptor(navigator, "getGamepads");
-const originalShow = HTMLDialogElement.prototype.showModal;
-const originalClose = HTMLDialogElement.prototype.close;
+const originalMedia = Object.getOwnPropertyDescriptor(window, "matchMedia");
+/** Media queries that hold, such as a phone's width. */
+let media: RegExp;
 function devices(...indexes: number[]) {
     Object.defineProperty(navigator, "getGamepads", {
         configurable: true,
@@ -51,10 +57,10 @@ function devices(...indexes: number[]) {
         window.dispatchEvent(new Event("gamepadconnected"));
     });
 }
-function render(session?: LocalSession) {
+function render(session?: LocalSession, onOpen?: () => () => void) {
     act(() =>
         root.render(
-            <LocalPlayersProvider enabled session={session}>
+            <LocalPlayersProvider enabled session={session} onOpen={onOpen}>
                 <PartyButton party={jest.fn()} partyOpen={false} />
                 <PlayersButton />
             </LocalPlayersProvider>
@@ -70,31 +76,39 @@ const launch = () =>
 beforeAll(() => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     document.body.appendChild(container);
-    HTMLDialogElement.prototype.showModal = function () {
-        this.open = true;
-    };
-    HTMLDialogElement.prototype.close = function () {
-        this.open = false;
-    };
 });
 beforeEach(() => {
+    // jsdom lays nothing out; only controls with a box take focus.
+    jest.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([
+        {},
+    ] as any);
+    media = /reduced-motion/;
+    Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        value: (query: string) => ({
+            matches: media.test(query),
+            addEventListener: jest.fn(),
+            removeEventListener: jest.fn(),
+        }),
+    });
     devices();
     root = createRoot(container);
 });
 afterEach(() => {
     act(() => root.unmount());
     resetLocalPlayers();
-    jest.clearAllMocks();
+    jest.restoreAllMocks();
 });
 afterAll(() => {
-    HTMLDialogElement.prototype.showModal = originalShow;
-    HTMLDialogElement.prototype.close = originalClose;
+    if (originalMedia)
+        Object.defineProperty(window, "matchMedia", originalMedia);
+    else Reflect.deleteProperty(window, "matchMedia");
     if (original) Object.defineProperty(navigator, "getGamepads", original);
     else Reflect.deleteProperty(navigator, "getGamepads");
     container.remove();
 });
 
-test("a second pad opens setup without launching, and a held A never confirms", async () => {
+test("a second pad opens its own page without launching, and a held A never confirms", async () => {
     jest.useFakeTimers();
     const launch = jest.fn();
     const noop = jest.fn();
@@ -149,12 +163,13 @@ test("a second pad opens setup without launching, and a held A never confirms", 
         await frame(false);
         await frame(true);
         await frame(true);
+        expect(setup().textContent).toContain("Player 2");
         expect(button("Play as guest")).toBeTruthy();
+        expect(localPlayers().players).toEqual([]);
         await frame(false);
         await frame(true);
-        expect(setup().textContent).toContain("2 players on this screen");
-        await frame(false);
-        await frame(true);
+        // In, and straight back to Home: there is nothing more to choose.
+        expect(localPlayers().players).toMatchObject([{ slot: 2, pad: 3 }]);
         expect(setup()).toBeNull();
         await frame(false);
         await frame(true);
@@ -330,96 +345,95 @@ test("the landing hints follow the host PS5 pad, not the second Xbox pad", async
     }
 });
 
-test("the phone guide focuses the first step and only a deliberate pull dismisses setup", async () => {
-    const originalMedia = Object.getOwnPropertyDescriptor(window, "matchMedia");
-    Object.defineProperty(window, "matchMedia", {
-        configurable: true,
-        value: () => ({
-            matches: true,
-            addEventListener: jest.fn(),
-            removeEventListener: jest.fn(),
-        }),
-    });
-    try {
-        render();
-        await launch();
-        const panel = setup();
-        const grip = panel.querySelector<HTMLElement>(".grip");
-        expect(grip.getAttribute("aria-hidden")).toBe("true");
-        expect(panel.textContent).toContain("This device");
-        expect(document.activeElement).toBe(button("PS5"));
-        expect(button("Done")).toBeUndefined();
-        Object.defineProperty(panel, "offsetHeight", { value: 540 });
-        grip.setPointerCapture = jest.fn();
-        function pointer(type: string, y: number) {
-            act(() => {
-                grip.dispatchEvent(
-                    Object.assign(new Event(type, { bubbles: true }), {
-                        pointerId: 1,
-                        isPrimary: true,
-                        button: 0,
-                        clientY: y,
-                    })
-                );
-            });
-        }
-        pointer("pointerdown", 0);
-        pointer("pointermove", 16);
-        expect(panel.hasAttribute("data-dragging")).toBe(true);
-        pointer("pointerup", 16);
-        expect(panel.hasAttribute("data-dragging")).toBe(false);
-        expect(setup()).toBe(panel);
-        pointer("pointerdown", 0);
-        pointer("pointerup", 125);
-        expect(setup()).toBeNull();
-    } finally {
-        if (originalMedia)
-            Object.defineProperty(window, "matchMedia", originalMedia);
-        else Reflect.deleteProperty(window, "matchMedia");
-    }
+test("without a controller the guide has the first step ready, at every width", async () => {
+    media = /max-width|reduced-motion/;
+    render();
+    await launch();
+    expect(setup().textContent).toContain("1 of 4");
+    expect(setup().textContent).toContain("This device");
+    expect(setup().textContent).toContain("No controller yet");
+    expect(setup().querySelector("[data-controller-guide]")).toBeTruthy();
+    expect(document.activeElement).toBe(button("PS5"));
+    // The guide owns the next step. Leaving is up in the corner.
+    expect(button("Done")).toBeUndefined();
+    await click("Close sidebar");
+    expect(setup()).toBeNull();
 });
 
 test("a detected second controller is an offer until the player chooses a guest", async () => {
     render();
     await launch();
-    expect(setup().textContent).toContain("Waiting");
-    // The guide owns the next step at every width, with no second button
-    // under it. The close button leaves.
-    expect(setup().querySelector("[data-controller-guide]")).toBeTruthy();
-    expect(setup().querySelector(".actions").childElementCount).toBe(0);
-    expect(document.activeElement).toBe(button("PS5"));
-    expect(button("Close")).toBeTruthy();
     devices(2, 3);
+    expect(setup().textContent).toContain("Player 2");
     expect(setup().querySelector("[data-controller-guide]")).toBeNull();
-    expect(
-        container.querySelector("[data-console-party] .local-count")
-    ).toBeNull();
+    expect(document.activeElement).toBe(button("Play as guest"));
+    expect(seats()).toBeUndefined();
     expect(button("Sign in with phone")).toBeUndefined();
     await click("Play as guest");
     expect(localPlayers().players).toMatchObject([
         { slot: 2, pad: 3, avatar: "regulars-orbit" },
     ]);
-    expect(
-        container.querySelector("[data-console-party] .local-count").textContent
-    ).toBe("2");
+    expect(seats()).toBe("2");
+    expect(setup().textContent).toContain("2 of 4");
     expect(setup().textContent).toContain("Guest");
+    expect(document.activeElement).toBe(button("Done"));
     await click("Done");
+    expect(setup()).toBeNull();
     devices(2);
     await launch();
     expect(setup().textContent).toContain("Disconnected");
     devices(2, 3);
     expect(setup().textContent).not.toContain("Disconnected");
     await act(async () =>
-        container.querySelector<HTMLButtonElement>("button.seat").click()
+        setup().querySelector<HTMLButtonElement>("button.seat").click()
     );
+    // Nothing on this page is chosen for them but the way back.
+    expect(document.activeElement).toBe(button("Back"));
     await act(async () =>
         [...setup().querySelectorAll("button")]
             .find((el) => el.textContent.startsWith("Remove "))
             .click()
     );
-    expect(
-        container.querySelector("[data-console-party] .local-count")
-    ).toBeNull();
+    expect(seats()).toBeUndefined();
+    expect(setup().textContent).toContain("1 of 4");
+});
+
+test("left and right try on avatars nobody here wears, and the one shown joins", async () => {
+    devices(0, 1);
+    render();
+    await launch();
+    const shown = () => setup().querySelector(".looks img").getAttribute("src");
+    const first = shown();
+    const press = (key: string) =>
+        act(async () =>
+            button("Play as guest").dispatchEvent(
+                new KeyboardEvent("keydown", {
+                    key,
+                    bubbles: true,
+                    cancelable: true,
+                })
+            )
+        );
+    await press("ArrowRight");
+    const second = shown();
+    expect(second).not.toBe(first);
+    expect(document.activeElement).toBe(button("Play as guest"));
+    await press("ArrowLeft");
+    expect(shown()).toBe(first);
+    await click("Next avatar");
+    expect(shown()).toBe(second);
+    await click("Play as guest");
+    const [{ avatar }] = localPlayers().players;
+    expect(avatar).not.toBe("regulars-orbit");
+    // Whoever comes next is offered another one.
+    devices(0, 1, 2);
+    const offers = new Set<string>();
+    for (let i = 0; i < 12; i++) {
+        offers.add(shown());
+        await press("ArrowRight");
+    }
+    expect(offers.size).toBeGreaterThan(1);
+    expect(offers).not.toContain(second);
 });
 
 test("one controller is shared only after the host explicitly takes the keyboard", async () => {
@@ -428,13 +442,97 @@ test("one controller is shared only after the host explicitly takes the keyboard
     render(session);
     await launch();
     expect(button("Play as guest")).toBeUndefined();
-    await click("Use keyboard + controller");
-    expect(setup().textContent).toContain("Keyboard");
+    await act(async () =>
+        setup().querySelector<HTMLButtonElement>("button.option").click()
+    );
+    expect(setup().textContent).toContain("You keep the keyboard");
     await click("Play as guest");
     expect(session.guest).toHaveBeenCalledWith(1, "regulars-orbit");
-    expect(
-        container.querySelector("[data-console-party] .local-count")
-    ).toBeNull();
+    expect(seats()).toBeUndefined();
+});
+
+test("Back returns to the panel it was opened from, and the cross closes it", async () => {
+    const party = jest.fn();
+    const makeRoom = jest.fn(() => party);
+    render(undefined, makeRoom);
+    await launch();
+    expect(makeRoom).toHaveBeenCalledTimes(1);
+    await click("Back");
+    expect(setup()).toBeNull();
+    expect(party).toHaveBeenCalledTimes(1);
+    await launch();
+    await click("Close sidebar");
+    expect(setup()).toBeNull();
+    expect(party).toHaveBeenCalledTimes(1);
+    // Without one there is nothing to go back to.
+    render();
+    await launch();
+    expect(button("Back")).toBeUndefined();
+});
+
+test("closing plays the way out first", async () => {
+    media = /never/;
+    jest.useFakeTimers();
+    try {
+        render();
+        await launch();
+        await click("Close sidebar");
+        expect(setup().hasAttribute("data-closing")).toBe(true);
+        act(() => jest.advanceTimersByTime(1000));
+        expect(setup()).toBeNull();
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+test("every controller can move and go back, but a guest's A never adds or removes anyone", async () => {
+    jest.useFakeTimers();
+    const pads = [0, 1].map((index) => ({
+        index,
+        mapping: "standard",
+        connected: true,
+        buttons: Array.from({ length: 16 }, () => ({ pressed: false })),
+        axes: [0, 0],
+    }));
+    const frame = () => act(async () => jest.advanceTimersByTime(64));
+    async function tap(pad: number, index: number) {
+        pads[pad].buttons[index].pressed = true;
+        await frame();
+        pads[pad].buttons[index].pressed = false;
+        await frame();
+    }
+    const [A, B, DOWN] = [0, 1, 13];
+    try {
+        render();
+        Object.defineProperty(navigator, "getGamepads", {
+            configurable: true,
+            value: () => pads,
+        });
+        act(() => {
+            window.dispatchEvent(new Event("gamepadconnected"));
+        });
+        await launch();
+        await frame();
+        await tap(1, A);
+        expect(localPlayers().players).toHaveLength(1);
+        expect(document.activeElement).toBe(button("Done"));
+        // Wrapping round from Done: the cross, then their own seat.
+        await tap(1, DOWN);
+        await tap(1, DOWN);
+        expect(document.activeElement.className).toBe("seat");
+        await tap(1, A);
+        expect(setup().textContent).toContain("2 of 4");
+        await tap(0, A);
+        expect(setup().textContent).toContain("Remove Guest 2");
+        await tap(1, B);
+        expect(setup().textContent).toContain("2 of 4");
+        // Anyone can say that everybody is in.
+        await tap(1, A);
+        expect(setup()).toBeNull();
+        expect(localPlayers().players).toHaveLength(1);
+    } finally {
+        jest.useRealTimers();
+    }
 });
 
 test("QR codes come only from the pairing adapter, expire and abort on back", async () => {
@@ -453,6 +551,7 @@ test("QR codes come only from the pairing adapter, expire and abort on back", as
     );
     expect(setup().textContent).toContain("Code expired");
     expect(pair.mock.calls[0][2].aborted).toBe(true);
+    expect(document.activeElement).toBe(button("Get a new code"));
     await click("Get a new code");
     await act(async () =>
         pair.mock.calls[1][1]({
@@ -460,15 +559,16 @@ test("QR codes come only from the pairing adapter, expire and abort on back", as
             expiresAt: Date.now() + 30000,
         })
     );
-    expect(container.querySelector(".scan img")).toBeNull();
+    expect(setup().querySelector(".scan img")).toBeNull();
     await click("Get a new code");
     await act(async () =>
         pair.mock.calls[2][1]({ url, expiresAt: Date.now() + 30000 })
     );
-    expect(container.querySelector(".scan img")).not.toBeNull();
+    expect(setup().querySelector(".scan img")).not.toBeNull();
     await click("Back");
     expect(pair.mock.calls[2][2].aborted).toBe(true);
-    expect(container.querySelector(".scan img")).toBeNull();
+    expect(setup().querySelector(".scan img")).toBeNull();
+    expect(button("Play as guest")).toBeTruthy();
 });
 
 test("keys show hints only for navigation, never capture chat typing or history scrolling", () => {
@@ -523,7 +623,7 @@ test("keys show hints only for navigation, never capture chat typing or history 
         document.dispatchEvent(new Event("pointerdown"));
     });
     expect(hints()).toBe("false");
-    setup().open = true;
+    container.querySelector("dialog").open = true;
     container.querySelector("input").focus();
     for (const shortcut of [
         "ArrowDown",

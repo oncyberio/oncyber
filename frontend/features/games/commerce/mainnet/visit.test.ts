@@ -1,4 +1,7 @@
 /** @jest-environment node */
+import { commerceTokens } from "@styles/tokens/commerce";
+import { lastDevice } from "../../../../../games/runtime/src/pad";
+import { rumble } from "../../../../../games/runtime/src/rumble";
 import { mainnetVisit, type State } from "./visit";
 import type { EmbeddedTempo } from "./embedded";
 import * as consent from "./consent";
@@ -14,14 +17,23 @@ import {
     LIFETIME,
     MAX_DRINK_FEE,
     type Grant,
+    type Payment,
+    type Sent,
     type TempoProvider,
     exactGrant,
     matchesPayment,
 } from "./terms";
 
+jest.mock("../../../../../games/runtime/src/pad", () => ({
+    lastDevice: jest.fn(() => "keyboard"),
+}));
+jest.mock("../../../../../games/runtime/src/rumble", () => ({
+    rumble: jest.fn(),
+}));
+
 const owner = "0x" + "12".repeat(20);
 const transaction = "0x" + "34".repeat(32);
-const payment = { address: owner, transaction };
+const payment: Payment = { address: owner, transaction };
 const activation = { isActive: true };
 const stalled = () => new Promise<never>(() => {});
 const flush = async () => {
@@ -134,26 +146,76 @@ test("only a foreground lemonade order loads Tempo, then waits for host confirma
     expect(api.once).toHaveBeenCalledTimes(1);
 });
 
-test("a missing receipt blocks a second payment and retries only the read", async () => {
+test("a receipt that stays away blocks a second payment, and only the read is repeated", async () => {
     const { ask, api, visit, view } = checkout();
     api.verify.mockResolvedValue(false);
     const finish = ask();
     await flush();
     const paying = visit.confirm(false);
     await flush();
-    expect(view().checking).toBe(false);
-    expect(view().busy).toBe("Verifying payment…");
-    jest.advanceTimersByTime(2500);
+    for (let looks = 1; looks <= 4; looks++) {
+        expect(api.verify).toHaveBeenCalledTimes(looks);
+        expect(view()).toMatchObject({
+            busy: "Verifying payment…",
+            checking: false,
+        });
+        jest.advanceTimersByTime(2500);
+        await flush();
+    }
+    jest.advanceTimersByTime(100_000);
     await paying;
-    expect(view().checking).toBe(true);
-    expect(finish).not.toHaveBeenCalled();
+    expect(view()).toMatchObject({
+        open: true,
+        checking: true,
+        awaiting: true,
+        busy: undefined,
+        message: undefined,
+    });
     await visit.confirm(false);
     expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "busy" });
-    next();
-    expect(api.once).toHaveBeenCalledTimes(1);
-    expect(api.verify).toHaveBeenCalledTimes(2);
+    expect(finish).not.toHaveBeenCalled();
     visit.dismissUnconfirmed();
     expect(finish).toHaveBeenCalledWith({ ok: false, reason: "failed" });
+    expect(view()).toMatchObject({ awaiting: false, needsReview: false });
+    expect(api.once).toHaveBeenCalledTimes(1);
+    const looked = api.verify.mock.calls.length;
+    jest.advanceTimersByTime(60_000);
+    await flush();
+    expect(api.verify).toHaveBeenCalledTimes(looked);
+});
+
+test("a drink is still handed over when its receipt comes after the sheet has said so", async () => {
+    const { ask, api, visit, view } = checkout();
+    api.verify.mockResolvedValue(false);
+    const finish = ask();
+    await flush();
+    const paying = visit.confirm(false);
+    await flush();
+    jest.advanceTimersByTime(100_000);
+    await paying;
+    expect(view().awaiting).toBe(true);
+    // Asking right away doesn't pay again either.
+    const again = visit.checkAgain();
+    expect(view().busy).toBe("Verifying payment…");
+    await flush();
+    visit.stop();
+    await again;
+    expect(view()).toMatchObject({ awaiting: true, busy: undefined });
+    expect(finish).not.toHaveBeenCalled();
+    await flush();
+    api.verify.mockResolvedValue(true);
+    jest.advanceTimersByTime(2500);
+    await flush();
+    expect(finish.mock.calls).toEqual([[{ ok: true }]]);
+    expect(view()).toMatchObject({
+        open: false,
+        awaiting: false,
+        needsReview: false,
+        purchase: { automatic: false },
+    });
+    expect(api.once).toHaveBeenCalledTimes(1);
+    ask();
+    expect(view().checking).toBe(false);
 });
 
 async function embeddedVisit(
@@ -164,7 +226,9 @@ async function embeddedVisit(
     const signer = {
         address: owner,
         once: jest.fn(
-            async (..._args: Parameters<EmbeddedTempo["once"]>) => payment
+            async (
+                ..._args: Parameters<EmbeddedTempo["once"]>
+            ): Promise<Sent> => payment
         ),
         sendCashout: jest.fn(),
         dispose: jest.fn(),
@@ -458,6 +522,126 @@ test("bird-first review shares the same signer with lemonade and never auto-appr
     visit.reset();
     expect(signer.dispose).toHaveBeenCalledTimes(1);
 });
+
+const ziggy = { name: "Ziggy", price: "$1.93", image: "/ziggy.webp" };
+
+test("a bird's receipt waits for a quiet header, and for somebody to see it", async () => {
+    const { visit, view, active, signer } = await embeddedVisit(
+        "player",
+        true,
+        true
+    );
+    const header = visit.followBird("Ziggy");
+    header.status("Confirming Ziggy…");
+    expect(view().birdStatus).toBe("Confirming Ziggy…");
+    // The drink's sheet is open, then its receipt is up.
+    header.tell(ziggy);
+    await visit.confirm(false);
+    expect(view().purchase).toEqual({ automatic: false });
+    jest.advanceTimersByTime(commerceTokens.receiptMs - 1);
+    expect(view().purchase).toEqual({ automatic: false });
+    active.mockReturnValue(false);
+    jest.advanceTimersByTime(60_000);
+    expect(view().purchase).toBeUndefined();
+    active.mockReturnValue(true);
+    jest.advanceTimersByTime(300);
+    expect(view().purchase).toEqual({ automatic: true, bird: ziggy });
+    // Its status goes once Ethereum has written it down.
+    expect(header.current(signer)).toBe(true);
+    header.status(undefined);
+    header.end();
+    expect(header.current(signer)).toBe(false);
+    expect(view().birdStatus).toBeUndefined();
+    jest.advanceTimersByTime(commerceTokens.receiptMs);
+    expect(view().purchase).toBeUndefined();
+    expect(rumble).not.toHaveBeenCalled();
+});
+
+test("on a controller a bird's receipt can be felt, bad news only read", async () => {
+    const { visit, view } = await embeddedVisit("player", true, true);
+    visit.close();
+    jest.mocked(lastDevice).mockReturnValue("gamepad");
+    try {
+        const header = visit.followBird("Ziggy");
+        header.tell("Ziggy wasn’t collected. Nothing was spent.");
+        expect(view().notice).toBe(
+            "Ziggy wasn’t collected. Nothing was spent."
+        );
+        expect(rumble).not.toHaveBeenCalled();
+        next();
+        header.tell(ziggy);
+        expect(rumble).toHaveBeenCalledTimes(1);
+        expect(rumble).toHaveBeenCalledWith("select");
+    } finally {
+        jest.mocked(lastDevice).mockReturnValue("keyboard");
+    }
+});
+
+test("a drink says which bird it is waiting for, and only while the balance is in use", async () => {
+    const { visit, view, ask } = await embeddedVisit("player", true, true);
+    visit.close();
+    next();
+    const header = visit.followBird("Ziggy");
+    header.status("Paying for Ziggy…", true);
+    expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "busy" });
+    expect(view().open).toBe(false);
+    expect(view().notice).toBe(
+        "Still paying for Ziggy. Try again in a moment."
+    );
+    // Ethereum has the payment now, so the balance is free again.
+    header.status("Confirming Ziggy…");
+    next();
+    const finish = ask();
+    await flush();
+    expect(view().open).toBe(true);
+    expect(finish).not.toHaveBeenCalled();
+});
+
+test("a slow Ethereum is mentioned for three minutes, and its receipt still comes", async () => {
+    const { visit, view } = await embeddedVisit("player", true, true);
+    visit.close();
+    const header = visit.followBird("Ziggy");
+    header.status("Confirming Ziggy…");
+    jest.advanceTimersByTime(180_000);
+    expect(view().birdStatus).toBeUndefined();
+    header.status("Confirming Ziggy…");
+    expect(view().birdStatus).toBeUndefined();
+    header.tell(ziggy);
+    expect(view().purchase.bird).toBe(ziggy);
+});
+
+test.each(["disconnect", "reset", "dispose", "another bird"])(
+    "what the header says of a bird ends with %s",
+    async (reason) => {
+        const { visit, view, signer, disconnect } = await embeddedVisit(
+            "player",
+            true,
+            true
+        );
+        visit.close();
+        const header = visit.followBird("Ziggy");
+        header.status("Paying for Ziggy…", true);
+        if (reason === "disconnect") disconnect();
+        if (reason === "reset") visit.reset();
+        if (reason === "dispose") visit.dispose();
+        const other =
+            reason === "another bird" ? visit.followBird("Pearl") : undefined;
+        other?.status("Paying for Pearl…");
+        expect(header.current(signer)).toBe(false);
+        header.status("Confirming Ziggy…");
+        header.end();
+        if (reason !== "dispose")
+            expect(view().birdStatus).toBe(
+                other ? "Paying for Pearl…" : undefined
+            );
+        if (reason === "dispose") {
+            const before = view();
+            header.tell(ziggy);
+            jest.advanceTimersByTime(60_000);
+            expect(view()).toBe(before);
+        }
+    }
+);
 
 test("a shared limit below the drink reserve cannot auto-pay or block an explicit one-off purchase", async () => {
     const { visit, signer, view, ask } = await embeddedVisit(
@@ -763,6 +947,148 @@ test.each([0, 1800, 3000])(
     }
 );
 
+test("the game hears at once that the limit covers an order, even when its payment has to wait", async () => {
+    const { visit, signer } = await parkWithSevenDollars();
+    jest.advanceTimersByTime(2600);
+    const steps: string[] = [];
+    const order = (request: string) =>
+        visit.suggest({
+            action: "buy",
+            product: "lemonade",
+            request,
+            paying: () => steps.push("paying"),
+            finish: ({ ok }) => steps.push(ok ? "paid" : "taken back"),
+        });
+    order("second");
+    // The previous gesture is 2.6 seconds old, so nothing is signed yet.
+    expect(steps).toEqual(["paying"]);
+    expect(signer.once).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(2900);
+    await flush();
+    expect(steps).toEqual(["paying", "paid"]);
+    next();
+    signer.once.mockRejectedValueOnce(Error("signature"));
+    order("third");
+    await flush();
+    expect(steps.slice(2)).toEqual(["paying"]);
+    visit.close();
+    expect(steps.slice(2)).toEqual(["paying", "taken back"]);
+});
+
+test("a prompt never tells the game that it is being paid for", async () => {
+    const { visit, view } = await embeddedVisit("player", true, true);
+    visit.close();
+    const paying = jest.fn();
+    visit.suggest({
+        action: "buy",
+        product: "lemonade",
+        request: "asks",
+        paying,
+        finish: jest.fn(),
+    });
+    await flush();
+    expect(view().open).toBe(true);
+    await visit.confirm(false);
+    expect(paying).not.toHaveBeenCalled();
+});
+
+test("standing at the counter wakes the wallet only for a visitor with a limit, once a minute", async () => {
+    const { visit, signer, view } = await embeddedVisit("player", true, true);
+    const prepare = jest.fn().mockRejectedValue(Error("offline"));
+    Object.assign(signer, { prepare });
+    visit.prepare();
+    await visit.checkAllowance();
+    visit.prepare();
+    expect(prepare).not.toHaveBeenCalled();
+    await visit.confirm(true);
+    const before = view();
+    visit.prepare();
+    visit.prepare();
+    expect(prepare).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(59_000);
+    visit.prepare();
+    expect(prepare).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(2_000);
+    visit.prepare();
+    expect(prepare).toHaveBeenCalledTimes(2);
+    await flush();
+    expect(view().grant).toBe(before.grant);
+    expect(view().open).toBe(false);
+    expect(view().message).toBeUndefined();
+    expect(signer.once).toHaveBeenCalledTimes(1);
+});
+
+describe("before a first purchase", () => {
+    function newcomer() {
+        const preload = jest.fn(),
+            connectEmbedded = jest.fn();
+        const context = checkout({
+            gameVisit: true,
+            birdwatch: true,
+            account: "player",
+            connectEmbedded,
+            preload,
+        });
+        return { ...context, preload, connectEmbedded };
+    }
+    test("coming to the counter fetches what it needs, once a minute, and opens nothing", async () => {
+        const { visit, view, preload, connectEmbedded } = newcomer();
+        visit.prepare();
+        visit.prepare();
+        expect(preload).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(61_000);
+        visit.prepare();
+        expect(preload).toHaveBeenCalledTimes(2);
+        await flush();
+        expect(view().open).toBeFalsy();
+        expect(connectEmbedded).not.toHaveBeenCalled();
+    });
+    test("opening the sheet does the same for someone who pressed at once", async () => {
+        const { visit, view, ask, preload, connectEmbedded } = newcomer();
+        ask();
+        expect(preload).toHaveBeenCalledTimes(1);
+        await flush();
+        expect(view().open).toBe(true);
+        visit.prepare();
+        expect(preload).toHaveBeenCalledTimes(1);
+        expect(connectEmbedded).not.toHaveBeenCalled();
+    });
+    test("does nothing once the wallet is open or the visit is over", async () => {
+        const { visit, ask, preload, connectEmbedded } = newcomer();
+        connectEmbedded.mockResolvedValue({ address: owner, dispose() {} });
+        ask();
+        await flush();
+        await visit.chooseEmbedded();
+        visit.close();
+        jest.advanceTimersByTime(61_000);
+        visit.prepare();
+        expect(connectEmbedded).toHaveBeenCalledTimes(1);
+        expect(preload).toHaveBeenCalledTimes(1);
+        const other = newcomer();
+        other.visit.dispose();
+        other.visit.prepare();
+        expect(other.preload).not.toHaveBeenCalled();
+    });
+});
+
+test("a receipt that came with the payment is checked first, then looked up", async () => {
+    const { visit, api, signer, first } = await embeddedVisit();
+    const receipt = { status: "success" };
+    signer.once.mockResolvedValueOnce({ ...payment, receipt });
+    api.verify.mockResolvedValueOnce(false);
+    const paying = visit.confirm(false);
+    await flush();
+    jest.advanceTimersByTime(2600);
+    await paying;
+    expect(first).toHaveBeenCalledWith({ ok: true });
+    const [known, looked] = api.verify.mock.calls;
+    expect(known).toHaveLength(5);
+    expect(known[4]).toBe(receipt);
+    expect(looked).toHaveLength(4);
+    expect(looked.slice(0, 2)).toEqual(known.slice(0, 2));
+    expect(signer.once).toHaveBeenCalledTimes(1);
+});
+
 test("a third drink uses the second gesture's time even when its payment waited", async () => {
     const { ask, signer, view } = await parkWithSevenDollars();
     jest.advanceTimersByTime(2600);
@@ -894,6 +1220,7 @@ test.each([
             await embeddedVisit();
         await visit.checkAllowance();
         await visit.confirm(true);
+        const { grant } = view();
         next();
         let reject: (error: Error) => void;
         signer.once.mockImplementationOnce(
@@ -918,7 +1245,11 @@ test.each([
         expect(() => beforeBroadcast(payment)).toThrow("inactive");
         reject(Object.assign(Error("inactive"), { notSubmitted: true }));
         await flush();
-        expect(view().grant).toBeUndefined();
+        // It never left the wallet, so it costs nothing of the limit. One
+        // that is for another wallet, or for none, is gone.
+        if (["owner", "disconnect"].includes(reason))
+            expect(view().grant).toBeUndefined();
+        else expect(view().grant).toEqual(grant);
         expect(view().purchase).toBeUndefined();
         expect(view().needsReview).toBe(false);
         expect(paid).not.toHaveBeenCalledWith({ ok: true });
@@ -926,6 +1257,78 @@ test.each([
         expect(api.forget).not.toHaveBeenCalled();
     }
 );
+
+test("a wallet that stalls lets go of the press after five seconds, and the next one pays", async () => {
+    const { visit, ask, signer, view } = await embeddedVisit();
+    await visit.checkAllowance();
+    await visit.confirm(true);
+    const { grant } = view();
+    next();
+    signer.once.mockImplementationOnce(stalled);
+    const order = ask();
+    await flush();
+    jest.advanceTimersByTime(4999);
+    await flush();
+    expect(view()).toMatchObject({ open: false, busy: "Paying 2¢…" });
+    jest.advanceTimersByTime(1);
+    await flush();
+    expect(signer.once.mock.calls[1][1].aborted).toBe(true);
+    expect(view()).toMatchObject({
+        open: true,
+        checking: false,
+        message: "Couldn’t complete this payment. Nothing was spent.",
+    });
+    expect(view().busy).toBeUndefined();
+    expect(view().grant).toEqual(grant);
+    await visit.confirm(false);
+    expect(order.mock.calls).toEqual([[{ ok: true }]]);
+    expect(view().grant.remaining).toBeLessThan(grant.remaining);
+});
+
+test("the sheet that says a payment stopped shows the balance, or that it can't", async () => {
+    const { visit, ask, api, signer, view } = await embeddedVisit();
+    await visit.checkAllowance();
+    await visit.confirm(true);
+    next();
+    // The connection drops before anything is sent.
+    signer.once.mockRejectedValueOnce(
+        Object.assign(Error("network"), { notSubmitted: true })
+    );
+    api.balance.mockRejectedValueOnce(Error("network"));
+    ask();
+    await flush();
+    expect(view()).toMatchObject({ open: true, balanceStatus: "failed" });
+    expect(view().balance).toBeUndefined();
+    const reads = api.balance.mock.calls.length;
+    visit.online();
+    expect(view().balanceStatus).toBe("loading");
+    await flush();
+    expect(view().balance).toEqual(expect.any(BigInt));
+    expect(view().balanceStatus).toBeUndefined();
+    // Nothing more to ask once it is known.
+    visit.online();
+    await flush();
+    expect(api.balance).toHaveBeenCalledTimes(reads + 1);
+});
+
+test("five seconds are for sending. A payment that was sent is waited for", async () => {
+    const { visit, ask, api, signer, view } = await embeddedVisit();
+    await visit.checkAllowance();
+    await visit.confirm(true);
+    next();
+    signer.once.mockImplementationOnce(async (_memo, _signal, submitted) => {
+        submitted(payment);
+        return stalled();
+    });
+    const order = ask();
+    await flush();
+    jest.advanceTimersByTime(20_000);
+    await flush();
+    expect(view()).toMatchObject({ open: false, busy: "Verifying payment…" });
+    expect(signer.once.mock.calls[1][1].aborted).toBe(false);
+    expect(api.verify).toHaveBeenCalledTimes(1);
+    expect(order).not.toHaveBeenCalled();
+});
 
 test("a failed embedded signature leaves a one-off retry, without an active limit", async () => {
     const { visit, api, signer, view, first } = await embeddedVisit();
@@ -976,25 +1379,151 @@ test("the local allowance expires even while the embedded signer is awaiting app
     expect(order).not.toHaveBeenCalledWith({ ok: true });
 });
 
-test("an unverified embedded payment discards auto-pay and guards the next purchase", async () => {
-    const { visit, api, signer, view, first } = await embeddedVisit();
-    api.verify.mockResolvedValue(false);
-    await visit.checkAllowance();
-    const paying = visit.confirm(true);
-    await flush();
-    const [, , submit, allowed] = signer.once.mock.calls[0];
-    expect(allowed()).toBe(false);
-    expect(() => submit(payment)).toThrow("inactive");
-    expect(view().purchase).toBeUndefined();
-    jest.advanceTimersByTime(2500);
-    await paying;
-    expect(view().checking).toBe(true);
-    expect(view().grant).toBeUndefined();
-    expect(view().purchase).toBeUndefined();
-    await visit.confirm(false);
-    expect(signer.once).toHaveBeenCalledTimes(1);
-    expect(first).not.toHaveBeenCalled();
-    expect(api.forget).not.toHaveBeenCalled();
+describe("a payment that was sent, and what it takes from the limit", () => {
+    /** Pays from the limit, and nobody knows the payment yet. */
+    async function sent() {
+        const context = await embeddedVisit();
+        const { visit, ask, api, signer, view } = context;
+        await visit.checkAllowance();
+        await visit.confirm(true);
+        const before = view().grant.remaining;
+        next();
+        api.verify.mockResolvedValue(false);
+        const order = ask();
+        await flush();
+        expect(view()).toMatchObject({ open: false, awaiting: true });
+        expect(signer.once).toHaveBeenCalledTimes(2);
+        return { ...context, order, before };
+    }
+    async function late(context: { view: () => State }) {
+        jest.advanceTimersByTime(35_000);
+        await flush();
+        expect(context.view()).toMatchObject({
+            open: true,
+            checking: true,
+            awaiting: true,
+        });
+    }
+    const most = PRICE + MAX_DRINK_FEE;
+
+    test("it can't be sent again, and counts for the most it can cost once the order ends", async () => {
+        const context = await sent();
+        const { visit, signer, view, order, before } = context;
+        const [, , submit, allowed] = signer.once.mock.calls[1];
+        expect(allowed()).toBe(false);
+        expect(() => submit(payment)).toThrow("inactive");
+        await late(context);
+        // It is set aside until somebody can tell.
+        expect(view().grant.remaining).toBe(before);
+        await visit.confirm(false);
+        visit.close();
+        expect(order).toHaveBeenCalledWith({ ok: false, reason: "cancelled" });
+        expect(view().grant.remaining).toBe(before - most);
+        expect(view().needsReview).toBe(true);
+        expect(signer.once).toHaveBeenCalledTimes(2);
+    });
+
+    test("closing the sheet still finds out how it ended, so the next press just pays", async () => {
+        const context = await sent();
+        const { visit, ask, api, signer, view, order } = context;
+        await late(context);
+        api.verify.mockRejectedValueOnce(Error("lapsed"));
+        visit.close();
+        expect(order).toHaveBeenCalledWith({ ok: false, reason: "cancelled" });
+        await flush();
+        expect(view()).toMatchObject({ open: false, needsReview: false });
+        api.verify.mockResolvedValue(true);
+        next();
+        const second = ask();
+        await flush();
+        expect(view().open).toBe(false);
+        expect(second).toHaveBeenCalledWith({ ok: true });
+        expect(signer.once).toHaveBeenCalledTimes(3);
+    });
+
+    test("dismissing it counts the same", async () => {
+        const context = await sent();
+        const { visit, view, order, before } = context;
+        await late(context);
+        visit.dismissUnconfirmed();
+        expect(order).toHaveBeenCalledWith({ ok: false, reason: "failed" });
+        expect(view().grant.remaining).toBe(before - most);
+        expect(view().needsReview).toBe(false);
+    });
+
+    test("a late receipt counts for exactly what it cost", async () => {
+        const context = await sent();
+        const { api, view, order, before } = context;
+        await late(context);
+        api.verify.mockImplementation(
+            async (_payment, _memo, _signal, onFee) => {
+                onFee(30n);
+                return true;
+            }
+        );
+        jest.advanceTimersByTime(2500);
+        await flush();
+        expect(order).toHaveBeenCalledWith({ ok: true });
+        expect(view().grant.remaining).toBe(before - PRICE - 30n);
+    });
+
+    test.each([
+        ["while it is being paid", false],
+        ["after the sheet has said that it is late", true],
+    ])("one that ran out of time cost nothing (%s)", async (_when, waiting) => {
+        const context = await sent();
+        const { visit, api, signer, view, order, before } = context;
+        if (waiting) await late(context);
+        api.verify.mockRejectedValue(Error("lapsed"));
+        jest.advanceTimersByTime(2500);
+        await flush();
+        expect(view()).toMatchObject({
+            open: true,
+            checking: false,
+            awaiting: false,
+            needsReview: false,
+            receipt: undefined,
+            message: "Couldn’t complete this payment. Nothing was spent.",
+        });
+        expect(view().grant.remaining).toBe(before);
+        expect(order).not.toHaveBeenCalled();
+        // The same button pays for it now.
+        api.verify.mockResolvedValue(true);
+        await visit.confirm(false);
+        expect(order).toHaveBeenCalledWith({ ok: true });
+        expect(signer.once).toHaveBeenCalledTimes(3);
+        expect(view().grant.remaining).toBeLessThan(before);
+    });
+
+    test("one that was turned down cost its fee", async () => {
+        const { api, view, order, before } = await sent();
+        api.verify.mockRejectedValue(Error("reverted"));
+        jest.advanceTimersByTime(2500);
+        await flush();
+        expect(view()).toMatchObject({
+            open: true,
+            checking: false,
+            needsReview: false,
+            message:
+                "This payment was turned down. Only the network fee was charged.",
+        });
+        expect(view().grant.remaining).toBe(before - most);
+        expect(order).not.toHaveBeenCalled();
+    });
+
+    test("a limit that the same press was setting up goes with it", async () => {
+        const { visit, api, view, first } = await embeddedVisit();
+        api.verify.mockRejectedValue(Error("lapsed"));
+        await visit.checkAllowance();
+        await visit.confirm(true);
+        expect(view()).toMatchObject({
+            open: true,
+            checking: false,
+            message: "Couldn’t complete this payment. Nothing was spent.",
+        });
+        expect(view().grant).toBeUndefined();
+        expect(first).not.toHaveBeenCalled();
+    });
 });
 
 function hostedOrder() {
@@ -1771,6 +2300,58 @@ test("a signed-in player can look up an interrupted receipt after reload without
         else Reflect.deleteProperty(globalThis, "sessionStorage");
     }
 });
+
+test.each(["lapsed", "reverted"])(
+    "a payment from before the page was reloaded that never happened (%s) needs no review",
+    async (never) => {
+        const prior = Object.getOwnPropertyDescriptor(
+            globalThis,
+            "sessionStorage"
+        );
+        const memory = new Map<string, string>();
+        Object.defineProperty(globalThis, "sessionStorage", {
+            configurable: true,
+            value: {
+                getItem: (key: string) => memory.get(key) ?? null,
+                setItem: (key: string, value: string) => memory.set(key, value),
+                removeItem: (key: string) => memory.delete(key),
+            },
+        });
+        try {
+            const first = checkout({ account: "player" });
+            first.ask();
+            await flush();
+            const expires = clock() + 30;
+            first.api.once.mockResolvedValueOnce({ ...payment, expires });
+            first.api.verify.mockImplementationOnce(stalled);
+            const paying = first.visit.confirm(false);
+            await flush();
+            first.visit.dispose();
+            await paying;
+            const { visit, ask, api, view } = checkout({ account: "player" });
+            expect(view().needsReview).toBe(true);
+            // A look that doesn't get through settles nothing.
+            api.verify.mockRejectedValueOnce(Error("network"));
+            await visit.resume();
+            expect(view().needsReview).toBe(true);
+            api.verify.mockRejectedValueOnce(Error(never));
+            await visit.resume();
+            expect(api.verify).toHaveBeenLastCalledWith(
+                { ...payment, expires },
+                expect.stringMatching(/^0x[0-9a-f]{64}$/),
+                expect.anything()
+            );
+            expect(view()).toMatchObject({ open: false, needsReview: false });
+            expect(memory.size).toBe(0);
+            ask();
+            expect(view().checking).toBe(false);
+        } finally {
+            if (prior)
+                Object.defineProperty(globalThis, "sessionStorage", prior);
+            else Reflect.deleteProperty(globalThis, "sessionStorage");
+        }
+    }
+);
 
 test.each([
     { code: "invalid_client" },

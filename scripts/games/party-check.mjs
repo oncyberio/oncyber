@@ -23,7 +23,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
-import { serveGuestAvatar } from "./motion-page.mjs";
+import { MOTION_OFFER, motionHarness, serveMotion } from "./motion-page.mjs";
 import { launchBrowser } from "./stages.mjs";
 
 // The channel's limits, as multiplayer/src/rooms/cyber/match/limits.ts
@@ -108,6 +108,7 @@ const ghosts = []; // members with no frame, for the options stage
 let party = null, order = 0, probeId = 0;
 const waiting = new Map();
 const CONTRACT = "oncyber:game:";
+${motionHarness}
 // A game is answered in the prefix its hello came in.
 const post = (seat, kind, data) => seat.prefix && seat.frame && seat.frame.contentWindow && seat.frame.contentWindow.postMessage({ type: seat.prefix + kind, ...data }, "*");
 function roster(self) {
@@ -134,11 +135,12 @@ addEventListener("message", (event) => {
     const prefix = typeof type === "string" && [CONTRACT, GAME + ":"].find((p) => type.startsWith(p));
     if (!entry || !prefix) return;
     const [id, seat] = entry;
+    lobbyMotion(event, seat.frame);
     const kind = type.slice(prefix.length);
     if (kind === "hello" && !seat.greeted) {
         seat.greeted = true;
         seat.prefix = prefix;
-        post(seat, "identity", { name: seat.name, pfp: "", avatarUrl: "" });
+        post(seat, "identity", { name: seat.name, pfp: "", avatarUrl: "", ${MOTION_OFFER} });
         // A contract game gets its visit, the trip included, in enter.
         if (prefix === CONTRACT) post(seat, "enter", { arrival: { from: "direct", view: null }, trip: trip(id) });
         announce();
@@ -208,7 +210,7 @@ window.__party = {
 function serve(id, out) {
     const server = createServer((req, res) => {
         const url = new URL(req.url, "http://localhost");
-        if (serveGuestAvatar(url, res)) return;
+        if (serveMotion(url, res)) return;
         if (url.pathname === "/") {
             res.writeHead(200, { "content-type": "text/html" });
             return res.end(harness(id));

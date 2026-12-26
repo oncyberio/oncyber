@@ -13,6 +13,7 @@ import {
     plannedVisit,
 } from "./contract-check.mjs";
 import { CONTRACT_VERSION } from "../../games/runtime/src/contract.ts";
+import { STARTER_ID } from "./layout.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const party = {
@@ -289,10 +290,9 @@ test("after the run, enter() must have received the staged visit", () => {
 });
 
 test("in this repository: the starter meets the contract, and is not a game the site lists", () => {
-    const id = "lantern-tag";
-    // The starter is a template: the catalog has no entry for it
-    // (layout.mjs, `STARTER_ID`). It is held to the contract all the same,
-    // as the game it becomes will be.
+    const id = STARTER_ID;
+    // The starter is a template: the catalog has no entry for it. It is
+    // held to the contract all the same, as the game it becomes will be.
     assert.equal(isListed(repo, id), false);
     const read = contractFindings({
         root: repo,

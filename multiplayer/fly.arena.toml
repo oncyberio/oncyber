@@ -23,6 +23,9 @@ kill_timeout = "15s"
   # The VM ran with 200; unset, rooms get maxPlayers NaN.
   MAX_PLAYERS = "200"
   NODE_ENV = "production"
+  # Lets matches set up direct links (docs/games/direct.md). The site says
+  # which games use them; without this they all play through the room.
+  GAME_DIRECT = "1"
   # Password worlds and moderator checks call the new site's API.
   ONCYBER_API_URL = "https://oncyber-two.vercel.app/api"
 

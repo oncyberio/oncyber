@@ -33,19 +33,13 @@ jest.mock("@components/context/UserContext", () => ({
 jest.mock("@features/lobby/useGroupPreview", () => ({
     useGroupPreview: jest.fn(),
 }));
-jest.mock("./Social", () => ({ mode, onView, unread, thread, notices }) => {
-    require("react").useLayoutEffect(
-        () => onView(mode === "chat" ? "global" : ""),
-        [mode, onView]
-    );
-    return mode === "chat" ? (
-        <span data-messages={unread["direct:peer"]} data-thread={thread}>
-            chat{notices}
-        </span>
-    ) : null;
-});
-jest.mock("./PartySidebar", () => ({ person, chat, notice }) => (
-    <section data-person={person}>
+const mockHomeChat = jest.fn((_props: any) => <i>Chat</i>);
+jest.mock("./HomeChat", () => ({
+    __esModule: true,
+    default: (props: any) => mockHomeChat(props),
+}));
+jest.mock("./PartySidebar", () => ({ person, chat, notice, unread }) => (
+    <section data-person={person} data-messages={unread["direct:peer"]}>
         party
         <button data-chat="" onClick={() => chat("direct:peer")} />
         {notice}
@@ -57,6 +51,7 @@ let root: Root;
 let container: HTMLDivElement;
 const props = {
     close: jest.fn(),
+    closeChat: jest.fn(),
     openSocial: jest.fn(),
     onUnread: jest.fn(),
     onJoined: jest.fn(),
@@ -64,6 +59,8 @@ const props = {
 };
 const render = (patch: Partial<Props> = {}) =>
     act(() => root.render(<SocialSession {...props} {...patch} />));
+const waiting = (messages: number, trips = 0, chat = true) =>
+    expect(props.onUnread).toHaveBeenLastCalledWith({ chat, messages, trips });
 const cards = () =>
     Array.from(
         container.querySelectorAll("[data-party-card] p"),
@@ -85,7 +82,7 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
-it("passes the same session into the room, keeps a joined party, and preserves unread direct messages when reading global chat", () => {
+it("passes the same session into the room, keeps a joined party, and preserves unread direct messages when reading another chat", () => {
     const lobby = jest.fn(() => <div>Lobby</div>);
     render();
     expect(mockSocial.setLobbyPresence).toHaveBeenCalledWith(true);
@@ -96,10 +93,18 @@ it("passes the same session into the room, keeps a joined party, and preserves u
     );
     expect(props.onJoined).not.toHaveBeenCalled();
     const sentAt = Date.now() + 100;
+    const everyone = { sessionId: "peer", sentAt };
+    mockSocial.messages = [everyone];
+    render();
+    // The lobby's own talk brings no button and no number.
+    waiting(0, 0, false);
     mockSocial.messages = [
+        everyone,
         { sessionId: "guest", sentAt },
         { sessionId: "peer", recipientId: "guest", sentAt },
-        { sessionId: "peer", sentAt },
+    ];
+    mockSocial.groupMessages = [
+        { sessionId: "peer", groupId: "friends", sentAt },
     ];
     // An invitation is no message. The Party button counts it.
     mockLine = partyLine({
@@ -112,17 +117,16 @@ it("passes the same session into the room, keeps a joined party, and preserves u
             },
         ],
     });
-    render();
-    expect(props.onUnread).toHaveBeenLastCalledWith(2);
-    render({ mode: "chat" });
-    expect(props.onUnread).toHaveBeenLastCalledWith(1);
-    expect(container.querySelector("span").dataset.messages).toBe("1");
     mockSocial.groups = [{ id: "friends" }];
-    render({ mode: "chat", lobby });
+    render();
+    waiting(2);
+    render({ mode: "party" });
+    expect(container.querySelector("section").dataset.messages).toBe("1");
+    render({ mode: "party", lobby });
     expect(lobby).toHaveBeenCalledWith(mockSocial);
     expect(container.textContent).toBe("Lobby");
     expect(props.onJoined).toHaveBeenCalledWith(true);
-    expect(props.onUnread).toHaveBeenLastCalledWith(0);
+    waiting(0);
     render({ mode: "party" });
     expect(container.textContent).toBe("party");
     expect(mockSocial.setLobbyPresence).toHaveBeenCalledTimes(2);
@@ -145,16 +149,12 @@ it("shows a pending trip on Home and hands review to the lobby without accepting
     };
     mockSocial.groups = [{ id: "friends", travel }];
     render({ reviewTrip });
-    expect(props.onUnread).toHaveBeenLastCalledWith(1);
+    waiting(0, 1);
     expect(container.textContent).toContain("Party invite to Windward Fair");
     expect(reviewTrip).not.toHaveBeenCalled();
     act(() => container.querySelector("button").click());
     expect(reviewTrip).toHaveBeenCalledTimes(1);
-    // It goes along into the chat and the Party page.
-    render({ reviewTrip, mode: "chat" });
-    expect(container.querySelector("span").textContent).toContain(
-        "Windward Fair"
-    );
+    // It goes along to the Party page.
     render({ reviewTrip, mode: "party" });
     expect(container.querySelector("section").textContent).toContain(
         "Windward Fair"
@@ -162,7 +162,7 @@ it("shows a pending trip on Home and hands review to the lobby without accepting
     travel.responses.guest = "declined";
     render({ reviewTrip });
     expect(container.querySelector("button")).toBeNull();
-    expect(props.onUnread).toHaveBeenLastCalledWith(0);
+    waiting(0);
 });
 
 it("says how many people could be invited, and nothing while it can't know", () => {
@@ -189,7 +189,7 @@ it("says how many people could be invited, and nothing while it can't know", () 
     expect(props.onInvitable).toHaveBeenLastCalledWith(undefined);
 });
 
-it("opens a conversation from the Party page, and forgets it with the session", () => {
+it("opens a conversation from the Party page", () => {
     render({ mode: "party", person: "online-peer" });
     expect(container.querySelector("section").dataset.person).toBe(
         "online-peer"
@@ -197,12 +197,29 @@ it("opens a conversation from the Party page, and forgets it with the session", 
     act(() =>
         container.querySelector<HTMLButtonElement>("[data-chat]").click()
     );
-    expect(props.openSocial).toHaveBeenCalledWith("chat");
-    render({ mode: "chat" });
-    expect(container.querySelector("span").dataset.thread).toBe("direct:peer");
-    mockSocial.sessionId = "guest-again";
-    render({ mode: "chat" });
-    expect(container.querySelector("span").dataset.thread).toBeUndefined();
+    expect(props.openSocial).toHaveBeenCalledWith("chat", "direct:peer");
+});
+
+it("clears what is read in the chat on Home", () => {
+    const chat = () => mockHomeChat.mock.lastCall[0];
+    render();
+    // Nowhere to stand without Home's footer.
+    expect(mockHomeChat).not.toHaveBeenCalled();
+    const chatDock = document.createElement("div");
+    const sentAt = Date.now() + 100;
+    mockSocial.groups = [{ id: "friends" }];
+    mockSocial.groupMessages = [
+        { sessionId: "peer", groupId: "friends", sentAt },
+    ];
+    mockSocial.messages = [{ sessionId: "peer", recipientId: "guest", sentAt }];
+    render({ chatDock });
+    expect(chat().unread).toEqual({ "group:friends": 1, "direct:peer": 1 });
+    act(() => chat().onReading("group:friends"));
+    expect(chat().unread).toEqual({ "direct:peer": 1 });
+    waiting(1);
+    // The room brings its own.
+    render({ chatDock, lobby: () => <div>Lobby</div> });
+    expect(container.textContent).toBe("Lobby");
 });
 
 it("asks over Home when nothing else is open, and never on the way into the lobby", async () => {
@@ -226,8 +243,6 @@ it("asks over Home when nothing else is open, and never on the way into the lobb
     expect(cards()).toEqual([]);
     render({ lobby: () => <div>Lobby</div> });
     expect(cards()).toEqual([]);
-    render({ mode: "chat" });
-    expect(cards()).toEqual(["Kim invited you to Chess."]);
 });
 
 it("joins by a friend's link once the lobby answers, and then lets go of the link", async () => {

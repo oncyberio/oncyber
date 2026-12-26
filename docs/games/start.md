@@ -12,7 +12,7 @@ cloud sandbox. Run every command in the experience's folder, as written:
 
 ```sh
 npx oncyber --version               # needs oncyber 0.3.0 or newer
-npx oncyber@latest new <id> --name "Its Name"   # a working starter in ./<id> (add --experience for a place, not a game)
+npx oncyber@latest new <id> --name "Its Name"   # an empty space to build on, in ./<id>
 cd <id> && npm install
 npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
 npx oncyber dev &                   # optional, to look at it yourself: it keeps running, so start it in the background
@@ -22,20 +22,28 @@ npx oncyber publish                 # build, check, upload: prints its link on o
 npx oncyber live --once --note "what changed"   # into your open page, no reload (a development or preview site only)
 ```
 
-1. **Start from the starter.** `new` writes a small, complete game
-   (Lantern Tag, renamed) that passes the check as written: visitors walk a
-   courtyard as their own avatars, with their party, and play a round.
-   `new <id> --experience` writes a place instead (a rooftop at sunset with
-   a model on it, no rounds): start there for a social place, a show or a
-   toy (`docs/games/experience.md`). Rewrite `BRIEF.md` (what it
-   is, for whom) first, then change the code where the source says
-   `STARTER:`: the world (`src/world.js`), the rules (`src/round.js`) and
-   the party's match (`src/match.js`) in a game, and the interface
-   (`src/ui.html`, `src/ui.css`, `src/ui.js`). Keep `src/host.js`: it connects the
-   experience to the page in the order the checks expect. The id is 3 to
-   32 lowercase letters, digits or dashes, starting with a letter: the
-   command's rule, stricter than the site's (3 to 41, starting with a
-   letter or a digit).
+1. **Start from the starter.** `new` writes an empty space that passes the
+   check as written: a grid floor under a black sky, where visitors walk,
+   run and jump as their own avatars and everyone at the link sees each
+   other, on a keyboard, a phone or a controller. Nothing else is in it.
+   Rewrite `BRIEF.md` (what it is, for whom) first, then build:
+
+    | File                                | What goes there                                    |
+    | ----------------------------------- | -------------------------------------------------- |
+    | `src/world.js`                      | What people see: the ground, the light, the things |
+    | `src/rules.js`                      | Where they arrive and may walk, and your own rules |
+    | `src/game.js`                       | What happens, frame by frame, in `update(seconds)` |
+    | `src/ui.html`, `ui.css` and `ui.js` | What is on the screen, over the picture            |
+    | `src/sound.js`                      | Sounds                                             |
+    | `src/host.js`                       | Keep it: it connects the experience to the page    |
+
+    For a start, a score and a winner, add a working round to it in one step
+    (`docs/games/rounds.md`). `new <id> --experience` starts from a furnished
+    place instead, a rooftop at sunset with a title card, sounds and a model
+    (`docs/games/experience.md`). The id is 3 to 32 lowercase letters, digits
+    or dashes, starting with a letter: the command's rule, stricter than the
+    site's (3 to 41, starting with a letter or a digit).
+
 2. **Check.** `npx oncyber check` takes a minute or two and names each
    stage as it ends. Findings come last, each with what to change. After a
    fix, `npx oncyber check --only <stage>` reruns that stage (about half a
@@ -76,7 +84,7 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
 5. **After people play.** `npx oncyber health` says how it starts and runs
    on visitors' machines, by device.
 
-Also: `npx oncyber look src/world.js createLantern` draws one thing alone
+Also: `npx oncyber look src/world.js createWorld` draws one thing alone
 from six sides with its size and triangles (code cannot be seen, so look);
 `npx oncyber games` lists what the account has published;
 `npx oncyber link <id> <slug>` adds `oncyber.io/<slug>`;
@@ -130,15 +138,14 @@ Paths on this page are the repository's. In an experience made with
 
 | A path on this page                            | In your folder                                  |
 | ---------------------------------------------- | ----------------------------------------------- |
-| `games/lantern-tag/<file>` (the starter)       | `<file>`: yours is the starter, renamed         |
+| `games/empty-space/<file>` (the starter)       | `<file>`: yours is the starter, renamed         |
 | `games/runtime/`, `games/kits/`, `docs/games/` | the same path under `node_modules/oncyber/sdk/` |
 
 Know before you start:
 
--   The starter's interface is Lantern Tag's own (night blue, lantern
-    light). Yours is another experience: draw its interface from its own
-    world (`docs/games/interface.md`). The check warns
-    (`UI_STARTER`) while it still wears the starter's.
+-   The empty space has no interface of its own. Draw yours from your
+    experience's world (`docs/games/interface.md`). The rooftop comes with
+    one: the check warns (`UI_STARTER`) while yours still wears it.
 -   The report is `.oncyber/check.json` and its screenshots are in
     `.check/`: look at them. `in-page.png` and `in-page-phone.png` show
     the game inside Oncyber's page (header, dock, Credits), as visitors

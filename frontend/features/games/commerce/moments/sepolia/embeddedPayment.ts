@@ -23,6 +23,7 @@ import {
     hash,
     same,
     type Payment,
+    type Sent,
 } from "../../mainnet/terms";
 
 const abi = parseAbi([
@@ -110,43 +111,51 @@ export async function checkedEnvelope(request: SignRequest, raw: Hex) {
     return raw as `0x76${string}`;
 }
 
-async function tempoClient() {
-    const client = createPublicClient({
+// A read that a dropped connection cost is asked again at once. A payment is
+// only ever sent once, so that client never repeats anything.
+const tempoClient = (retryCount: number) =>
+    createPublicClient({
         chain: tempo,
         cacheTime: 0,
         transport: http("https://rpc.tempo.xyz", {
-            retryCount: 0,
+            retryCount,
+            retryDelay: 100,
             timeout: 7000,
         }),
     });
-    if (tempo.id !== CHAIN || (await client.getChainId()) !== CHAIN)
-        throw Error("network");
-    return client;
-}
+
+/** Opens the connection a payment is about to need. */
+export const reachTempo = () => tempoClient(1).getChainId();
 
 type Sign = (request: SignRequest) => Promise<Hex>;
-type Client = Awaited<ReturnType<typeof tempoClient>>;
 
+/**
+ * `cleared` is what else has to agree before a signature: who is paying, and
+ * their spending limit. It is asked while the chain is read, not before, so
+ * a visitor waits for the slowest answer instead of for all of them in turn.
+ */
 export async function sendEmbedded(
     transfer: Transfer,
     check: () => void,
     sign: Sign,
-    beforeBroadcast?: (payment: Payment) => void
-): Promise<Payment> {
+    beforeBroadcast?: (payment: Payment) => void,
+    cleared?: Promise<unknown>
+): Promise<Sent> {
     const { owner, to, units, fee, memo, expires } = transfer;
     const live = () => {
         check();
         if (expires <= now()) throw Error("expired");
     };
     live();
-    const client = await tempoClient();
+    const client = tempoClient(1);
     const call = {
         address: OUSD,
         abi,
         functionName: "transferWithMemo",
         args: [to, units, memo],
     } as const;
-    const [code, balance, price, nonce, estimate] = await Promise.all([
+    const reading = Promise.all([
+        client.getChainId(),
         client.getCode({ address: to }),
         client.readContract({
             address: OUSD,
@@ -169,7 +178,15 @@ export async function sendEmbedded(
             feeToken: OUSD,
             authorizationList: undefined,
         }),
+        client.getBlock(),
     ]);
+    // Only `cleared` can hold money back. See it end before passing on a
+    // failed read, so nothing is still being set aside afterwards.
+    reading.catch(() => {});
+    await cleared;
+    const [chain, code, balance, price, nonce, estimate, , block] =
+        await reading;
+    if (tempo.id !== CHAIN || chain !== CHAIN) throw Error("network");
     if ((code && code !== "0x") || !Number.isSafeInteger(nonce) || nonce < 0)
         throw Error("account");
     const reserve = gasReserve(estimate, price);
@@ -178,6 +195,10 @@ export async function sendEmbedded(
     if (balance < units + reserve)
         throw Object.assign(Error("funds"), { notSubmitted: true });
     live();
+    // The time that is left, by the chain's clock. A computer that is a
+    // minute behind would otherwise only ever send payments that are over.
+    const validBefore = Number(block.timestamp) + expires - now();
+    if (!Number.isSafeInteger(validBefore)) throw Error("network");
     const request: SignRequest = {
         type: 118,
         from: owner,
@@ -188,18 +209,17 @@ export async function sendEmbedded(
         gasLimit: estimate + 1024n,
         maxFeePerGas: price * 2n,
         maxPriorityFeePerGas: 0n,
-        validBefore: expires,
+        validBefore,
     };
-    return signAndSend(client, request, live, sign, beforeBroadcast);
+    return signAndSend(request, live, sign, beforeBroadcast);
 }
 
 async function signAndSend(
-    client: Client,
     request: SignRequest,
     live: () => void,
     sign: Sign,
     beforeBroadcast?: (payment: Payment) => void
-): Promise<Payment> {
+): Promise<Sent> {
     const owner = request.from;
     const raw = await sign({
         ...request,
@@ -210,12 +230,55 @@ async function signAndSend(
     live();
     // Only the host broadcasts. Save the exact hash before the network can
     // accept the payment and lose the response.
-    const expected = keccak256(serializedTransaction);
-    beforeBroadcast?.({ address: owner, transaction: expected });
-    const transaction = await client.sendRawTransaction({
-        serializedTransaction,
-    });
-    if (!hash(transaction) || transaction.toLowerCase() !== expected)
+    const transaction = keccak256(serializedTransaction);
+    const payment = {
+        address: owner,
+        transaction,
+        expires: request.validBefore,
+    };
+    beforeBroadcast?.(payment);
+    const receipt = await broadcast(serializedTransaction, transaction);
+    return { ...payment, ...(receipt && { receipt }) };
+}
+
+const unknownMethod = [-32601, -32004];
+// Tempo settles in about half a second. Past this the receipt is looked up
+// by its hash instead, so one lost reply can't hold up a drink already paid.
+const settleMs = 2500;
+
+/**
+ * Sends the payment and waits for its receipt in the same call, instead of
+ * asking for it again and again. The receipt still has to pass every check
+ * in the SDK's `verify`. Undefined means: sent, look it up.
+ */
+async function broadcast(
+    serializedTransaction: `0x76${string}`,
+    expected: Hex
+): Promise<unknown> {
+    const client = tempoClient(0);
+    const matches = (value: unknown) =>
+        hash(value) && value.toLowerCase() === expected;
+    let timer: ReturnType<typeof setTimeout>;
+    try {
+        const receipt = await Promise.race([
+            client.sendRawTransactionSync({
+                serializedTransaction,
+                throwOnReceiptRevert: false,
+            }),
+            new Promise<undefined>((late) => {
+                timer = setTimeout(() => late(undefined), settleMs);
+            }),
+        ]);
+        if (receipt && !matches(receipt.transactionHash))
+            throw Error("unconfirmed");
+        return receipt;
+    } catch (error) {
+        // A node without this method has not taken the payment. After any
+        // other failure it may be on its way: never send it again.
+        if (!unknownMethod.includes(error?.code)) throw error;
+    } finally {
+        clearTimeout(timer);
+    }
+    if (!matches(await client.sendRawTransaction({ serializedTransaction })))
         throw Error("unconfirmed");
-    return { address: owner, transaction };
 }

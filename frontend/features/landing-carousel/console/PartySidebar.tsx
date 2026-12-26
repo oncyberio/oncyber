@@ -26,7 +26,6 @@ import Sidebar from "@ui/components/Sidebar";
 import Icon from "../components/Icon";
 import { readyCount } from "./homeAction";
 import { InviteCards } from "./PartyCards";
-import PartyJoin from "./PartyJoin";
 import type { SocialConnection } from "./SocialSession";
 import { contacts, directKey, groupKey, type Contact } from "./SocialThreads";
 import { usePartyActions, type PartyActions } from "./usePartyActions";
@@ -46,9 +45,6 @@ interface Props {
     /** Someone on the stage was picked: `online-<id>` or `local-<pad>`. */
     person?: string;
     onPerson?: (id: string) => void;
-    /** A second controller is joining, and has this page to itself. */
-    joinPad?: number;
-    finishJoin?: () => void;
     controls?: () => void;
     /** Opens the chat on a conversation (SocialThreads.ts). */
     chat: (thread: string) => void;
@@ -67,26 +63,21 @@ export default function PartySidebar({
     unread = {},
     person,
     onPerson,
-    joinPad,
-    finishJoin,
     controls,
     chat,
     notice,
     close,
 }: Props) {
     const { t } = useCyberTranslation();
-    const joining = joinPad != null;
-    const [scan, setScan] = useState(false);
     // A lobby without parties still has people, a chat and a public link.
     const party = line?.supported ? line : null;
     const view = party?.view;
-    useStagePresses(joining ? undefined : onPerson);
+    useStagePresses(onPerson);
     return (
         <Sidebar
             title={t("Party")}
             note={
                 view &&
-                !joining &&
                 t("{count} of {limit}", {
                     count: view.members.length,
                     limit: party.limit,
@@ -94,26 +85,13 @@ export default function PartySidebar({
             }
             side="left"
             shade={false}
-            onBack={joining && scan ? () => setScan(false) : undefined}
             onClose={close}
             data-console-dialog="party"
-            data-join-pad={joining ? joinPad : undefined}
         >
-            {joining ? (
-                <PartyJoin
-                    key={joinPad}
-                    controller={joinPad}
-                    scan={scan}
-                    setScan={setScan}
-                    close={close}
-                    complete={() => finishJoin?.()}
-                />
-            ) : (
-                <Party
-                    {...{ party, social, unread, person, controls, chat }}
-                    notice={notice}
-                />
-            )}
+            <Party
+                {...{ party, social, unread, person, controls, chat }}
+                notice={notice}
+            />
         </Sidebar>
     );
 }

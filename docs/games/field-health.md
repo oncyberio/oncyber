@@ -86,7 +86,7 @@ a shared SDK rule once the evidence generalizes to another game.
     onError: (error) => health.stageFailed("update", error);
     ```
 
-    The starter does this in `games/lantern-tag/src/host.js`.
+    The starter does this in `games/empty-space/src/host.js`.
 
 3. Don't catch an error just to hide it. An uncaught error is how a broken
    game shows up; a swallowed one leaves a frozen game that looks healthy.

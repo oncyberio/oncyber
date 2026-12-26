@@ -247,7 +247,7 @@ test("advice about a phone warns a game that claims one, and never fails it", ()
     assert.deepEqual(result(["desktop"]).warnings, []);
 });
 
-for (const starter of ["lantern-tag", "cli/starter/experience"]) {
+for (const starter of ["empty-space", "cli/starter/experience"]) {
     test(`${starter} binds every scenario action to a controller`, () => {
         const read = (name) =>
             JSON.parse(

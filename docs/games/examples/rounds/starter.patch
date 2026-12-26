@@ -1,0 +1,634 @@
+What a game with rounds changes in the empty starter's own files
+(docs/games/rounds.md). From the game's folder:
+
+    git apply node_modules/oncyber/sdk/docs/games/examples/rounds/starter.patch
+
+--- a/bot.json
++++ b/bot.json
+@@ -1,15 +1,27 @@
+ {
+     "version": 1,
++    "query": "round=20",
+     "arrival": [
+         { "hold": "up", "ms": 900 },
+-        { "expect": { "screen": "arrival" } }
++        { "press": "interact" },
++        { "until": { "screen": "menu" }, "timeoutMs": 10000 },
++        { "press": "interact" },
++        { "until": { "screen": "match" }, "timeoutMs": 15000 }
+     ],
+     "play": [
+-        { "hold": "left", "ms": 1500 },
+-        { "hold": "up", "ms": 1500 },
+-        { "hold": "right", "ms": 1500 },
+-        { "press": "jump" },
+-        { "expect": { "screen": "arrival" } }
++        {
++            "repeat": [
++                { "hold": "up", "ms": 1500 },
++                { "hold": "right", "ms": 1500 },
++                { "hold": "down", "ms": 1500 },
++                { "hold": "left", "ms": 1500 }
++            ],
++            "until": { "screen": "results" },
++            "timeoutMs": 300000
++        }
+     ],
+-    "leave": []
++    "leave": [
++        { "press": "back" },
++        { "until": { "screen": "arrival" }, "timeoutMs": 10000 }
++    ]
+ }
+--- a/game.json
++++ b/game.json
+@@ -14,7 +14,7 @@
+         "crowdLabel": "in the space"
+     },
+     "network": ["cyber.mypinata.cloud"],
+-    "format": "world",
++    "format": "match",
+     "live": {
+         "entry": "src/game.js",
+         "shared": ["three", "three/webgpu", "@pixiv/three-vrm"]
+@@ -34,21 +34,26 @@
+         "sizes": [1, 8],
+         "formats": [
+             {
+-                "id": "together",
+-                "label": "Walk around together",
+-                "sizes": [2, 3, 4, 5, 6, 7, 8]
++                "id": "duel",
++                "label": "Head to head",
++                "sizes": [2]
+             },
+             {
+-                "id": "alone",
+-                "label": "Walk around",
++                "id": "everyone",
++                "label": "Everyone plays",
++                "sizes": [3, 4, 5, 6, 7, 8]
++            },
++            {
++                "id": "solo",
++                "label": "On your own",
+                 "sizes": [1, 2, 3, 4, 5, 6, 7, 8]
+             }
+         ],
+-        "solo": "alone",
+-        "shared": "The space is one place for everyone who opens it: there is nothing to play yet, only somewhere to walk around together.",
+-        "late": "A member who arrives later steps onto the same floor and sees everyone already there.",
+-        "dropped": "Their avatar goes; everyone else carries on walking around.",
+-        "extra": "Everyone in the party is on the floor together; nobody waits for a seat."
++        "solo": "solo",
++        "play": "duel",
++        "late": "A member who arrives while a round is on can join it, starting from zero, or play on their own.",
++        "dropped": "The round goes on without them and their score stays. If they were running the round, another member takes it over.",
++        "extra": "A round seats a whole party of eight. A member who would rather not play walks around."
+     },
+     "keysCheck": {
+         "ready": {
+@@ -56,6 +61,18 @@
+         },
+         "move": "KeyW"
+     },
++    "results": {
++        "match": "autoplay&round=20",
++        "timeoutSeconds": 240
++    },
++    "saved": {
++        "best": {
++            "scope": "visitor",
++            "stateVersion": 1,
++            "maxBytes": 64,
++            "sample": { "tiles": 12 }
++        }
++    },
+     "runtime": {
+         "profile": "portable-v1",
+         "version": "1",
+@@ -65,7 +82,7 @@
+             "game": "src/game.js",
+             "scenario": "scenario.json"
+         },
+-        "capabilities": ["audio", "avatar", "travel"],
++        "capabilities": ["audio", "avatar", "results", "saved", "travel"],
+         "assets": [],
+         "input": {
+             "up": {
+@@ -110,6 +127,18 @@
+                 "keyboard": ["KeyQ"],
+                 "gamepad": "right-stick-press"
+             },
++            "interact": {
++                "label": "Play",
++                "keyboard": ["KeyE"],
++                "touch": "button:Play",
++                "gamepad": "button-x"
++            },
++            "back": {
++                "label": "Back",
++                "keyboard": ["Backspace"],
++                "gamepad": "button-b",
++                "hold": 1000
++            },
+             "lookX": {
+                 "label": "Look around",
+                 "touch": "drag",
+--- a/scenario.json
++++ b/scenario.json
+@@ -13,11 +13,22 @@
+         { "type": "assert", "key": "came", "equals": "lobby" },
+         { "type": "assert", "key": "hostArrival", "equals": "lobby" },
+         { "type": "assert", "key": "partySize", "equals": 1 },
+-        { "type": "assert", "key": "options", "equals": "alone" },
++        { "type": "assert", "key": "options", "equals": "solo" },
+         { "type": "action", "action": "up" },
+         { "type": "wait", "frames": 45 },
+         { "type": "action", "action": "up", "value": 0 },
+         { "type": "assert", "key": "walked", "equals": true },
+-        { "type": "assert", "key": "screen", "equals": "arrival" }
++        { "type": "assert", "key": "screen", "equals": "arrival" },
++        { "type": "action", "action": "interact" },
++        { "type": "wait", "frames": 2 },
++        { "type": "action", "action": "interact", "value": 0 },
++        { "type": "assert", "key": "screen", "equals": "menu" },
++        { "type": "action", "action": "interact" },
++        { "type": "wait", "frames": 2 },
++        { "type": "action", "action": "interact", "value": 0 },
++        { "type": "assert", "key": "screen", "equals": "match" },
++        { "type": "assert", "key": "role", "equals": "solo" },
++        { "type": "wait", "frames": 30 },
++        { "type": "assert", "key": "screen", "equals": "match" }
+     ]
+ }
+--- a/src/game.js
++++ b/src/game.js
+@@ -33,6 +33,7 @@ import { kept } from "@oncyber/game-runtime/live";
+ import { lookStick } from "@oncyber/game-runtime/pad";
+ import manifest from "../game.json";
+ import { createLeaving } from "./leaving.js";
++import { createPlay } from "./play.js";
+ import { createRenderer } from "./renderer.js";
+ import { SPAWN, arrivalSpot, keepOnFloor } from "./rules.js";
+ import { createSound } from "./sound.js";
+@@ -59,7 +60,6 @@ const round2 = (value) => Math.round(value * 100) / 100;
+ 
+ export default function createGame(context) {
+     const { graphics, services, signal } = context;
+-    const link = bridge.link;
+ 
+     const renderer = createRenderer(graphics);
+     const scene = new THREE.Scene();
+@@ -83,14 +83,20 @@ export default function createGame(context) {
+     const sendPose = createPoseSender((pose) => bridge.pose?.(pose));
+     const state = {
+         // "boot" until the visitor stands in the space, then "arrival":
+-        // the name the page and the check know a walkable game by.
++        // the name the page and the check know a walkable game by. From
++        // there "menu", "match" and "results" (play.js).
+         screen: "boot",
+         came: "direct",
+         walked: 0,
+         firstPerson: false,
+         inputPaused: false,
+     };
+-    const ui = createUi();
++    const ui = createUi({
++        input: manifest.runtime.input,
++        go: () => play.go(),
++        back: () => play.back(),
++        start: (format) => play.start(format),
++    });
+     const leaving = createLeaving({
+         renderer,
+         scene,
+@@ -112,6 +118,15 @@ export default function createGame(context) {
+         return manifest.party.formats.filter((f) => f.sizes.includes(count));
+     }
+ 
++    const play = createPlay({
++        bridge,
++        services,
++        signal,
++        screen: () => state.screen,
++        show: setScreen,
++        options,
++    });
++
+     // -------------------------------------------------- the view and the body
+ 
+     /** The lobby's third-person camera, behind a visitor facing `yaw`. */
+@@ -195,6 +210,7 @@ export default function createGame(context) {
+     /** Back to the lobby: stand still in third person, then fade. */
+     function stageDeparture() {
+         if (leaving.active) return leaving.start();
++        play.leave();
+         setScreen("arrival");
+         state.firstPerson = false;
+         walker.place({ y: 0 });
+@@ -217,9 +233,10 @@ export default function createGame(context) {
+         const { input, pressed, deltas } = context;
+         // Stay put until standing, and while the visitor types in the chat.
+         const free =
+-            state.screen === "arrival" &&
++            ["arrival", "match"].includes(state.screen) &&
+             kit.arrival.crouch === 0 &&
+             !state.inputPaused;
++        const pilot = play.pilot([walker.state.x, walker.state.z]);
+         let strafe = 0,
+             forward = 0;
+         if (free) {
+@@ -245,6 +262,7 @@ export default function createGame(context) {
+             strafe = input.right - input.left;
+             forward = input.down - input.up;
+         }
++        if (pilot) ({ strafe, forward } = pilot);
+         updateCamera(
+             follow,
+             seconds,
+@@ -254,8 +272,8 @@ export default function createGame(context) {
+         const pose = walker.advance(seconds, {
+             strafe,
+             forward,
+-            yaw: follow.yaw,
+-            running: free && input.run > 0,
++            yaw: pilot ? 0 : follow.yaw,
++            running: !!pilot || (free && input.run > 0),
+             jump: free && jump.read(seconds),
+         });
+         state.walked += Math.hypot(
+@@ -271,6 +289,9 @@ export default function createGame(context) {
+         resize();
+         if (leaving.active) return leaving.update(seconds);
+         const pose = walk(seconds);
++        play.update(seconds, context.pressed, [pose.x, pose.z]);
++        ui.draw(play.view());
++        world.light(play.tile);
+         world.update(seconds, player.position);
+         placeCamera();
+         kit.update(seconds, camera);
+@@ -333,6 +354,7 @@ export default function createGame(context) {
+         trip = continuity.trip ?? null;
+         state.came = continuity.arrival?.from === "lobby" ? "lobby" : "direct";
+         arrive(state.came === "lobby" ? continuity.arrival.view : null);
++        play.enter();
+         resize();
+         render();
+     }
+@@ -340,6 +362,7 @@ export default function createGame(context) {
+     /** Someone from the visitor's party arrived or left. */
+     function party(next) {
+         trip = next;
++        play.party();
+     }
+ 
+     /** What a pause keeps, and what a live draft is handed: their place. */
+@@ -408,6 +431,7 @@ export default function createGame(context) {
+                 .map((format) => format.id)
+                 .join(","),
+             leaving: leaving.active,
++            ...play.inspect(),
+             ...facts,
+             avatarSelfInFrame: player.visible && facts.avatarSelfInFrame,
+         };
+@@ -431,24 +455,16 @@ export default function createGame(context) {
+             placeCamera();
+             render();
+         },
+-        // Nobody plays against anybody here, so a hidden tab may pause.
+-        versus: () => false,
+-        soloMatch: () => false,
+-        away() {},
++        // A round with other people in it never pauses. Alone, it does.
++        versus: play.versus,
++        soloMatch: play.alone,
++        away: play.away,
+     };
+     Object.assign(bridge, calls);
+-    // The party stage of the check asks what a party is offered.
+-    link?.report(() => ({
+-        options: options().map(({ id }) => ({
+-            id,
+-            solo: id === manifest.party.solo,
+-        })),
+-        phase: "menu",
+-        match: null,
+-    }));
+ 
+     function dispose() {
+         for (const name of Object.keys(calls)) delete bridge[name];
++        play.dispose();
+         ui.dispose();
+         sound?.dispose();
+         kit?.dispose();
+--- a/src/ui.css
++++ b/src/ui.css
+@@ -29,3 +29,103 @@ body.leaving .oncyber-controls,
+ body[data-screen="boot"] .oncyber-controls {
+     display: none !important;
+ }
++/* A round: names, scores and the time left on top, a button beside them,
++   and a card for the menu and for the result. */
++.hud {
++    display: grid;
++    grid-template-columns: 1fr auto 1fr;
++    align-content: start;
++    align-items: start;
++    gap: 12px;
++}
++.hud > * {
++    grid-row: 1;
++    margin: 0;
++    padding: 8px 14px;
++}
++#scores {
++    grid-column: 1;
++    justify-self: start;
++}
++#time {
++    grid-column: 2;
++    font-variant-numeric: tabular-nums;
++}
++#play,
++#leave {
++    grid-column: 3;
++    justify-self: end;
++}
++#notice {
++    grid-area: 2 / 1 / auto / span 3;
++    justify-self: center;
++}
++#ui button,
++.hud > :not(button, :empty),
++.card {
++    border-radius: 8px;
++    background: rgb(0 0 0 / 75%);
++    color: inherit;
++    font: inherit;
++}
++#ui button {
++    padding: 8px 14px;
++    border: 1px solid currentcolor;
++    cursor: pointer;
++}
++#ui :is(button.focus, button:hover, button:focus-visible) {
++    background: #fff;
++    color: #000;
++}
++/* The key or controller button that presses it, drawn by the SDK. */
++#ui kbd {
++    margin-right: 8px;
++    font: inherit;
++}
++#ui kbd:not([data-pad]) {
++    padding: 0 6px;
++    border: 1px solid currentcolor;
++    border-radius: 4px;
++}
++.rows {
++    list-style: none;
++}
++.rows b {
++    float: right;
++    margin-left: 24px;
++}
++.rows .mine {
++    text-decoration: underline;
++}
++.card {
++    position: absolute;
++    top: 50%;
++    left: 50%;
++    display: grid;
++    gap: 12px;
++    width: min(320px, 80vw);
++    padding: 24px;
++    translate: -50% -50%;
++}
++.card :is(h2, p, ul) {
++    margin: 0;
++    padding: 0;
++}
++#options {
++    display: grid;
++    gap: 8px;
++}
++/* What is not on the screen now. */
++body:not([data-screen="match"], .hud-measure) :is(#scores, #time, #leave),
++body:not([data-screen="arrival"], .hud-measure) #play,
++body:not([data-screen="menu"], .hud-measure) #menu,
++body:not([data-screen="results"], .hud-measure) #results,
++body[data-screen="results"] .oncyber-controls {
++    display: none;
++}
++/* A phone has a Play button of its own (game.json, runtime.input). */
++@media (pointer: coarse) {
++    body #play {
++        display: none;
++    }
++}
+--- a/src/ui.html
++++ b/src/ui.html
+@@ -1,5 +1,28 @@
+-<!-- What is on the screen goes here: a score, a button, a menu. It is empty:
+-     the page around the game has the dock, the chat and the menu, and a
+-     phone gets its stick and buttons from game.json. Mark each thing people
+-     read or press with data-hud="<name>" (docs/games/safe-area.md). -->
+-<div class="hud" id="hud"></div>
++<!-- What is on the screen. The page around the game has the dock, the chat
++     and the menu, and a phone gets its stick and buttons from game.json.
++     Each thing people read or press is marked data-hud="<name>"
++     (docs/games/safe-area.md), and data-control="<action>" lets that
++     action's key and controller button press it (docs/games/controllers.md). -->
++<div class="hud" id="hud">
++    <ul class="rows" id="scores" data-hud="scores"></ul>
++    <p id="time" data-hud="time"></p>
++    <p id="notice" data-hud="notice" role="status"></p>
++    <button id="play" data-hud="play" data-control="interact" data-does="go">
++        <span id="offer">Play</span>
++    </button>
++    <button id="leave" data-hud="leave" data-control="back" data-does="back">
++        Leave the round
++    </button>
++</div>
++<section class="card" id="menu" data-hud="menu">
++    <h2>Play</h2>
++    <div id="options"></div>
++    <button data-control="back" data-does="back">Back</button>
++</section>
++<section class="card" id="results" data-hud="results">
++    <h2 id="title"></h2>
++    <ul class="rows" id="board"></ul>
++    <p id="best"></p>
++    <button data-control="interact" data-does="go">Play again</button>
++    <button data-control="back" data-does="back">Walk around</button>
++</section>
+--- a/src/ui.js
++++ b/src/ui.js
+@@ -1,12 +1,17 @@
+ // The interface: what is on the screen, over the 3D view. The game calls it
+-// with what is true (`ui.screen("arrival")`, `ui.score(3)`) and hears what
+-// was pressed through callbacks; only this file touches the page. The parts
+-// are in ui.html and the look in ui.css, imported here so that a live draft
+-// brings all three (docs/games/interface.md).
++// with what is true (`ui.screen("arrival")`, `ui.draw({ left, rows })`) and
++// hears what was pressed through callbacks; only this file touches the page.
++// The parts are in ui.html and the look in ui.css, imported here so that a
++// live draft brings all three (docs/games/interface.md).
++import { bindUiControls } from "@oncyber/game-runtime/ui-controls";
+ import css from "./ui.css?inline";
+ import markup from "./ui.html?raw";
+ 
+-export function createUi() {
++/**
++ * `input` is game.json's, for the keys drawn on the buttons. `go` and `back`
++ * are what the buttons that say yes and no do; `start(id)` plays a format.
++ */
++export function createUi({ input, go, back, start }) {
+     // A live draft makes the game again in the same page: the version
+     // before it leaves its interface behind.
+     for (const old of document.querySelectorAll("#ui, style[data-ui]"))
+@@ -19,12 +24,63 @@ export function createUi() {
+     root.innerHTML = markup;
+     document.head.append(style);
+     document.body.append(root);
++
++    const $ = (id) => root.querySelector(`#${id}`);
++    const does = { go, back };
++    for (const button of root.querySelectorAll("[data-does]"))
++        button.addEventListener("click", () => does[button.dataset.does]());
++    // `data-control`: the action's key or controller button presses it.
++    const controls = bindUiControls({ input, root });
++
++    const write = (id, text) => ($(id).textContent = text);
++    /** Names and scores, the visitor's own marked. */
++    const fill = (id, rows) =>
++        $(id).replaceChildren(
++            ...rows.map(({ name, score, mine }) => {
++                const row = document.createElement("li");
++                row.classList.toggle("mine", mine);
++                row.append(name, " ", document.createElement("b"));
++                row.lastChild.textContent = score;
++                return row;
++            })
++        );
++    let drawn = "";
++
+     return {
+-        /** Which screen the game is on: "boot", then "arrival". */
++        /** "boot", then "arrival", "menu", "match" and "results". */
+         screen(next) {
+             document.body.dataset.screen = next;
+         },
++        /** What `view()` in play.js says, once a frame: drawn when it changed. */
++        draw(view) {
++            const now = JSON.stringify(view);
++            if (now === drawn) return;
++            drawn = now;
++            const { notice, joining, options, focus, left, rows, ended } = view;
++            write("notice", notice);
++            write("offer", joining ? "Join the round" : "Play");
++            if (options)
++                $("options").replaceChildren(
++                    ...options.map(({ id, label }, at) => {
++                        const button = document.createElement("button");
++                        button.classList.toggle("focus", at === focus);
++                        button.textContent = label;
++                        button.addEventListener("click", () => start(id));
++                        return button;
++                    })
++                );
++            if (rows) {
++                write("time", left);
++                fill("scores", rows);
++            }
++            if (ended) {
++                write("title", ended.title);
++                write("best", ended.best);
++                fill("board", ended.rows);
++            }
++        },
+         dispose() {
++            controls.dispose();
+             root.remove();
+             style.remove();
+         },
+--- a/src/world.js
++++ b/src/world.js
+@@ -104,9 +104,25 @@ export function createWorld() {
+     sun.position.set(6, 12, 8);
+     // One small shadow map that goes where the visitor goes.
+     const shadow = followShadow(sun, { size: 16, mapSize: 1024, distance: 20 });
+-    group.add(floor, sky, sun, sun.target);
++    // The lit tile of a round: just above the floor, seen from anywhere.
++    const lit = new THREE.Mesh(
++        new THREE.PlaneGeometry(TILE.every, TILE.every),
++        new THREE.MeshBasicMaterial({
++            color: 0xffb020,
++            transparent: true,
++            opacity: 0.8,
++        })
++    );
++    lit.rotation.x = -Math.PI / 2;
++    lit.visible = false;
++    group.add(floor, sky, sun, sun.target, lit);
+     return {
+         group,
++        /** Light the tile around [x, z], or none for null. */
++        light(tile) {
++            lit.visible = !!tile;
++            if (tile) lit.position.set(tile[0], 0.02, tile[1]);
++        },
+         /** Once a frame, with where the visitor stands (a Vector3). */
+         update(seconds, visitor) {
+             middle.value.set(visitor.x, visitor.z);
+@@ -114,8 +130,10 @@ export function createWorld() {
+         },
+         dispose() {
+             shadow.dispose();
+-            floor.geometry.dispose();
+-            floor.material.dispose();
++            for (const { geometry, material } of [floor, lit]) {
++                geometry.dispose();
++                material.dispose();
++            }
+         },
+     };
+ }
+--- a/test/gameplay.mjs
++++ b/test/gameplay.mjs
+@@ -1,12 +1,28 @@
+ // The check runs this on its own, with no browser (docs/games/contract.md):
+ // one rule of the game, driven by an action from game.json. Here: walking
+-// off the floor is not possible. Test your own game's rule instead once it
+-// has one.
+-import { EDGE, keepOnFloor } from "../src/rules.js";
++// onto the lit tile scores.
++import {
++    TILE,
++    centre,
++    claim,
++    claimAt,
++    create,
++    step as run,
++} from "../src/round.js";
+ 
+ export const action = "up";
+ 
+-export default function step(state = { x: 0, z: 2 - EDGE }, input, seconds) {
++function start() {
++    const round = create({ id: "round-1", seed: 7, players: ["self"] });
++    const [x, z] = centre(round.tile);
++    // One small step short of the tile.
++    return { round, x, z: z + TILE / 2 + 0.01 };
++}
++
++export default function step(state = start(), input, seconds) {
++    const { round } = state;
+     state.z -= input.up * seconds;
+-    return keepOnFloor(state);
++    run(round, seconds);
++    claim(round, "self", claimAt(round, [state.x, state.z]));
++    return state;
+ }

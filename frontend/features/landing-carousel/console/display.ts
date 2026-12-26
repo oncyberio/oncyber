@@ -49,11 +49,15 @@ export function displayGeometry(
     const span = Math.asinh(lens);
     const wallAspect = (w * span) / lens / height;
     const imageAspect = width / ph;
-    const texWidth = Math.min(1, wallAspect / imageAspect);
-    const vSpan = Math.min(1, imageAspect / wallAspect);
+    const [x, y, closer = 1] = focus ?? [0.5, 0.5];
+    const wide = Math.min(1, wallAspect / imageAspect);
+    const tall = Math.min(1, imageAspect / wallAspect);
+    // The less a window cuts off, the more room there is to come closer.
+    const zoom = Math.max(1, closer * Math.min(wide, tall));
+    const texWidth = wide / zoom;
+    const vSpan = tall / zoom;
     const within = (from: number, span: number) =>
         Math.max(0, Math.min(1 - span, from));
-    const [x, y] = focus ?? [0.5, 0.5];
     // On a phone held upright the avatar covers the right of the screen. Keep
     // the point a little left of the middle there.
     const x0 = within(x - texWidth * (focus && mobile ? 0.42 : 0.5), texWidth);
@@ -81,6 +85,30 @@ export function wallGeometry(
     );
 }
 
+/**
+ * The part of a cover the wall shows, rolled out flat at this size. Draw the
+ * cover whole and let the canvas cut it. A picture with a `srcset` gives its
+ * natural size in CSS pixels, but `drawImage` counts a part of it in the
+ * pixels of the file it chose, so asking for a part would show another one.
+ */
+function shownPart(
+    photo: HTMLImageElement,
+    { x0, y0, texWidth, vSpan }: ReturnType<typeof displayGeometry>,
+    width: number,
+    height: number
+) {
+    const part = document.createElement("canvas");
+    part.width = Math.max(1, Math.round(width));
+    part.height = Math.max(1, Math.round(height));
+    const ctx = part.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    const w = part.width / texWidth,
+        h = part.height / vSpan;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(photo, -x0 * w, -y0 * h, w, h);
+    return part;
+}
+
 /** How much the screen darkens towards its ends: [across, amount] stops. */
 export const endShade = [
     [0, 0.61],
@@ -106,20 +134,20 @@ export function drawScreen(
 ) {
     const w = canvas.width,
         h = canvas.height;
-    const width = photo.naturalWidth,
-        ph = photo.naturalHeight;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx || !w || !h || !width || !ph) return false;
-    const { mid, height, lens, span, x0, y0, texWidth, vSpan } = wallGeometry(
-        w,
-        h,
-        photo,
-        focus,
-        cssHeight
-    );
+    if (!ctx || !w || !h || !photo.naturalWidth || !photo.naturalHeight)
+        return false;
+    const geometry = wallGeometry(w, h, photo, focus, cssHeight);
+    const { mid, height, lens, span } = geometry;
     const ray = (x: number) => ((x * 2) / w - 1) * lens;
     const Y = (x: number) => height * 0.5 * Math.hypot(1, ray(x));
+    /** How far along the wall a column of the window is, from 0 to 1. */
     const U = (x: number) => Math.asinh(ray(x)) / (span * 2) + 0.5;
+    // The wall rolled out flat, fine enough for its ends, which come closer.
+    const near = Math.hypot(1, lens);
+    const flat = [((w * span) / lens) * near, height * near];
+    const cover = open ? null : shownPart(photo, geometry, flat[0], flat[1]);
+    if (!open && !cover) return false;
     const topEdge = new Path2D(),
         base = new Path2D();
     const screen = new Path2D();
@@ -145,43 +173,19 @@ export function drawScreen(
     glow.scale(bleed.width / w, bleed.height / h);
     // Its columns come from a copy no larger than itself. On a wide window
     // Chrome gives up on the last of them when each reads the whole cover.
-    const small = document.createElement("canvas");
-    small.width = Math.min(width, Math.ceil(bleed.width / texWidth));
-    small.height = Math.max(1, Math.round((small.width * ph) / width));
+    const small = shownPart(photo, geometry, flat[0] / 8, flat[1] / 8);
+    if (!small) return false;
     const { width: sw, height: sh } = small;
-    small.getContext("2d")?.drawImage(photo, 0, 0, sw, sh);
-    /** Where on the cover a column of the screen starts, from 0 to 1. */
-    const shown = (x: number) => x0 + U(x) * texWidth;
     for (let x = 0; x < w; x += 8) {
-        const from = shown(x) * sw;
-        const part = Math.max(1, shown(x + 8) * sw - from);
+        const from = U(x) * sw;
+        const part = Math.max(1, U(x + 8) * sw - from);
         const dy = Y(x + 4);
         glow.save();
         glow.translate(x, mid * h + dy + 2);
         glow.scale(1, -1);
-        glow.drawImage(
-            small,
-            from,
-            y0 * sh,
-            part,
-            vSpan * sh,
-            0,
-            -dy * 1.65,
-            9,
-            dy * 1.65
-        );
+        glow.drawImage(small, from, 0, part, sh, 0, -dy * 1.65, 9, dy * 1.65);
         glow.restore();
-        glow.drawImage(
-            small,
-            from,
-            y0 * sh,
-            part,
-            vSpan * sh,
-            x,
-            -h * 0.08,
-            9,
-            h * 0.45
-        );
+        glow.drawImage(small, from, 0, part, sh, x, -h * 0.08, 9, h * 0.45);
     }
     // Blur the small light map before scaling it up. Filtering the destination
     // would run both kernels over the entire high-DPI screen on every switch.
@@ -207,11 +211,11 @@ export function drawScreen(
         for (let x = 0; x < w; x++) {
             const tall = 2 * Y(x + 0.5) + 2;
             ctx.drawImage(
-                photo,
-                shown(x) * width,
-                y0 * ph,
-                (shown(x + 1) - shown(x)) * width,
-                vSpan * ph,
+                cover,
+                U(x) * cover.width,
+                0,
+                (U(x + 1) - U(x)) * cover.width,
+                cover.height,
                 x,
                 mid * h - tall / 2,
                 1,

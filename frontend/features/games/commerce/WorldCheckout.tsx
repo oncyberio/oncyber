@@ -198,11 +198,12 @@ export function WorldCheckout({
                     request,
                     product,
                     reply,
-                    paying: () =>
+                    paying: (silent) =>
                         port.postMessage({
                             type: GAME_MESSAGE_PREFIX + "purchase-result",
                             request,
                             pending: true,
+                            ...(silent && { paying: true }),
                         }),
                 },
                 cents

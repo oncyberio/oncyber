@@ -24,7 +24,8 @@ export interface Order {
     request: string;
     product: string;
     reply(result: Outcome): void;
-    paying?(): void;
+    /** `silent` when a limit covers it, so there is no sheet to look at. */
+    paying?(silent: boolean): void;
 }
 export interface CheckoutView {
     open: boolean;
@@ -234,7 +235,7 @@ export function checkout(
         show({ progress: "Paying…", submitting: true });
         clearTimeout(deadline);
         charging = true;
-        current.paying?.();
+        current.paying?.(!view.open);
         const payer = wallet;
         try {
             if (once) await payer.buyOnce(current.product, current.request);

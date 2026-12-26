@@ -158,6 +158,15 @@ rest"). It is the dark panel the account sidebar uses, with the visitor's own
 picture on top and the ways to sign in as its rows; email is a step inside it.
 The light sheet stays everywhere else.
 
+Panels that slide in on Home are that one sidebar
+(`frontend/ui/components/Sidebar`): at the right for the visitor's own things,
+at the left for who they play with. Local players is there too (26 December
+2026, "take care of the homepage (sidebars for joining in mp etc)"). A sidebar
+shows one page at a time, with Back in its title's row for a step inside it.
+One is up at a time, and the page beside it stays in view: it is dimmed, or
+left alone where it shows what the panel is about, such as the players on the
+stage.
+
 Color comes primarily from the worlds. Controls use the Sign in blue `#2567ff`
 for focus and active choices. Selected cards retain the earlier cyan-to-lime
 accent (`#38efce` → `#ceef00`), restored by explicit user direction on October 12,
@@ -289,6 +298,15 @@ visitor in or publishes; no dialog does today. Contrast on the panel: title
 15.8:1, copy 9.8:1, error text 7.9:1, white button text 15.6:1, outline button
 edge 7.0:1, field edge 3.8:1, focus ring 3.7:1. The panel's own edge is a
 quiet hairline by design (1.5:1 against black).
+
+With a controller in hand, a sheet that asks for one thing opens with that
+button chosen, and one press does it. Mark the button `data-main-action`; the
+page does the rest, and a press counts only once the button has stood there
+for 350 ms with no other press, so a jump never pays. The square goes around
+what is chosen, never around a panel or its title, and icons turn into the
+button that does the same: `PadOr` (`features/controller/PadGlyph.tsx`) with
+`menu-select` in the main button and `menu-back` on the cross or the arrow
+that Circle or B stands for.
 
 In code:
 
