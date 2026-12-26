@@ -20,6 +20,7 @@ export interface Contact {
     id: string;
     name: string;
     avatar?: string;
+    vrmUrl?: string;
     online: boolean;
 }
 
@@ -33,6 +34,7 @@ export function contacts({ players, sessionId, messages }: SocialConnection) {
                 id: player.id,
                 name: player.name,
                 avatar: player.avatar,
+                vrmUrl: player.vrmUrl,
                 online: true,
             });
     }

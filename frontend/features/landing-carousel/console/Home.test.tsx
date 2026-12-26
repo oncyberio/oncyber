@@ -218,9 +218,10 @@ test("says who is in the game now, and asks only while games are on show", () =>
     };
     render();
     expect(mockWatch).toHaveBeenLastCalledWith(true);
+    // Apart from how many it takes, which the seats say.
     const line = view.querySelector(".hero .players");
+    expect(line.textContent).toBe("3 playing now");
     expect(line.querySelector("[data-live]").textContent).toBe("3 playing now");
-    expect(line.textContent).toContain("Single player");
     tab("Galleries");
     expect(mockWatch).toHaveBeenLastCalledWith(false);
     expect(view.querySelector(".hero .players")).toBeNull();
@@ -348,6 +349,37 @@ test("shows the party on the stage, and a + while there is a place left", () => 
     render();
     expect(mockStage.invite).toBeDefined();
     expect(mockStage.party).toEqual([]);
+});
+
+test("a game's seats fill with the party, and a free one opens it", () => {
+    const seats = () => view.querySelector<HTMLElement>("[data-play-seats]");
+    const count = (selector: string) =>
+        view.querySelectorAll(".hero .seat" + selector).length;
+    render();
+    // Luna is for one: a seat for the visitor, and nobody to ask.
+    expect([count(""), count("[data-free]")]).toEqual([1, 0]);
+    expect(seats()).toBeNull();
+    key("ArrowRight");
+    expect(title()).toBe("Hotfoot");
+    expect([count(""), count("[data-free]")]).toEqual([4, 3]);
+    expect(seats().getAttribute("aria-label")).toBe(
+        "With friends or in a match. 2 or 4 players. Invite friends"
+    );
+    act(() => seats().click());
+    expect(props.openSocial).toHaveBeenLastCalledWith("party");
+    mockLine = leading();
+    render();
+    expect([count(""), count("[data-free]")]).toEqual([4, 2]);
+    expect(seats().getAttribute("aria-label")).toContain("Room for 2 more");
+    // Sam has no picture, so the face is that of the avatar on the floor.
+    const faces = view.querySelectorAll(".hero .seat img");
+    expect(faces).toHaveLength(2);
+    expect(faces[1].getAttribute("src")).toMatch(/^\/models\/regulars\//);
+    // Nobody can be asked where there is no lobby to ask them in.
+    mockLine = null;
+    render();
+    expect(seats()).toBeNull();
+    expect(count("[data-free]")).toBe(3);
 });
 
 test("every shortcut on the page does what it stands beside", () => {

@@ -18,6 +18,7 @@ path says otherwise.
 | A friend's link       | `joinLink.ts`, `useJoinLink.ts`, `features/party-ui/partyLinks.ts`, `features/party-ui/copyLink.ts`                  |
 | Chat                  | `Social.tsx`, `SocialThreads.ts`                                                                                     |
 | Main button and shelf | `homeAction.ts`, `shelfOrder.ts`                                                                                     |
+| A game's seats        | `PlayerSeats.tsx`, `features/games/discovery/playWith.ts` (the words and the numbers)                                |
 | Shortcuts             | `shortcuts.ts`, `Hint.tsx`, `useController.ts`                                                                       |
 
 ## Create a game
@@ -153,9 +154,13 @@ number changes, and once more when the first live counts arrive and nobody has
 picked a game yet. Nothing moves under a pointer, and the game on the page
 stays on the page.
 
-Under the title, `GameActivity` says who is in the game now, then how many it
-takes. On a narrow window there is room for one of the two, and the live one
-wins.
+Under the title, `PlayerSeats` draws a seat for everyone the game takes, up to
+eight: you, the players on this screen, your friends, and a + in each free
+one. Pressing it opens the Party page. `playWith` words it from the card's
+`play`: how it is played ("Solo or with friends", and in a party "Room for 5
+more"), for how many, and the short form on each tile. `GameActivity` beside
+it says who is in the game now. On a narrow window the words stand over the
+seats, and who is there now takes the place of the number.
 
 | Who                                       | Button              | Beside it                       |
 | ----------------------------------------- | ------------------- | ------------------------------- |
@@ -210,6 +215,8 @@ opened the Party page or the chat also closes it.
     top (`frontDialog` in `useController.ts`).
 -   Anything new on the floor needs `data-stage-spot`, or the arrows walk past
     it.
+-   Up from the tiles are the seats (`data-play-seats`) and then the tabs. A
+    game without a free seat has nothing to press, so the arrows go past it.
 -   Changing the width of the shelf, the title or the footer in `styles.ts`
     changes `partyStage.ts` too. A test compares the two.
 

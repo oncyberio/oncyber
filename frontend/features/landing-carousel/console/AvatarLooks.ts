@@ -3,6 +3,10 @@ export { shirts } from "@features/avatar-picker/regularShirts";
 import catalogue from "@3/three/factory/player/vrms.json";
 import type { UserContextState } from "@components/context/UserContext";
 import { settingsWithAvatar } from "@features/avatar-picker/pageAvatar";
+import {
+    LOBBY_GUEST_PORTRAIT,
+    lobbyPortraitUrl,
+} from "@features/lobby/lobbyIdentity";
 import { readTravelAvatar, rememberTravelAvatar } from "@utils/travelAvatar";
 
 // Only the local Regulars share this rig. Use catalogue URLs, never a model
@@ -53,6 +57,24 @@ export function partyCharacter(id: string, vrmUrl?: string) {
     let index = 0;
     for (const c of id) index = (index * 31 + c.charCodeAt(0)) >>> 0;
     return characters[index % characters.length];
+}
+
+/** The face of someone in a list or a seat: their own picture, else their
+ * avatar's, so that it is the one who stands on the floor. The lobby gives
+ * everyone without a picture the same portrait, whoever they come as. */
+export function faceOf({
+    id,
+    avatar,
+    vrmUrl,
+}: {
+    id: string;
+    avatar?: string;
+    vrmUrl?: string;
+}) {
+    const own = lobbyPortraitUrl(avatar);
+    return own === LOBBY_GUEST_PORTRAIT
+        ? partyCharacter(id, vrmUrl).image
+        : own;
 }
 
 export function builtinAvatarUrl(id: string) {

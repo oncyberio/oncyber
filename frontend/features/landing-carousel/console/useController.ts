@@ -233,7 +233,10 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
         else if (pad) focus(find("[data-content] button"));
         else return;
     } else if (x || y) {
+        // What stands between the header and the tiles: the filters of the
+        // galleries, or the seats of a game that has one free.
         const category = find('.gallery-options [aria-pressed="true"]');
+        const seats = opt.browsing && find("[data-play-seats]");
         const currentTile = find(selectedTile) ?? find("[data-tile]");
         if (!pad && opt.browsing && x && active.closest("header nav")) {
             // Clicking a shelf tab leaves keyboard focus there. Its arrow
@@ -265,10 +268,19 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
                 }
                 focus(
                     y < 0
-                        ? category ?? find('nav [aria-pressed="true"]')
+                        ? category || seats || find('nav [aria-pressed="true"]')
                         : find(".track .more") ?? find("[data-launch]")
                 );
             }
+        } else if (seats && active === seats) {
+            focus(
+                y < 0
+                    ? find('nav [aria-pressed="true"]')
+                    : y > 0
+                    ? currentTile
+                    : // To the people on the floor, or on along the shelf.
+                      spatial(root, active, x, y)
+            );
         } else if (active.closest(".gallery-options")) {
             if (x) {
                 const options = visible(active.closest(".gallery-options"));
@@ -302,7 +314,7 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
             ((y > 0 && active.closest("header")) ||
                 (y < 0 && active.closest("footer")))
         )
-            focus(y > 0 && category ? category : currentTile ?? category);
+            focus((y > 0 && (category || seats)) || (currentTile ?? category));
         else focus(spatial(root, active, x, y));
     } else if (key === "Escape") opt.back();
     else if (key === "/") opt.search();

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import GameActivity from "@features/games/discovery/GameActivityView";
 import type { GamesActivity } from "@features/games/discovery/gameActivity";
+import { playWith } from "@features/games/discovery/playWith";
 import { gameIdOf, playOf } from "@features/games/discovery/rankGames";
 import { CoverImage } from "../components/ExperienceCard";
 import { creatorLabel, FEED_CATEGORIES } from "../data";
@@ -9,6 +10,7 @@ import Icon from "../components/Icon";
 import type { FeedCategory, LandingCard } from "../types";
 import { type Shelf, templateTitle } from "./navigation";
 import { isGame } from "./catalog";
+import PlayerSeats, { type SeatedPerson } from "./PlayerSeats";
 
 export function Meta({ card }: { card: LandingCard }) {
     const { t } = useCyberTranslation();
@@ -77,6 +79,26 @@ export function Players({
     );
 }
 
+/** For how many a game is, on its tile: one person, or several and a number. */
+function PlayersBadge({ card, id }: { card: LandingCard; id: string }) {
+    const { t } = useCyberTranslation();
+    const play = isGame(card) && playOf(card);
+    if (!play) return null;
+    const { how, many, short } = playWith(play);
+    const says = [how, many].map(({ text, values }) => t(text, values));
+    return (
+        <>
+            <span className="for-how-many" aria-hidden="true">
+                <Icon name={play.max > 1 ? "people" : "user"} />
+                {t(short.text, short.values)}
+            </span>
+            <span hidden id={id}>
+                {says.join(". ")}
+            </span>
+        </>
+    );
+}
+
 interface Props {
     list: LandingCard[];
     shelf: Shelf;
@@ -93,6 +115,10 @@ interface Props {
     back: () => void;
     more?: () => void;
     activity?: GamesActivity | null;
+    /** Everyone who would play: the visitor, then whoever is with them. */
+    people?: readonly SeatedPerson[];
+    /** Opens the way to bring someone along. */
+    invite?: () => void;
     /** The pointer came over the tiles, or left them. */
     onHold?: (held: boolean) => void;
 }
@@ -113,9 +139,13 @@ export default function CardShelf({
     back,
     more,
     activity,
+    people = [],
+    invite,
     onHold,
 }: Props) {
     const { t } = useCyberTranslation();
+    const badges = useId();
+    const play = current && isGame(current) ? playOf(current) : null;
     const track = useRef<HTMLDivElement>(null);
     const [left, setLeft] = useState(false);
     const [right, setRight] = useState(false);
@@ -249,7 +279,14 @@ export default function CardShelf({
                         <bdi>{current.title}</bdi>
                     </h1>
                     <Meta card={current} />
-                    <Players card={current} activity={activity} />
+                    {play && (
+                        <PlayerSeats
+                            play={play}
+                            people={people}
+                            activity={activity?.[gameIdOf(current)]}
+                            invite={invite}
+                        />
+                    )}
                 </div>
             )}
             {shelf === "Galleries" && (
@@ -328,6 +365,9 @@ export default function CardShelf({
                             data-tile={card.id}
                             aria-pressed={card === current}
                             aria-label={card.title}
+                            aria-describedby={
+                                isGame(card) ? badges + card.id : undefined
+                            }
                             title={card.title}
                             tabIndex={
                                 card === current ||
@@ -365,6 +405,7 @@ export default function CardShelf({
                                 loaded.has(card.id)) && (
                                 <CoverImage card={card} onStage />
                             )}
+                            <PlayersBadge card={card} id={badges + card.id} />
                         </button>
                     ))}
                     {(more || retry) && (
