@@ -55,25 +55,57 @@ test("every wearable Regular has transparent front and back renders", () => {
     }
 });
 
+// A bundled model as the stage gets it: its bones at rest and its points.
+function read(url: string) {
+    const file = readFileSync(join(__dirname, "../../../public", url));
+    const length = file.readUInt32LE(12);
+    const gltf = JSON.parse(file.toString("utf8", 20, 20 + length));
+    const primitive = gltf.meshes[0].primitives[0];
+    const start = (accessor: any) =>
+        file.byteOffset +
+        28 +
+        length +
+        (gltf.bufferViews[accessor.bufferView].byteOffset || 0) +
+        (accessor.byteOffset || 0);
+    const indices = gltf.accessors[primitive.indices];
+    expect(indices.componentType).toBe(5123);
+    const triangles = new Uint16Array(
+        file.buffer,
+        start(indices),
+        indices.count
+    );
+    const accessor = gltf.accessors[primitive.attributes.POSITION];
+    const positions = new Float32Array(
+        file.buffer,
+        start(accessor),
+        accessor.count * 3
+    );
+    const model = new Object3D();
+    function node(index: number) {
+        const { name, translation, rotation, children } = gltf.nodes[index];
+        const bone = new Object3D();
+        bone.name = name;
+        if (translation) bone.position.fromArray(translation);
+        if (rotation) bone.quaternion.fromArray(rotation);
+        for (const child of children || []) bone.add(node(child));
+        return bone;
+    }
+    for (const root of gltf.scenes[0].nodes) model.add(node(root));
+    const body = new SkinnedMesh(new BufferGeometry(), new MeshBasicMaterial());
+    body.geometry.setAttribute(
+        "position",
+        new BufferAttribute(positions.slice(), 3)
+    );
+    return { model, body, positions, triangles };
+}
+const worldPosition = (node: Object3D) => node.getWorldPosition(new Vector3());
+
 // Check the masks and the motion against the distributed models so that
 // a re-export that changes vertex order or the rig can't pass unnoticed.
 test.each(characters)(
     "$name has a separate shirt and keeps a foot planted during idle",
     ({ id, url }) => {
-        const file = readFileSync(join(__dirname, "../../../public", url));
-        const length = file.readUInt32LE(12);
-        const gltf = JSON.parse(file.toString("utf8", 20, 20 + length));
-        const primitive = gltf.meshes[0].primitives[0];
-        const indices = gltf.accessors[primitive.indices];
-        const offset =
-            (gltf.bufferViews[indices.bufferView].byteOffset || 0) +
-            (indices.byteOffset || 0);
-        expect(indices.componentType).toBe(5123);
-        const triangles = new Uint16Array(
-            file.buffer,
-            file.byteOffset + 28 + length + offset,
-            indices.count
-        );
+        const { model, body, positions, triangles } = read(url);
         const [start, end] = shirtMasks[id];
         const shirt = (i: number) => i >= start && i < end;
         expect(triangles.some(shirt)).toBe(true);
@@ -83,23 +115,11 @@ test.each(characters)(
             )
         ).toBe(true);
 
-        const model = new Object3D();
-        function node(index: number) {
-            const { name, translation, rotation, children } = gltf.nodes[index];
-            const bone = new Object3D();
-            bone.name = name;
-            if (translation) bone.position.fromArray(translation);
-            if (rotation) bone.quaternion.fromArray(rotation);
-            for (const child of children || []) bone.add(node(child));
-            return bone;
-        }
-        for (const root of gltf.scenes[0].nodes) model.add(node(root));
         const animate = makeIdle(model);
         const feet = ["leftFoot", "rightFoot", "leftToes", "rightToes"].map(
             (name) => model.getObjectByName(name)
         );
-        const heights = () =>
-            feet.map((foot) => foot.getWorldPosition(new Vector3()).y);
+        const heights = () => feet.map((foot) => worldPosition(foot).y);
         const base = heights();
         animate(0, 0, 1);
         expect(
@@ -112,29 +132,9 @@ test.each(characters)(
             expect(Math.min(...gaps)).toBeCloseTo(0, 6);
         }
 
-        const accessor = gltf.accessors[primitive.attributes.POSITION];
-        const positions = new Float32Array(
-            file.buffer,
-            file.byteOffset +
-                28 +
-                length +
-                (gltf.bufferViews[accessor.bufferView].byteOffset || 0) +
-                (accessor.byteOffset || 0),
-            accessor.count * 3
-        );
-        const body = new SkinnedMesh(
-            new BufferGeometry(),
-            new MeshBasicMaterial()
-        );
-        body.geometry.setAttribute(
-            "position",
-            new BufferAttribute(positions.slice(), 3)
-        );
         const cap = new Mesh(new BufferGeometry(), new MeshBasicMaterial());
         const pose = fitBuilderCap(model, body, id, cap);
         const wrist = model.getObjectByName("leftHand");
-        const worldPosition = (node: Object3D) =>
-            node.getWorldPosition(new Vector3());
         const handAt = (phase: number) => {
             animate(1, 0);
             pose(phase);
@@ -151,5 +151,33 @@ test.each(characters)(
         handAt(0);
         expect(cap.visible).toBe(false);
         expect(body.geometry.attributes.position.array).toEqual(positions);
+    }
+);
+
+// The basketball players (tasks/regulars/players.mjs) are taller than the
+// picker's Regulars, each with a head of its own.
+test.each(["zenith", "reed", "onyx", "rex", "bramble"])(
+    "%s keeps its face when it puts the cap on",
+    (name) => {
+        const { url, id } = catalogue[`regulars-${name}`];
+        const { model, body, positions } = read(url);
+        const joint = worldPosition(model.getObjectByName("head")).y;
+        const animate = makeIdle(model);
+        const cap = new Mesh(new BufferGeometry(), new MeshBasicMaterial());
+        const pose = fitBuilderCap(model, body, id, cap);
+        animate(1, 0);
+        pose(1);
+        const worn = body.geometry.attributes.position.array;
+        const [band, top] = [cap.position.y, cap.position.y + cap.scale.y];
+        expect(band).toBeGreaterThan(0.15);
+        for (let i = 1; i < positions.length; i += 3) {
+            const [was, is] = [positions[i] - joint, worn[i] - joint];
+            // Up to the band nothing moves, and nothing comes out above.
+            if (was < band - 0.01) expect(is).toBeCloseTo(was, 6);
+            expect(is).toBeLessThan(top);
+        }
+        animate(1, 0);
+        pose(0);
+        expect(worn).toEqual(positions);
     }
 );

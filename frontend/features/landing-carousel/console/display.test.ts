@@ -1,5 +1,6 @@
+/** @jest-environment jsdom */
 import { gameScreen, HOME_GAME_IDS } from "./catalog";
-import { displayGeometry, screenSize } from "./display";
+import { displayGeometry, drawScreen, screenSize } from "./display";
 
 describe("cylindrical preview", () => {
     it("matches device pixels without stretching the wall past the memory budget", () => {
@@ -73,7 +74,7 @@ describe("cylindrical preview", () => {
             // The name on a board, and the striker with the ball.
             hotfoot: [0.354, 0.522, 0.36, 0.69],
             // The name on the mural, and the player who dunks beside it.
-            hoop3000: [0.345, 0.62, 0.38, 0.69],
+            hoop3000: [0.352, 0.632, 0.37, 0.72],
         };
         HOME_GAME_IDS.forEach((id) => {
             const screen = gameScreen("/games/" + id);
@@ -111,5 +112,63 @@ describe("cylindrical preview", () => {
         );
         expect(at(393, 852, 1.3)).toEqual(at(393, 852));
         expect(at(5120, 1440, 1.3)).toEqual(at(5120, 1440));
+    });
+});
+
+describe("a cover painted without 3D graphics", () => {
+    afterEach(() => {
+        jest.restoreAllMocks();
+        Reflect.deleteProperty(globalThis, "Path2D");
+        Reflect.deleteProperty(window, "matchMedia");
+    });
+
+    it.each([
+        [500, 900],
+        [1440, 900],
+        [1920, 1080],
+    ])("shows what the game is about at %d x %d", (w, h) => {
+        const mobile = w < h;
+        window.matchMedia = () => ({ matches: mobile } as MediaQueryList);
+        const line = { lineTo: jest.fn(), closePath: jest.fn() };
+        Object.assign(globalThis, { Path2D: jest.fn(() => line) });
+        const drawn: { on: HTMLCanvasElement; args: unknown[] }[] = [];
+        jest.spyOn(
+            HTMLCanvasElement.prototype,
+            "getContext"
+        ).mockImplementation(function (this: HTMLCanvasElement) {
+            const calls = {
+                drawImage: (...args: unknown[]) =>
+                    drawn.push({ on: this, args }),
+                createLinearGradient: () => ({ addColorStop: jest.fn() }),
+            };
+            return new Proxy(calls, {
+                get: (own, name) => own[name] ?? jest.fn(),
+                set: () => true,
+            }) as never;
+        });
+        const { src, focus } = gameScreen("/games/luna-luna-1987");
+        const photo = document.createElement("img");
+        photo.src = src;
+        // The browser chose a file 2048 pixels wide for a slot of this many
+        // CSS pixels, and gives the natural size in those.
+        const slot = mobile ? w * 1.6 : w;
+        Object.defineProperty(photo, "naturalWidth", { value: slot });
+        Object.defineProperty(photo, "naturalHeight", { value: slot / 3.6 });
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        expect(drawScreen(canvas, photo, focus, h)).toBe(true);
+        const shown = displayGeometry(w, h, 3456, 960, mobile, focus, h);
+        const covers = drawn.filter(({ args }) => args[0] === photo);
+        expect(covers.length).toBe(2);
+        for (const { on, args } of covers) {
+            // Whole, so no part of it is asked for in the wrong pixels.
+            expect(args).toHaveLength(5);
+            const [, x, y, across, down] = args as number[];
+            expect(-x / across).toBeCloseTo(shown.x0, 3);
+            expect(-y / down).toBeCloseTo(shown.y0, 3);
+            expect(on.width / across).toBeCloseTo(shown.texWidth, 3);
+            expect(on.height / down).toBeCloseTo(shown.vSpan, 3);
+        }
     });
 });

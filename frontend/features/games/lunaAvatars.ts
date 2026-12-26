@@ -11,6 +11,8 @@ import { cc0 } from "./lunaCc0Avatars.json";
  * - A visitor who arrives as anything but one of the Regulars turns into
  *   one at random, and stays that one in this browser: after a reload, and
  *   after they make an account.
+ * - The five in basketball jerseys are Regulars to pick, for who wants to
+ *   be one: nobody turns into one by chance.
  */
 type Entry = { id: string; name: string; url: string; image?: string };
 const all = Object.values(catalogue) as Entry[];
@@ -22,11 +24,24 @@ export const LUNA_STAFF_AVATARS: readonly string[] = [
     "regulars-pip",
 ];
 
-/** The Regulars a visitor can turn into: Summer and her nine friends. */
-export const LUNA_REGULARS: readonly Entry[] = all.filter(
+/** The Regulars who play basketball (tasks/regulars/players.mjs). */
+export const LUNA_BASKETBALL_AVATARS: readonly string[] = [
+    "regulars-zenith",
+    "regulars-reed",
+    "regulars-onyx",
+    "regulars-rex",
+    "regulars-bramble",
+];
+
+const regulars = all.filter(
     (avatar) =>
         avatar.id.startsWith("regulars-") &&
         !LUNA_STAFF_AVATARS.includes(avatar.id)
+);
+
+/** The Regulars a visitor can turn into: Summer and her nine friends. */
+export const LUNA_REGULARS: readonly Entry[] = regulars.filter(
+    (avatar) => !LUNA_BASKETBALL_AVATARS.includes(avatar.id)
 );
 
 const hidden = new Set([...LUNA_STAFF_AVATARS, ...cc0]);
@@ -49,7 +64,7 @@ function pathOf(url: string): string {
 export function isLunaRegular(url: string | null | undefined): boolean {
     if (!url) return false;
     const path = pathOf(url);
-    return LUNA_REGULARS.some((avatar) => pathOf(avatar.url) === path);
+    return regulars.some((avatar) => pathOf(avatar.url) === path);
 }
 
 /** How long a visitor is seen as they came before they turn. */

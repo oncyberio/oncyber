@@ -22,7 +22,7 @@ const focus: Partial<Record<(typeof HOME_GAME_IDS)[number], Focus>> = {
     // The striker on the ball, and the board with the name behind.
     hotfoot: [0.46, 0.475],
     // The name on the mural, and the dunk beside it.
-    hoop3000: [0.485, 0.47, 1.3],
+    hoop3000: [0.495, 0.51, 1.3],
 };
 
 /** The wide picture of one of Home's games, by the address it is played at. */
