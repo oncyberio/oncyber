@@ -343,9 +343,10 @@ test("shows the party on the stage, and a + while there is a place left", () => 
     mockLine = partyLine({ view: partyOf([person("me"), ...crowd]) });
     render();
     expect(mockStage.invite).toBeUndefined();
+    // The panel has the lobby's own link where the lobby has no parties.
     mockLine = partyLine({ supported: false });
     render();
-    expect(mockStage.invite).toBeUndefined();
+    expect(mockStage.invite).toBeDefined();
     expect(mockStage.party).toEqual([]);
 });
 
