@@ -57,6 +57,9 @@ done:
    Keep the starter's `three/webgpu` setup and use TSL for custom effects.
    Port existing WebGL before publishing. The check watches what draws
    to the canvas, including when the renderer falls back to WebGL.
+   [Recover from graphics loss](contract.md#recovering-from-graphics-loss)
+   without reloading the frame. A phone that loses its device should
+   resume the same visit and round. The phone check exercises this.
 5. Build, then run `pnpm games:check <id>` until it passes.
 
 A game is a lifecycle ([contract.md](contract.md)): `prepare`, `enter`,

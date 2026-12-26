@@ -3,8 +3,8 @@
 // `pnpm games:check` adds this to every frame of its browser before the
 // game loads (Playwright's init script). It wraps the drawing calls of
 // WebGL and WebGPU, so it counts any game, whatever library drew it, and
-// the game does nothing for it. It only counts: every call goes through
-// unchanged, and a failure in here is swallowed.
+// the game does nothing for it. Every call goes through unchanged. Only
+// the phone check explicitly asks to lose the device, after measuring.
 //
 // Read back with `window.__oncyberScene.read()`:
 //
@@ -516,7 +516,54 @@ export function installSceneProbe(win) {
             peak: sorted[sorted.length - 1],
         };
     };
+    const visibleOutput = (surface) =>
+        surface.clientWidth > 0 &&
+        surface.clientHeight > 0 &&
+        surface.isConnected !== false &&
+        (surface.checkVisibility?.({
+            opacityProperty: true,
+            visibilityProperty: true,
+        }) ??
+            true);
+    let dropped = null;
     win.__oncyberScene = {
+        // Exercise the device that actually presented the game. Keep this
+        // reference in the frame so a reload cannot count as recovery.
+        lose() {
+            const canvas = [...outputs.keys()]
+                .filter(visibleOutput)
+                .sort(
+                    (a, b) =>
+                        b.clientWidth * b.clientHeight -
+                        a.clientWidth * a.clientHeight
+                )[0];
+            if (!canvas) return null;
+            const api = outputs.get(canvas);
+            if (api === "webgpu") {
+                const device = devices.get(canvas);
+                if (!device) return null;
+                device.destroy();
+            } else {
+                const ext = canvas
+                    .getContext("webgl2")
+                    ?.getExtension("WEBGL_lose_context");
+                if (!ext) return null;
+                ext.loseContext();
+            }
+            dropped = canvas;
+            return api;
+        },
+        recovered() {
+            if (!dropped || dropped.isConnected) return false;
+            return [...outputs].some(
+                ([canvas, api]) =>
+                    canvas !== dropped &&
+                    canvas.id === dropped.id &&
+                    api === "webgl" &&
+                    visibleOutput(canvas) &&
+                    canvas.getContext("webgl2")?.isContextLost() === false
+            );
+        },
         read() {
             let bytes = 0,
                 largest = null;
@@ -552,16 +599,7 @@ export function installSceneProbe(win) {
             }
             const visible = new Set();
             for (const [surface, api] of outputs) {
-                if (
-                    surface.clientWidth > 0 &&
-                    surface.clientHeight > 0 &&
-                    surface.isConnected !== false &&
-                    (surface.checkVisibility?.({
-                        opacityProperty: true,
-                        visibilityProperty: true,
-                    }) ??
-                        true)
-                )
+                if (visibleOutput(surface))
                     visible.add(
                         lost.has(devices.get(surface)) ? "device lost" : api
                     );
