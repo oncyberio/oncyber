@@ -28,7 +28,7 @@ let hands: readonly string[];
 const send = (message: object) => void sent.push(message);
 
 /** What GamePage puts around a game, and nothing else. */
-function Page({ alone = true, more = false }) {
+function Page({ alone = true, more = false, game = "kites" }) {
     const frame = useRef<HTMLIFrameElement>(null);
     const [said, setSaid] = useState<readonly string[]>([]);
     hands = said;
@@ -42,7 +42,7 @@ function Page({ alone = true, more = false }) {
         <>
             <iframe ref={frame} title="Kites" />
             <GameInputLayer
-                game="kites"
+                game={game}
                 frame={frame}
                 send={send}
                 fromGame={() => true}
@@ -191,7 +191,10 @@ test("the page is told which of its shortcuts the game hands over", () => {
     // A menu of the game's own has the d-pad.
     hear("key", { hands: ["KeyO"] });
     expect(hands).toEqual(["KeyO"]);
-    // Loaded again: nothing is known until it says so.
+    // Loaded again, or another game: nothing is known until it says so.
     hear("ready");
+    expect(hands).toEqual([]);
+    hear("key", { hands: ["KeyO"] });
+    show({ game: "chess" });
     expect(hands).toEqual([]);
 });

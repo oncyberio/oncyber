@@ -223,7 +223,7 @@ test("the controller's settings are in the menu, with the way back", () => {
     step();
     press(9);
     // Its own button goes straight to a page of it.
-    press(8);
+    press(3);
     act(() => row("Controller").click());
     expect(menu()).toBeNull();
     expect(panel().textContent).toContain("Vibration");

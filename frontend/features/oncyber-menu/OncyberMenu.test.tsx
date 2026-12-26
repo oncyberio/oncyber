@@ -386,6 +386,14 @@ describe("its rows", () => {
             ["F", "F"],
             ["S", "S"],
         ]);
+        // On a controller. Nothing leaves the place in one press.
+        expect(named.map((one) => one.dataset.menuPad)).toEqual([
+            "button-start",
+            undefined,
+            "button-select",
+            "button-x",
+            "button-y",
+        ]);
     });
 
     test("the world hears nothing typed here, but a chord still reaches the page", async () => {

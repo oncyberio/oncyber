@@ -192,7 +192,8 @@ function RootPage({
                     name="party"
                     label="Party"
                     note={<PartyNote line={line} />}
-                    keys={{ keyboard: "P", pad: "button-y" }}
+                    // The same two that open the party on Home.
+                    keys={{ keyboard: "P", pad: "button-select" }}
                     leads
                     onClick={() => go("party")}
                 />
@@ -212,7 +213,7 @@ function RootPage({
             <MenuAction
                 name="settings"
                 label="Settings"
-                keys={{ keyboard: "S", pad: "button-select" }}
+                keys={{ keyboard: "S", pad: "button-y" }}
                 leads
                 onClick={() => go("settings")}
             />

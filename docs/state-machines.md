@@ -29,8 +29,9 @@ A machine that renders UI puts its state on its root element as
 `[data-machine="space-connection"][data-state="connected"]`), so browser
 tests and agents wait on the state instead of guessing from text and timing.
 Today: `lobby-journey` (the lobby surface), `space-connection`, `space-panel` (`none` when no panel is open),
-`oncyber-menu` (on the page only while it is open), `purchase`, `upload` and
-`frame-editor`.
+`purchase`, `upload` and `frame-editor`.
+
+`oncyber-menu` is on the page only while the menu is open.
 
 ## Index
 

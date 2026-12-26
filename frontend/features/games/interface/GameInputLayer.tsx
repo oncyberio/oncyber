@@ -282,6 +282,8 @@ export default function GameInputLayer({
         }
         return () => {
             window.removeEventListener("message", receive);
+            // The next game hasn't said yet.
+            hands.current?.([]);
             unsubscribe();
             stopHaptics();
             stopLayout();

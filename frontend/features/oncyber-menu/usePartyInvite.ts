@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { PartyLine } from "@features/party/partyLine";
+import { copyLink } from "@features/party-ui/copyLink";
 import { partyInviteHref } from "@features/party-ui/partyLinks";
-import { copyLink } from "./copyLink";
 
 /** A party that hasn't answered after this long isn't coming. */
 const CREATE_MS = 10_000;
@@ -65,7 +65,10 @@ export function usePartyInvite(line: PartyLine | null) {
                 ? href
                 : made().then((made) => partyInviteHref(made));
             // Called during the press, before anything is waited for.
-            const copying = copyLink(link);
+            const copying = copyLink(link).then(
+                () => true,
+                () => false
+            );
             try {
                 await link;
             } catch {

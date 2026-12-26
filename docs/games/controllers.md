@@ -482,11 +482,11 @@ the last panel closes, `resume`. The menu has Resume, Back to Home, Party,
 Friends and Settings, then More, where your game's own actions stand
 ([contract.md](contract.md#game-actions-in-more)). Its Settings hold the
 game's own settings and lead to the Controller panel. In it A presses, B goes
-back, and the row's own button works from anywhere in the menu (Y for Party, X
-for Friends, View for Settings). Start closes it. A match with someone on
-another computer goes on under it, and so does a place visitors share; the
-rule is in [controls-sheet.md](controls-sheet.md#the-same-in-every-game). So
-leave Start free and give no other button a pause. A game that already binds
+back and Start closes it; Party, Friends and Settings also open with View (as
+the party does on Home), X and Y. A match with someone on another computer
+goes on under it, and so does a place visitors share; the rule is in
+[controls-sheet.md](controls-sheet.md#the-same-in-every-game). So leave Start
+free and give no other button a pause. A game that already binds
 `button-start` keeps it, and the check suggests moving it
 (`CONTROLLER_START`). While a page menu is open the controller works in the
 menu and the game gets nothing.
