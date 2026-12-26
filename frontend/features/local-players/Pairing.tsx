@@ -13,12 +13,10 @@ type Phase =
 export default function Pairing({
     controller,
     characterId,
-    back,
     complete,
 }: {
     controller: number;
     characterId?: string;
-    back: () => void;
     complete: () => void;
 }) {
     const { t } = useCyberTranslation();
@@ -125,8 +123,9 @@ export default function Pairing({
             </div>
             {retry && (
                 <ActionButton
+                    type="button"
                     $variant="white"
-                    $shape="pill"
+                    autoFocus
                     onClick={() => {
                         setPhase("loading");
                         setAttempt((a) => a + 1);
@@ -135,9 +134,6 @@ export default function Pairing({
                     {t("Get a new code")}
                 </ActionButton>
             )}
-            <ActionButton $shape="pill" data-pair-back="" onClick={back}>
-                {t("Back")}
-            </ActionButton>
         </>
     );
 }

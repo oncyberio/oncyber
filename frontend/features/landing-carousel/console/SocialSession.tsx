@@ -21,8 +21,6 @@ export type SocialConnection = ReturnType<typeof useLobbySocial>;
  * socket through Jump In so guest IDs, invites and the private chat survive. */
 export default function SocialSession({
     controls,
-    joinPad,
-    finishJoin,
     mode,
     chatDock,
     openSocial,
@@ -174,8 +172,6 @@ export default function SocialSession({
             {!mode && invitation}
             <Social
                 controls={controls}
-                joinPad={joinPad}
-                finishJoin={finishJoin}
                 chatDock={inside ? null : chatDock}
                 openSocial={openSocial}
                 tripNotice={invitation}

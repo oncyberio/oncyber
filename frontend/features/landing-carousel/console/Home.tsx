@@ -47,9 +47,7 @@ import type { JumpPhase } from "./useJump";
 
 interface Props {
     panel?: Panel;
-    joinPad?: number;
     setPanel: (panel?: Panel) => void;
-    requestJoin: (index: number) => void;
     games: LandingCard[];
     galleryCategory: FeedCategory;
     changeGalleryCategory: (category: FeedCategory) => void;
@@ -131,9 +129,7 @@ const HomePanel = dynamic(
 
 export default function Home({
     panel,
-    joinPad,
     setPanel,
-    requestJoin,
     games,
     cards,
     galleryCategory,
@@ -411,8 +407,6 @@ export default function Home({
     const { connected, family, hints, setHints, keyboardHints } = useController(
         root,
         {
-            requestJoin,
-            joinPad,
             paused: inputPaused,
             booting: !!jump,
             editing,
@@ -439,6 +433,7 @@ export default function Home({
             data-console-input={!inputPaused || undefined}
             data-state={expanded ? "home" : view}
             data-social={social}
+            data-beside={social === "party" || local?.active ? "" : undefined}
             data-companions={Math.min(companions, 4) || undefined}
             data-jump={departing ? "departing" : jump}
             data-editing={editing || undefined}

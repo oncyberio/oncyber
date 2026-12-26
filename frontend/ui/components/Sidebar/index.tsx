@@ -1,6 +1,7 @@
 import React, { ReactNode, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import styled from "styled-components";
+import { PadOr } from "@features/controller/PadGlyph";
 import Icon from "@features/landing-carousel/components/Icon";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import {
@@ -19,6 +20,8 @@ const CONTROLS =
     'button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]';
 
 type Props = {
+    /** Turn it off to play the way out, which ends with `onClose`. */
+    open?: boolean;
     title: ReactNode;
     /** In the title's row, such as how many people are in. */
     note?: ReactNode;
@@ -42,6 +45,7 @@ type Props = {
  * appear above it.
  */
 export default function Sidebar({
+    open = true,
     title,
     note,
     side = "right",
@@ -70,6 +74,9 @@ export default function Sidebar({
     };
     const escape = useRef<() => void>();
     escape.current = onBack ?? dismiss;
+    useEffect(() => {
+        if (!open) dismiss();
+    }, [open]);
     const [stacked] = useState<StackedWindow>(() => ({
         contains: (node) => !!surface.current?.contains(node),
         canClose: () => true,
@@ -121,6 +128,7 @@ export default function Sidebar({
         all[(next + all.length) % all.length]?.focus();
     }
 
+    const cross = <Icon name="close" size={20} />;
     return createPortal(
         <Surface
             {...marks}
@@ -144,7 +152,9 @@ export default function Sidebar({
                             aria-label={t("Back")}
                             onClick={onBack}
                         >
-                            <Icon name="back" size={18} />
+                            <PadOr name="menu-back">
+                                <Icon name="back" size={18} />
+                            </PadOr>
                         </button>
                     )}
                     <h2 id={id}>{title}</h2>
@@ -154,7 +164,11 @@ export default function Sidebar({
                         aria-label={t("Close sidebar")}
                         onClick={dismiss}
                     >
-                        <Icon name="close" size={20} />
+                        {onBack ? (
+                            cross
+                        ) : (
+                            <PadOr name="menu-back">{cross}</PadOr>
+                        )}
                     </button>
                 </header>
                 <div className="sidebar-scroll">{children}</div>
@@ -193,11 +207,19 @@ const Surface = styled.dialog<{ $side: "left" | "right"; $shade: boolean }>`
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
     }
+    .pad-glyph {
+        display: inline-flex;
+        font-size: 22px;
+    }
     .sidebar-scroll {
         ${sidebarScroll}
         padding: 8px 16px 24px;
     }
     @media (max-width: ${base.breakpoint.phone}px) {
+        /* The smallest phone keeps a title and its note on one line. */
+        > aside > header {
+            gap: 12px;
+        }
         .sidebar-scroll {
             padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
         }

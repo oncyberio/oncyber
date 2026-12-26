@@ -64,6 +64,12 @@ const Setup = dynamic(
     { ssr: false }
 );
 
+/** So that the setup opens on the press, not after a download. */
+export const warmPlayerSetup = () =>
+    void import("./PlayerSetup").catch(() => {
+        // Opening it tries again, and says so if that fails too.
+    });
+
 export function controllers() {
     try {
         return Array.from(navigator.getGamepads?.() ?? [])
@@ -81,15 +87,24 @@ export function LocalPlayersProvider({
     session,
     enabled,
     phonePairing,
+    shade = true,
+    onOpen,
 }: {
     children: ReactNode;
     session?: LocalSession;
     enabled: boolean;
     phonePairing?: boolean;
+    /** Dims the page beside the setup. Off where the players stand on it. */
+    shade?: boolean;
+    /** Makes room for the setup. What it returns is where Back goes. */
+    onOpen?: () => (() => void) | undefined;
 }) {
     const { t } = useCyberTranslation();
     const [devices, setDevices] = useState<number[]>([]);
-    const [setup, setSetup] = useState<{ controller?: number }>();
+    const [setup, setSetup] = useState<{
+        controller?: number;
+        back?: () => void;
+    }>();
     const state = useSyncExternalStore(
         subscribeLocalPlayers,
         localPlayers,
@@ -151,6 +166,11 @@ export function LocalPlayersProvider({
     const host = devices.find(
         (i) => !party.players.some((p) => p.controller === i)
     );
+    const shared = devices.length > 1;
+    useEffect(() => {
+        if (shared) warmPlayerSetup();
+    }, [shared]);
+    const close = () => setSetup(undefined);
     return (
         <Local.Provider
             value={{
@@ -160,14 +180,23 @@ export function LocalPlayersProvider({
                 nextSlot,
                 prompting: !!(state.adding || state.asking),
                 active: !!setup,
-                open: (controller) => setSetup({ controller }),
+                open: (controller) =>
+                    setSetup({ controller, back: onOpen?.() }),
             }}
         >
             {children}
             {enabled && setup && (
                 <Setup
                     initial={setup.controller}
-                    close={() => setSetup(undefined)}
+                    shade={shade}
+                    back={
+                        setup.back &&
+                        (() => {
+                            close();
+                            setup.back();
+                        })
+                    }
+                    close={close}
                 />
             )}
         </Local.Provider>

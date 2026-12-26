@@ -1,420 +1,492 @@
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { UserContext } from "@components/context/UserContext";
 import { useCyberTranslation } from "@components/context/I18nContext";
-import { useIsoLayoutEffect } from "@components/hooks/useIsoLayoutEffect";
-import { ActionButton } from "@styles/brand";
 import { useMediaQuery } from "@components/hooks/useMediaQuery";
-import { consoleCreate as ui } from "@styles/tokens/consoleCreate";
+import ControllerGuide from "@features/controller/ControllerGuide";
+import { PadOr } from "@features/controller/PadGlyph";
 import Icon from "@features/landing-carousel/components/Icon";
 import {
+    avatarStill,
+    characters,
     localCharacter,
     restoreOutfit,
-    avatarStill,
+    type Character,
 } from "@features/landing-carousel/console/AvatarLooks";
+import { ActionButton } from "@styles/brand";
+import { baseTokens as base } from "@styles/tokens";
+import InlineError from "@ui/components/InlineError";
+import Sidebar from "@ui/components/Sidebar";
+import { LOCAL_MAX } from "../../../games/runtime/src/players";
 import { useLocalPlayers } from "./LocalPlayers";
-import ControllerGuide from "@features/controller/ControllerGuide";
 import Pairing from "./Pairing";
+import { Body } from "./PlayerStyles";
 import { usePlayerInput } from "./usePlayerInput";
-import { useSheetDrag } from "./useSheetDrag";
-import { Sheet } from "./PlayerStyles";
 
+type Page =
+    | { name: "lineup" }
+    /** Someone who has joined, and how they leave. */
+    | { name: "player"; controller: number }
+    /** A controller on its way in. It keeps its seat while the page is up. */
+    | {
+          name: "join";
+          controller: number;
+          slot: number;
+          look: Character;
+          pairing?: boolean;
+      };
+
+/**
+ * Who plays on this screen, in the shared sidebar. A second controller opens
+ * it at a page of its own (`initial`); everyone else starts from the lineup.
+ */
 export default function PlayerSetup({
     initial,
+    shade,
+    back,
     close,
 }: {
     initial?: number;
-    close(): void;
+    shade?: boolean;
+    /** To the panel this was opened from. */
+    back?: () => void;
+    close: () => void;
 }) {
     const { t } = useCyberTranslation();
     const account = useContext(UserContext);
-    const [hostAvatar] = useState(() => restoreOutfit(account).character);
+    const [me] = useState(() => restoreOutfit(account).character);
+    const phone = useMediaQuery(`(max-width: ${base.breakpoint.phone}px)`);
     const { devices, host, session, nextSlot } = useLocalPlayers();
     const { players } = session;
     const free = devices.filter(
         (i) =>
             nextSlot && i !== host && !players.some((p) => p.controller === i)
     );
-    const [controller, pick] = useState(initial ?? free[0]);
-    const previous = useRef(devices);
-    const [pairing, setPairing] = useState(false);
+    const looks = characters.filter(
+        ({ id }) => id !== me.id && !players.some((p) => p.characterId === id)
+    );
+    const usual = localCharacter(me, nextSlot - 2);
+    const pageFor = (controller?: number): Page =>
+        players.some((p) => p.controller === controller)
+            ? { name: "player", controller }
+            : nextSlot && devices.includes(controller)
+            ? {
+                  name: "join",
+                  controller,
+                  slot: nextSlot,
+                  look: looks.includes(usual) ? usual : looks[0],
+              }
+            : { name: "lineup" };
+    const [page, show] = useState(() => pageFor(initial ?? free[0]));
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(false);
+    const [open, setOpen] = useState(true);
+    const body = useRef<HTMLDivElement>(null);
 
-    const selected = players.find((p) => p.controller === controller);
-    const adding =
-        !!nextSlot &&
-        controller != null &&
-        !selected &&
-        devices.includes(controller);
-    const share = host != null && !players.length && !free.length && !adding;
-    const waiting = !players.length && !adding;
-    // Nothing can be confirmed before a controller connects. The pairing guide
-    // owns the next step; the close button and Escape leave without a second,
-    // competing action.
-    const guiding = waiting && !devices.length;
-    const phone = useMediaQuery(`(max-width: ${ui.phone}px)`);
-    const dialog = useRef<HTMLDialogElement>(null);
-    const back = useCallback(() => {
-        setPairing(false);
-        pick(undefined);
+    // Opened at one page, there is no lineup behind it to go back to.
+    const direct = initial != null;
+    const leave = back ?? (() => setOpen(false));
+    const lineup = () => go({ name: "lineup" });
+    const finish = direct ? leave : lineup;
+    const joining = page.name === "join" ? page : undefined;
+    const selected =
+        page.name === "player" &&
+        players.find((p) => p.controller === page.controller);
+
+    function go(next: Page) {
         setError(false);
-    }, []);
-    function cancel() {
-        if (pairing) setPairing(false);
-        else if (selected || (controller === host && controller != null))
-            back();
-        else dismiss();
+        show(next);
     }
-    const { grip, dismiss } = useSheetDrag(dialog, close);
-    usePlayerInput(dialog, cancel, (index) => {
-        if (index === controller || index === host) return false;
-        if (
-            controller == null &&
-            players.some((p) => p.controller === index) &&
-            document.activeElement?.hasAttribute("data-preferred")
-        )
-            return false;
-        if (!busy && !pairing && free.includes(index)) {
-            pick(index);
-            setError(false);
-        }
-        return true;
-    });
-    useEffect(() => {
-        const connected = free.find(
-            (index) => !previous.current.includes(index)
-        );
-        previous.current = devices;
-        if (pairing && (!adding || !session.pair)) back();
-        else if (
-            controller != null &&
-            !devices.includes(controller) &&
-            !selected
-        )
-            back();
-        else if (controller == null && connected != null) pick(connected);
-    }, [
-        devices,
-        free,
-        controller,
-        selected,
-        back,
-        pairing,
-        adding,
-        session.pair,
-    ]);
-    useIsoLayoutEffect(() => {
-        dialog.current
-            .querySelector<HTMLElement>(
-                guiding
-                    ? "[data-controller-guide] [data-primary]"
-                    : "[data-preferred]:enabled, .scan + button:enabled"
-            )
-            ?.focus({ preventScroll: true });
-    }, [adding, selected, controller, players.length, pairing, busy, guiding]);
-    async function change() {
-        setError(false);
+    async function change(update: () => Promise<void> | void) {
+        if (busy) return;
         setBusy(true);
+        setError(false);
         try {
-            if (selected) await session.remove(controller);
-            else await session.guest(controller, guestCharacter.id);
-            back();
+            await update();
+            finish();
         } catch {
             setError(true);
         } finally {
             setBusy(false);
         }
     }
+    /** Tries on the next avatar that nobody on this screen wears. */
+    function browse(step: number) {
+        const at = looks.indexOf(joining.look);
+        const look = looks[(at + step + looks.length) % looks.length];
+        show({ ...joining, look });
+    }
 
-    const guestCharacter = localCharacter(hostAvatar, nextSlot - 2);
-    const seats = [
-        {
-            name: t("You"),
-            controller: host === controller && adding ? undefined : host,
-            character: hostAvatar,
-        },
-        ...players.map((p, i) => ({
-            ...p,
-            character: localCharacter(hostAvatar, i, p.characterId),
-        })),
-        ...(adding
-            ? [
-                  {
-                      name: t("Player {number}", { number: nextSlot }),
-                      controller,
-                      character: guestCharacter,
-                  },
-              ]
-            : []),
-    ];
-    const missing = players.some((p) => !devices.includes(p.controller));
+    usePlayerInput(body, (controller) => {
+        if (controller === host || controller === joining?.controller)
+            return false;
+        if (free.includes(controller)) {
+            if (!busy && !joining?.pairing) go(pageFor(controller));
+            return true;
+        }
+        // Someone who has joined can agree that everyone is in, no more.
+        return !(
+            page.name === "lineup" &&
+            document.activeElement?.matches("[data-preferred]")
+        );
+    });
+
+    const known = useRef(devices);
+    useEffect(() => {
+        const added = free.find((i) => !known.current.includes(i));
+        known.current = devices;
+        if (busy) return;
+        if (page.name === "lineup") {
+            if (added != null) go(pageFor(added));
+        } else if (joining ? !devices.includes(joining.controller) : !selected)
+            finish();
+    }, [devices, players, page, busy]);
+
+    // Whatever was pressed goes away with its page. Focus moves on to the
+    // main action, else to Back or Close, which can't do any harm.
+    const guiding = page.name === "lineup" && !players.length && !free.length;
+    useEffect(() => {
+        const find = (selector: string, root: Element = body.current) =>
+            root.querySelector<HTMLElement>(selector);
+        const target =
+            find("[data-preferred]") ??
+            (page.name === "lineup" ? find("button") : null) ??
+            find("header button", body.current.closest("dialog"));
+        target.focus({ preventScroll: true });
+    }, [
+        page.name,
+        joining?.controller,
+        joining?.pairing,
+        guiding,
+        host == null,
+        players.length,
+    ]);
+
+    const input = (controller?: number) =>
+        controller == null
+            ? t(phone ? "This device" : "Keyboard")
+            : !devices.includes(controller)
+            ? t("Disconnected")
+            : t("Controller {number}", { number: controller + 1 });
+    const button = {
+        type: "button" as const,
+        "aria-disabled": busy || undefined,
+    };
+    const failed = error && (
+        <InlineError message={t("Couldn’t update players. Try again.")} />
+    );
+
     return (
-        <Sheet
+        <Sidebar
             data-player-setup=""
-            data-guide={guiding || undefined}
-            role="dialog"
-            aria-modal="true"
-            ref={dialog}
-            aria-labelledby="local-title"
-            onCancel={(e) => {
-                e.preventDefault();
-                cancel();
-            }}
-            onClick={(e) => {
-                if (e.target === e.currentTarget) dismiss();
-            }}
+            side="left"
+            shade={shade}
+            open={open}
+            title={
+                joining?.pairing ? (
+                    t("Sign in with phone")
+                ) : joining ? (
+                    t("Player {number}", { number: joining.slot })
+                ) : selected ? (
+                    <bdi>{selected.name}</bdi>
+                ) : (
+                    t("Local players")
+                )
+            }
+            note={
+                page.name === "lineup" &&
+                t("{count} of {max}", {
+                    count: players.length + 1,
+                    max: LOCAL_MAX,
+                })
+            }
+            onBack={
+                joining?.pairing
+                    ? () => go({ ...joining, pairing: false })
+                    : page.name === "lineup" || direct
+                    ? back
+                    : lineup
+            }
+            onClose={close}
         >
-            <div aria-hidden="true" className="grip" {...grip} />
-            <div className="body">
-                <div className="title">
-                    <h2 id="local-title">
-                        {pairing && adding
-                            ? t("Sign in with phone")
-                            : t("Local players")}
-                    </h2>
-                    <button
-                        type="button"
-                        className="exit"
-                        aria-label={t("Close")}
-                        onClick={dismiss}
-                    >
-                        <Icon name="close" size={23} />
-                    </button>
-                </div>
-                {pairing && adding && session.pair ? (
+            <Body
+                ref={body}
+                key={page.name + (joining?.pairing ? "-code" : "")}
+            >
+                {joining?.pairing ? (
                     <Pairing
-                        controller={controller}
-                        characterId={guestCharacter.id}
-                        back={() => setPairing(false)}
-                        complete={back}
+                        controller={joining.controller}
+                        characterId={joining.look.id}
+                        complete={finish}
                     />
+                ) : joining ? (
+                    <>
+                        <div className="looks">
+                            <button
+                                type="button"
+                                aria-label={t("Previous avatar")}
+                                onClick={() => browse(-1)}
+                            >
+                                <PadOr name="dpad-left">
+                                    <Icon name="back" size={18} />
+                                </PadOr>
+                            </button>
+                            <Figure character={joining.look} />
+                            <button
+                                type="button"
+                                aria-label={t("Next avatar")}
+                                onClick={() => browse(1)}
+                            >
+                                <PadOr name="dpad-right">
+                                    <Icon name="forward" size={18} />
+                                </PadOr>
+                            </button>
+                        </div>
+                        <p className="status" role="status">
+                            <Icon name="game" size={18} />
+                            {t(
+                                joining.controller === host
+                                    ? "You keep the keyboard"
+                                    : "Controller connected"
+                            )}
+                        </p>
+                        {failed}
+                        <ActionButton
+                            {...button}
+                            $variant="white"
+                            data-preferred=""
+                            onKeyDown={(event) => {
+                                // Left and right try on another avatar.
+                                const step =
+                                    Number(event.key === "ArrowRight") -
+                                    Number(event.key === "ArrowLeft");
+                                if (!step) return;
+                                event.preventDefault();
+                                browse(step);
+                            }}
+                            onClick={() =>
+                                change(() =>
+                                    session.guest(
+                                        joining.controller,
+                                        joining.look.id
+                                    )
+                                )
+                            }
+                        >
+                            <PadOr name="menu-select" />
+                            {t(busy ? "Joining…" : "Play as guest")}
+                        </ActionButton>
+                        {session.pair && (
+                            <ActionButton
+                                {...button}
+                                onClick={() =>
+                                    !busy && go({ ...joining, pairing: true })
+                                }
+                            >
+                                <Icon name="scan" size={18} />
+                                {t("Sign in with phone")}
+                            </ActionButton>
+                        )}
+                    </>
+                ) : selected ? (
+                    <>
+                        <Figure
+                            character={localCharacter(
+                                me,
+                                players.indexOf(selected),
+                                selected.characterId
+                            )}
+                            offline={!devices.includes(selected.controller)}
+                        />
+                        <p className="status" role="status">
+                            <Icon name="game" size={18} />
+                            {input(selected.controller)}
+                        </p>
+                        {failed}
+                        <ActionButton
+                            {...button}
+                            onClick={() =>
+                                change(() =>
+                                    session.remove(selected.controller)
+                                )
+                            }
+                        >
+                            {t("Remove {name}", { name: selected.name })}
+                        </ActionButton>
+                    </>
                 ) : (
                     <>
-                        <div className="players-scroll">
-                            <div className="lineup">
-                                {seats.map((seat, i) => (
-                                    <Seat
-                                        key={i}
-                                        slot={i + 1}
-                                        defaultInput={t(
-                                            guiding && phone
-                                                ? "This device"
-                                                : "Keyboard"
+                        <ul className="lineup" aria-live="polite">
+                            <li>
+                                <Figure character={me} />
+                                <strong>{t("You")}</strong>
+                                <small>{input(host)}</small>
+                            </li>
+                            {players.map((player, seat) => (
+                                <li key={player.controller}>
+                                    <button
+                                        type="button"
+                                        className="seat"
+                                        aria-label={t(
+                                            "Manage {name}, {status}",
+                                            {
+                                                name: player.name,
+                                                status: input(
+                                                    player.controller
+                                                ),
+                                            }
                                         )}
-                                        name={seat.name}
-                                        controller={seat.controller}
-                                        art={avatarStill(seat.character)}
-                                        preview={i > players.length}
-                                        offline={
-                                            i > 0 &&
-                                            !devices.includes(seat.controller)
+                                        onClick={() =>
+                                            go(pageFor(player.controller))
                                         }
-                                        busy={busy}
-                                        selected={
-                                            !!selected &&
-                                            selected.controller ===
-                                                seat.controller
+                                    >
+                                        <Figure
+                                            character={localCharacter(
+                                                me,
+                                                seat,
+                                                player.characterId
+                                            )}
+                                            offline={
+                                                !devices.includes(
+                                                    player.controller
+                                                )
+                                            }
+                                        />
+                                        <strong>
+                                            <bdi>{player.name}</bdi>
+                                        </strong>
+                                        <small>
+                                            {input(player.controller)}
+                                        </small>
+                                    </button>
+                                </li>
+                            ))}
+                            {nextSlot > 0 && (
+                                <li>
+                                    <NextSeat
+                                        slot={nextSlot}
+                                        waiting={
+                                            free.length
+                                                ? t("Controller connected")
+                                                : devices.length
+                                                ? t("Press any button")
+                                                : t("No controller yet")
                                         }
-                                        onSelect={() => {
-                                            setError(false);
-                                            pick(
-                                                selected?.controller ===
-                                                    seat.controller
-                                                    ? undefined
-                                                    : seat.controller
-                                            );
-                                        }}
+                                        add={
+                                            free.length > 0 &&
+                                            (() => go(pageFor(free[0])))
+                                        }
+                                        preferred={!players.length}
                                     />
-                                ))}
-                                {waiting && (
-                                    <div className="seat">
-                                        <span className="art waiting">
-                                            <Icon name="game" size={50} />
-                                            <span className="badge">P2</span>
-                                        </span>
-                                        <bdi>{t("Player 2")}</bdi>
-                                        <small>{t("Waiting")}</small>
-                                    </div>
+                                </li>
+                            )}
+                        </ul>
+                        {players.some(
+                            (p) => !devices.includes(p.controller)
+                        ) && (
+                            <p role="status">
+                                {t(
+                                    "Reconnect a controller or select the player to remove them."
                                 )}
-                            </div>
-                            {guiding && <ControllerGuide />}
-                        </div>
-                        <div className="actions">
-                            {error && (
-                                <p role="alert">
-                                    {t("Couldn’t update players. Try again.")}
-                                </p>
-                            )}
-                            {selected ? (
-                                <>
-                                    <ActionButton
-                                        $shape="pill"
-                                        data-preferred=""
-                                        onClick={back}
-                                        disabled={busy}
-                                    >
-                                        {t("Back")}
-                                    </ActionButton>
-                                    <ActionButton
-                                        $shape="pill"
-                                        onClick={change}
-                                        disabled={busy}
-                                    >
-                                        {t("Remove {name}", {
-                                            name: selected.name,
-                                        })}
-                                    </ActionButton>
-                                </>
-                            ) : adding ? (
-                                <>
-                                    <ActionButton
-                                        $shape="pill"
-                                        $variant="white"
-                                        data-preferred=""
-                                        disabled={busy}
-                                        onClick={change}
-                                    >
-                                        {t(busy ? "Joining…" : "Play as guest")}
-                                    </ActionButton>
-                                    {session.pair && (
-                                        <ActionButton
-                                            $shape="pill"
-                                            disabled={busy}
-                                            onClick={() => setPairing(true)}
-                                        >
-                                            <Icon name="scan" />
-                                            {t("Sign in with phone")}
-                                        </ActionButton>
+                            </p>
+                        )}
+                        {guiding && host != null && (
+                            <section>
+                                <h3>{t("One controller")}</h3>
+                                <button
+                                    type="button"
+                                    className="option"
+                                    onClick={() => go(pageFor(host))}
+                                >
+                                    <Icon name="game" size={22} />
+                                    <span>
+                                        {t("Use keyboard + controller")}
+                                        <small>
+                                            {t(
+                                                "You play on the keyboard, player 2 on the controller."
+                                            )}
+                                        </small>
+                                    </span>
+                                    <Icon name="forward" size={16} />
+                                </button>
+                            </section>
+                        )}
+                        {guiding && (
+                            <section>
+                                <h3>
+                                    {t(
+                                        host == null
+                                            ? "Connect a controller"
+                                            : "Connect another controller"
                                     )}
-                                </>
-                            ) : (
-                                <>
-                                    {!guiding && (
-                                        <p role="status">
-                                            {missing
-                                                ? t(
-                                                      "Reconnect a controller or select the player to remove them."
-                                                  )
-                                                : waiting
-                                                ? free.length
-                                                    ? t("Controller connected")
-                                                    : t(
-                                                          "Press A on another controller to join."
-                                                      )
-                                                : t(
-                                                      "{count} players on this screen",
-                                                      {
-                                                          count:
-                                                              players.length +
-                                                              1,
-                                                      }
-                                                  )}
-                                        </p>
-                                    )}
-                                    {free.length > 0 && (
-                                        <ActionButton
-                                            $shape="pill"
-                                            onClick={() => pick(free[0])}
-                                        >
-                                            <Icon name="plus" />
-                                            {t("Add player")}
-                                        </ActionButton>
-                                    )}
-                                    {share && (
-                                        <ActionButton
-                                            $shape="pill"
-                                            onClick={() => pick(host)}
-                                        >
-                                            {t("Use keyboard + controller")}
-                                        </ActionButton>
-                                    )}
-                                    {!guiding && (
-                                        <ActionButton
-                                            $variant="white"
-                                            $shape="pill"
-                                            data-preferred=""
-                                            onClick={dismiss}
-                                        >
-                                            {t("Done")}
-                                        </ActionButton>
-                                    )}
-                                </>
-                            )}
-                        </div>
+                                </h3>
+                                <ControllerGuide key={host} stacked />
+                            </section>
+                        )}
+                        {players.length > 0 && (
+                            <ActionButton
+                                type="button"
+                                $variant="white"
+                                data-preferred=""
+                                onClick={() => setOpen(false)}
+                            >
+                                <PadOr name="menu-select" />
+                                {t("Done")}
+                            </ActionButton>
+                        )}
                     </>
                 )}
-            </div>
-        </Sheet>
+            </Body>
+        </Sidebar>
     );
 }
 
-function Seat({
-    slot,
-    defaultInput,
-    name,
-    art,
-    controller,
+function Figure({
+    character,
     offline,
-    preview,
-    selected,
-    busy,
-    onSelect,
+}: {
+    character: Character;
+    offline?: boolean;
+}) {
+    const art = avatarStill(character);
+    return (
+        <span className="figure" data-offline={offline || undefined}>
+            <img key={art} alt="" src={art} />
+        </span>
+    );
+}
+
+/** The seat that is free: a button once a controller is there to take it. */
+function NextSeat({
+    slot,
+    waiting,
+    add,
+    preferred,
 }: {
     slot: number;
-    defaultInput: string;
-    name: string;
-    art: string;
-    controller?: number;
-    offline: boolean;
-    preview: boolean;
-    selected: boolean;
-    busy: boolean;
-    onSelect(): void;
+    waiting: string;
+    add: false | (() => void);
+    preferred: boolean;
 }) {
     const { t } = useCyberTranslation();
-    const [loaded, setLoaded] = useState("");
-    const status = offline
-        ? t("Disconnected")
-        : controller == null
-        ? defaultInput
-        : t("Controller {number}", { number: controller + 1 });
-    const editable = slot > 1 && !preview;
     const content = (
         <>
-            <span className="art" data-offline={offline || undefined}>
-                {loaded !== art && <Icon name="user" size={42} />}
-                <img
-                    key={art}
-                    alt=""
-                    src={art}
-                    onLoad={() => setLoaded(art)}
-                    hidden={loaded !== art}
-                />
-                <span className="badge">P{slot}</span>
-                {editable && (
-                    <span className="edit-seat" aria-hidden="true">
-                        •••
-                    </span>
-                )}
+            <span className="figure empty">
+                <Icon name={add ? "plus" : "game"} size={add ? 30 : 38} />
             </span>
-            <bdi>{name}</bdi>
-            <small>{status}</small>
+            <strong>{t("Player {number}", { number: slot })}</strong>
+            <small>{waiting}</small>
         </>
     );
-    return editable ? (
+    return add ? (
         <button
             type="button"
             className="seat"
-            disabled={busy}
-            aria-pressed={selected}
-            aria-label={t("Manage {name}, {status}", { name, status })}
-            onClick={onSelect}
+            data-preferred={preferred ? "" : undefined}
+            onClick={add}
         >
             {content}
         </button>
     ) : (
-        <div className="seat" data-preview={preview || undefined}>
-            {content}
-        </div>
+        content
     );
 }

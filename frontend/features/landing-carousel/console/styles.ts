@@ -282,7 +282,7 @@ export const Shell = styled.div`
     /* Let the stage frame the sidebar without clipping the Home labels.
        For a quick reply keep the visible tiles in place for the next tap. */
     @media (min-width: 621px) {
-        &[data-social="party"] :is(.interface, [data-console-avatar]) {
+        &[data-beside] :is(.interface, [data-console-avatar]) {
             opacity: 0;
         }
         @media (prefers-reduced-motion: no-preference) {

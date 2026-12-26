@@ -85,7 +85,8 @@ export function padInFront(win: Window = window): boolean {
     );
 }
 
-// The console and its player sheet have spatial navigation of their own.
+// The console and the Local players sidebar move through their controls
+// themselves.
 // The parked Home behind the lobby removes this marker.
 export const consoleInput = (doc: Document = document) =>
     doc.querySelector("[data-console-input],[data-player-setup]");

@@ -227,7 +227,6 @@ function LandingContent(props: LandingPageProps) {
     const [chatDock, setChatDock] = useState<HTMLDivElement | null>(null);
     const [socialMode, setSocialMode] = useState<SocialMode>();
     const [panel, setPanel] = useState<Panel>();
-    const [joinPad, setJoinPad] = useState<number>();
     const [partyMembers, setPartyMembers] = useState<readonly PartyMember[]>(
         []
     );
@@ -242,10 +241,7 @@ function LandingContent(props: LandingPageProps) {
         setSocialMode(mode);
         setJoined(true);
     }, []);
-    const closeSocial = useCallback(() => {
-        setJoinPad(undefined);
-        setSocialMode(undefined);
-    }, []);
+    const closeSocial = useCallback(() => setSocialMode(undefined), []);
     useEffect(() => {
         if (inLobby) closeSocial();
     }, [inLobby, closeSocial]);
@@ -847,12 +843,7 @@ function LandingContent(props: LandingPageProps) {
             </a>
             <ConsoleHome
                 panel={panel}
-                joinPad={joinPad}
                 setPanel={setPanel}
-                requestJoin={(index) => {
-                    setJoinPad(index);
-                    openSocial("party");
-                }}
                 games={props.consoleGames}
                 cards={cards}
                 galleryCategory={filters.category}
@@ -1237,6 +1228,13 @@ function LandingContent(props: LandingPageProps) {
         <LocalPlayersProvider
             enabled={home || inLobby || !!jump.phase}
             phonePairing
+            shade={inLobby}
+            onOpen={() => {
+                // One sidebar at a time. Back returns to Party.
+                if (socialMode !== "party") return;
+                closeSocial();
+                return () => openSocial("party");
+            }}
         >
             <LobbyPage
                 data-console-home={home || undefined}
@@ -1253,8 +1251,6 @@ function LandingContent(props: LandingPageProps) {
                 {discoveryView}
                 {(inLobby || (joined && home)) && (
                     <SocialSession
-                        joinPad={joinPad}
-                        finishJoin={() => setJoinPad(undefined)}
                         controls={() => {
                             closeSocial();
                             setPanel("controls");

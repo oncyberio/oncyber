@@ -263,7 +263,8 @@ test("offers setup on one screen alongside a new invite link, even before joinin
         "Add local player"
     );
     await click("Add local player");
-    expect(view.querySelector("[data-player-setup][open]")).toBeTruthy();
+    // In the shared sidebar, at the end of the page.
+    expect(document.querySelector("[data-player-setup][open]")).toBeTruthy();
     expect(groupAction).not.toHaveBeenCalled();
     expect(writeText).not.toHaveBeenCalled();
 });
