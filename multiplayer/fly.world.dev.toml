@@ -1,14 +1,18 @@
 # The dev site's own lobby server: parties and the lobby on
 # https://oncyber-git-dev-oncyber.vercel.app, apart from the main site's
-# (fly.world.toml), so a deploy here disconnects nobody there.
+# (fly.world.toml), so a deploy here disconnects nobody there, and people on
+# the two sites don't meet.
 #
 #   fly apps create oncyber-lobby-dev
-#   fly deploy . -c fly.world.dev.toml        (in multiplayer/)
+#   fly deploy . -c fly.world.dev.toml --ha=false        (in multiplayer/)
+#
+# `--ha=false` matters on the first deploy: Fly starts two machines without
+# it, and a party lives in the memory of one.
 #
 # frontend/next.config.js points the dev site at it. Name a server there only
-# once the app exists: until then anyone could take its address. Secrets, both optional: LOBBY_IDENTITY_SECRET, the
-# same as the site's, and CLOUDFLARE_TURN_KEY_ID + CLOUDFLARE_TURN_API_TOKEN
-# for voice.
+# once the app exists: until then anyone could take its address. Secrets, both
+# optional: LOBBY_IDENTITY_SECRET, the same as the site's, and
+# CLOUDFLARE_TURN_KEY_ID + CLOUDFLARE_TURN_API_TOKEN for voice.
 app = "oncyber-lobby-dev"
 primary_region = "cdg"
 kill_signal = "SIGTERM"
@@ -31,7 +35,7 @@ kill_timeout = "15s"
   # WebSockets only: no certificate to keep, no volume, no address of its own.
   LOBBY_WORLD_WEBTRANSPORT = "0"
   ONCYBER_API_URL = "https://www.oncyber.com/api"
-  LOBBY_WORLD_ORIGINS = "http://localhost:13000,http://127.0.0.1:13000,https://oncyber-git-dev-oncyber.vercel.app"
+  LOBBY_WORLD_ORIGINS = "http://localhost:13000,http://127.0.0.1:13000,http://localhost:13190,http://127.0.0.1:13190,https://oncyber-git-dev-oncyber.vercel.app"
 
 [http_service]
   internal_port = 2575
@@ -54,4 +58,5 @@ kill_timeout = "15s"
 [[vm]]
   cpu_kind = "shared"
   cpus = 1
-  memory = "512mb"
+  # One worker for 64 people: about 90 MB with nobody there.
+  memory = "256mb"
