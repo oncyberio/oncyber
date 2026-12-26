@@ -382,7 +382,7 @@ export class PartyStore {
                 );
                 const stop = this.subscribe(() => {
                     const client = able();
-                    if (client) finish(client);
+                    if (client || this.without) finish(client || null);
                 });
             });
         } finally {
