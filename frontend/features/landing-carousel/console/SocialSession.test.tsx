@@ -92,6 +92,19 @@ it("keeps the open Party sidebar mounted as the lobby assigns a session", () => 
     expect(container.querySelector("section")).toBe(sidebar);
 });
 
+it("keeps one chat beside the open Party page, however often it draws", () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const chatDock = document.createElement("div");
+    for (const status of ["connecting", "connected", "offline"]) {
+        mockSocial.status = status;
+        render({ mode: "party", chatDock });
+    }
+    expect(container.querySelectorAll("i")).toHaveLength(1);
+    expect(container.querySelectorAll("section")).toHaveLength(1);
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+});
+
 it("passes the same session into the room, keeps a joined party, and preserves unread direct messages when reading another chat", () => {
     const lobby = jest.fn(() => <div>Lobby</div>);
     render();
