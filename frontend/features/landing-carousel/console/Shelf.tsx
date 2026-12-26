@@ -91,12 +91,11 @@ function PlayersBadge({ card, id }: { card: LandingCard; id: string }) {
     return (
         <>
             <span className="for-how-many" aria-hidden="true">
-                {/* The sprout and shades of the regular avatar, drawn for 16px. */}
+                {/* Cut the avatar's shades out of the face at icon size. */}
                 <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
-                    <path d="M12 6C11 2 6 1 3 2c.9 3.4 4.5 4.5 9 4Zm0 0c1.2-4.6 5-6 9-5.5C20.2 4 17.2 6 12 6Z" />
                     <path
                         fillRule="evenodd"
-                        d="M12 6.7C5.7 6.7 2 10 2 15S6 23.5 12 23.5 22 20 22 15 18.3 6.7 12 6.7Zm-7 5.5q-1.1 0-.9 1.2l.5 2.6q.3 1.6 2.1 1.6H9q1.5 0 2-1.7l.4-1.4h1.2l.4 1.4q.5 1.7 2 1.7h2.3q1.8 0 2.1-1.6l.5-2.6q.2-1.2-.9-1.2Z"
+                        d="M12 2.5C5.8 2.5 2 6.3 2 12S5.8 21.5 12 21.5 22 17.7 22 12 18.2 2.5 12 2.5ZM5 9q-1.1 0-.9 1.2l.5 2.6q.3 1.6 2.1 1.6H9q1.5 0 2-1.7l.4-1.4h1.2l.4 1.4q.5 1.7 2 1.7h2.3q1.8 0 2.1-1.6l.5-2.6q.2-1.2-.9-1.2Z"
                     />
                 </svg>
                 {t(short.text, short.values)}
