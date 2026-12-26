@@ -1,34 +1,36 @@
 # Local players
 
 The same `LocalPlayersProvider` surrounds Console Home and the 3D lobby in
-`features/landing-carousel/index.tsx`. On Home, open **Party and chat**
-in the bottom left and choose **Play locally**. In the lobby, open
+`features/landing-carousel/index.tsx`. On Home, open **Party** in the
+bottom left and choose **Add a second player**. In the lobby, open
 **People → Add local player**. On Home a second controller can also
 press A. With just one controller, choose
 **Use keyboard + controller** to let Player 1 keep the keyboard.
 
 ## Playing with friends
 
-**Invite online** creates a private party and copies its link. A friend
-opens the link and chooses **Join party**. Either player can also add
-controllers. **People** shows online members and extra seats on this
-screen separately. Leaving an online party leaves local seats in place.
-Only online members can receive messages or invitations.
+**Invite with a link**, on the Party page, starts a party and copies its
+link. A friend opens it and is in. Either player can also add controllers.
+The Party page shows friends in the party and extra seats on this screen
+separately. Leaving a party leaves local seats in place. Only online
+members can receive messages or invitations.
 
-On Games and Galleries, the last selected party stands beside your avatar.
-Only accepted members and seats added on this device appear. Closing chat
-or reading a direct message keeps the group in place. Local seats use the
-same characters as the setup sheet, including while reconnecting a controller.
-Home matches online models against the built-in catalog and uses a Regular
-for unrecognized models. Reduced motion and data saver use stills.
+On Games and Galleries, everyone in the party and every seat added on this
+device stands beside your avatar, and counts as a person when games are
+ordered and offered. Local seats use the same characters as the setup
+sheet, including while reconnecting a controller. Home matches online
+models against the built-in catalog and uses a Regular for unrecognized
+models. How the party stands, joins and starts a game:
+[docs/console-home.md](../../../docs/console-home.md).
 
-On a supported shared-world server, a host with a single active party
-can browse public games and galleries on Home while friends see the
-selection in the lobby. Only the public catalog ID travels over the
-connection. Pressing **Invite party** makes a separate offer. A friend
-still on Home can choose **Review in lobby**. Each friend chooses
-**Join trip** or **Stay here** in the lobby. Browsing, opening the invite
-and reviewing a trip never accept it.
+A party goes to a gallery by a trip through the lobby, and so to a game on
+a lobby server that can't keep a party across pages. A host with a single
+active party can browse public games and galleries on Home while friends see
+the selection in the lobby. Only the public catalog ID travels over the
+connection. **Invite party** makes a separate offer. A friend still on Home
+can choose **Review in lobby**. Each friend chooses **Join trip** or
+**Stay here** in the lobby. Browsing, opening the invite and reviewing a
+trip never accept it.
 
 The server in `multiplayer` advertises `groupPreviewSupported` and
 `gameTravelSupported` separately. A frontend-only rollout keeps

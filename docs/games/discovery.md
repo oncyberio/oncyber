@@ -5,7 +5,9 @@ button says, and what it may claim about who is playing. For whoever works
 on the home, a results card or the room server. A game's own part is one
 line in `game.json` ([matchmaking.md](matchmaking.md#say-so-in-gamejson)).
 
-Everything is in `frontend/features/games/discovery/`.
+Everything is in `frontend/features/games/discovery/`. What the home page
+makes of it, alone and in a party, is in
+[console-home.md](../console-home.md#which-game-and-what-the-button-does).
 
 ## Who a game is for
 

@@ -29,7 +29,7 @@ A machine that renders UI puts its state on its root element as
 `[data-machine="space-connection"][data-state="connected"]`), so browser
 tests and agents wait on the state instead of guessing from text and timing.
 Today: `lobby-journey` (the lobby surface), `space-connection`, `space-panel` (`none` when no panel is open),
-`purchase`, `upload` and `frame-editor`.
+`purchase`, `upload`, `frame-editor`, `home-console` and `party-link` (absent without a link).
 
 ## Index
 
@@ -37,6 +37,7 @@ Today: `lobby-journey` (the lobby surface), `space-connection`, `space-panel` (`
 | --------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | Home console                | `frontend/features/landing-carousel/console/navigation.ts`                                                      | home, create, game, grid, saved                                                                                    | `frontend/features/landing-carousel/console/Home.tsx`                                                                           |
 | Console to lobby            | `frontend/features/landing-carousel/console/useJump.ts`                                                         | loading, turning, arriving                                                                                         | `frontend/features/landing-carousel/index.tsx`                                                                                  |
+| Party link                  | `frontend/features/landing-carousel/console/joinLink.ts`                                                        | none, waiting, asking (leaves another party), joining, joined, failed                                              | `frontend/features/landing-carousel/console/useJoinLink.ts`                                                                     |
 | Lobby travel journey        | `frontend/features/lobby/lobbyJourneyMachine.ts`                                                                | idle, loading, ready, entering, revealing, entered, returning, error                                               | `frontend/features/lobby/useLobbyJourney.ts`                                                                                    |
 | Enter key owner             | `frontend/features/lobby/lobbyEnterKey.ts`                                                                      | lobby-chat, enter-world, party-chat, space-chat, none (while travelling)                                           | `frontend/features/lobby/Lobby.tsx`; the space's own chat: `frontend/components/_3DExhibit-v2/displyUI/DisplayScene.tsx`        |
 | Lobby/destination handshake | `frontend/features/lobby/lobbyJourneyProtocol.ts`                                                               | host commands: enter, stage-reveal, reveal, dispose; destination messages: `LobbyDestinationMessage`               | host: `useLobbyJourney.ts`; destination: `frontend/utils/lobbyDestinationBridge.ts`                                             |
