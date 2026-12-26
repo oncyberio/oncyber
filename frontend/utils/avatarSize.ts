@@ -1,3 +1,5 @@
+import { MINIMUM_AVATAR_SIZE } from "@components/_3DExhibit-v2/three/utils/avatarHeight";
+
 /**
  * A visitor's avatar size: one number for every avatar they wear, as a saved
  * avatar size (0 to 1 across the height range in
@@ -41,6 +43,17 @@ export function spaceAvatarSize(
     if (valid(pickedHere)) return pickedHere;
 
     return valid(spaceSize) ? spaceSize : visitorAvatarSize(settings);
+}
+
+/**
+ * A size picked on the slider, kept within what can be saved: 0 reads as
+ * "not set" (back to the space's or the standard size), so the slider's far
+ * end is the smallest size instead.
+ */
+export function pickedAvatarSize(value: number): number {
+    if (!Number.isFinite(value)) return STANDARD_AVATAR_SIZE;
+
+    return Math.min(1, Math.max(MINIMUM_AVATAR_SIZE, value));
 }
 
 /**

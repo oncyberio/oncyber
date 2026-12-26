@@ -2,6 +2,7 @@ import { readTravelAvatar, rememberTravelAvatar } from "@utils/travelAvatar";
 import { adoptsOwnedAvatar } from "./ownedAvatarChoice";
 import {
     AVATAR_SIZE_SETTING,
+    pickedAvatarSize,
     savesPickedSize,
     spaceAvatarSize,
 } from "@utils/avatarSize";
@@ -909,7 +910,8 @@ function VrmProvider_Child({ children, isSceneLoaded, vrmUrl }) {
     // avatarScale): the slider changes it here and in the room at once. It
     // is saved to their settings, uploads included, unless this space sets
     // its own size: there it lasts for this visit (utils/avatarSize).
-    const saveVisitorScale = (scale: number) => {
+    const saveVisitorScale = (value: number) => {
+        const scale = pickedAvatarSize(value);
         setDefaultScale(scale);
 
         const saves = savesPickedSize(
