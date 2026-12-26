@@ -265,7 +265,12 @@ function world() {
             secret,
             ethereum: mainnetRpc,
             payments: payments(rpc(["https://rpc.tempo.xyz"], 4217)),
-            desk: mintingDesk(mainnetRpc, signer, store.desk(minter), now),
+            desk: mintingDesk(
+                mainnetRpc,
+                signer,
+                store.desk(minter),
+                now
+            ),
             orders: store.orders,
             keep: async () => ({ image, file }),
             about: async () => "ipfs://about",

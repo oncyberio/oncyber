@@ -85,7 +85,7 @@ what the body was doing, which joint it was, how far it went and when:
 | Warning       | What it means                                                                                         | What to change                                                                                                   |
 | ------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `BODY_LEAPS`  | Three times or more, a joint was out of its way for a picture, or somewhere else from one to the next | `createCarry` between two poses, a turn over several pictures. "The whole body" means rule 6                     |
-| `BODY_FOLDS`  | A runner bends beyond 58° from upright or leans over by more than 45° in a quarter second             | Blend velocity and direction with position. Check the turn at 120 and 144 Hz.                                    |
+| `BODY_FOLDS` | A runner bends beyond 58° from upright or leans over by more than 45° in a quarter second | Blend velocity and direction with position. Check the turn at 120 and 144 Hz. |
 | `BODY_GLIDES` | For a second and a half or more, a body on the move had no foot that stood                            | `motion.speed` as fast as they really go (m/s), or `motion.carried`. In poses of your own, a foot that is pinned |
 
 The bodies a game draws in its own way have to be shown to it, once a
@@ -125,7 +125,7 @@ own rate. Supply a fresh snapshot each time, and reset after a teleport.
 import { between, createSteps } from "@oncyber/avatar-kit";
 const steps = createSteps(snapshot(), 1 / 60);
 function draw(seconds) {
-    const { past, current, fraction } = steps.draw(seconds, (dt) => {
+    const { past, current, fraction } = steps.draw(seconds, dt => {
         simulate(dt);
         return snapshot();
     });
