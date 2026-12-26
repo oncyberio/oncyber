@@ -13,7 +13,8 @@ import type { ProviderButtonsReturnProps } from "@components/modals/SignupProvid
 import type { Provider } from "@dapp/connect";
 import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "@styles/brand";
-import { baseTokens as base, landingTokens as landing } from "@styles/tokens";
+import { sidebarRows } from "@styles/brand/sidebar";
+import { baseTokens as base } from "@styles/tokens";
 import InlineError from "@ui/components/InlineError";
 import ProfilePortrait from "@ui/components/ProfilePortrait";
 import Sidebar from "@ui/components/Sidebar";
@@ -317,87 +318,12 @@ export default function SignInSidebar({
 }
 
 const Body = styled.div`
-    p {
-        margin: 0;
-        color: var(--oc-secondary);
-        overflow-wrap: anywhere;
-    }
+    ${sidebarRows}
     > :is(p, form) {
         padding: 0 8px;
     }
-    .intro {
-        display: flex;
-        align-items: center;
-        gap: 16px;
-        padding: 12px 8px 20px;
-        border-bottom: 1px solid var(--oc-line);
-    }
-    .portrait {
-        width: 56px;
-        height: 56px;
-        flex: 0 0 56px;
-    }
-    section {
-        margin-top: 24px;
-    }
-    h3 {
-        margin: 0 8px 10px;
-        color: var(--oc-muted);
-        font: ${base.font.weight.regular} ${base.font.size.micro}px / 1.5
-            var(--oc-mono);
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
-    }
-    .option {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        width: 100%;
-        min-height: 52px;
-        margin: 2px 0;
-        padding: 12px;
-        border: 0;
-        border-radius: var(--oc-radius-control);
-        background: transparent;
-        color: var(--oc-ink);
-        font: inherit;
-        text-align: left;
-        text-decoration: none;
-        cursor: pointer;
-        transition: background var(--oc-fast);
-        -webkit-tap-highlight-color: transparent;
-    }
-    .option > span {
-        flex: 1;
-        min-width: 0;
-        font-weight: ${base.font.weight.medium};
-    }
-    .option > :first-child {
-        width: 22px;
-        height: 22px;
-        flex: none;
-        object-fit: contain;
-    }
     .option > .x {
         padding: 2px;
-    }
-    .option > :last-child {
-        flex: none;
-        color: var(--oc-muted);
-        font-size: ${base.font.size.sm}px;
-    }
-    .option.more {
-        color: var(--oc-secondary);
-    }
-    .option:is(:hover, :focus-visible):not([aria-disabled]) {
-        background: var(--oc-surface);
-        color: var(--oc-ink);
-    }
-    .option[aria-disabled] {
-        cursor: not-allowed;
-        > :not(small) {
-            opacity: 0.45;
-        }
     }
     .notice {
         margin: 4px 0 8px;
@@ -406,26 +332,6 @@ const Body = styled.div`
             color: var(--oc-muted);
             font-size: ${base.font.size.md}px;
         }
-    }
-    label {
-        display: block;
-        margin: 24px 0 8px;
-        font-weight: ${base.font.weight.medium};
-    }
-    input {
-        width: 100%;
-        height: 48px;
-        padding: 0 14px;
-        border: 1px solid ${base.color.line.hover};
-        border-radius: var(--oc-radius-control);
-        background: ${landing.color.canvas};
-        color: var(--oc-ink);
-        /* 16 px: iOS zooms into smaller fields. */
-        font: ${base.font.weight.regular} 16px/1.5 var(--oc-font);
-    }
-    input::placeholder {
-        color: var(--oc-muted);
-        opacity: 1;
     }
     form > .notice {
         margin: 12px 0 0;

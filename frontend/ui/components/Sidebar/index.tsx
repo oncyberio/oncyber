@@ -20,21 +20,37 @@ const CONTROLS =
 
 type Props = {
     title: ReactNode;
+    /** In the title's row, such as how many people are in. */
+    note?: ReactNode;
+    side?: "left" | "right";
+    /** Dims the page. Off when the page beside it is part of what is shown. */
+    shade?: boolean;
     /** Shows Back beside the title. Escape goes back too, before it closes. */
     onBack?: () => void;
     onClose: () => void;
     children: ReactNode;
+    /** Marks for the page's own input code. */
+    [mark: `data-${string}`]: string | number | undefined;
 };
 
 /**
- * The shared sidebar at the right of the page, which stays in view beside
+ * The shared sidebar at one side of the page, which stays in view beside
  * it. Its look is `sidebarSurface`, the same as the account and space panels.
  *
  * It keeps out of the browser's top layer (`showModal`), because what a
  * wallet opens (WalletConnect's code, the list of Solana wallets) has to
  * appear above it.
  */
-export default function Sidebar({ title, onBack, onClose, children }: Props) {
+export default function Sidebar({
+    title,
+    note,
+    side = "right",
+    shade = true,
+    onBack,
+    onClose,
+    children,
+    ...marks
+}: Props) {
     const { t } = useCyberTranslation();
     const id = useId();
     const surface = useRef<HTMLDialogElement>(null);
@@ -66,10 +82,13 @@ export default function Sidebar({ title, onBack, onClose, children }: Props) {
         const closeWindow = openWindow(stacked);
         document.exitPointerLock?.();
         document.body.style.overflow = "hidden";
-        // The first thing to choose, or the panel when there is nothing yet.
-        const aside = surface.current.querySelector("aside");
+        // What most people come for, else the first thing to choose, or the
+        // panel when there is nothing yet.
+        const inside = controls().filter((el) => !el.closest("header"));
         (
-            controls().find((control) => !control.closest("header")) ?? aside
+            inside.find((el) => el.matches("[data-preferred]")) ??
+            inside[0] ??
+            surface.current.querySelector("aside")
         ).focus({ preventScroll: true });
         return () => {
             clearTimeout(timer.current);
@@ -82,6 +101,8 @@ export default function Sidebar({ title, onBack, onClose, children }: Props) {
     function onKeyDown(event: React.KeyboardEvent<HTMLElement>) {
         escapeInsideWindow(stacked, event);
         if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+        // The page beneath keeps its own shortcuts to itself meanwhile.
+        event.stopPropagation();
         const step =
             event.key === "Tab"
                 ? event.shiftKey
@@ -89,8 +110,8 @@ export default function Sidebar({ title, onBack, onClose, children }: Props) {
                     : 1
                 : (event.target as HTMLElement).matches("input, textarea")
                 ? 0
-                : Number(event.key === "ArrowDown") -
-                  Number(event.key === "ArrowUp");
+                : Number(/^Arrow(Down|Right)$/.test(event.key)) -
+                  Number(/^Arrow(Up|Left)$/.test(event.key));
         if (!step) return;
         const all = controls();
         const next = all.indexOf(document.activeElement as HTMLElement) + step;
@@ -102,6 +123,9 @@ export default function Sidebar({ title, onBack, onClose, children }: Props) {
 
     return createPortal(
         <Surface
+            {...marks}
+            $side={side}
+            $shade={shade}
             ref={surface}
             open
             aria-modal="true"
@@ -124,6 +148,7 @@ export default function Sidebar({ title, onBack, onClose, children }: Props) {
                         </button>
                     )}
                     <h2 id={id}>{title}</h2>
+                    {note && <small>{note}</small>}
                     <button
                         type="button"
                         aria-label={t("Close sidebar")}
@@ -139,9 +164,9 @@ export default function Sidebar({ title, onBack, onClose, children }: Props) {
     );
 }
 
-const Surface = styled.dialog`
-    ${sidebarSurface("right")}
-    ${sidebarShade}
+const Surface = styled.dialog<{ $side: "left" | "right"; $shade: boolean }>`
+    ${({ $side }) => sidebarSurface($side)}
+    ${({ $shade }) => $shade && sidebarShade}
     /* Over the page's own controls, under what a wallet opens. */
     z-index: 100000;
     --oc-accent: var(--oc-ink);
@@ -161,6 +186,12 @@ const Surface = styled.dialog`
         font-size: 18px;
         font-weight: ${base.font.weight.medium};
         line-height: 1.4;
+    }
+    header small {
+        color: var(--oc-muted);
+        font-size: ${base.font.size.md}px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
     }
     .sidebar-scroll {
         ${sidebarScroll}
