@@ -138,30 +138,37 @@ export const focused = (page) =>
 
 /** Two visitors in one party: `page` made it, the other one joined. */
 export async function party(page, visitor) {
-    await page.locator("[data-console-party]").click();
-    await page.waitForSelector("[data-console-dialog] .panel-actions", {
-        timeout: 25_000,
-    });
-    await page.locator(".quick-actions button").first().click();
-    await page.waitForTimeout(1500);
+    const enter = async (who) => {
+        await who.locator("[data-console-party]").click();
+        await who
+            .getByRole("button", { name: "Invite with a link" })
+            .waitFor({ timeout: 25_000 });
+    };
+    await enter(page);
     const friend = await visitor({ w: 1000, h: 640 });
-    await friend.locator("[data-console-party]").click();
-    await friend.waitForSelector("[data-console-dialog] .panel-actions", {
-        timeout: 25_000,
-    });
-    await page.locator(".people-toggle").click();
-    await page.waitForTimeout(1200);
-    await page.locator('button[aria-label^="Invite "]').first().click();
-    await friend.waitForTimeout(1000);
+    await enter(friend);
+    await friend.keyboard.press("Escape");
+    // The first invitation starts the party.
+    await page
+        .locator('[data-console-dialog] button[aria-label^="Invite "]')
+        .first()
+        .click();
     await friend.locator("article button").first().click();
-    await friend.waitForTimeout(1200);
+    await page.waitForTimeout(1500);
     await page.keyboard.press("Escape");
     await page.waitForTimeout(600);
     return {
         friend,
         /** The friend writes in the party. */
         async says(text) {
-            await friend.locator("form.composer input").fill(text);
+            const line = friend.locator(
+                "[data-home-chat] .chat-input-bar input"
+            );
+            if (!(await line.isVisible())) {
+                await friend.locator("[data-console-chat]").click();
+                await line.waitFor();
+            }
+            await line.fill(text);
             await friend.keyboard.press("Enter");
             await friend.waitForTimeout(700);
         },

@@ -27,6 +27,8 @@ node scripts/console-home/sign-in.mjs 1440x900 390x844
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `home.mjs`            | Home at each size with its first three games in turn. Prints which picture the screen used. `--flat` is a browser without 3D graphics.                                                                             |
 | `chat.mjs`            | Two visitors in a party, then any steps in order: `closed open say tile picker direct many party esc galleries create t enter tab lift`. `lift` stands in for a phone's keyboard.                                  |
+| `party.mjs`           | A real party between two visitors, by link or by name: the invitation, avatars, Ready, Play together. `node party.mjs 1440x900@2 390x844@2 name`; `STOP=1` ends before Ready.                                      |
+| `walk.mjs`            | Films the walk of Create, Game picture by picture (`held-clock.js` holds the page's clock). `AVATAR=/models/clayground/clay-pup.vrm` for a wide avatar, `AFTER=1.9` for a shorter one.                             |
 | `chat-controller.mjs` | The chat from start to end with a pretend PS5 controller.                                                                                                                                                          |
 | `chat-offline.mjs`    | The open chat when the lobby goes away, and its way back.                                                                                                                                                          |
 | `players.mjs`         | Second controllers and Local players: `party`, `plug<n>`, `unplug<n>`, `tap<n>b<button>`, `key:<Key>`, `click:<words_with_underscores>`, `wait`.                                                                   |
@@ -40,3 +42,9 @@ that can't run the database emulator: `node local-dev/start-cloud.mjs`, then
 `node scripts/console-home/demo.cjs`. It answers on port 13000.
 
 Run one browser at a time on a machine without a graphics chip.
+
+`walk.mjs` leaves numbered JPEG files and `log.json` in `OUT`. As a film:
+
+```sh
+ffmpeg -framerate 60 -i "$OUT/%04d.jpg" -c:v libx264 -crf 16 -pix_fmt yuv420p walk.mp4
+```
