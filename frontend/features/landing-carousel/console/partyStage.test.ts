@@ -6,6 +6,7 @@ import {
     mediaMatches,
     partyStage,
     poseStyles,
+    ringTilt,
     soloPose,
     stageRoom,
     standAt,
@@ -112,6 +113,10 @@ describe.each(windows)("in a window of %i by %i", (width, height) => {
                         expect(meets(label, part)).toBe(false);
                     for (const { hit } of stage.people)
                         expect(meets(label, hit)).toBe(false);
+                    if (shelf && people > 1) {
+                        // A last chat message raises the shelf by one line.
+                        expect(plus.label.bottom).toBeLessThan(shelf.top - 28);
+                    }
                     expect(plus.hit.width).toBeGreaterThanOrEqual(44);
                     expect(plus.hit.height).toBeGreaterThanOrEqual(44);
                     expect(plus.label.room).toBeGreaterThanOrEqual(36);
@@ -215,6 +220,31 @@ describe.each(windows)("in a window of %i by %i", (width, height) => {
         expect(Math.max(...depths)).toBe(depths[0]);
     });
 });
+
+test.each([
+    [1024, 768],
+    [1280, 800],
+    [1440, 900],
+    [1920, 1080],
+])(
+    "the invite ring sits forward beside the shelf at %i by %i",
+    (width, height) => {
+        const { shelf, wall } = stageRoom(width, height);
+        const { people, marker } = partyStage({
+            width,
+            height,
+            people: 1,
+            marker: true,
+        });
+        expect(marker.feet).toBeGreaterThan(wall(marker.x) + 0.07 * height);
+        expect(marker.feet).toBeLessThan(people[0].feet);
+        expect(marker.hit.left).toBeGreaterThan(shelf.right);
+        expect(marker.label.bottom).toBeLessThan(shelf.top);
+        expect(marker.hit.top + marker.hit.height).toBeCloseTo(
+            marker.feet + marker.radius * ringTilt
+        );
+    }
+);
 
 test("reads the media queries that the stylesheet uses", () => {
     expect(mediaMatches(portraitStage, 393, 852)).toBe(true);

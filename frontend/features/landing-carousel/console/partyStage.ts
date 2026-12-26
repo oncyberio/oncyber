@@ -344,25 +344,38 @@ export function partyStage({
         { x, feet, column }: (typeof stood)[number],
         beside: (typeof stood)[number]
     ): Marker {
+        // When the next place straddles the shelf, fit the ring beside it
+        // without shifting the people or cutting into their tap targets.
+        const right = x + column / 2;
+        const room = shelf ? right - shelf.right - 4 : Infinity;
+        const tucked =
+            beside.feet > feet &&
+            room < column &&
+            room >= Math.max(touch, column * 0.65);
+        if (tucked) {
+            column = room;
+            x = right - column / 2;
+        }
         const radius = 0.44 * column;
         const flat = radius * ringTilt;
-        // The whole ring is on the floor, and the words stand over it. It
-        // lies a little nearer than the next person will stand, so that it
-        // belongs to whoever is beside it and not to the wall behind.
-        // Behind the shelf it keeps to the back; beside it, its words do.
-        const lowest = !shelf
-            ? Infinity
-            : x - column / 2 > shelf.right + 4
-            ? shelf.top + 2 * flat + 6
-            : feet;
+        // Draw the ring toward the person beside it. The words can reach
+        // left over the shelf, so keep them clear even when the ring passes
+        // the corner. Leave space for the chat line in a party or when
+        // fitting the ring beside the shelf.
+        const limit = shelf
+            ? shelf.top - (tucked || people > 1 ? messageLine : 0)
+            : Infinity;
+        const lowest =
+            room < column
+                ? feet
+                : limit + 2 * flat + Math.min(20, 0.024 * height);
         const near = Math.max(
             feet,
-            Math.min(feet + 0.42 * Math.max(0, beside.feet - feet), lowest),
+            Math.min(feet + 0.65 * (beside.feet - feet), lowest),
             floor(x) + 2 * flat
         );
-        const bottom = near - 2 * flat - 10;
+        const bottom = Math.min(near - 2 * flat - 10, limit - 4);
         const top = bottom - labelHeight;
-        const right = x + column / 2;
         // Longer words go to the left, under the title where that is higher.
         const reach = !shelf
             ? 8
