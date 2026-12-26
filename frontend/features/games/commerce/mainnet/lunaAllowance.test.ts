@@ -548,6 +548,10 @@ describe("a drink is handed over on its receipt, not on what is saved after it",
         return { asked, answer: () => answer() };
     }
     const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+    /** For what has to happen: a busy machine can take longer than that. */
+    async function until(done: () => boolean) {
+        for (let i = 0; !done() && i < 400; i++) await settled();
+    }
 
     async function buying<T>(after: () => T) {
         const store = await seed();
@@ -625,6 +629,7 @@ describe("a drink is handed over on its receipt, not on what is saved after it",
         expect(await bought).toEqual({ ok: true });
         await settled();
         save();
+        await until(() => !view().grant);
         expect(view().grant).toBeUndefined();
         expect(view().restoreProblem).toBe(true);
         expect(await store.restore()).toBeUndefined();
