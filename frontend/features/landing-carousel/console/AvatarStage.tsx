@@ -526,6 +526,7 @@ export default function AvatarStage({
                         <Trigger
                             type="button"
                             data-console-avatar
+                            data-pad-plain=""
                             data-stage-spot=""
                             aria-label={t("Customize avatar")}
                             ref={trigger}

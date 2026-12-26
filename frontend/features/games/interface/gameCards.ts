@@ -12,6 +12,7 @@ import { partyJoinHref, rememberedGameParties } from "../room/gamePartyJoin";
 import { gameOnDevice } from "./gameDevices";
 import { gameDevice, type VisitorDevice } from "../health/gameHealth";
 import { gamePlay } from "../discovery/gamePlay";
+import { catalogGameId } from "./staffPickCards";
 
 /** "1 player", "1 to 8 players". */
 export function playersLabel({ min, max }: GameEntry["players"]): string {
@@ -83,7 +84,7 @@ export function gameCards(
     device: VisitorDevice | null = null
 ): LandingCard[] {
     return games
-        .filter((game) => matches(game, query))
+        .filter((game) => catalogGameId(game.id) && matches(game, query))
         .filter((game) => !device || gameOnDevice(game, device))
         .flatMap((game) => {
             const party = joinableParty(presence?.[game.id], ownPartyIds);

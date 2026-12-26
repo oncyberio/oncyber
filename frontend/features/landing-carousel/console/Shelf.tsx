@@ -393,6 +393,7 @@ export default function CardShelf({
                             ref={card === current ? selected : null}
                             className="tile plain"
                             data-tile={card.id}
+                            data-portrait={card.portrait || undefined}
                             aria-pressed={card === current}
                             aria-label={card.title}
                             aria-describedby={
@@ -408,6 +409,8 @@ export default function CardShelf({
                                     : -1
                             }
                             onLoadCapture={(event) => {
+                                // Gallery dimensions are known before the image arrives.
+                                if (shelf === "Galleries") return;
                                 const image = event.target;
                                 if (
                                     image instanceof HTMLImageElement &&

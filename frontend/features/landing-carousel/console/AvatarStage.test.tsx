@@ -261,6 +261,7 @@ test("arrow and controller previews are temporary and Escape restores the accoun
     expect(preview.change).toHaveBeenLastCalledWith(characters[1]);
     expect(preview.paint).toHaveBeenLastCalledWith("");
     expect(document.activeElement).toBe(button("Customize avatar"));
+    expect(document.activeElement.hasAttribute("data-pad-plain")).toBe(true);
     expect(updateUser).not.toHaveBeenCalled();
     expect(account.dispatch).not.toHaveBeenCalled();
     expect(localStorage.length + sessionStorage.length).toBe(0);

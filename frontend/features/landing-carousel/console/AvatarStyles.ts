@@ -632,21 +632,9 @@ export const Trigger = styled.button`
         pointer-events: none;
         transform: translateY(-5px);
     }
-    /* The button covers the whole character. Keep keyboard and gamepad
-       focus on the pencil, overriding both page and console button rings. */
+    /* The label below the avatar indicates focus for keyboard and pad. */
     &&[data-console-avatar]:focus {
         outline: none;
-    }
-    &:is(:hover, :focus-visible) span:first-child,
-    [data-pad] &:focus span:first-child {
-        background: ${base.color.white};
-        color: ${action.white.ink};
-        transform: scale(1.11);
-    }
-    &:focus-visible span:first-child,
-    [data-pad] &:focus span:first-child {
-        outline: ${base.focus.width}px solid ${base.color.white};
-        outline-offset: ${base.focus.offsetLoose}px;
     }
     &:is(:hover, :focus-visible) span:last-child,
     [data-pad] &:focus span:last-child {

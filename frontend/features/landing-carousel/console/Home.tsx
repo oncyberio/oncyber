@@ -67,6 +67,7 @@ import type { SeatedPerson } from "./PlayerSeats";
 import type { SocialAlerts, SocialMode } from "./SocialSession";
 import type { JumpPhase } from "./useJump";
 import { usePartyActions } from "./usePartyActions";
+import { rumble } from "../../../../games/runtime/src/rumble";
 
 interface Props {
     panel?: Panel;
@@ -454,18 +455,25 @@ export default function Home({
     }, [leaving]);
     useHomePerformance(root, !paused);
 
+    function travel(pad = pressing.current) {
+        if (pad && pad.connected !== false)
+            void rumble({ ms: 110, weak: 0.36, strong: 0.24 }, { pad });
+    }
     async function bring() {
+        const pad = pressing.current;
         const { destination } = plan;
         const going = await ask(
             "play",
             (line) => line.play(destination),
             t("Couldn’t take your party there. Try again.")
         );
+        if (going && pad) travel(pad);
         setLeaving(going);
     }
     function trip() {
         warmLobby();
         enterLobby(current, hosting.id);
+        travel();
     }
 
     function go(next: Destination) {
@@ -503,9 +511,13 @@ export default function Home({
     function move(delta: number, keepFocus = false) {
         if (!current || !list.length) return;
         const index = list.indexOf(current);
-        select(
-            list[wrap(index < 0 && delta < 0 ? -1 : index + delta, list.length)]
-        );
+        const next =
+            list[
+                wrap(index < 0 && delta < 0 ? -1 : index + delta, list.length)
+            ];
+        if (shelf === "Galleries" && next.id !== current.id && pressing.current)
+            void rumble("tap", { pad: pressing.current });
+        select(next);
         if (!keepFocus) focusSelection();
     }
     function save() {
@@ -558,9 +570,8 @@ export default function Home({
         settingsOpen ||
         local?.prompting
     );
-    const { connected, family, hints, keyboard, setHints } = useController(
-        root,
-        {
+    const { connected, pressing, family, hints, keyboard, setHints } =
+        useController(root, {
             paused: inputPaused,
             booting: !!jump,
             editing,
@@ -579,8 +590,7 @@ export default function Home({
                     ]
                 ),
             sound: () => sound("move"),
-        }
-    );
+        });
     // The + on the floor, while there is a place left to fill.
     // Where the lobby has no parties the + still brings people: its panel then
     // has the lobby's own link.
@@ -722,6 +732,10 @@ export default function Home({
                             category={galleryCategory}
                             changeCategory={(category) => {
                                 if (category === galleryCategory) return;
+                                if (pressing.current)
+                                    void rumble("tap", {
+                                        pad: pressing.current,
+                                    });
                                 setSelected((prev) => ({
                                     ...prev,
                                     Galleries: undefined,
@@ -804,6 +818,7 @@ export default function Home({
                         failure,
                     }}
                     setDeparting={setDeparting}
+                    onTravel={travel}
                     setReady={(ready) =>
                         void ask("ready", (line) => line.setReady(ready))
                     }

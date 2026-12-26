@@ -64,6 +64,8 @@ const InAppLink = forwardRef<HTMLAnchorElement, Props>(function InAppLink(
         // A second activation must not cancel the route already loading.
         if (navigating.current) return;
         navigating.current = true;
+        // Both Home travel paths begin on this press, before navigation awaits.
+        spaceEntrance?.onStart?.();
         const sourcePath = router.asPath;
         let cancelled = false;
         let routing = false;

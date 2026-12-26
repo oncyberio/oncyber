@@ -20,6 +20,11 @@ export const GAME_PICK_PREFIX = "game:";
 
 export const gamePickId = (id: string) => `${GAME_PICK_PREFIX}${id}`;
 
+/** A saved pick or short address must not restore a retired catalog entry. */
+export function catalogGameId(id: string | null): id is string {
+    return !!id && id !== "party-plaza" && id !== "wonder-pier";
+}
+
 /** The game's id when a staff pick id names a game, else null. */
 export function pickedGameId(pick: unknown): string | null {
     return typeof pick === "string" && pick.startsWith(GAME_PICK_PREFIX)
@@ -89,6 +94,7 @@ export function staffPickGameCards(games: unknown): LandingCard[] {
                   (game): game is StaffPickGame =>
                       !!game &&
                       typeof game.id === "string" &&
+                      catalogGameId(game.id) &&
                       typeof game.title === "string"
               )
               .map(staffPickGameCard)

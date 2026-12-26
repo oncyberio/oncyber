@@ -726,6 +726,22 @@ export const Shell = styled.div`
     &&& .tile:focus {
         outline: none;
     }
+    /* Keep the row at its full height through loading and selection. A
+       gallery's frame lights up without resizing the neighbouring artwork. */
+    .stage[data-shelf="Galleries"]:not([data-expanded]) {
+        .track {
+            box-sizing: content-box;
+            height: calc(var(--tile) * 1.22);
+        }
+        .tile {
+            --size: calc(var(--tile) * 1.12);
+            --ratio: 1.4;
+            transition: filter var(--oc-standard);
+        }
+        .tile[data-portrait] {
+            --ratio: 0.82;
+        }
+    }
     .edge {
         position: absolute;
         top: 50%;
@@ -782,6 +798,7 @@ export const Shell = styled.div`
         }
         .gallery-categories {
             display: flex;
+            font-weight: 500;
             .labs-short {
                 display: none;
             }
@@ -796,8 +813,12 @@ export const Shell = styled.div`
             .plain[aria-pressed="true"] {
                 background: ${white};
                 color: ${base.color.frame};
-                font-weight: 500;
             }
+        }
+        /* Keep the filter strip the same width when the grid isn't offered. */
+        &:not(:has(.layout-switch))::after {
+            content: "";
+            flex: 0 0 42px;
         }
         .plain.layout-switch {
             background: ${ui.glass};

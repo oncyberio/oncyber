@@ -3,6 +3,8 @@ export type SpaceEntrance = {
     title: string;
     image?: string;
     source?: () => HTMLElement | null;
+    /** Activation has been accepted, even when the camera move is skipped. */
+    onStart?: () => void;
     /** Let a live scene finish its camera move before the page unmounts. */
     departure?: { duration: number; setActive: (active: boolean) => void };
 };

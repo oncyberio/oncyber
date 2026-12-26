@@ -1,5 +1,9 @@
 import { gamesPreviewEnabled } from "../gamesPreview";
-import { pickedGameId, type StaffPickGame } from "../interface/staffPickCards";
+import {
+    catalogGameId,
+    pickedGameId,
+    type StaffPickGame,
+} from "../interface/staffPickCards";
 import type { GameEntry } from "../catalog";
 import { gamePlay } from "../discovery/gamePlay";
 
@@ -82,12 +86,9 @@ export async function publicGames(
             source.picks().catch(() => [] as string[]),
             source.linked().catch(() => [] as string[]),
         ]);
-        const ids = Array.from(
-            new Set([
-                ...(picks.map(pickedGameId).filter(Boolean) as string[]),
-                ...linked,
-            ])
-        ).slice(0, 100);
+        const ids = Array.from(new Set([...picks.map(pickedGameId), ...linked]))
+            .filter(catalogGameId)
+            .slice(0, 100);
         const loaded = await Promise.all(
             ids.map((id) => source.load(id).catch(() => null))
         );

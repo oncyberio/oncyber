@@ -96,14 +96,15 @@ test("opens the catalog in place and keeps Studio and My games accessible", asyn
     ).toEqual(["Game", "Hangout", "Gallery"]);
     expect(button("Hangout").textContent).toContain("Meet friends");
     expect(button("Gallery").textContent).toContain("Show art");
-    act(() => button("Hangout").focus());
-    expect(onPreview).toHaveBeenLastCalledWith(
-        expect.stringContaining("/loft-")
-    );
-    act(() => button("Gallery").focus());
-    expect(onPreview).toHaveBeenLastCalledWith(
-        expect.stringContaining("/white-cube-")
-    );
+    for (const [title, cover] of [
+        ["Hangout", "/landing-build/space-pod-1280.webp"],
+        ["Gallery", "/landing-build/cyber-warehouse-1280.webp"],
+    ]) {
+        const choice = button(title);
+        expect(choice.querySelector("img").getAttribute("src")).toBe(cover);
+        act(() => choice.focus());
+        expect(onPreview).toHaveBeenLastCalledWith(cover);
+    }
     await click("Hangout");
     expect(onTemplates).toHaveBeenLastCalledWith("Hangouts");
     await click("Gallery");
@@ -137,7 +138,7 @@ test("returning from a template pick restores focus to the matching choice", () 
         root.render(
             <Create
                 step="create"
-                initialCover="/landing-build/gallery-previews/loft-gpt-1280.webp"
+                initialCover="/landing-build/space-pod-1280.webp"
                 onStep={jest.fn()}
                 onPreview={onPreview}
                 onMessage={onMessage}

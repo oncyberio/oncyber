@@ -35,6 +35,14 @@ async function waitFor(check) {
 }
 
 import InAppLink from "./InAppLink";
+import {
+    consoleTravelReady,
+    launchConsoleGame,
+} from "@utils/consoleGameTravel";
+jest.mock("@utils/consoleGameTravel", () => ({
+    consoleTravelReady: jest.fn(() => false),
+    launchConsoleGame: jest.fn(async () => true),
+}));
 const mockPush = jest.fn(async () => true),
     mockPrefetch = jest.fn(),
     mockError = jest.fn();
@@ -133,6 +141,45 @@ test("a superseded route does not show a false load failure", async () => {
     fireEvent.click(getByRole());
     await waitFor(() => expect(mockError).not.toHaveBeenCalled());
 });
+
+test.each(["/games/one", "/spaces/one"])(
+    "one accepted press starts feedback once for %s, even with reduced motion",
+    async (href) => {
+        const previous = window.matchMedia;
+        window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+        jest.mocked(consoleTravelReady).mockReturnValue(true);
+        const onStart = jest.fn();
+        try {
+            const { getByRole } = render(
+                <InAppLink
+                    href={href}
+                    spaceEntrance={{
+                        title: "One",
+                        onStart,
+                        departure: { duration: 760, setActive: jest.fn() },
+                    }}
+                >
+                    Enter
+                </InAppLink>
+            );
+            fireEvent.focus(getByRole());
+            expect(onStart).not.toHaveBeenCalled();
+            fireEvent.click(getByRole());
+            fireEvent.click(getByRole());
+            expect(onStart).toHaveBeenCalledTimes(1);
+            await waitFor(() =>
+                expect(launchConsoleGame).toHaveBeenCalledTimes(
+                    href.startsWith("/games/") ? 1 : 0
+                )
+            );
+            expect(onStart).toHaveBeenCalledTimes(1);
+        } finally {
+            window.dispatchEvent(new PopStateEvent("popstate"));
+            jest.mocked(consoleTravelReady).mockReturnValue(false);
+            window.matchMedia = previous;
+        }
+    }
+);
 
 test.each(["escape", "history", "finish"])(
     "a console launch respects %s during the camera turn",

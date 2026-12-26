@@ -26,7 +26,14 @@ test("the published games among the picks, in pick order, while games are on", a
         id === "gone" ? null : (entry(id) as any)
     );
     const games = await staffPickedGames(
-        ["game:b", "space1", "game:gone", "game:a"],
+        [
+            "game:b",
+            "game:party-plaza",
+            "space1",
+            "game:gone",
+            "game:wonder-pier",
+            "game:a",
+        ],
         load
     );
     expect(games.map((game) => game.id)).toEqual(["b", "a"]);

@@ -7,6 +7,7 @@ import type { LandingCard } from "../types";
 import type AvatarStage from "./AvatarStage";
 import Home from "./Home";
 import { partyLine, partyOf, person } from "./party.fixture";
+import { setHapticsEnabled } from "../../../../games/runtime/src/rumble";
 
 let mockLine: PartyLine | null = null;
 let mockActivity: GamesActivity | null = null;
@@ -47,7 +48,15 @@ jest.mock("../components/Header", () => ({ menu, search }) => (
 jest.mock("../components/ExperienceCard", () => ({ CoverImage: () => null }));
 jest.mock("@components/InAppLink", () => ({
     __esModule: true,
-    default: ({ spaceEntrance, ...props }) => <a {...props} />,
+    default: ({ spaceEntrance, ...props }) => (
+        <a
+            {...props}
+            onClick={(event) => {
+                event.preventDefault();
+                spaceEntrance?.onStart?.();
+            }}
+        />
+    ),
 }));
 jest.mock(
     "next/dynamic",
@@ -175,6 +184,79 @@ afterEach(() => {
     jest.useRealTimers();
 });
 afterAll(() => view.remove());
+
+test("only the controller changing a gallery, filter or destination gets feedback", () => {
+    jest.useFakeTimers();
+    const buttons = Array.from({ length: 17 }, () => ({
+        pressed: false,
+        value: 0,
+    }));
+    const motor = jest.fn(
+        async (_type: string, _params: { duration: number }) => {}
+    );
+    const pad = {
+        id: "Xbox",
+        index: 0,
+        mapping: "standard",
+        axes: [0, 0, 0, 0],
+        buttons,
+        vibrationActuator: { playEffect: motor },
+    };
+    const previous = Object.getOwnPropertyDescriptor(navigator, "getGamepads");
+    Object.defineProperty(navigator, "getGamepads", {
+        configurable: true,
+        value: () => [pad],
+    });
+    function press(button: number) {
+        for (const pressed of [true, false]) {
+            buttons[button] = { pressed, value: Number(pressed) };
+            act(() => jest.advanceTimersByTime(40));
+        }
+    }
+    const pulses = () => motor.mock.calls.map(([, params]) => params.duration);
+    try {
+        render();
+        tab("Galleries");
+        press(15); // one gallery, no change
+        expect(pulses()).toEqual([]);
+        render({
+            cards: [
+                gallery,
+                { ...gallery, id: "two", title: "Two", href: "/two" },
+            ],
+        });
+        press(15);
+        expect(title()).toBe("Two");
+        expect(pulses()).toEqual([22]);
+        key("ArrowLeft");
+        expect(title()).toBe("Loft");
+        view.querySelector<HTMLElement>(
+            '.gallery-categories [aria-pressed="true"]'
+        ).focus();
+        press(0);
+        expect(pulses()).toEqual([22]);
+        view.querySelector<HTMLElement>(
+            '.gallery-categories [aria-label="Latest"]'
+        ).focus();
+        press(0);
+        expect(props.changeGalleryCategory).toHaveBeenCalledWith("latest");
+        expect(pulses()).toEqual([22, 22]);
+        main().focus();
+        press(0);
+        tab("Games");
+        main().focus();
+        press(0);
+        expect(pulses()).toEqual([22, 22, 110, 110]);
+        act(() => main().click());
+        setHapticsEnabled(false, false);
+        press(0);
+        expect(pulses()).toEqual([22, 22, 110, 110]);
+    } finally {
+        setHapticsEnabled(true, false);
+        if (previous) Object.defineProperty(navigator, "getGamepads", previous);
+        else Reflect.deleteProperty(navigator, "getGamepads");
+    }
+});
 
 test("ranks the games for whoever is here, and keeps the one on the page", () => {
     render();

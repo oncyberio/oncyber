@@ -10,6 +10,7 @@ import PanelBoundary from "./PanelBoundary";
 import MakerIcons from "./MakerIcons";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
+import { CYBER_WAREHOUSE_COVER } from "@utils/destinationCover";
 import GameBrief from "./GameBrief";
 import type { Outfit } from "./AvatarLooks";
 import type { BriefCamera } from "./briefCamera";
@@ -242,14 +243,14 @@ export default function Create({
                 outcome: "Meet friends",
                 description:
                     "Choose a space for friends and make it yours in Studio.",
-                cover: "/landing-build/gallery-previews/loft-gpt-1280.webp",
+                cover: "/landing-build/space-pod-1280.webp",
                 target: "Hangouts",
             },
             {
                 title: "Gallery",
                 outcome: "Show art",
                 description: "Choose a gallery and hang your art in Studio.",
-                cover: "/landing-build/gallery-previews/white-cube-gpt-1280.webp",
+                cover: CYBER_WAREHOUSE_COVER,
                 target: "Templates",
             },
         ];

@@ -88,3 +88,15 @@ it("lists the public search corpus for home without guessing a draft id", async 
     expect(load).toHaveBeenCalledTimes(2);
     expect(load).not.toHaveBeenCalledWith(DRAFT.id);
 });
+
+it("keeps retired titles out of discovery and search even with old links and picks", async () => {
+    const load = jest.fn(async (id: string) => ({ game: game(id, id) }));
+    const catalog = {
+        picks: async () => ["game:party-plaza", "game:sky-hoop"],
+        linked: async () => ["wonder-pier", "party-plaza"],
+        load,
+    };
+    expect((await publicGames(catalog)).map((g) => g.id)).toEqual(["sky-hoop"]);
+    expect(await searchPublishedGames("wonder", catalog)).toEqual([]);
+    expect(load.mock.calls.flat()).toEqual(["sky-hoop", "sky-hoop"]);
+});

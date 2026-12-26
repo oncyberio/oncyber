@@ -324,6 +324,7 @@ interface Props extends PartyButtonProps {
     showBack?: boolean;
     details: () => void;
     setDeparting?: (active: boolean) => void;
+    onTravel?: () => void;
     back: () => void;
 }
 export function Footer({
@@ -345,6 +346,7 @@ export function Footer({
     showBack = true,
     details,
     setDeparting,
+    onTravel,
     back,
     ...party
 }: Props) {
@@ -460,6 +462,7 @@ export function Footer({
                                 spaceEntrance={
                                     setDeparting && {
                                         title: plan.title ?? current.title,
+                                        onStart: onTravel,
                                         departure: {
                                             duration: orbitMs,
                                             setActive: setDeparting,

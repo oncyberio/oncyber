@@ -369,6 +369,9 @@ export default function useController(
     const [connected, setConnected] = useState(false);
     const [family, setFamily] = useState<PadFamily>("generic");
     const lastFamily = useRef<PadFamily>("generic");
+    // A hint can outlive a press. Only the pad dispatching this action
+    // should feel it, including clicks forwarded to a focused button.
+    const pressing = useRef<Gamepad>();
     const [input, setInput] = useState<"keyboard" | "controller" | "pointer">(
         "pointer"
     );
@@ -510,7 +513,12 @@ export default function useController(
             if (waking) return;
             if (!state?.active && sample.key) {
                 setInput("controller");
-                press(root.current, latest.current, sample.key, true);
+                pressing.current = pad;
+                try {
+                    press(root.current, latest.current, sample.key, true);
+                } finally {
+                    pressing.current = undefined;
+                }
             }
         }
         document.addEventListener("pointerdown", pointer, true);
@@ -524,6 +532,7 @@ export default function useController(
     }, [root, options.paused]);
     return {
         connected,
+        pressing,
         family,
         hints: input === "controller",
         keyboard: input === "keyboard",
