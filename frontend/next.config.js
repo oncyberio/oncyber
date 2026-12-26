@@ -244,6 +244,13 @@ const nextConfig = {
             ARENA_PREVIEW_BRANCHES.includes(process.env.VERCEL_GIT_COMMIT_REF)
                 ? "https://oncyber-arena.fly.dev"
                 : ""),
+        // The dev site's own lobby server (multiplayer/fly.world.dev.toml),
+        // where parties can be tried without touching the main site's.
+        NEXT_PUBLIC_LOBBY_REGIONS:
+            process.env.NEXT_PUBLIC_LOBBY_REGIONS ||
+            (onDevSite
+                ? '[{"id":"dev","httpUrl":"https://oncyber-lobby-dev.fly.dev","protocol":2}]'
+                : ""),
         // Direct match links, tried on the dev site with Joga3000 (its id is
         // still hotfoot) before anywhere else (docs/games/direct.md).
         NEXT_PUBLIC_GAME_DIRECT:
