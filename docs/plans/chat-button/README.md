@@ -36,7 +36,7 @@ displacement map in `backdrop-filter`; other browsers get blur and the same
 bright rim. While the bar moves it is plain blur, and the bend comes back
 when it rests. `:root[data-lean-ui]`, `prefers-reduced-transparency` and
 coarse pointers over a world get the tint without blur
-(`utils/leanUi.ts`). Measure it over a live WebGPU canvas before it ships.
+(`_3DExhibit-v2/three/utils/leanUi.ts`). Measure it over a live WebGPU canvas before it ships.
 
 ## Which number
 

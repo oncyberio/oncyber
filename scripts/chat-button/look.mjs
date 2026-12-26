@@ -79,7 +79,11 @@ await context.addInitScript((gap) => {
 
 const page = await context.newPage();
 page.on("pageerror", (error) => console.log("page error:", error.message));
-await page.goto(BASE + path, { waitUntil: "domcontentloaded" });
+// The first visit after a change compiles the page.
+await page.goto(BASE + path, {
+    waitUntil: "domcontentloaded",
+    timeout: 120_000,
+});
 const shot = async (name) => {
     mkdirSync(SHOTS, { recursive: true });
     const file = join(
@@ -98,7 +102,9 @@ if (home) {
     await page.waitForTimeout(2000);
 } else {
     // A gallery starts on a click made after the pointer has moved.
-    await page.waitForSelector("#d-menu, canvas", { timeout: 60_000 });
+    await page
+        .waitForSelector(`#d-menu, #m-menu, ${dock}`, { timeout: 90_000 })
+        .catch(() => console.log("no start screen yet"));
     await page.waitForTimeout(12_000);
     for (let i = 0; i < 8 && !(await page.$(dock)); i++) {
         if (phone) {
