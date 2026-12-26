@@ -8,6 +8,9 @@
 # CLOUDFLARE_TURN_KEY_ID + CLOUDFLARE_TURN_API_TOKEN (voice relay; or coturn's
 # TURN_SECRET + TURN_HOST),
 # VERCEL_PROTECTION_BYPASS (optional), WORLD_ACCESS_SECRET (optional).
+# Matches from player to player are on by default (docs/games/direct.md). To put
+# them all back on the room: fly secrets set GAME_DIRECT=0 -a oncyber-arena
+# Tables between strangers: GAME_DIRECT_STRANGERS=relay (default), direct or off.
 app = "oncyber-arena"
 primary_region = "cdg"
 kill_signal = "SIGTERM"
