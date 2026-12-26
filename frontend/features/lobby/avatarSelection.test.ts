@@ -4,6 +4,7 @@ import {
     GUEST_IDENTITY,
 } from "@features/frame/accountIdentity";
 import { rememberTravelAvatar } from "@utils/travelAvatar";
+import { characters } from "@features/landing-carousel/console/AvatarLooks";
 import { resolveLobbyAvatar } from "./avatarSelection";
 
 afterEach(() => sessionStorage.clear());
@@ -72,4 +73,26 @@ test("Pip is a selectable built-in and travels with a guest", async () => {
     expect(guest.avatar).toMatchObject({ ...pip, url });
     expect(guest.identity.avatarUrl).toBe(url);
     expect(GUEST_IDENTITY.avatarUrl).toBe("/models/regulars/summer.vrm");
+});
+
+test("a stage handoff uses only the catalogued model and retains avatar scale", async () => {
+    const identity = { walletId: "player", settings: { avatar_size: 0.84 } };
+    const [orange, orbit] = characters;
+    expect(await resolveLobbyAvatar(undefined, orange)).toMatchObject({
+        id: orange.id,
+        url: orange.url,
+    });
+    expect(await resolveLobbyAvatar(identity, orbit)).toMatchObject({
+        id: orbit.id,
+        url: orbit.url,
+        scale: 1.2,
+    });
+    expect(
+        (
+            await resolveLobbyAvatar(identity, {
+                ...orange,
+                url: "https://example.org/fake.vrm",
+            })
+        ).id
+    ).toBe("square");
 });

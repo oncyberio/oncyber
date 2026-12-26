@@ -1,4 +1,8 @@
-import { firstScreenCovers, MOBILE_GRID_QUERY } from "./coverPreloads";
+import {
+    consoleCovers,
+    firstScreenCovers,
+    MOBILE_GRID_QUERY,
+} from "./coverPreloads";
 import { fallbackCover } from "./coverSources";
 
 jest.mock("@utils/destinationPreviews", () => ({
@@ -64,6 +68,37 @@ test("names none when a search or filter will replace the server's cards", () =>
     expect(
         firstScreenCovers(cards, { q: "", category: "latest", chain: "" })
     ).toHaveLength(2);
+});
+
+test("console prioritizes the active wall on every device", () => {
+    expect(consoleCovers()).toEqual([]);
+    expect(consoleCovers(card("a"))).toEqual([{ href: "https://img.test/a" }]);
+});
+
+test("Luna preloads the published thumbnail even when the release changes", () => {
+    for (const release of ["1234567890abcdef", "fedcba0987654321"]) {
+        const thumbnail = `/api/games/releases/luna-luna-1987/${release}/thumbnail.jpg`;
+        const luna = {
+            ...card("game-luna-luna-1987", [thumbnail]),
+            href: "/games/luna-luna-1987",
+            room: "game",
+        };
+        const [cover] = consoleCovers(luna);
+        expect(cover.href).toBe(thumbnail);
+        expect(cover.image.sizes).toContain("100vw");
+        expect(cover.image.srcSet).toContain(encodeURIComponent(thumbnail));
+        expect(cover.image.srcSet).toContain(`${thumbnail} 1280w`);
+    }
+});
+
+test("never sends external or non-release images through the console optimizer", () => {
+    for (const src of [
+        "https://other.test/thumbnail.jpg",
+        "/api/games/releases/one/../thumbnail.jpg",
+        "/images/gallery.jpg",
+    ]) {
+        expect(consoleCovers(card("gallery", [src]))[0].image).toBeUndefined();
+    }
 });
 
 test("a world with only its room's stock picture gets the room's shipped cover, or none", () => {

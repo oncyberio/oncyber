@@ -1,0 +1,455 @@
+import { RefObject, useEffect, useRef, useState } from "react";
+import { PadState, samplePad } from "./navigation";
+import { padFamily, type PadFamily } from "../../../../games/runtime/src/pad";
+import {
+    controllers,
+    useLocalPlayers,
+} from "@features/local-players/LocalPlayers";
+
+const controls =
+    'a[href],button:enabled,input:enabled,textarea:enabled,[role="log"][tabindex="0"]';
+const account = ".account-profile,.sign-in";
+const selectedTile = '[data-tile][aria-pressed="true"]';
+
+function visible(root: Element) {
+    return Array.from(root.querySelectorAll<HTMLElement>(controls)).filter(
+        (el) => el.offsetWidth && !el.closest("[inert]")
+    );
+}
+
+/** Follow the visual layout in panels, including wrapped rows on phones. */
+function spatial(root: HTMLElement, active: HTMLElement, x: number, y: number) {
+    const choices = visible(root);
+    if (!choices.includes(active)) return choices[0];
+    const center = (el: HTMLElement) => {
+        const b = el.getBoundingClientRect();
+        return [b.left + b.width / 2, b.top + b.height / 2];
+    };
+    const [a, b] = center(active);
+    let best = Infinity;
+    let next: HTMLElement;
+    for (const el of choices) {
+        const [c, d] = center(el);
+        const ahead = (c - a) * x + (d - b) * y;
+        const score = ahead + Math.abs((c - a) * y - (d - b) * x) * 2.6;
+        if (ahead > 8 && score < best) {
+            best = score;
+            next = el;
+        }
+    }
+    return next;
+}
+
+type Options = {
+    paused?: boolean;
+    joinPad?: number;
+    requestJoin?: (index: number) => void;
+    booting: boolean;
+    editing: boolean;
+    browsing: boolean;
+    cycle: (delta: number) => void;
+    move: (delta: number, keepFocus?: boolean) => void;
+    launch: () => void;
+    search: () => void;
+    chat: () => void;
+    details: () => void;
+    back: () => void;
+    sound: () => void;
+};
+
+function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
+    const active = document.activeElement as HTMLElement;
+    if (!active || document.hidden) return;
+    if (opt.booting) {
+        if (pad)
+            root.querySelector<HTMLElement>(
+                "[data-console-boot] button"
+            )?.click();
+        return;
+    }
+    const sendKey = () =>
+        active.dispatchEvent(
+            new KeyboardEvent("keydown", {
+                key,
+                bubbles: true,
+                cancelable: true,
+            })
+        );
+    if (opt.editing) {
+        if (
+            pad &&
+            (key.startsWith("Arrow") ||
+                ["Enter", "Escape", "q", "e"].includes(key))
+        )
+            sendKey();
+        return;
+    }
+    const modal = document.querySelector<HTMLElement>(
+        'dialog[open], [role="dialog"][aria-modal="true"]'
+    );
+    const ownDialog = modal?.hasAttribute("data-console-dialog");
+    if (!pad && modal && !ownDialog) return;
+    if (!modal && active !== document.body && !root.contains(active)) return;
+    const input = active.matches(
+        'input, textarea, select, [contenteditable="true"]'
+    );
+    if (
+        input &&
+        key !== "Escape" &&
+        (key !== "ArrowDown" || modal?.dataset.consoleDialog !== "search") &&
+        !pad
+    )
+        return;
+    const x = Number(key === "ArrowRight") - Number(key === "ArrowLeft");
+    const y = Number(key === "ArrowDown") - Number(key === "ArrowUp");
+    const find = (selector: string) =>
+        root.querySelector<HTMLElement>(selector);
+    const focus = (el: HTMLElement) => {
+        if (!el || active === el) return;
+        el.focus({ preventScroll: el.matches("[data-tile]") });
+        opt.sound();
+    };
+    if (modal) {
+        const search = modal.dataset.consoleDialog === "search";
+        if (
+            pad &&
+            modal.dataset.consoleDialog === "party" &&
+            opt.joinPad == null &&
+            (key === "q" || key === "e")
+        ) {
+            opt.cycle(key === "e" ? 1 : -1);
+            return true;
+        }
+        if (active.matches('[role="log"]')) {
+            // Let browsers and screen readers scroll the conversation normally.
+            if (!pad) return;
+            if (
+                y &&
+                (y < 0
+                    ? active.scrollTop > 0
+                    : active.scrollTop + active.clientHeight <
+                      active.scrollHeight - 1)
+            ) {
+                active.scrollBy({ top: y * 56 });
+                return true;
+            }
+        }
+        if (x || y) {
+            focus(
+                input && y > 0 && search
+                    ? modal.querySelector(
+                          '[data-search-filter][aria-pressed="true"]'
+                      ) ?? modal.querySelector("[data-match]")
+                    : spatial(modal, active, x, y)
+            );
+            return true;
+        }
+        if (!pad) return;
+        if (key === "Enter") {
+            if (input && search)
+                modal.querySelector<HTMLElement>("[data-match]")?.click();
+            else if (input && ownDialog)
+                focus(modal.querySelector("form button:enabled"));
+            else if (modal.contains(active) && active.matches("button,a"))
+                active.click();
+            else focus(visible(modal)[0]);
+        }
+        if (key === "Escape") {
+            if (!sendKey()) return;
+            if (
+                modal instanceof HTMLDialogElement &&
+                modal.open &&
+                modal.dispatchEvent(new Event("cancel", { cancelable: true }))
+            )
+                modal.close();
+        }
+        return;
+    }
+    const tile =
+        active.matches("[data-tile],[data-slide]") ||
+        active === document.body ||
+        active.id === "worlds";
+    if (key === "Enter") {
+        if (opt.browsing && tile && !active.matches("[data-slide]"))
+            opt.launch();
+        else if (pad && active.matches("button,a")) active.click();
+        else if (pad) focus(find("[data-content] button"));
+        else return;
+    } else if (x || y) {
+        const category = find('.gallery-options [aria-pressed="true"]');
+        const currentTile = find(selectedTile) ?? find("[data-tile]");
+        if (!pad && opt.browsing && x && active.closest("header nav")) {
+            // Clicking a shelf tab leaves keyboard focus there. Its arrow
+            // keys browse the shelf; Tab still reaches the other sections.
+            opt.move(x, true);
+        } else if (opt.browsing && tile) {
+            if (x) opt.move(x);
+            else {
+                const track = currentTile?.closest("[data-expanded] .track");
+                if (track) {
+                    const tiles = Array.from(
+                        track.querySelectorAll<HTMLElement>("[data-tile]")
+                    );
+                    const columns =
+                        getComputedStyle(track).gridTemplateColumns.split(
+                            " "
+                        ).length;
+                    const at = tiles.indexOf(currentTile);
+                    const target = at + columns * y;
+                    if (
+                        tiles[target] ||
+                        (y > 0 &&
+                            Math.floor(at / columns) <
+                                Math.floor((tiles.length - 1) / columns))
+                    ) {
+                        opt.move(Math.min(target, tiles.length - 1) - at);
+                        return true;
+                    }
+                }
+                focus(
+                    y < 0
+                        ? category ?? find('nav [aria-pressed="true"]')
+                        : find(".track .more") ?? find("[data-launch]")
+                );
+            }
+        } else if (active.closest(".gallery-options")) {
+            if (x) {
+                const options = visible(active.closest(".gallery-options"));
+                focus(options[options.indexOf(active) + x]);
+            } else
+                focus(
+                    y < 0
+                        ? find('nav [aria-pressed="true"]')
+                        : currentTile ?? find(".track .more")
+                );
+        } else if (active.matches(".track .more")) {
+            focus(
+                y < 0 || x < 0 ? currentTile ?? category : find("[data-launch]")
+            );
+        } else if (opt.browsing && active.matches("[data-console-avatar]")) {
+            focus(
+                find(y < 0 ? account : y > 0 ? "[data-launch]" : selectedTile)
+            );
+        } else if (x && active.closest("header,footer")) {
+            const row = visible(active.closest("header,footer"));
+            focus(row[row.indexOf(active) + x]);
+        } else if (opt.browsing && y > 0 && active.matches(account))
+            focus(find("[data-console-avatar]"));
+        else if (
+            opt.browsing &&
+            ((y > 0 && active.closest("header")) ||
+                (y < 0 && active.closest("footer")))
+        )
+            focus(y > 0 && category ? category : currentTile ?? category);
+        else focus(spatial(root, active, x, y));
+    } else if (key === "Escape") opt.back();
+    else if (key === "/") opt.search();
+    else if (key === "t") opt.chat();
+    else if (key === "Menu") find(account)?.click();
+    else if (key === "e" || key === "q") opt.cycle(key === "e" ? 1 : -1);
+    else if (!opt.browsing) return;
+    else if (key === "i") opt.details();
+    else if (key === "v") find("[data-console-avatar]")?.click();
+    else return;
+    return true;
+}
+
+/** One input loop across the stage, the avatar picker and modal controls. */
+export default function useController(
+    root: RefObject<HTMLElement>,
+    options: Options
+) {
+    const latest = useRef(options);
+    latest.current = options;
+    const local = useRef<ReturnType<typeof useLocalPlayers>>(null);
+    local.current = useLocalPlayers();
+    const [connected, setConnected] = useState(false);
+    const [family, setFamily] = useState<PadFamily>("generic");
+    const lastFamily = useRef<PadFamily>("generic");
+    const [input, setInput] = useState<"keyboard" | "controller" | "pointer">(
+        "pointer"
+    );
+    const resuming = useRef(false);
+    useEffect(() => {
+        if (options.paused) {
+            resuming.current = true;
+            return;
+        }
+        let frame: number;
+        let previous: PadState;
+        let primary: number;
+        const held = new Set<number>();
+        // Existing pads on a refresh don't interrupt Home. A new connection
+        // gets one offer, even if it wakes with no buttons pressed.
+        const seen = new Set(controllers().map((p) => p.index));
+        const pending = new Set<number>();
+        let joining: number;
+        let joinInput: PadState;
+        const pointer = () => setInput("pointer");
+        const keyboard = (event: KeyboardEvent) => {
+            if (
+                local.current?.active ||
+                event.defaultPrevented ||
+                event.isComposing ||
+                event.altKey ||
+                !root.current
+            )
+                return;
+            let key =
+                event.key.length === 1 ? event.key.toLowerCase() : event.key;
+            if (event.ctrlKey || event.metaKey) {
+                if (key !== "k") return;
+                key = "/";
+            }
+            if (event.repeat && !key.startsWith("Arrow")) return;
+            if (
+                key === "Tab" &&
+                !latest.current.booting &&
+                !latest.current.editing &&
+                (document.activeElement === document.body ||
+                    root.current.contains(document.activeElement)) &&
+                !document.querySelector('dialog[open], [aria-modal="true"]')
+            )
+                setInput("keyboard");
+            if (press(root.current, latest.current, key, false)) {
+                event.preventDefault();
+                setInput("keyboard");
+            }
+        };
+        function poll(now: number) {
+            frame = requestAnimationFrame(poll);
+            if (document.hidden || !root.current) return;
+            const state = local.current;
+            const pads = controllers();
+            // A button held while leaving controller settings or the lobby
+            // belongs to that screen until released.
+            if (resuming.current) {
+                if (pads.some((pad) => pad.buttons.some((b) => b?.pressed)))
+                    return;
+                resuming.current = false;
+            }
+            const pad = state
+                ? pads.find((p) => p.index === state.host)
+                : pads[0];
+            // Labels follow the pad that actually drives Home, never a guest.
+            const nextFamily = padFamily(pad?.id ?? "");
+            if (nextFamily !== lastFamily.current) {
+                lastFamily.current = nextFamily;
+                setFamily(nextFamily);
+            }
+            for (const index of seen) {
+                if (pads.some((p) => p.index === index)) continue;
+                seen.delete(index);
+                held.delete(index);
+                pending.delete(index);
+            }
+            const opt = latest.current;
+            if (opt.joinPad !== joining) {
+                joining = opt.joinPad;
+                joinInput = undefined;
+            }
+            for (const other of pads) {
+                const index = other.index;
+                if (!seen.has(index)) {
+                    seen.add(index);
+                    pending.add(index);
+                }
+                const down = !!other.buttons[0]?.pressed;
+                const tapped = down && !held.has(index);
+                if (down) held.add(index);
+                else held.delete(index);
+                // P2 can only navigate their own offer, never the host's chat
+                // or launch button. Sample the wake press without acting on it.
+                if (joining === index) {
+                    const next = samplePad(other, now, joinInput);
+                    const key = joinInput && next.key;
+                    joinInput = next;
+                    if (
+                        key &&
+                        (key === "Enter" ||
+                            key === "Escape" ||
+                            key.startsWith("Arrow")) &&
+                        document.querySelector(
+                            'dialog[open][data-join-pad="' + index + '"]'
+                        )
+                    ) {
+                        press(root.current, opt, key, true);
+                    }
+                    continue;
+                }
+                if (!state || (!pending.has(index) && !tapped)) continue;
+                if (!state.devices.includes(index)) continue;
+                if (
+                    other === pad ||
+                    !state.nextSlot ||
+                    state.active ||
+                    state.session.players.some((p) => p.controller === index)
+                ) {
+                    pending.delete(index);
+                    continue;
+                }
+                // Give reconnecting seats priority. Do not steal focus from
+                // text entry, another setup, or a dialog such as Search.
+                if (
+                    joining != null ||
+                    opt.booting ||
+                    opt.editing ||
+                    !opt.browsing ||
+                    state.session.players.some((p) => p.controller < 0) ||
+                    document.activeElement?.matches(
+                        'input,textarea,[contenteditable="true"]'
+                    ) ||
+                    document.querySelector(
+                        'dialog[open]:not([data-console-dialog="party"]),[aria-modal="true"]:not([data-console-dialog="party"])'
+                    )
+                )
+                    continue;
+                pending.delete(index);
+                (opt.requestJoin ?? state.open)(index);
+                return;
+            }
+            if (Boolean(previous) !== Boolean(pad)) {
+                setConnected(!!pad);
+                if (!pad)
+                    setInput((mode) =>
+                        mode === "controller" ? "pointer" : mode
+                    );
+            }
+            if (!pad) {
+                previous = undefined;
+                return;
+            }
+            const sample = samplePad(
+                pad,
+                now,
+                pad.index === primary ? previous : undefined
+            );
+            // A button used to expose a new Bluetooth pad must not also
+            // activate a focused control or dismiss the pairing guide.
+            const waking =
+                !previous && document.querySelector("[data-controller-guide]");
+            primary = pad.index;
+            previous = sample;
+            if (waking) return;
+            if (!state?.active && sample.key) {
+                setInput("controller");
+                press(root.current, latest.current, sample.key, true);
+            }
+        }
+        document.addEventListener("pointerdown", pointer, true);
+        document.addEventListener("keydown", keyboard);
+        if (navigator.getGamepads) frame = requestAnimationFrame(poll);
+        return () => {
+            document.removeEventListener("pointerdown", pointer, true);
+            document.removeEventListener("keydown", keyboard);
+            cancelAnimationFrame(frame);
+        };
+    }, [root, options.paused]);
+    return {
+        connected,
+        family,
+        hints: input === "controller",
+        keyboardHints: input === "keyboard",
+        setHints: (pad: boolean) => setInput(pad ? "controller" : "keyboard"),
+    };
+}

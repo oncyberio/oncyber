@@ -3,6 +3,8 @@ export type SpaceEntrance = {
     title: string;
     image?: string;
     source?: () => HTMLElement | null;
+    /** Let a live scene finish its camera move before the page unmounts. */
+    departure?: { duration: number; setActive: (active: boolean) => void };
 };
 let active: { finish: () => void; cancel: () => void } | null = null;
 export function finishSpaceEntrance() {
@@ -19,7 +21,15 @@ export function beginSpaceEntrance(
     const reduced = window.matchMedia(
         "(prefers-reduced-motion: reduce)"
     ).matches;
-    const duration = reduced ? 0 : 160;
+    const departure = reduced ? undefined : preview.departure;
+    const duration = reduced ? 0 : departure?.duration ?? 160;
+    let release: (proceed: boolean) => void;
+    const departing =
+        departure &&
+        new Promise<boolean>((resolve) => {
+            release = resolve;
+            departure.setActive(true);
+        });
     const overlay = document.createElement("div");
     overlay.dataset.spaceEntrance = "fading";
     overlay.setAttribute("role", "status");
@@ -54,7 +64,9 @@ export function beginSpaceEntrance(
             );
     };
     animate(backdrop, [{ opacity: 0 }, { opacity: 1 }], {
-        duration,
+        duration: Math.min(duration, 180),
+        delay: Math.max(0, duration - 180),
+        fill: "both",
     });
     let ended = false,
         ready = false,
@@ -90,6 +102,8 @@ export function beginSpaceEntrance(
     const remove = () => {
         if (ended) return;
         ended = true;
+        release?.(false);
+        departure?.setActive(false);
         clearTimeout(blackTimer);
         clearTimeout(finishTimer);
         clearTimeout(slowTimer);
@@ -126,6 +140,7 @@ export function beginSpaceEntrance(
         }
     };
     const handle = {
+        departing,
         finish: () => {
             if (ready) return;
             ready = true;
@@ -136,6 +151,7 @@ export function beginSpaceEntrance(
     active = handle;
     const blackTimer = setTimeout(() => {
         black = true;
+        release?.(true);
         backdrop.style.opacity = "1";
         overlay.dataset.spaceEntrance = "loading";
         reveal();

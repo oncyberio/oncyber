@@ -102,6 +102,11 @@ Typeface registration uses `Oncyber Sans` and `Oncyber Mono` to avoid legacy
 global font aliases. Load real Aeonik Regular and Medium weights. Disable
 synthetic bold and italic. Use sentence case for normal interface copy.
 
+In the Party and chat sidebar on Home, set player names in Aeonik Medium and
+messages and status lines in Regular. Use normal letter spacing for all three.
+Reserve tighter spacing for panel and card titles. Check the roster and a
+multiline conversation on desktop and on a 320 px phone.
+
 Keep titles, descriptions, and controls level in screen space. A curved preview
 does not require distorted typography: the DOM text sits above the canvas and
 never tilts, rotates, or changes glyph width. Do not tighten tracking to force

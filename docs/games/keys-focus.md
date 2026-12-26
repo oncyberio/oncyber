@@ -37,11 +37,12 @@ declared bindings.
 
 ## Keys the page reserves
 
-| Key (`KeyboardEvent.code`)          | The page does              |
-| ----------------------------------- | -------------------------- |
-| `Escape`                            | Releases pointer lock      |
-| `Enter`, `NumpadEnter`              | Focuses chat               |
-| `KeyM`, with or without Cmd or Ctrl | Turns the sound off and on |
+| Key (`KeyboardEvent.code`) | What happens                                                                                                               |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `Escape`                   | Releases pointer lock                                                                                                      |
+| `Enter`, `NumpadEnter`     | Focuses chat                                                                                                               |
+| `KeyM`                     | Toggles environment sound                                                                                                  |
+| Ctrl + `KeyM`              | Toggles the room microphone on the page. Inside the game it can only mute. In games without a voice dock it toggles sound. |
 
 M is Oncyber's sound key everywhere: in galleries, in the lobby and in
 every game, so a visitor learns it once. The first time a visitor hears a
@@ -139,14 +140,16 @@ the shortcut. Keep Shift+Tab, dialogs and focused controls native.
 -   Pauses the game while any text field of the page has focus (and, inside
     the lobby, any text field of the lobby). Page surfaces call `host.hold("reason")` and
     `host.release("reason")`.
--   Handles the reserved keys the same way whether the game or the page has
-    focus. Enter opens the page's chat (`GameChat`) and focuses its field,
+-   Enter opens the page's chat (`GameChat`) and focuses its field,
     the element marked `data-game-chat`. In a text
     field the keys are text, except Escape, which leaves the field and
     gives the game its focus back.
--   Cmd or Ctrl with M changes the page's one sound setting
-    (`gameAudio.ts`); the game hears it on the sound channel
-    ([sound.md](sound.md)).
+-   Plain M changes the page's sound setting (`gameAudio.ts`). The game
+    hears it on the [sound channel](sound.md).
+-   When the room has a microphone button, the page handles Ctrl+M through
+    that button's shortcut. A game can send `{ code: "KeyM", mod: true }`
+    to mute an active mic. Only the page can enable it, even if the browser
+    already has microphone permission.
 
 Messages, after the prefix (`oncyber:game:` for a game on the one contract,
 `<id>:` for an older build; the page answers in the form the game greeted

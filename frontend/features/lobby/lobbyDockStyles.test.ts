@@ -26,12 +26,13 @@ test("no dock label shows while a panel is open, in the lobby or in a space", ()
 
 test("every lobby dock button that opens a panel says so", () => {
     const lobby = read("features/lobby/Lobby.tsx");
+    // Search can also navigate Home. Lobby.test.tsx covers both modes.
     for (const state of [
         "avatarOpen",
         "emotesOpen",
         "flashOpen",
         "peopleOpen",
-        "exploreOpen",
+        "moreOpen",
     ])
         expect(lobby).toContain(`aria-expanded={${state}}`);
 });

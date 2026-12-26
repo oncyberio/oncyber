@@ -41,6 +41,16 @@ test("walking stops under a panel, and A stops jumping on the dock", () => {
     expect(padWalks()).toBe(false);
 });
 
+test.each(["data-console-input", "data-player-setup"])(
+    "leaves navigation to %s until it hands over to the lobby",
+    (marker) => {
+        document.body.innerHTML = `<div ${marker}></div>`;
+        expect(ownsPad()).toBe(false);
+        document.body.firstElementChild.removeAttribute(marker);
+        expect(ownsPad()).toBe(true);
+    }
+);
+
 test("a page under the world it opened leaves the controller to it", () => {
     document.body.innerHTML = `<iframe data-pad-frame="on"></iframe>`;
     expect(ownsPad()).toBe(false);

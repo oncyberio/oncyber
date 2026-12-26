@@ -1,0 +1,376 @@
+import { useEffect, useRef, useState } from "react";
+import { useCyberTranslation } from "@components/context/I18nContext";
+import { CoverImage } from "../components/ExperienceCard";
+import { creatorLabel, FEED_CATEGORIES } from "../data";
+import Icon from "../components/Icon";
+import type { FeedCategory, LandingCard } from "../types";
+import { type Shelf, templateTitle } from "./navigation";
+import { isGame } from "./catalog";
+
+export function Meta({ card }: { card: LandingCard }) {
+    const { t } = useCyberTranslation();
+    const name = card.house ? "Oncyber" : creatorLabel(card.creator);
+    const genre = isGame(card)
+        ? card.tags.find((tag) => tag.toLowerCase() !== "game") || t("Game")
+        : card.templateStatus === "free"
+        ? t("Free template")
+        : card.templateStatus === "owned"
+        ? t("Owned template")
+        : t(card.templateStatus ? "Studio template" : "Gallery");
+    const players = card.players;
+    return (
+        <div className="metadata">
+            {name && (
+                <>
+                    <span>
+                        <bdi>{name}</bdi>
+                        {card.house && (
+                            <svg
+                                viewBox="0 0 24 24"
+                                aria-label={t("Verified")}
+                                fill="currentColor"
+                            >
+                                <path d="m12 0 2.6 2 3.4-.1 1.4 3 3 1.4-.3 3.3L24 12l-1.9 2.5.3 3.2-3 1.4-1.4 3-3.4-.1-2.6 2-2.6-2-3.4.1-1.4-3-3-1.4.3-3.2L0 12l1.9-2.4-.3-3.3 3-1.4 1.4-3 3.4.1Z" />
+                                <path
+                                    fill="none"
+                                    stroke="var(--oc-panel)"
+                                    strokeWidth="2.4"
+                                    d="m7.5 12 3 3.2 6-6.5"
+                                />
+                            </svg>
+                        )}
+                    </span>
+                    <i />
+                </>
+            )}
+            <bdi>{genre}</bdi>
+            {players && (
+                <>
+                    <i />
+                    <span>
+                        <Icon name="people" />
+                        {players.min === players.max
+                            ? players.min
+                            : [players.min, players.max].join("–")}{" "}
+                        {t(players.max === 1 ? "player" : "players")}
+                    </span>
+                </>
+            )}
+            {card.visits > 0 && (
+                <>
+                    <i />
+                    <span>
+                        {card.visits.toLocaleString("en-US")}{" "}
+                        {t(card.visits === 1 ? "visit" : "visits")}
+                    </span>
+                </>
+            )}
+        </div>
+    );
+}
+
+interface Props {
+    list: LandingCard[];
+    shelf: Shelf;
+    category: FeedCategory;
+    changeCategory: (category: FeedCategory) => void;
+    expanded: boolean;
+    toggleGrid: () => void;
+    retry?: () => void;
+    loading: boolean;
+    current: LandingCard;
+    select: (card: LandingCard) => void;
+    launch: () => void;
+    move: (delta: number) => void;
+    back: () => void;
+    more?: () => void;
+}
+
+export default function CardShelf({
+    list,
+    shelf,
+    category,
+    changeCategory,
+    expanded,
+    toggleGrid,
+    retry,
+    loading,
+    current,
+    select,
+    launch,
+    move,
+    back,
+    more,
+}: Props) {
+    const { t } = useCyberTranslation();
+    const track = useRef<HTMLDivElement>(null);
+    const [left, setLeft] = useState(false);
+    const [right, setRight] = useState(false);
+    const selected = useRef<HTMLButtonElement>(null);
+    // Native lazy loading can fetch a whole horizontal shelf on a phone.
+    // Put the first pair in the HTML. Warm one extra tile on larger screens.
+    const [loaded, setLoaded] = useState(() => new Set<string>());
+    useEffect(() => {
+        const el = track.current;
+        if (list.length < 3) return;
+        if (typeof IntersectionObserver === "undefined") {
+            setLoaded(new Set(list.map((card) => card.id)));
+            return;
+        }
+        const observer = new IntersectionObserver(
+            (entries) => {
+                const incoming = entries.filter(
+                    (entry) => entry.isIntersecting
+                );
+                if (!incoming.length) return;
+                for (const entry of incoming) observer.unobserve(entry.target);
+                setLoaded((old) => {
+                    const next = new Set(old);
+                    for (const entry of incoming) {
+                        next.add(entry.target.getAttribute("data-tile"));
+                    }
+                    return next;
+                });
+            },
+            {
+                root: el,
+                rootMargin: expanded
+                    ? "100px 0px"
+                    : window.matchMedia?.("(max-width: 620px)")?.matches
+                    ? "0px 48px"
+                    : "0px 180px",
+            }
+        );
+        el.querySelectorAll("[data-tile]").forEach((tile, index) => {
+            if (index > 1) observer.observe(tile);
+        });
+        return () => observer.disconnect();
+    }, [list, expanded]);
+    function edges() {
+        const el = track.current;
+        if (!el) return;
+        setLeft(el.scrollLeft > 2);
+        setRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+    }
+    useEffect(() => {
+        const el = track.current;
+        if (expanded) return;
+        const wheel = (event: WheelEvent) => {
+            if (
+                event.ctrlKey ||
+                Math.abs(event.deltaY) <= Math.abs(event.deltaX)
+            )
+                return;
+            event.preventDefault();
+            el.scrollLeft += event.deltaY;
+        };
+        el.addEventListener("wheel", wheel, { passive: false });
+        return () => el.removeEventListener("wheel", wheel);
+    }, [expanded]);
+    useEffect(() => {
+        const el = track.current;
+        const tile = selected.current;
+        const center = () => {
+            if (tile && expanded) {
+                const start = tile.offsetTop - 10;
+                const end =
+                    tile.offsetTop + tile.offsetHeight + 10 - el.clientHeight;
+                if (el.scrollTop > start) el.scrollTop = start;
+                else if (el.scrollTop < end) el.scrollTop = end;
+            } else if (tile) {
+                const pad =
+                    el.firstElementChild instanceof HTMLElement
+                        ? el.firstElementChild.offsetLeft
+                        : 0;
+                const start = tile.offsetLeft - pad;
+                const end =
+                    tile.offsetLeft + tile.offsetWidth + pad - el.clientWidth;
+                if (el.scrollLeft > start || el.scrollLeft < end)
+                    el.scrollTo({
+                        left: el.scrollLeft > start ? start : end,
+                        behavior: window.matchMedia(
+                            "(prefers-reduced-motion: reduce)"
+                        ).matches
+                            ? "auto"
+                            : "smooth",
+                    });
+            }
+            edges();
+        };
+        center();
+        const observer = new ResizeObserver(center);
+        observer.observe(el);
+        if (tile) observer.observe(tile);
+        return () => observer.disconnect();
+    }, [current, list.length, expanded]);
+    return (
+        <section
+            className="stage"
+            aria-label={t(shelf)}
+            data-shelf={shelf}
+            data-expanded={expanded || undefined}
+        >
+            {templateTitle(shelf) && (
+                <div className="crumb">
+                    <button className="plain" onClick={back}>
+                        <Icon name="back" />
+                        {t(templateTitle(shelf))}
+                    </button>
+                    <button
+                        className="plain"
+                        onClick={toggleGrid}
+                        aria-label={t("Browse templates")}
+                    >
+                        <Icon name="grid" />
+                    </button>
+                </div>
+            )}
+            {current && (
+                <div className="hero" key={current.id}>
+                    <h1
+                        title={current.title}
+                        aria-live="polite"
+                        data-long={current.title.length > 15 || undefined}
+                    >
+                        <bdi>{current.title}</bdi>
+                    </h1>
+                    <Meta card={current} />
+                </div>
+            )}
+            {shelf === "Galleries" && (
+                <div
+                    className="gallery-options"
+                    role="group"
+                    aria-label={t("Filter galleries")}
+                >
+                    <div className="gallery-categories">
+                        {FEED_CATEGORIES.map(({ value, label }) => (
+                            <button
+                                key={value}
+                                type="button"
+                                className="plain"
+                                aria-label={t(label)}
+                                aria-pressed={category === value}
+                                onClick={() => changeCategory(value)}
+                            >
+                                {value === "oncyberlabs" ? (
+                                    <>
+                                        <span className="labs-full">
+                                            {t(label)}
+                                        </span>
+                                        <span className="labs-short">
+                                            {t("Labs")}
+                                        </span>
+                                    </>
+                                ) : (
+                                    t(label)
+                                )}
+                            </button>
+                        ))}
+                    </div>
+                    {(expanded || list.length > 3 || more) && (
+                        <button
+                            type="button"
+                            className="plain layout-switch"
+                            aria-controls="gallery-tiles"
+                            aria-expanded={expanded}
+                            title={t(
+                                expanded ? "Show one row" : "Show more rows"
+                            )}
+                            aria-label={t(
+                                expanded ? "Show one row" : "Show more rows"
+                            )}
+                            onClick={toggleGrid}
+                        >
+                            <Icon name={expanded ? "chevron" : "grid"} />
+                        </button>
+                    )}
+                </div>
+            )}
+            <div className="shelf">
+                <div
+                    className="track"
+                    id={shelf === "Galleries" ? "gallery-tiles" : undefined}
+                    ref={track}
+                    onScroll={edges}
+                >
+                    {!list.length && !retry && (
+                        <span className="shelf-status" role="status">
+                            {t(loading ? "Loading…" : "No galleries found.")}
+                        </span>
+                    )}
+                    {list.map((card, index) => (
+                        <button
+                            key={card.id}
+                            ref={card === current ? selected : null}
+                            className="tile plain"
+                            data-tile={card.id}
+                            aria-pressed={card === current}
+                            aria-label={card.title}
+                            title={card.title}
+                            tabIndex={
+                                card === current ||
+                                (index === 0 && !list.includes(current))
+                                    ? 0
+                                    : -1
+                            }
+                            onLoadCapture={(event) => {
+                                const image = event.target;
+                                if (
+                                    image instanceof HTMLImageElement &&
+                                    image.naturalHeight
+                                ) {
+                                    const ratio = Math.max(
+                                        0.65,
+                                        Math.min(
+                                            2.1,
+                                            image.naturalWidth /
+                                                image.naturalHeight
+                                        )
+                                    );
+                                    event.currentTarget.style.setProperty(
+                                        "--ratio",
+                                        String(ratio)
+                                    );
+                                    edges();
+                                }
+                            }}
+                            onClick={() =>
+                                card === current ? launch() : select(card)
+                            }
+                        >
+                            {(index < 2 ||
+                                card === current ||
+                                loaded.has(card.id)) && (
+                                <CoverImage card={card} onStage />
+                            )}
+                        </button>
+                    ))}
+                    {(more || retry) && (
+                        <button className="plain more" onClick={retry || more}>
+                            {t(retry ? "Try again" : "Load more")}
+                        </button>
+                    )}
+                </div>
+                {!expanded && left && (
+                    <button
+                        className="edge plain prev"
+                        onClick={() => move(-1)}
+                        aria-label={t("Previous")}
+                    >
+                        <Icon name="chevron" />
+                    </button>
+                )}
+                {!expanded && right && (
+                    <button
+                        className="edge plain next"
+                        onClick={() => move(1)}
+                        aria-label={t("Next")}
+                    >
+                        <Icon name="chevron" />
+                    </button>
+                )}
+            </div>
+        </section>
+    );
+}

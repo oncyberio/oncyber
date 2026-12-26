@@ -9,6 +9,7 @@ export interface StaffPickGame {
     thumbnail: string;
     players: { min: number; max: number };
     tags: string[];
+    house?: boolean;
 }
 
 /** The staff pick id of a game, beside the spaces' own ids. */
@@ -30,22 +31,43 @@ const players = ({ min = 1, max = min } = {} as StaffPickGame["players"]) =>
 
 /** A staff-picked game as a landing card. */
 export function staffPickGameCard(game: StaffPickGame): LandingCard {
+    // Feed and search responses can have incomplete optional metadata.
+    // Keep the card playable without passing non-text tags into the shelf.
+    const tags = Array.isArray(game.tags)
+        ? game.tags.filter((tag) => typeof tag === "string" && tag.trim())
+        : [];
+    const range =
+        Number.isInteger(game.players?.min) &&
+        Number.isInteger(game.players?.max) &&
+        game.players.min > 0 &&
+        game.players.max >= game.players.min
+            ? game.players
+            : undefined;
     return {
         id: `game-${game.id}`,
         title: game.title,
         href: `/games/${game.id}`,
         actionLabel: `Enter ${game.title}`,
-        description: game.description,
+        description:
+            typeof game.description === "string" ? game.description : "",
         creator: "",
         owner: "",
         room: "game",
+        ...(range ? { players: range } : {}),
+        ...(game.house === true ? { house: true } : {}),
         visits: 0,
         chains: [],
         collections: [],
-        tags: ["game", ...(game.tags ?? [])],
-        imageUrls: game.thumbnail ? [game.thumbnail] : [],
+        tags: ["game", ...tags],
+        imageUrls:
+            typeof game.thumbnail === "string" && game.thumbnail
+                ? [game.thumbnail]
+                : [],
         portrait: false,
-        buildStatus: [game.tagline, players(game.players)]
+        buildStatus: [
+            typeof game.tagline === "string" && game.tagline,
+            players(range),
+        ]
             .filter(Boolean)
             .join(" · "),
         destinationStatus: "Game",

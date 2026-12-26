@@ -7,6 +7,7 @@ import {
     ASK_MS,
     AWAY_MS,
     joinAsked,
+    joinLocalPlayer,
     LOCAL_AVATARS,
     localPlayers,
     readLocalPlayers,
@@ -64,6 +65,39 @@ test("their avatars are the catalogue's own", () => {
             url,
             image,
         });
+});
+
+test("Home confirms once and hands the player's pad and avatar to games", () => {
+    press(0, A);
+    pads[1].buttons[A] = { pressed: true, value: 1 };
+    stepLocalPlayers((now += 16), true);
+    expect(localPlayers().asking).toBeNull();
+    joinLocalPlayer(1, "regulars-orbit");
+    step();
+    expect(localPlayers().asking).toBeNull();
+    expect(padOwner(1)).toBe("player-2");
+    expect(JSON.parse(sessionStorage.getItem("oncyber:local-players"))).toEqual(
+        [{ slot: 2, pad: 1, padId: "Pad 1", avatar: "regulars-orbit" }]
+    );
+    expect(() => joinLocalPlayer(1, "regulars-tide")).toThrow();
+    expect(() => joinLocalPlayer(9, "regulars-tide")).toThrow();
+    removeLocalPlayer(2);
+    expect(sessionStorage.getItem("oncyber:local-players")).toBeNull();
+});
+
+test("a reconnect on Home cannot take the host's identical controller", () => {
+    plug(0, "Wireless Controller");
+    plug(1, "Wireless Controller");
+    stepLocalPlayers(now, true);
+    joinLocalPlayer(1, "regulars-orbit");
+    pads.pop();
+    stepLocalPlayers((now += 16), true);
+    expect(localPlayers().players[0].pad).toBe(-1);
+    expect(padOwner(0)).toBe("");
+    plug(3, "Wireless Controller");
+    stepLocalPlayers((now += 16), true);
+    expect(localPlayers().players[0].pad).toBe(3);
+    expect(padOwner(3)).toBe("player-2");
 });
 
 test("a second controller is asked about, and joins with its own button", () => {

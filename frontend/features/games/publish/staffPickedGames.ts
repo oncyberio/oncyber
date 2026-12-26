@@ -1,3 +1,4 @@
+import { publicGameEntry } from "./searchGames";
 import { gamesPreviewEnabled } from "../gamesPreview";
 import { pickedGameId, type StaffPickGame } from "../interface/staffPickCards";
 import type { loadRegisteredGame } from "./publishedGamesServer";
@@ -33,13 +34,5 @@ export async function staffPickedGames(
     ]).finally(() => clearTimeout(timer));
     return found
         .filter((loaded) => !!loaded)
-        .map(({ game }) => ({
-            id: game.id,
-            title: game.title,
-            tagline: game.tagline,
-            description: game.description,
-            thumbnail: game.thumbnail,
-            players: game.players,
-            tags: game.tags,
-        }));
+        .map(({ game }) => publicGameEntry(game));
 }

@@ -53,8 +53,8 @@ export function reloadForChunkError(
 }
 
 /**
- * Wraps a `next/dynamic` loader. Next handles a failed loader itself, so the
- * failure never reaches the window listeners below; this reports it first.
+ * Next handles the loader promise itself, so report the failure directly
+ * instead of relying on a window event.
  */
 export function withChunkReload<T>(
     loader: () => Promise<T>,
@@ -67,11 +67,28 @@ export function withChunkReload<T>(
         });
 }
 
+// Webpack's prefetch hook creates a second promise for the same chunk.
+// It can reject with the very same Error even after next/dynamic has
+// handled it. Only an optional loader with its own retry UI opts in.
+const locallyHandled = new WeakSet<object>();
+
+export function withLocalChunkRetry<T>(loader: () => Promise<T>) {
+    return withChunkReload(loader, (error) => {
+        if (error instanceof Error && isChunkLoadError(error))
+            locallyHandled.add(error);
+    });
+}
+
 /** Watches for chunk failures; returns the cleanup. */
 export function watchChunkErrors(target: Window = window): () => void {
     const onError = (event: ErrorEvent) => reloadForChunkError(event.error);
-    const onRejection = (event: PromiseRejectionEvent) =>
+    const onRejection = (event: PromiseRejectionEvent) => {
+        if (locallyHandled.has(event.reason)) {
+            event.preventDefault();
+            return;
+        }
         reloadForChunkError(event.reason);
+    };
     target.addEventListener("error", onError);
     target.addEventListener("unhandledrejection", onRejection);
     return () => {

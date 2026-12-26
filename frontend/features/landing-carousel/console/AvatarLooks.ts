@@ -1,0 +1,125 @@
+import { shirts } from "@features/avatar-picker/regularShirts";
+export { shirts } from "@features/avatar-picker/regularShirts";
+import catalogue from "@3/three/factory/player/vrms.json";
+import type { UserContextState } from "@components/context/UserContext";
+import { settingsWithAvatar } from "@features/avatar-picker/pageAvatar";
+import { readTravelAvatar, rememberTravelAvatar } from "@utils/travelAvatar";
+
+// Only the local Regulars share this rig. Use catalogue URLs, never a model
+// address supplied by storage or by a visitor.
+export const characters = [
+    catalogue["regulars-orange"],
+    catalogue["regulars-orbit"],
+    catalogue["regulars-haze"],
+    catalogue["regulars-ember"],
+    catalogue["regulars-tide"],
+    catalogue["regulars-lemon"],
+    catalogue["regulars-luna"],
+    catalogue["regulars-lime"],
+];
+
+export type Character = (typeof characters)[number];
+export type Outfit = { character: Character; shirt: number };
+export const initialOutfit: Outfit = { character: characters[0], shirt: 0 };
+// Use the compact model only for the implicit home default. Outfits saved to
+// a profile or worn in the lobby keep the original, shareable VRM URL.
+export const stageDefault = {
+    ...initialOutfit.character,
+    urlCompressed: "/console-home/avatars/orange.glb",
+};
+
+// Match the curved wall as the character turns into the lobby.
+export const avatarTurnCurve = [0.58, 0, 0.23, 1] as const;
+
+const builtins = Object.values(catalogue);
+const regulars = builtins.filter((item) =>
+    item.url.startsWith("/models/regulars/")
+);
+
+// Match the local setup sheet, including seats without a saved character.
+export function localCharacter(host: Character, seat: number, id?: string) {
+    return (
+        regulars.find((item) => item.id === id) ??
+        characters.filter((item) => item.id !== host.id)[seat] ??
+        characters[1]
+    );
+}
+
+// Never fetch a model address supplied by a party member. A custom avatar
+// gets a stable stand-in from the same collection as the Home picker.
+export function partyCharacter(id: string, vrmUrl?: string) {
+    const known = builtins.find((item) => item.url === vrmUrl);
+    if (known) return known;
+    let index = 0;
+    for (const c of id) index = (index * 31 + c.charCodeAt(0)) >>> 0;
+    return characters[index % characters.length];
+}
+
+export function builtinAvatarUrl(id: string) {
+    return builtins.find((item) => item.id === id)?.url;
+}
+
+// Before hydration use the account's selected Regular when it is known.
+// The tab-local choice is read once the page has mounted.
+export function accountOutfit(id?: string): Outfit {
+    const character = regulars.find((item) => item.id === id);
+    return character ? { character, shirt: 0 } : initialOutfit;
+}
+
+// Transparent renders of the bundled VRMs, using the stage camera, the
+// retargeted idle at t=0 and the same edge lighting as the live preview.
+export function avatarStill(character: Character, back = false) {
+    const name = character.id.slice("regulars-".length);
+    return `/console-home/avatars/${name}${back ? "-back" : ""}.webp`;
+}
+
+type Account = Pick<UserContextState, "isSignedIn" | "user" | "userData">;
+const storageKey = (account: Account) =>
+    "oncyber:console-avatar:" +
+    (account.isSignedIn ? account.user.id : "guest");
+
+export function restoreOutfit(account: Account): Outfit {
+    const travel = readTravelAvatar(account.userData);
+    const active = travel?.id || account.userData?.settings?.vrm;
+    let stored: { id?: string; shirt?: number } = {};
+    try {
+        stored = JSON.parse(localStorage.getItem(storageKey(account))) || {};
+    } catch {
+        // Storage is optional. A travel or account avatar still works.
+    }
+    const chosen = regulars.find((item) => item.id === (active || stored.id));
+    if (!chosen) return initialOutfit;
+    if (!active && !account.isSignedIn) {
+        // Carry an explicitly saved guest character into a fresh tab, too.
+        const { id, name, url } = chosen;
+        rememberTravelAvatar(account.userData, { id, name, url });
+    }
+    const tint =
+        stored.id === chosen.id &&
+        Number.isInteger(stored.shirt) &&
+        shirts[stored.shirt]
+            ? stored.shirt
+            : 0;
+    return { character: chosen, shirt: tint };
+}
+
+export function wearOutfit(account: Account, outfit: Outfit) {
+    const {
+        character: { id, name, url },
+        shirt,
+    } = outfit;
+    const avatar = { id, name, url };
+    rememberTravelAvatar(account.userData, avatar);
+    let stored = true;
+    try {
+        // Dye stays on this device. The lobby reuses it on our own model.
+        localStorage.setItem(
+            storageKey(account),
+            JSON.stringify({ id, shirt })
+        );
+    } catch {
+        stored = false;
+    }
+    const settings = settingsWithAvatar(account.userData?.settings, avatar);
+    return { stored, settings };
+}

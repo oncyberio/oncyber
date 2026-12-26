@@ -66,6 +66,28 @@ test("an unplugged microphone stops reporting live and the next press replaces i
     expect(b.track.stop).toHaveBeenCalledTimes(1);
     expect(jest.getTimerCount()).toBe(0);
 });
+test("forwarded mute never acquires or re-enables a previously granted microphone", async () => {
+    const { room, capture, mock } = setup();
+    const source = input();
+    capture.mockResolvedValue(source.stream);
+    room.mute();
+    expect(capture).not.toHaveBeenCalled();
+    await room.toggle();
+    room.mute();
+    room.mute();
+    expect(source.track.enabled).toBe(false);
+    expect(room.state).toBe("muted");
+    await room.toggle();
+    // The device disconnected before the browser dispatched its ended event.
+    source.track.readyState = "ended";
+    room.mute();
+    expect(room.state).toBe("muted");
+    expect(source.track.enabled).toBe(false);
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(mock.replaceLocalTrack).not.toHaveBeenCalled();
+    room.close();
+});
+
 test("overlapping clicks request one mic and leaving during the permission prompt releases it", async () => {
     const { room, capture, mock } = setup();
     const a = input();
