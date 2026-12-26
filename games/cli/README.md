@@ -46,8 +46,8 @@ Publishing uses the portable game contract introduced in oncyber 0.3.0.
 Check `npx oncyber --version` inside the game. If npm still has an older
 release, use the SDK archive from the Games checks workflow or pack a
 checkout as described below. Install the archive in the game with
-`npm install -D /path/to/oncyber-0.3.0.tgz` before running the checks.
-For a fresh project, run `npm exec --package=/path/to/oncyber-0.3.0.tgz -- oncyber new my-game`
+`npm install -D /path/to/oncyber-<version>.tgz` before running the checks.
+For a fresh project, run `npm exec --package=/path/to/oncyber-<version>.tgz -- oncyber new my-game`
 first, then install that same archive inside `my-game`.
 
 A new game names this package as a dev dependency, so inside a game's
