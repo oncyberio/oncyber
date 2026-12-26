@@ -1,3 +1,4 @@
+import { MatchSignals } from "../match/signaling";
 import { Client, Room } from "colyseus";
 
 import { MATCH_BURST, MATCH_MAX_BYTES, MATCH_RATE, isGameRoom } from "../match/limits";
@@ -41,7 +42,14 @@ export class MatchTablesHandler {
     private budgets = new Map<string, Budget>();
     private timer: { clear(): void } | null = null;
 
+    private signals: MatchSignals;
+
     private constructor(private room: Room) {
+        this.signals = new MatchSignals(room, "game-table-rtc", (session) => {
+            const table = this.tables.tableOf(session);
+            const member = this.tables.memberOf(session);
+            return table && member ? { id: member.id, scope: table.id } : null;
+        });
         room.onMessage("game-table", (client, message) => this.request(client, message));
         room.onMessage("game-table-data", (client, message) => this.relay(client, message));
         this.timer = room.clock.setInterval(() => this.publish(this.tables.tick(Date.now())), 250);
@@ -55,6 +63,7 @@ export class MatchTablesHandler {
     join(client: Client, options: any) {
         const now = Date.now();
         const key = typeof options?.matchKey === "string" && KEY.test(options.matchKey) ? options.matchKey : "";
+        this.signals.join(client.sessionId);
         this.budgets.set(client.sessionId, {
             ops: new PacketBudget(TABLE_OP_RATE, TABLE_OP_BURST, now),
             data: new PacketBudget(MATCH_RATE, MATCH_BURST, now),
@@ -71,6 +80,7 @@ export class MatchTablesHandler {
     }
 
     leave(client: Client, consented: boolean) {
+        this.signals.leave(client.sessionId);
         this.budgets.delete(client.sessionId);
         this.publish(this.tables.exit(client.sessionId, consented, Date.now()));
     }
@@ -97,7 +107,7 @@ export class MatchTablesHandler {
     private post(mail: TableMail) {
         if (!mail.length) return;
         const clients = new Map(this.room.clients.map((c) => [c.sessionId, c]));
-        for (const [session, message] of mail) clients.get(session)?.send("game-table", message);
+        for (const [session, message] of mail) clients.get(session)?.send("game-table", this.signals.enabled && message.self ? { ...message, rtc: 1 } : message);
     }
 
     private relay(client: Client, message: any) {
@@ -124,7 +134,7 @@ export class MatchTablesHandler {
             }
             return;
         }
-        const envelope = [route.from, data];
+        const envelope = this.signals.enabled ? [route.from, data, this.tables.tableOf(client.sessionId).id] : [route.from, data];
         for (const session of route.sessions) this.room.clients.find((c) => c.sessionId === session)?.send("game-table-data", envelope);
     }
 }
