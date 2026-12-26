@@ -1,4 +1,12 @@
-# Luna Luna postcard preview
+# Luna Luna photos
+
+A round at the shooting gallery ends with a photo of the player. Where the
+[photo shop](commerce.md#photos-from-the-shooting-gallery) is open, the
+game's **Mint** button shows its price, and one payment from the Oncyber
+balance puts the photo into the player's wallet as an NFT on Ethereum.
+Everywhere else the page offers the labeled trial below, or nothing.
+
+## The trial
 
 On dev-commerce, finish a Schießbude round. Inspect the print in your
 avatar's hands, then press N. On the [dev-commerce preview](https://oncyber-git-dev-commerce-oncyber.vercel.app/games/luna-luna-1987)
@@ -22,6 +30,24 @@ Use `connectMoments()` from `@oncyber/game-runtime/moments` during game
 creation and call `dispose()` on teardown. The host advertises
 `moments-ready` (wire name `oncyber:game:moments-ready`) with mode `preview` after startup, and
 `off` on disconnect. Only show the NFT action while `available` is true.
+
+Where photos are sold the mode is `ethereum` and comes with a price in
+`cents`. Then `canMint` is true and `price` is ready for the button, such
+as `"$2"`. Without a valid price the photo isn't offered. The game shows the
+price and can't change it. `open` answers `"collected"` once the photo is
+the player's: say so on the button and don't offer the same photo again.
+It answers `"closed"` when the player left it, so the button stays.
+
+```js
+const moments = connectMoments();
+button.textContent = moments.price ? `Mint · ${moments.price}` : "Preview NFT";
+button.onclick = async () => {
+    const result = await moments.open({ kind: "gallery", score, cans }, print);
+    if (result === "collected") button.textContent = "Minted";
+};
+```
+
+A game built with an older SDK doesn't know this mode and offers nothing.
 The game can use `printTicket` on a texture without a host. The configured
 [Sepolia deployment](./moments-sepolia.md) advertises `sepolia` for the guest
 sign-in panel and for verified accounts after preflight. This activates

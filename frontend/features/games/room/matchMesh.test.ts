@@ -2,7 +2,6 @@
 import { MatchBridge } from "./gameMatch";
 import { TablesBridge } from "./gameTables";
 import { MatchMesh } from "./matchMesh";
-import { MatchTraffic } from "../health/matchTraffic";
 import { decodePacket, encodePacket } from "./matchWire";
 
 // Signature checks have their own suite. Exercise the real peer, both
@@ -384,61 +383,6 @@ it("makes no link where the room allows none", () => {
     room.emit("game-roster", roster);
     jest.advanceTimersByTime(5000);
     expect(room.send).not.toHaveBeenCalled();
-});
-
-it("counts what went by the room, by links and unanswered", async () => {
-    const sent: any[] = [];
-    const traffic = new MatchTraffic((window) => sent.push(window));
-    const room = fakeRoom();
-    const match = new MatchBridge(jest.fn(), Date.now, ice, undefined, traffic);
-    match.attach(room);
-    room.emit("game-roster", {
-        self: "a",
-        host: "a",
-        members: [self, other],
-        rtc: 1,
-    });
-    room.emit("game-match", ["b", [1, 0, "x".repeat(5000)]]);
-    const pc = await room.connect();
-    Object.assign(pc, {
-        getStats: async () =>
-            new Map<string, object>([
-                ["T", { type: "transport", selectedCandidatePairId: "P" }],
-                [
-                    "P",
-                    {
-                        id: "P",
-                        type: "candidate-pair",
-                        localCandidateId: "L",
-                        remoteCandidateId: "R",
-                        bytesSent: 3000,
-                        bytesReceived: 4000,
-                    },
-                ],
-                ["L", { type: "local-candidate", candidateType: "srflx" }],
-                ["R", { type: "remote-candidate", candidateType: "host" }],
-            ]),
-    });
-    for (let i = 2; i < 40; i++) {
-        match.send({ data: [i, 0, 1] });
-        jest.advanceTimersByTime(500);
-        for (let turn = 0; turn < 3; turn++) await Promise.resolve();
-    }
-    match.dispose();
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({
-        kind: "match-traffic",
-        roomType: "party",
-        players: "2",
-        directBytes: 7000,
-        turnBytes: 0,
-        roomBytes: 5000,
-        rttP50Ms: 0,
-        probesLost: 0,
-    });
-    expect(sent[0].seconds).toBeGreaterThanOrEqual(15);
-    expect(sent[0].directSeconds).toBeGreaterThanOrEqual(10);
-    expect(sent[0].probes).toBeGreaterThan(20);
 });
 
 it("does not reclaim an activity abandoned during grace", async () => {

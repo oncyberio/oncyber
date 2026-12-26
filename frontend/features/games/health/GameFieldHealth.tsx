@@ -4,26 +4,10 @@ import type { UsageSummary } from "./usageSummary";
 import { gameChrome } from "../interface/gameChrome";
 
 /** What sampled visits used (docs/telemetry.md), in one line each. */
-function usageLines({ match, voice, downloads }: UsageSummary) {
+function usageLines({ voice, downloads }: UsageSummary) {
     const mb = (bytes: number) => `${Math.round(bytes / 1e5) / 10} MB`;
     const percent = (share: number) => `${Math.round(share * 1000) / 10}%`;
     const lines: string[] = [];
-    if (match) {
-        const { bytesPerPlayerHour: per, share, rttMs, lost } = match;
-        lines.push(
-            `matches over ${match.playerHours} player-hours, per player-hour: ` +
-                (["direct", "turn", "room"] as const)
-                    .map(
-                        (way) =>
-                            `${way} ${mb(per[way])} (${percent(
-                                share[way]
-                            )} of the time)`
-                    )
-                    .join(", ") +
-                (rttMs ? ` · trip ${rttMs.p50} ms, p95 ${rttMs.p95} ms` : "") +
-                (lost === null ? "" : ` · ${percent(lost)} of probes lost`)
-        );
-    }
     if (voice)
         lines.push(
             `voice ${voice.minutes} min, microphone on ${voice.micMinutes} min`

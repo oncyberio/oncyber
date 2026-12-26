@@ -26,6 +26,7 @@ import {
     wearOutfit,
     type Outfit,
 } from "./AvatarLooks";
+import type { BriefCamera } from "./briefCamera";
 import type { createAvatarRenderer } from "./AvatarRenderer";
 import { Stage, Figure, Trigger, Editor } from "./AvatarStyles";
 import { phoneHome } from "./display";
@@ -41,6 +42,7 @@ import { livingFigures, partyStage } from "./partyStage";
 import { deviceTier } from "./homePerformance";
 
 type Props = {
+    camera?: BriefCamera;
     /** Everyone in the visitor's party, themself included. */
     party?: readonly PartyPerson[];
     localPlayers?: readonly Player[];
@@ -132,6 +134,7 @@ function useStageSize(stage: RefObject<HTMLElement>) {
 }
 
 export default function AvatarStage({
+    camera,
     party = nobody,
     localPlayers = noPlayers,
     invite,
@@ -226,7 +229,7 @@ export default function AvatarStage({
 
     useEffect(() => {
         if (enabled || !showModel || paused) return;
-        if (editing || turning) {
+        if (editing || turning || camera) {
             setEnabled(true);
             return;
         }
@@ -249,7 +252,7 @@ export default function AvatarStage({
             window.clearTimeout(fallback);
             if (idle !== undefined) window.cancelIdleCallback?.(idle);
         };
-    }, [enabled, showModel, editing, turning, paused]);
+    }, [enabled, showModel, editing, turning, paused, camera]);
 
     useEffect(() => {
         if (!enabled) return;
@@ -305,6 +308,12 @@ export default function AvatarStage({
     useEffect(() => {
         renderer?.paint(shirts[outfit.shirt].paint);
     }, [renderer, outfit.shirt]);
+
+    useEffect(() => {
+        if (!camera || wearingProfile) return;
+        renderer?.setBrief(camera);
+        return () => renderer?.setBrief(undefined);
+    }, [renderer, camera, wearingProfile]);
 
     const departure = useRef<number>();
     useEffect(() => {
@@ -410,6 +419,7 @@ export default function AvatarStage({
         <Stage
             ref={frame}
             style={together}
+            data-brief-stage={!!camera || undefined}
             data-party-count={figures.length}
             hidden={hidden}
             data-editing={editing}
@@ -426,60 +436,93 @@ export default function AvatarStage({
                     paused={paused || hidden || editing || turning}
                 />
             )}
-            <Figure data-console-figure={ready ? "live" : "still"}>
-                <div className="shadow" />
-                <canvas
-                    aria-hidden="true"
-                    ref={canvas}
-                    style={{ opacity: ready ? 1 : 0 }}
-                />
-                {profile && (
-                    <ProfileFigure
-                        key={owner + ":" + profile}
-                        identity={userData}
-                        hidden={!wearingProfile}
-                        covered={!wearingProfile || paused || hidden}
-                        turning={turning}
-                        gameFocus={pose}
+            <div className="camera">
+                <Figure
+                    ref={camera?.figure}
+                    data-console-figure={ready ? "live" : "still"}
+                >
+                    <div className="shadow" />
+                    <canvas
+                        aria-hidden="true"
+                        ref={canvas}
+                        style={{ opacity: ready ? 1 : 0 }}
                     />
-                )}
-                {!ready && !wearingProfile && (
-                    <img
-                        src={avatarStill(outfit.character, turning)}
-                        alt=""
-                        loading="eager"
-                    />
-                )}
-                {!editing && !turning && (
-                    <Trigger
-                        type="button"
-                        data-console-avatar
-                        data-stage-spot=""
-                        aria-label={t("Customize avatar")}
-                        ref={trigger}
-                        aria-haspopup="dialog"
-                        onPointerEnter={() => renderer?.aim(true)}
-                        onPointerLeave={() => renderer?.aim(false)}
-                        onFocus={() => renderer?.aim(true)}
-                        onBlur={() => renderer?.aim(false)}
-                        onClick={() => {
-                            onSound?.("select");
-                            onEditingChange(true);
-                        }}
-                    >
-                        <span>
-                            <Icon name="edit" />
+                    {profile && (
+                        <ProfileFigure
+                            key={owner + ":" + profile}
+                            identity={userData}
+                            hidden={!wearingProfile}
+                            covered={!wearingProfile || paused || hidden}
+                            turning={turning}
+                            camera={camera}
+                            gameFocus={pose}
+                        />
+                    )}
+                    {!ready && !wearingProfile && (
+                        <img
+                            src={avatarStill(outfit.character, turning)}
+                            alt=""
+                            loading="eager"
+                        />
+                    )}
+                    {!editing && !turning && !camera && (
+                        <Trigger
+                            type="button"
+                            data-console-avatar
+                            data-stage-spot=""
+                            aria-label={t("Customize avatar")}
+                            ref={trigger}
+                            aria-haspopup="dialog"
+                            onPointerEnter={() => renderer?.aim(true)}
+                            onPointerLeave={() => renderer?.aim(false)}
+                            onFocus={() => renderer?.aim(true)}
+                            onBlur={() => renderer?.aim(false)}
+                            onClick={() => {
+                                onSound?.("select");
+                                onEditingChange(true);
+                            }}
+                        >
+                            <span>
+                                <Icon name="edit" />
+                            </span>
+                            <span>{t("Customize avatar")}</span>
+                        </Trigger>
+                    )}
+                    {self?.ready && !editing && !turning && !camera && (
+                        <span className="ready">
+                            <Icon name="check" />
+                            {t("Ready")}
                         </span>
-                        <span>{t("Customize avatar")}</span>
-                    </Trigger>
+                    )}
+                </Figure>
+                {camera && (
+                    <div
+                        className="brief-glass"
+                        ref={camera.glass}
+                        aria-hidden="true"
+                    >
+                        <div
+                            ref={camera.screen}
+                            data-host={
+                                wearingProfile ? undefined : outfit.character.id
+                            }
+                        />
+                        <Figure className="closeup" ref={camera.closeup}>
+                            <div className="shadow" />
+                            <canvas
+                                ref={camera.lens}
+                                hidden={!ready && !wearingProfile}
+                            />
+                            {!ready && !wearingProfile && (
+                                <img
+                                    src={avatarStill(outfit.character)}
+                                    alt=""
+                                />
+                            )}
+                        </Figure>
+                    </div>
                 )}
-                {self?.ready && !editing && !turning && (
-                    <span className="ready">
-                        <Icon name="check" />
-                        {t("Ready")}
-                    </span>
-                )}
-            </Figure>
+            </div>
             {layout && !editing && !turning && (
                 <PartyPlaces
                     figures={figures}
@@ -509,12 +552,14 @@ export default function AvatarStage({
 }
 
 function ProfileFigure({
+    camera,
     identity,
     hidden,
     covered,
     turning,
     gameFocus,
 }: {
+    camera?: BriefCamera;
     identity: LobbyAvatarIdentity & { avatar?: string };
     hidden: boolean;
     covered: boolean;
@@ -526,8 +571,8 @@ function ProfileFigure({
         useRef<
             ReturnType<typeof import("./ProfilePreview").createProfilePreview>
         >();
-    const state = useRef({ covered, turning, gameFocus });
-    state.current = { covered, turning, gameFocus };
+    const state = useRef({ covered, turning, gameFocus, camera });
+    state.current = { covered, turning, gameFocus, camera };
     const photo = useProfilePhoto(identity);
     const [ready, setReady] = useState(false);
     useEffect(() => {
@@ -572,7 +617,7 @@ function ProfileFigure({
     ]);
     useEffect(
         () => preview.current?.present(state.current),
-        [covered, turning, gameFocus]
+        [covered, turning, gameFocus, camera]
     );
     return (
         <>

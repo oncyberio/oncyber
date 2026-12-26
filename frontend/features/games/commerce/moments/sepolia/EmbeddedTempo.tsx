@@ -25,7 +25,6 @@ import {
     type Sent,
 } from "../../mainnet/terms";
 import { requestWalletFunding } from "../../mainnet/walletFunding";
-import type { CashoutQuote } from "../../mainnet/cashout";
 import {
     FOLLOW_UP,
     isPrivyFunding,
@@ -45,7 +44,12 @@ import type {
     EmbeddedApp,
     EmbeddedIdentity,
 } from "../../mainnet/embedded";
-import { embeddedTerms, reachTempo, sendEmbedded } from "./embeddedPayment";
+import {
+    embeddedTerms,
+    reachTempo,
+    sendEmbedded,
+    type PaymentRequest,
+} from "./embeddedPayment";
 import { birdPayments } from "./birdPayment";
 
 type SessionError = "account" | "wallet-setup" | "wallet-link" | PreviewIssue;
@@ -519,7 +523,7 @@ export async function connectEmbedded(
                     return signedTransaction;
                 }
                 async function send(
-                    request: string | CashoutQuote,
+                    request: PaymentRequest,
                     abort: AbortSignal,
                     beforeBroadcast?: (payment: Payment) => void,
                     allow?: () => boolean,
@@ -661,6 +665,19 @@ export async function connectEmbedded(
                     async once(memo, abort, beforeBroadcast, allow, hold) {
                         if (typeof memo !== "string") throw Error("invalid");
                         return send(memo, abort, beforeBroadcast, allow, hold);
+                    },
+                    async photo(order, abort, beforeBroadcast, allow) {
+                        if (
+                            typeof beforeBroadcast !== "function" ||
+                            typeof allow !== "function"
+                        )
+                            throw Error("invalid");
+                        return send(
+                            { photo: order },
+                            abort,
+                            beforeBroadcast,
+                            allow
+                        );
                     },
                     async swap(quote, abort, beforeSubmit, allow, observation) {
                         if (

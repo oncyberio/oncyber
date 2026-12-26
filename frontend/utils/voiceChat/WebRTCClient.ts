@@ -91,6 +91,11 @@ export class WebRTCClient {
 
     ready: Promise<unknown>;
 
+    /** Optional host observer; never sent to the voice peers. */
+    transportObserver?: {
+        attach(pc: RTCPeerConnection, kind: "voice"): void;
+        detach(pc: RTCPeerConnection): void;
+    };
     private _rtcConfig: RTCConfiguration = RTC_CONFIG;
     private _turnBase?: string;
     // Per presence, so recycling a failed PC cannot reset its retry budget.
@@ -438,6 +443,7 @@ export class WebRTCClient {
 
         this._cancelInitialOffer(peer);
         let pc = new RTCPeerConnection(this._rtcConfig);
+        this.transportObserver?.attach(pc, "voice");
 
         peer.pc = pc;
         peer.makingOffer = false;
@@ -532,6 +538,7 @@ export class WebRTCClient {
     }
 
     private _removePeerConnection(pc: RTCPeerConnection) {
+        this.transportObserver?.detach(pc);
         pc.ontrack = null;
         pc["onremovetrack"] = null;
         pc.onicecandidate = null;

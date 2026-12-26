@@ -2,7 +2,7 @@ import { monitorEventLoopDelay } from "perf_hooks";
 
 // What a server costs and carries, for the arena and the lobby world
 // (docs/telemetry.md): one JSON line a minute and the same numbers on
-// request. Totals only. No player, room, address or message is in it.
+// request. What matches carry is match/transportMetrics.ts. Totals only. No player, room, address or message is in it.
 
 export interface Load {
     players: number;
@@ -20,22 +20,6 @@ export function releaseTag(env: Env = process.env) {
     const tag = env.RELEASE_TAG || env.FLY_IMAGE_REF?.split(/[:@]/).pop() || "";
     return /^[\w.-]{1,64}$/.test(tag) ? tag : "unknown";
 }
-
-/** Match packets the room carries itself, because no link did. */
-class Relayed {
-    messages = 0;
-    deliveries = 0;
-    bytesIn = 0;
-    bytesOut = 0;
-    /** One packet of `size` characters of JSON, passed to `to` players. */
-    add(size: number, to: number) {
-        this.messages++;
-        this.deliveries += to;
-        this.bytesIn += size;
-        this.bytesOut += size * to;
-    }
-}
-export const relayed = { party: new Relayed(), table: new Relayed() };
 
 const MB = 1024 * 1024;
 /** Node measures from one tick of its timer to the next, this included. */
@@ -96,7 +80,6 @@ export class ServerMetrics {
             ...bytes,
             peakPlayers: this.peak,
             peakPlayersSinceStart: this.peakEver,
-            relayed: { party: { ...relayed.party }, table: { ...relayed.table } },
         };
     }
     /** Now, and the last whole minute. */

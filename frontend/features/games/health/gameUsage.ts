@@ -1,14 +1,13 @@
 /**
- * What one visit to a game used: match traffic by route, voice, and the
- * game's files. Sampled and summed here, sent by gameHealth.ts, described in
- * docs/telemetry.md.
+ * What one visit to a game used: voice and the game's files. Sampled and
+ * summed here, sent by gameHealth.ts, described in docs/telemetry.md. How
+ * matches travel is transportHealth.ts.
  */
 import {
     NO_DOWNLOADS,
     watchDownloads,
     type DownloadTotals,
 } from "../../../../games/runtime/src/downloads";
-import { MatchTraffic, type MatchTrafficWindow } from "./matchTraffic";
 
 export type VoiceWindow = {
     kind: "voice";
@@ -24,7 +23,7 @@ export type DownloadsWindow = {
     /** The game's own frame, or the page fetching for it. */
     by: "frame" | "page";
 } & DownloadTotals;
-export type UsageWindow = MatchTrafficWindow | VoiceWindow | DownloadsWindow;
+export type UsageWindow = VoiceWindow | DownloadsWindow;
 
 /** Share of visits whose usage is sent. */
 export const USAGE_SAMPLE_RATE = 0.2;
@@ -65,7 +64,6 @@ export function createGameUsage({
     now?: () => number;
     target?: Parameters<typeof watchDownloads>[0];
 }) {
-    const traffic = new MatchTraffic(send, now);
     let voice: (() => VoiceUse) | null = null;
     let used = { seconds: 0, mic: 0, streams: 0 };
     let voiceWindows = 0;
@@ -103,14 +101,12 @@ export function createGameUsage({
     function flush() {
         step();
         flushVoice();
-        traffic.flush();
         const totals = page.take();
         if (totals) send({ kind: "downloads", by: "page", ...totals });
     }
     const timer = setInterval(step, STEP_MS);
 
     return {
-        traffic,
         /** What the room's voice is doing, read now and then. Null: no room. */
         voice(read: (() => VoiceUse) | null) {
             step();
@@ -129,7 +125,6 @@ export function createGameUsage({
             flush();
             clearInterval(timer);
             page.stop();
-            traffic.dispose();
         },
     };
 }

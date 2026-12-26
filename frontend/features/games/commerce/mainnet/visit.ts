@@ -39,6 +39,7 @@ import {
     same,
     address,
     RECIPIENT,
+    PHOTO_PRICE,
     type TempoProvider,
     type Payment,
     type Grant,
@@ -2052,6 +2053,21 @@ export function mainnetVisit(
                     return {
                         wallet,
                         balance: () => api.balance(wallet.address),
+                        /** Whether a photo's payment is in, as for a drink. */
+                        photoPaid: (
+                            payment: Payment,
+                            order: string,
+                            signal: AbortSignal,
+                            known?: unknown
+                        ) =>
+                            api.verify(
+                                payment,
+                                order,
+                                signal,
+                                undefined,
+                                known,
+                                PHOTO_PRICE
+                            ),
                     };
                 } finally {
                     connecting = false;
@@ -2386,5 +2402,5 @@ export function mainnetVisit(
     };
 }
 export type MainnetVisit = ReturnType<typeof mainnetVisit>;
-/** What the birds need of it. */
+/** What the park's other sheets need of it: the birds' and the photos'. */
 export type BirdVisit = Pick<MainnetVisit, "openBirdReview" | "followBird">;

@@ -218,6 +218,45 @@ A WebGL or mixed run fails with `WEBGPU_REQUIRED`, even if the game reports
 WebGPU. The check observes render passes on the main thread. It cannot
 verify a worker-only renderer or a canvas updated solely by texture copies.
 
+### Recovering from graphics loss
+
+When a phone loses its graphics device, keep the frame open. The page
+hands over the visitor's identity once. Use `LiveSession` in the host and
+wire each renderer to the surface the game receives, as the starter does.
+
+```js
+const renderer = new WebGPURenderer({
+    canvas: graphics.canvas,
+    forceWebGL: graphics.webgl === true,
+});
+if (graphics.deviceLost) renderer.onDeviceLost = graphics.deviceLost;
+```
+
+On loss the session replaces the canvas in place and sets `graphics.webgl`
+to `true`. Read the current `graphics.canvas` for each renderer. Attach
+view controls to `window` and only start a drag when
+`event.target === graphics.canvas`. Keep loaded models if useful, but
+never reuse a renderer tied to the lost device.
+
+Before entry, the session disposes the old game and prepares a fresh
+instance. It replays `enter` only if the host already sent the visit.
+After entry it uses the [live swap](live.md) lifecycle with the same
+factory. Save the current screen, round and position in `suspend()` and
+restore them when `how.handed` is true. A paused game stays paused.
+
+A game that can keep its simulation and connections may instead return
+an optional `async rebuildGraphics()` alongside `update`. After entry the
+session holds ticks and calls it with the new canvas already in place.
+Rebuild the renderer, passes and other device resources and draw again.
+When work is asynchronous, stop if `context.signal.aborted` or the canvas
+has changed again. Keep `dispose()` safe even when setup finished only
+partly.
+
+The session tries at most three replacement canvases per visit. Observe
+`hostGraphicsRecoveries` through `inspect()`. Pass `onError(error)` to
+`LiveSession` to report a terminal replacement failure. The
+[phone check](devices.md#graphics-recovery) tests a loss after entry.
+
 ## Rules for a coding agent
 
 1. **Implement the lifecycle.** The game module's default export is a

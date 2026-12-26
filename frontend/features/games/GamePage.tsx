@@ -1,6 +1,6 @@
 import { claimPad } from "@features/controller/pagePad";
 import { playArrival } from "@features/controller/travelHaptics";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import styled from "styled-components";
 import { nodeEnv } from "@env";
@@ -152,6 +152,8 @@ import { createRemoteSavedStore } from "./saved/savedDataRemote";
 import { joinedParty, rememberGameParty } from "./room/gamePartyJoin";
 import { useGameHealth } from "./health/gameHealth";
 import type { GameUsage } from "./health/gameUsage";
+import { useTransportHealth } from "./health/useTransportHealth";
+import { fieldHealthGame } from "./health/previewHealth";
 import { useGameAvatar } from "./interface/useGameAvatar";
 import { useGameLive, type LiveMode } from "./live/useGameLive";
 import { useGameMedia } from "./media/useGameMedia";
@@ -165,6 +167,11 @@ import { ActionButton, GameNotice } from "./interface/gameControls";
 
 const BirdCheckout = dynamic(
     () => import("./birdwatch/BirdCheckout").then((m) => m.BirdCheckout),
+    { ssr: false }
+);
+const PhotoCheckout = dynamic(
+    () =>
+        import("./commerce/photos/PhotoCheckout").then((m) => m.PhotoCheckout),
     { ssr: false }
 );
 const PEER_INTERVAL = 100;
@@ -415,8 +422,27 @@ export default function GamePage({
     // What breaks and how fast it runs on real visits (gameHealth.ts): it
     // only listens, and times the first frame by the loading signal above.
     const usage = useRef<GameUsage | null>(null);
+    const healthGame = fieldHealthGame(GAME, !!preview, !!branchRoom);
+    // The route this page asks for once a game speaks the latest protocol.
+    const configuredRoute = matchConfig({
+        game: game.id,
+        protocol: Infinity,
+        policy: nodeEnv.GAME_DIRECT,
+        tried: nodeEnv.GAME_DIRECT_GAMES,
+        except: nodeEnv.GAME_DIRECT_EXCEPT,
+    });
+    const transportHealth = useTransportHealth(
+        healthGame,
+        gameFrame?.release,
+        party ? "party" : "social",
+        !configuredRoute
+            ? "off"
+            : nodeEnv.GAME_DIRECT === "relay"
+            ? "relay"
+            : "direct"
+    );
     const roomHealth = useGameHealth(
-        isolated ? null : GAME,
+        healthGame,
         frame,
         gameFrame?.release,
         ready && !error && playsInRoom
@@ -424,6 +450,7 @@ export default function GamePage({
                 ? "party"
                 : "social"
             : undefined,
+        transportHealth,
         usage
     );
     // Chat and voice are the page's: carried from the lobby, in this room.
@@ -974,6 +1001,7 @@ export default function GamePage({
             return;
         setDisplacedVisit(null);
         let introduced = "";
+        const telemetry = transportHealth.current ?? undefined;
         const gameRoom = new GameRoom(
             {
                 userId: accountId || getGuestId(),
@@ -988,6 +1016,7 @@ export default function GamePage({
             (state) => {
                 if (state.replaced) setDisplacedVisit(visitId);
                 roomHealth?.current?.connection(state.status);
+                telemetry?.connection(state.status);
                 setRoomState(state);
                 // Relaying games need their own room id to tell packets apart.
                 if (relay && state.status === "connected") {
@@ -1003,7 +1032,8 @@ export default function GamePage({
                 }
             },
             roomLabel,
-            game.peers
+            game.peers,
+            telemetry
         );
         if (relay)
             gameRoom.onRelay(
@@ -1022,7 +1052,6 @@ export default function GamePage({
             tried: nodeEnv.GAME_DIRECT_GAMES,
             except: nodeEnv.GAME_DIRECT_EXCEPT,
         });
-        const traffic = usage.current?.traffic;
         usage.current?.voice(() => gameRoom.voiceUse());
         const match = party
             ? new MatchBridge(
@@ -1035,7 +1064,7 @@ export default function GamePage({
                   undefined,
                   ice,
                   edgeClock(nodeEnv.GAME_CLOCK),
-                  traffic
+                  telemetry
               )
             : null;
         // Matchmaking works in any game room, public or a party's.
@@ -1043,7 +1072,7 @@ export default function GamePage({
             (kind, data) => postGame.current(kind, data),
             undefined,
             ice,
-            traffic,
+            telemetry,
             unsaidTableRoute(
                 game.id,
                 nodeEnv.GAME_DIRECT,
@@ -1119,6 +1148,8 @@ export default function GamePage({
             lastSample = performance.now();
             const players = gameRoom.samplePeers();
             roomHealth?.current?.sample(players, gameRoom.state.players);
+            telemetry?.poseSample(players, gameRoom.state.players);
+            telemetry?.tick(gameRoom.state.players);
             if (playsInRoom) postGame.current("peers", { players });
             // In a party's room, the roster is who has arrived.
             if (party) {
@@ -1495,7 +1526,10 @@ export default function GamePage({
         () => () => cancelPhoto.current?.(),
         [GAME, frameSrc, checkoutBusy, error, departure.leaving]
     );
-    const collecting = hasPostcard && selling;
+    // Where photos are really sold, a visitor never sees the simulator.
+    const [photoShop, setPhotoShop] = useState(false);
+    const openPhotoShop = useCallback(() => setPhotoShop(true), []);
+    const collecting = hasPostcard && selling && !photoShop;
     const checkoutEnabled =
         selling &&
         (legacy || (shared && shared.includes("commerce"))) &&
@@ -1675,6 +1709,20 @@ export default function GamePage({
                     account={isSignedIn ? accountId : undefined}
                     frame={frame}
                     onBusyChange={setCheckoutBusy}
+                />
+            )}
+            {watchingBirds && birdPark && hasPostcard && (
+                <PhotoCheckout
+                    key={JSON.stringify(["photos", GAME, frameSrc])}
+                    generation={postcardDocument}
+                    birdVisit={birdVisit}
+                    fundingProfile={fundingProfile}
+                    account={isSignedIn ? accountId : undefined}
+                    anonymous={isAnonymous}
+                    frame={frame}
+                    busy={() => checkoutActive.current || gamePauseHeld()}
+                    onBusyChange={setCheckoutBusy}
+                    onShop={openPhotoShop}
                 />
             )}
             {gameWallet && (

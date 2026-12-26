@@ -15,6 +15,7 @@ import catalogue from "@3/three/factory/player/vrms.json";
 import { avatarStill, characters } from "./AvatarLooks";
 import { shirtMasks } from "./AvatarRenderer";
 import { makeIdle } from "./idle";
+import stride from "./walk.json";
 import { bindGamePose } from "./gamePose";
 
 test("profile VRMs mirror the jump into their own coordinates and resume their mixer pose", () => {
@@ -131,6 +132,27 @@ test.each(characters)(
             const gaps = heights().map((height, index) => height - base[index]);
             expect(Math.min(...gaps)).toBeCloseTo(0, 6);
         }
+
+        // A full WALK stride uses both feet in turn and preserves the
+        // lobby clip's rise and fall. Idle can take over on any frame.
+        const hips = model.getObjectByName("hips");
+        const travel: number[] = [];
+        const steps: number[] = [];
+        for (let i = 0; i < 31; i++) {
+            animate(i / 30, 0, 0, 1, i / 30, stride);
+            travel.push(hips.position.y);
+            const [left, right] = heights();
+            steps.push(left - right);
+        }
+        expect(Math.max(...travel) - Math.min(...travel)).toBeGreaterThan(
+            0.052
+        );
+        expect(Math.max(...steps)).toBeGreaterThan(0.08);
+        expect(Math.min(...steps)).toBeLessThan(-0.08);
+        animate(0, 0);
+        expect(
+            Math.min(...heights().map((height, index) => height - base[index]))
+        ).toBeCloseTo(0, 6);
 
         const cap = new Mesh(new BufferGeometry(), new MeshBasicMaterial());
         const pose = fitBuilderCap(model, body, id, cap);

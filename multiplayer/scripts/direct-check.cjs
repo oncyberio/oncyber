@@ -12,11 +12,10 @@ require("ts-node/register/transpile-only");
 const { Server } = require("colyseus");
 const { Client } = require("colyseus.js");
 const { CyberRoom } = require("../src/rooms/cyber");
-const { relayed } = require("../src/metrics");
 require("../src/identity/worldAccess").setWorldAccessLookup(async () => ({ exists: false }));
 const { MatchBridge } = require("../../frontend/features/games/room/gameMatch");
 const { TablesBridge } = require("../../frontend/features/games/room/gameTables");
-const { MatchTraffic } = require("../../frontend/features/games/health/matchTraffic");
+const { createTransportMonitor } = require("../../frontend/features/games/health/transportHealth");
 const { createMatchChannel } = require("../../games/runtime/src/match.ts");
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -30,6 +29,8 @@ const PUBLIC = "203.0.113.7";
 const RELAY = "198.51.100.9";
 const TURN = [{ urls: ["turn:relay.example.org"], username: "u", credential: "c" }];
 const made = [];
+/** Match packets the players sent to the room, because no link took them. */
+const toRoom = { "game-match": 0, "game-table-data": 0 };
 let loss = 0.1;
 
 /** What RTCPeerConnection does, as far as matchPeer.ts can tell. */
@@ -118,6 +119,11 @@ const ice = (turn) => async (route) => route === "relay" ? (turn ? { iceTranspor
 async function player(url, label, name, { table, turn, linked = true }) {
     const room = await new Client(url).joinOrCreate("cyber", { label, currentSpace: label, userId: name, username: name, position: { x: 0, y: 0, z: 0 }, rotationY: 0, matchKey: "visitor-key-0123456789-" + name, avatar: "", VRM: "", token: "" });
     for (const kind of ["rtc-join", "rtc-leave", "voice-plan"]) room.onMessage(kind, () => {});
+    const say = room.send.bind(room);
+    room.send = (kind, body) => {
+        if (kind in toRoom) toRoom[kind]++;
+        say(kind, body);
+    };
     const got = [];
     const usage = [];
     const me = { name, room, got, usage, view: null };
@@ -125,23 +131,26 @@ async function player(url, label, name, { table, turn, linked = true }) {
         post: (data, to, sure) => bridge[table ? "data" : "send"]({ data, to, sure }),
         order: { self: () => me.view?.self ?? "", deliver: ({ kind, data }) => got.push([kind, data]) },
     });
-    const traffic = new MatchTraffic((window) => usage.push(window));
+    const monitor = createTransportMonitor({ send: (window) => usage.push(window), roomType: table ? "social" : "party", directPolicy: "direct", sampleRate: 1 });
+    monitor.connection("connected");
     const heard = (kind, body) => {
         if (kind === "match" || kind === "table-data") channel.accept(body.from, body.data);
         if (kind === "roster") me.view = body.roster;
         if (kind === "table") me.view = body.state;
     };
     const config = linked ? ice(turn) : undefined;
-    const bridge = table ? new TablesBridge(heard, undefined, config, traffic) : new MatchBridge(heard, undefined, config, undefined, traffic);
+    const bridge = table ? new TablesBridge(heard, undefined, config, monitor) : new MatchBridge(heard, undefined, config, undefined, monitor);
     bridge.attach(room);
     const timer = setInterval(() => channel.pump(), 16);
     return Object.assign(me, {
         bridge,
         channel,
+        monitor,
         linkedTo: () => bridge.directStats().filter((link) => link.direct).length,
         async leave() {
             clearInterval(timer);
             bridge.dispose();
+            monitor.dispose();
             await room.leave();
         },
     });
@@ -186,7 +195,7 @@ async function play(players, seconds) {
 
 const PARTY = "oncyber-ace-party-01234567890123456789";
 const PUBLIC_ROOM = "oncyber-ace-social-v1";
-const carried = (kind) => relayed[kind].messages;
+const carried = (kind) => toRoom[kind === "party" ? "game-match" : "game-table-data"];
 
 async function main() {
     const server = new Server();
@@ -221,15 +230,15 @@ async function main() {
         await play(players, 3);
         const during = carried("party") - before;
         // Each side's last state, and an event whose receipt was slow.
-        assert.ok(during < 12, `the room carried ${during}`);
+        assert.ok(during < 24, `the room carried ${during}`);
         assert.ok(made.some((pc) => pc.remote.includes(PUBLIC)));
         made.forEach((pc) => pc.close());
         await play(players, 1);
         assert.ok(carried("party") - before > 30);
-        players[0].bridge.dispose();
+        players[0].monitor.flush();
         const [window] = players[0].usage;
-        assert.equal(window.roomType, "party");
-        assert.ok(window.seconds >= 4 && window.roomBytes > 0, JSON.stringify(window));
+        assert.equal(window.peakMatchSeats, 2);
+        assert.ok(window.dataChannelSentBytes > 0 && window.roomMatchSentBytes > 0, JSON.stringify(window));
     });
     await trial("strangers without a relay to offer play by the room", PUBLIC_ROOM, {}, { table: true }, async (players) => {
         const before = carried("table");

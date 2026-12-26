@@ -17,6 +17,7 @@ import {
     CHAIN,
     MAX_DRINK_FEE,
     OUSD,
+    PHOTO_PRICE,
     PRICE,
     RECIPIENT,
     address,
@@ -32,27 +33,33 @@ const abi = parseAbi([
 ]);
 const now = () => Math.floor(Date.now() / 1000);
 
-// The only two direct OUSD transfers. A withdrawal must
+/** A drink by its memo, a photo by its order, or a reviewed withdrawal. */
+export type PaymentRequest = string | { photo: string } | CashoutQuote;
+
+// The only three direct OUSD transfers. A withdrawal must
 // already have passed host address verification and one-shot quote consumption.
 export function embeddedTerms(
     owner: string,
-    request: string | CashoutQuote
+    request: PaymentRequest
 ): Transfer {
     const time = now();
     if (!address(owner) || same(owner, OUSD) || same(owner, RECIPIENT))
         throw Error("account");
-    if (typeof request === "string") {
-        if (!hash(request)) throw Error("invalid");
+    const sale = (memo: unknown, units: bigint): Transfer => {
+        if (!hash(memo)) throw Error("invalid");
         return {
             owner,
             to: RECIPIENT,
-            memo: request,
-            units: PRICE,
+            memo,
+            units,
             fee: MAX_DRINK_FEE,
             expires: time + 30,
         };
-    }
-    if (!request || !Object.isFrozen(request)) throw Error("invalid");
+    };
+    if (typeof request === "string") return sale(request, PRICE);
+    if (!request || typeof request !== "object") throw Error("invalid");
+    if ("photo" in request) return sale(request.photo, PHOTO_PRICE);
+    if (!Object.isFrozen(request)) throw Error("invalid");
     const { to, units, memo, expires, fee } = request;
     if (
         !same(owner, request.owner) ||

@@ -7,6 +7,7 @@ import { amount, hash } from "./terms";
 
 const labels = {
     lemonade: "Cold lemonade",
+    photo: "Photo",
     cashout: "Cash out",
     sweep: "Auto cash-out",
 };

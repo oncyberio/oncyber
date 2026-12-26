@@ -152,6 +152,25 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
         el.focus({ preventScroll: el.matches("[data-tile]") });
         opt.sound();
     };
+    const brief = !modal && active.closest('[data-machine="game-brief"]');
+    if (brief && pad && key === "Enter" && active instanceof HTMLInputElement) {
+        active.form?.requestSubmit();
+        return true;
+    }
+    if ((modal || brief) && active.matches('[role="log"],[data-scrolls]')) {
+        // Let browsers and screen readers scroll long text normally.
+        if (!pad && (modal || y)) return;
+        if (
+            y &&
+            (y < 0
+                ? active.scrollTop > 0
+                : active.scrollTop + active.clientHeight <
+                  active.scrollHeight - 1)
+        ) {
+            active.scrollBy({ top: y * 56 });
+            return true;
+        }
+    }
     if (modal) {
         const { consoleDialog } = modal.dataset;
         const search = consoleDialog === "search";
@@ -171,20 +190,6 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
         if (consoleDialog === "details" && key === (pad ? "/" : "s")) {
             modal.querySelector<HTMLElement>("[data-save]")?.click();
             return true;
-        }
-        if (active.matches('[role="log"],[data-scrolls]')) {
-            // Let browsers and screen readers scroll long text normally.
-            if (!pad) return;
-            if (
-                y &&
-                (y < 0
-                    ? active.scrollTop > 0
-                    : active.scrollTop + active.clientHeight <
-                      active.scrollHeight - 1)
-            ) {
-                active.scrollBy({ top: y * 56 });
-                return true;
-            }
         }
         if (x || y) {
             focus(

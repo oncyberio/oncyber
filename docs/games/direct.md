@@ -202,6 +202,11 @@ Read the [measurements and reproduction steps](direct-results.md),
 [traffic model](direct-cost.md) and [Tumble replay tests](tumble-bench.md)
 before choosing a route or tick rate.
 
+## Field health
+
+See [transport field health](transport-health.md) for the versioned PostHog
+measurements, provider cost reconciliation and release comparison workflow.
+
 ## Reading
 
 -   [WebRTC data channels, sections 5–6](https://www.rfc-editor.org/rfc/rfc8831.html#section-5)

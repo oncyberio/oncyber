@@ -79,6 +79,15 @@ Do not add listeners for `touchstart`, `touchmove`, `touchend`, pointer
 events filtered by `pointerType`, or call `navigator.getGamepads()`. The
 check lists every source line that does (`DEVICE_CODE`).
 
+## Graphics recovery
+
+After taking the phone screenshots, `npx oncyber check --only devices`
+loses the active WebGPU device or asks WebGL 2 to lose its context.
+The check looks for a new visible canvas drawing with WebGL 2 and the
+game playing again in the same frame. It reports `GRAPHICS_RECOVERY`
+as advice if this fails or cannot be tested. The first visit still needs
+WebGPU. See [recovering from graphics loss](contract.md#recovering-from-graphics-loss).
+
 ## Lobby controls on a keyboard
 
 Use separate actions for A and D (strafe) and the Left and Right arrows

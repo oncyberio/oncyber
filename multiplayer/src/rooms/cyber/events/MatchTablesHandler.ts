@@ -1,3 +1,4 @@
+import { relayMetrics } from "../match/transportMetrics";
 import { MatchSignals, matchRoute } from "../match/signaling";
 import { Client, Room } from "colyseus";
 
@@ -5,7 +6,6 @@ import { MATCH_BURST, MATCH_MAX_BYTES, MATCH_RATE, isGameRoom, isPartyRoom } fro
 import { PacketBudget, seatId } from "../match/roster";
 import { MatchTables, TableChanges, TableMail } from "../match/tables";
 import { assetUrl } from "./MatchChannelHandler";
-import { relayed } from "../../../metrics";
 
 // Matchmaking in a game's room, public or a party's: players gather at a
 // table for the game or for one part of it ("boats"), the room counts down
@@ -45,9 +45,12 @@ export class MatchTablesHandler {
 
     private signals: MatchSignals;
 
-    private constructor(private room: Room, party: boolean) {
+    private telemetry: ReturnType<typeof relayMetrics>;
+
+    private constructor(private room: Room, label: string) {
+        this.telemetry = relayMetrics(label, "game-table-data");
         // Tables in a public room seat people who never chose each other.
-        this.signals = new MatchSignals(room, "game-table-rtc", matchRoute(party), (session) => {
+        this.signals = new MatchSignals(room, "game-table-rtc", matchRoute(isPartyRoom(label)), (session) => {
             const table = this.tables.tableOf(session);
             const member = this.tables.memberOf(session);
             return table && member ? { id: member.id, scope: table.id } : null;
@@ -59,13 +62,14 @@ export class MatchTablesHandler {
 
     /** Null for a room that isn't a game's: galleries keep no tables. */
     static for(room: Room, label: unknown) {
-        return isGameRoom(label) ? new MatchTablesHandler(room, isPartyRoom(label)) : null;
+        return isGameRoom(label) ? new MatchTablesHandler(room, String(label)) : null;
     }
 
     join(client: Client, options: any) {
         const now = Date.now();
         const key = typeof options?.matchKey === "string" && KEY.test(options.matchKey) ? options.matchKey : "";
         this.signals.join(client.sessionId);
+        if (!this.budgets.has(client.sessionId)) this.telemetry.presence(1);
         this.budgets.set(client.sessionId, {
             ops: new PacketBudget(TABLE_OP_RATE, TABLE_OP_BURST, now),
             data: new PacketBudget(MATCH_RATE, MATCH_BURST, now),
@@ -83,12 +87,13 @@ export class MatchTablesHandler {
 
     leave(client: Client, consented: boolean) {
         this.signals.leave(client.sessionId);
-        this.budgets.delete(client.sessionId);
+        if (this.budgets.delete(client.sessionId)) this.telemetry.presence(-1);
         this.publish(this.tables.exit(client.sessionId, consented, Date.now()));
     }
 
     dispose() {
         this.timer?.clear();
+        this.telemetry.presence(-this.budgets.size);
         this.budgets.clear();
     }
 
@@ -119,17 +124,16 @@ export class MatchTablesHandler {
         const route = this.tables.recipients(client.sessionId, to);
         if (!route || !state) return;
         const data = message?.data;
-        let size = 0;
         let allowed = Array.isArray(data) && state.data.take(now);
         if (allowed) {
             try {
-                size = JSON.stringify(data).length;
-                allowed = size <= MATCH_MAX_BYTES;
+                allowed = JSON.stringify(data).length <= MATCH_MAX_BYTES;
             } catch (err) {
                 allowed = false;
             }
         }
         if (!allowed) {
+            this.telemetry.reject();
             state.dropped += 1;
             if (now - state.toldAt >= 1000) {
                 client.send("game-table-limit", { dropped: state.dropped });
@@ -139,7 +143,13 @@ export class MatchTablesHandler {
             return;
         }
         const envelope = this.signals.enabled ? [route.from, data, this.tables.tableOf(client.sessionId).id] : [route.from, data];
-        relayed.table.add(size, route.sessions.length);
-        for (const session of route.sessions) this.room.clients.find((c) => c.sessionId === session)?.send("game-table-data", envelope);
+        let deliveries = 0;
+        for (const session of route.sessions) {
+            const recipient = this.room.clients.find((c) => c.sessionId === session);
+            if (!recipient) continue;
+            recipient.send("game-table-data", envelope);
+            deliveries++;
+        }
+        this.telemetry.relay({ data, ...(to.length <= 80 && to ? { to } : {}) }, envelope, deliveries);
     }
 }

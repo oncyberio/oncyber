@@ -46,6 +46,7 @@ jest.mock("./ProfilePreview", () => ({
 const preview = {
     builder: jest.fn(),
     gameFocus: jest.fn(),
+    setBrief: jest.fn(),
     setCovered: jest.fn(),
     software: false,
     aim: jest.fn(),

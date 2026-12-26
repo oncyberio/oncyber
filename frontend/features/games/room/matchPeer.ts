@@ -1,6 +1,6 @@
+import type { TransportMonitor } from "../health/transportHealth";
 import { decodePacket } from "./matchWire";
 import type { MatchSeat, Signal } from "./matchSignal";
-import type { MatchTraffic } from "../health/matchTraffic";
 
 /** This page's own way to the room and back, and when it was last asked. */
 export type RoomLeg = { rtt: number; last: number; at: number };
@@ -11,7 +11,7 @@ type Options = {
     config: () => Promise<RTCConfiguration | null>;
     failed: () => void;
     ack: (n: number) => void;
-    traffic?: MatchTraffic;
+    telemetry?: TransportMonitor;
 };
 
 // Both ends create negotiated streams with the same ids. No remote-created
@@ -77,6 +77,26 @@ export class MatchPeer {
     /** True when it wants to know how long the room takes right now. */
     tick(now: number, room: RoomLeg) {
         const late = this.ticked ? now - this.ticked - 200 : 0;
+        if (this.ticked && this.options.telemetry) {
+            this.options.telemetry.buffered(
+                Math.max(
+                    this.events?.bufferedAmount || 0,
+                    this.state?.bufferedAmount || 0
+                )
+            );
+            this.options.telemetry.peerTime(
+                this.ready()
+                    ? "ready"
+                    : this.slow
+                    ? "slow"
+                    : this.open() &&
+                      (this.events.bufferedAmount >= 16384 ||
+                          this.state.bufferedAmount >= 8192)
+                    ? "buffered"
+                    : "unavailable",
+                now - this.ticked
+            );
+        }
         this.ticked = now;
         if (this.stage === "idle" && this.caller && now >= this.retryAt) {
             this.nonce = Array.from(
@@ -104,13 +124,15 @@ export class MatchPeer {
         if (this.probe && now - this.probe < 450) return;
         const lost = this.probe > this.echo;
         // Not the network's doing when this page itself stood still.
-        if (this.probe && late <= 250) this.options.traffic?.probe(lost);
         if (lost) {
             // This page stood still (a game loads, say): the answer may be
             // waiting behind this very tick. Ask again. Three times at most,
             // so a page that is always busy still notices a dead link.
             if (late > 250 && this.held < 3) this.held++;
-            else this.misses++;
+            else {
+                this.misses++;
+                this.options.telemetry?.miss();
+            }
         }
         if (this.misses >= 10) return void this.reset();
         // Hysteresis avoids flapping. By way of the room it is this page's
@@ -187,7 +209,7 @@ export class MatchPeer {
             if (this.nonce !== nonce) return;
             if (!config) return this.reset();
             const pc = (this.pc = new RTCPeerConnection(config));
-            this.options.traffic?.watch(pc);
+            this.options.telemetry?.attach(pc, "match");
             pc.onconnectionstatechange = () => {
                 if (
                     this.pc === pc &&
@@ -274,13 +296,13 @@ export class MatchPeer {
                     this.echo = n;
                     this.misses = this.retries = this.held = 0;
                     const latency = now - n;
-                    this.options.traffic?.answered(latency);
                     this.samplesMs.push(latency);
                     if (this.samplesMs.length > 5) this.samplesMs.shift();
                     if (!this.samples++) this.rtt = latency;
                     this.jitter +=
                         (Math.abs(latency - this.rtt) - this.jitter) / 4;
                     this.rtt += (latency - this.rtt) / 4;
+                    this.options.telemetry?.peerProbe(latency, this.jitter);
                 }
                 return;
             }
@@ -319,6 +341,7 @@ export class MatchPeer {
     send(bytes: ArrayBuffer, event: boolean) {
         try {
             (event ? this.events : this.state).send(bytes);
+            this.options.telemetry?.dataChannelSent(bytes.byteLength);
             return true;
         } catch {
             this.reset();
@@ -356,8 +379,11 @@ export class MatchPeer {
         this.retryAt =
             performance.now() +
             Math.min(30000, 1000 * 2 ** Math.min(this.retries++, 5));
+        if (pc) {
+            this.options.telemetry?.detach(pc);
+            if (notify) this.options.telemetry?.peerReset();
+        }
         pc?.close();
-        if (pc) this.options.traffic?.unwatch(pc);
         if (pc) this.options.failed();
     }
 }

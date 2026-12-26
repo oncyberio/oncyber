@@ -272,12 +272,13 @@ export function openTempo() {
             return payment;
         },
         ...allowance({ chain, abi, guard, keyedAccount, scope, limit }),
-        async verify(payment, memo, signal, onFee, known) {
+        async verify(payment, memo, signal, onFee, known, units) {
             guard(signal);
             if (!hash(memo)) return false;
             const r = await confirmedReceipt(payment, signal, known);
             const events = paymentEvents(r);
-            if (!matchesPayment(events, payment.address, memo)) return false;
+            if (!matchesPayment(events, payment.address, memo, units))
+                return false;
             if (onFee) {
                 try {
                     const fee = payerFee(r, payment.address, events);

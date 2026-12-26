@@ -2,13 +2,11 @@ import assert from "assert";
 import { createServer } from "http";
 import { AddressInfo } from "net";
 import express from "express";
-import { ServerMetrics, relayed, releaseTag } from "../src/metrics";
+import { ServerMetrics, releaseTag } from "../src/metrics";
 import { arenaMetrics, initializeExpress } from "../src/express";
-import { MatchChannel } from "../src/rooms/cyber/events/MatchChannelHandler";
-import { MatchTablesHandler } from "../src/rooms/cyber/events/MatchTablesHandler";
 
 /** What may be in a line: totals and the build. Anything new is looked at. */
-const FIELDS = ["service", "release", "region", "uptimeSeconds", "windowSeconds", "cpuPercent", "rssMb", "heapMb", "loopDelayMs", "players", "rooms", "peakPlayers", "peakPlayersSinceStart", "relayed"];
+const FIELDS = ["service", "release", "region", "uptimeSeconds", "windowSeconds", "cpuPercent", "rssMb", "heapMb", "loopDelayMs", "players", "rooms", "peakPlayers", "peakPlayersSinceStart"];
 
 describe("server metrics", () => {
     it("names the build from Fly's image, and never guesses", () => {
@@ -40,24 +38,6 @@ describe("server metrics", () => {
         lines.length = 0;
         for (let i = 0; i < 30; i++) await metrics.minute();
         assert.strictEqual(lines.length, 2);
-    });
-
-    it("counts what the room carries, by what each player is sent", () => {
-        const handlers = new Map<string, Function>();
-        const clients: any[] = ["a", "b", "c"].map((sessionId) => ({ sessionId, send() {}, leave() {} }));
-        const room: any = { roomId: "r", clients, clock: { setInterval: () => ({ clear() {} }) }, onMessage: (type: string, fn: Function) => handlers.set(type, fn) };
-        const label = "oncyber-ace-party-dev-party-2-preview";
-        for (const handler of [MatchChannel.for(room, label), MatchTablesHandler.for(room, label)]) for (const client of clients) handler.join(client, {});
-        const before = { ...relayed.party };
-        const send = (type: string, body: any) => handlers.get(type)(clients[0], body);
-        send("game-match", { data: [1, 0, "x"] }); // nine characters, to two
-        send("game-match", { data: [2, 0, "x"], to: "b" });
-        send("game-match", { data: "not a packet" });
-        assert.deepStrictEqual({ ...relayed.party }, { messages: before.messages + 2, deliveries: before.deliveries + 3, bytesIn: before.bytesIn + 18, bytesOut: before.bytesOut + 27 });
-        for (const client of clients.slice(0, 2)) handlers.get("game-table")(client, { op: "join" });
-        const table = { ...relayed.table };
-        send("game-table-data", { data: [1, 0, "x"] });
-        assert.strictEqual(relayed.table.bytesOut - table.bytesOut, 9 * relayed.table.deliveries - 9 * table.deliveries);
     });
 
     it("answers over http only behind the monitor's password", async () => {

@@ -2,7 +2,12 @@
 // state through the lifecycle, and bad code never stays.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LiveSession, connectLive, draftFrames } from "../src/live.ts";
+import {
+    LiveSession,
+    MAX_GRAPHICS_RECOVERIES,
+    connectLive,
+    draftFrames,
+} from "../src/live.ts";
 
 const options = (swaps) => ({
     manifest: {
@@ -265,4 +270,260 @@ test("a press by someone beside the visitor stays theirs through a live session"
     live.action("shoot");
     assert.equal(context.pressed.shoot, true);
     assert.equal(context.player("self.2").input.shoot, 0);
+});
+
+// The host owns one stage and continues to update its surface on resize.
+function surface() {
+    const stage = {
+        id: "stage",
+        cloneNode() {
+            return { ...this };
+        },
+        replaceWith(canvas) {
+            assert.equal(this, graphics.canvas);
+            assert.notEqual(this, canvas);
+            assert.equal(canvas.id, this.id);
+        },
+    };
+    const graphics = {
+        canvas: stage,
+        device: {},
+        context: {},
+        width: 412,
+        get pixelRatio() {
+            return this.width > 500 ? 1 : 2;
+        },
+    };
+    return graphics;
+}
+
+const visit = { party: [], arrival: { from: "direct", view: null } };
+function recovery(extra = () => ({})) {
+    const games = [],
+        errors = [],
+        swaps = [];
+    const graphics = surface();
+    const make = (ctx) => {
+        const game = {
+            ctx,
+            id: games.length,
+            score: 0,
+            retired: 0,
+            lost: ctx.graphics.deviceLost,
+            canvas: ctx.graphics.canvas,
+            webgl: ctx.graphics.webgl,
+            async prepare() {},
+            enter(continuity) {
+                game.visit = continuity;
+            },
+            update() {
+                game.score++;
+            },
+            suspend() {
+                return { score: game.score };
+            },
+            restore(state, how) {
+                game.score = state.score;
+                game.handed = how.handed;
+            },
+            dispose() {
+                game.retired++;
+            },
+            inspect() {
+                return { score: game.score };
+            },
+        };
+        games.push(game);
+        return Object.assign(game, extra(game));
+    };
+    const live = new LiveSession(make, {
+        ...options(swaps),
+        graphics,
+        onError: (error) => errors.push(error),
+    });
+    return { live, graphics, games, errors, swaps };
+}
+
+test("a lost GPU cannot hold prepare open or make a game enter early", async () => {
+    const { live, games, graphics } = recovery((game) =>
+        game.id
+            ? {}
+            : {
+                  prepare() {
+                      game.lost();
+                      return new Promise(() => {}); // a compile which will never finish
+                  },
+              }
+    );
+    await live.prepare();
+    assert.equal(games[0].webgl, undefined);
+    assert.equal(games[0].retired, 1);
+    assert.ok(games[0].ctx.signal.aborted);
+    assert.equal(live.phase, "ready");
+    assert.equal(games[1].visit, undefined);
+    assert.notEqual(games[1].canvas, games[0].canvas);
+    assert.equal(games[1].canvas, graphics.canvas);
+    assert.equal(games[1].webgl, true);
+    assert.equal(games[1].ctx.graphics.context, undefined);
+    assert.equal(games[1].ctx.graphics.device, undefined);
+    graphics.width = 800;
+    assert.equal(games[1].ctx.graphics.width, 800);
+    assert.equal(games[1].ctx.graphics.pixelRatio, 1);
+    games[1].lost();
+    await live.enter(visit);
+    assert.equal(games.length, 3);
+    assert.equal(live.phase, "entered");
+    assert.deepEqual(games[2].visit, visit);
+    assert.equal(games[2].handed, undefined);
+    await live.dispose();
+});
+
+test("loss during enter retries the same visit, without initial state to hand over", async () => {
+    const { live, games } = recovery((game) =>
+        game.id
+            ? {}
+            : {
+                  enter(data) {
+                      data.arrival.from = "lobby";
+                      game.lost();
+                      throw new Error("device lost");
+                  },
+              }
+    );
+    await live.prepare();
+    await live.enter(visit);
+    assert.equal(live.phase, "entered");
+    assert.deepEqual(games[1].visit, visit);
+    assert.equal(games[1].handed, undefined);
+    await live.dispose();
+});
+
+test("recovery keeps state, focus and continuity across multiple losses without applying a draft", async () => {
+    const { live, games, swaps } = recovery((game) =>
+        game.id === 1
+            ? {
+                  prepare: () => game.lost(),
+              }
+            : {}
+    );
+    await live.prepare();
+    await live.enter(visit);
+    play(live, 5);
+    live.setInputPaused(true, "chat");
+    games[0].lost();
+    games[0].lost();
+    play(live, 3);
+    await settle(live);
+    games[0].lost();
+    games[1].lost();
+    assert.equal(live.swapping, false);
+    assert.deepEqual(
+        games.map((g) => g.retired),
+        [1, 1, 0]
+    );
+    assert.equal(live.inspect().hostGraphicsRecoveries, 2);
+    assert.equal(games[2].handed, true);
+    assert.deepEqual(games[2].visit, visit);
+    assert.equal(live.inputPaused, true);
+    assert.equal(live.inspect().score, 5);
+    assert.deepEqual(swaps, []);
+    live.tick(0.01);
+    assert.equal(live.inspect().score, 6);
+    await live.dispose();
+    games[2].lost();
+    assert.equal(live.phase, "disposed");
+    assert.equal(live.swapping, false);
+});
+
+test("a suspended game stays suspended and a queued draft gets the right snapshot", async () => {
+    const { live, games, swaps } = recovery();
+    await live.prepare();
+    await live.enter(visit);
+    play(live, 3);
+    await live.suspend();
+    games[0].lost();
+    live.swap(version("draft"), "1");
+    await settle(live);
+    assert.equal(live.version, "1");
+    assert.equal(live.phase, "suspended");
+    assert.equal(live.inspect().score, 3);
+    assert.deepEqual(
+        swaps.map((s) => s.state),
+        ["applied"]
+    );
+    await live.restore();
+    play(live, 1);
+    assert.equal(live.inspect().score, 4);
+    await live.dispose();
+});
+
+test("a game that can replace only its renderer keeps its simulation and ignores an old device", async () => {
+    let rebuilt = 0;
+    const { live, games } = recovery((game) => ({
+        rebuildGraphics() {
+            assert.notEqual(game.canvas, game.ctx.graphics.canvas);
+            assert.equal(game.ctx.graphics.webgl, true);
+            rebuilt++;
+            game.notify = game.ctx.graphics.deviceLost;
+        },
+    }));
+    await live.prepare();
+    await live.enter(visit);
+    play(live, 3);
+    games[0].lost();
+    await settle(live);
+    assert.equal(rebuilt, 1);
+    assert.equal(live.frames, 3);
+    await live.suspend();
+    games[0].lost();
+    assert.equal(live.swapping, false);
+    games[0].notify();
+    await settle(live);
+    assert.equal(rebuilt, 2);
+    assert.equal(live.phase, "suspended");
+    assert.equal(games.length, 1);
+    assert.equal(games[0].retired, 0);
+    await live.restore();
+    play(live, 1);
+    assert.equal(live.inspect().score, 4);
+    await live.dispose();
+});
+
+test("device loss has a visit-wide limit and one terminal error", async () => {
+    const { live, games, errors } = recovery();
+    await live.prepare();
+    await live.enter(visit);
+    for (let i = 0; i <= MAX_GRAPHICS_RECOVERIES; i++) {
+        games.at(-1).lost();
+        await settle(live);
+    }
+    assert.equal(live.phase, "failed");
+    assert.equal(errors.length, 1);
+    assert.equal(live.failure, errors[0]);
+    assert.match(live.failure.message, /GRAPHICS_RECOVERY_LIMIT/);
+    assert.equal(games.length, MAX_GRAPHICS_RECOVERIES + 1);
+    assert.ok(games.every((g) => g.retired === 1));
+    await live.dispose();
+});
+
+test("disposing while the replacement loads cancels work and never resurrects the game", async () => {
+    const started = Promise.withResolvers();
+    const { live, games, errors } = recovery((game) =>
+        !game.id
+            ? {}
+            : {
+                  prepare() {
+                      started.resolve();
+                      return new Promise(() => {});
+                  },
+              }
+    );
+    await live.prepare();
+    await live.enter(visit);
+    games[0].lost();
+    await started.promise;
+    await live.dispose();
+    assert.equal(live.phase, "disposed");
+    assert.ok(games.every((g) => g.retired === 1 && !g.handed));
+    assert.deepEqual(errors, []);
 });

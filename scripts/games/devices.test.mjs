@@ -4,6 +4,7 @@ import test from "node:test";
 import { describeDevices } from "../../games/runtime/src/devices.ts";
 import {
     deviceResults,
+    graphicsRecovery,
     gamepadScenario,
     phoneFrameScale,
     touchAdvice,
@@ -19,6 +20,25 @@ const jump = { jump: { gamepad: "button-a", touch: "button" } };
 const press = { type: "action", action: "jump" };
 const release = { ...press, value: 0 };
 const log = { jump: { device: "gamepad", value: 0, count: 2 } };
+
+test("device loss is advisory and an older build is never interrupted", async () => {
+    const skipped = await graphicsRecovery({ evaluate: async () => null });
+    assert.equal(skipped.status, "skipped");
+    const check = await graphicsRecovery({
+        evaluate: async () => ({ count: 0, api: "webgpu" }),
+        waitForFunction: async () => {
+            throw new Error("No more frames");
+        },
+    });
+    assert.equal(check.status, "failed");
+    const issue = { code: "GRAPHICS_RECOVERY", message: check.message };
+    const result = deviceResults(
+        describeDevices({ devices: ["phone"], runtime: { input: jump } }),
+        { phone: { ...passed(), advice: [issue] } }
+    );
+    assert.deepEqual(result.blocking, []);
+    assert.deepEqual(result.warnings, [issue]);
+});
 
 test("correct only an iframe sized twice by the emulated device scale", () => {
     const phone = { width: 412, height: 839 };

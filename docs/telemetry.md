@@ -1,8 +1,10 @@
 # What it costs and how it runs
 
-Numbers from real visits and from the servers: which way matches travel and
-what that carries, voice, downloads, server load, and how the console home
-renders. Failures, load times and frame times of games are in
+Numbers from real visits and from the servers: minutes of voice, downloads,
+server load, and how the console home renders. Two neighbours have the rest:
+which way matches and voice travel, the bytes of each way per hour, latency
+and loss are in [transport-health.md](games/transport-health.md); failures,
+load times and frame times of games in
 [field-health.md](games/field-health.md).
 
 **What is never in it:** names, account, session, room or party ids, IP
@@ -12,13 +14,13 @@ the same way as game health: nothing leaves the browser without an analytics
 key, on the dev preview they carry no person, and PostHog attaches in
 production what it attaches to every event of the app.
 
-| Event              | `kind`          | Sample                      | Where it is counted                                        |
-| ------------------ | --------------- | --------------------------- | ---------------------------------------------------------- |
-| `game health`      | `match-traffic` | 1 visit in 5                | `frontend/features/games/health/matchTraffic.ts`           |
-| `game health`      | `voice`         | the same visits             | `frontend/features/games/health/gameUsage.ts`              |
-| `game health`      | `downloads`     | the same visits             | `games/runtime/src/downloads.ts`, and the page for its own |
-| `home performance` | none            | 1 visit in 10               | `features/landing-carousel/console/homePerformance.ts`     |
-| a log line         | `[metrics]`     | every server, once a minute | `multiplayer/src/metrics.ts`                               |
+| Event              | `kind`      | Sample                      | Where it is counted                                        |
+| ------------------ | ----------- | --------------------------- | ---------------------------------------------------------- |
+| `game health`      | `transport` | 1 visit in 10               | [transport-health.md](games/transport-health.md)           |
+| `game health`      | `voice`     | 1 visit in 5                | `frontend/features/games/health/gameUsage.ts`              |
+| `game health`      | `downloads` | the same visits             | `games/runtime/src/downloads.ts`, and the page for its own |
+| `home performance` | none        | 1 visit in 10               | `features/landing-carousel/console/homePerformance.ts`     |
+| a log line         | `[metrics]` | every server, once a minute | `multiplayer/src/metrics.ts`                               |
 
 A visit is chosen once, so its events are all there or all absent. A local
 development server counts every game visit and shows it on `/dev/games`,
@@ -27,67 +29,13 @@ which also shows PostHog's when it has a key.
 `build` is the first 12 characters of the commit the page was built from.
 Game events carry the game's `release` too.
 
-## Matches
+## Bytes per player-hour
 
-One event a minute while match packets move, for half an hour at most.
-Each holds that minute only, so add them up.
-
-| Field                                         | Meaning                                                                                                              |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `roomType`                                    | `party` or `table`                                                                                                   |
-| `players`                                     | Most playing at once, this visitor included: `2`, `3-4`, `5-8`                                                       |
-| `seconds`                                     | Time in which packets moved. A menu does not count                                                                   |
-| `directSeconds`, `turnSeconds`, `roomSeconds` | The same seconds by the way this visitor's links took. With three others, one of them linked, a third is `direct`    |
-| `directBytes`, `turnBytes`                    | Sent and received over links, as WebRTC counts the chosen candidate pair. A relay at either end makes it `turn`      |
-| `roomBytes`                                   | Sent and received through the room: characters of the packets' JSON. MessagePack on the socket is usually a bit less |
-| `rttP50Ms`, `rttP95Ms`                        | Player to player and back, from probes over the links, to 5 ms                                                       |
-| `roomRttP50Ms`, `roomRttP95Ms`                | To the room and back, asked about every ten seconds while links exist                                                |
-| `probes`, `probesLost`                        | Two a second for each link, and those with no answer within about half a second                                      |
-
-**Loss** is `probesLost / probes`. A probe is one unreliable packet there and
-one back, so this is the chance that either was lost or came too late. For
-one way, with loss alike in both, `1 - sqrt(1 - lost)`. Moments when the page
-itself stood still are left out. Through the room there is no loss to
-measure: a socket sends again, and it shows as delay.
-
-What this cannot see: UDP and IP headers (28 to 48 bytes a packet, a lot for
-small ones) and a relay's own, a link's last five seconds, and which hop a
-relay bills. Use the provider's meter for an invoice.
-
-### Bytes per player-hour
-
-Add up all windows, then
-
-```
-bytes per player-hour by a route = sum(that route's bytes) / sum(seconds) × 3600
-```
-
-Say 40 sampled windows of 60 s, each with 75,000 direct bytes, 25,000 by TURN
-and 1,000 by the room. That is 2,400 s, 0.67 player-hours.
-
-| Route  |     Bytes | Per player-hour |
-| ------ | --------: | --------------: |
-| Direct | 3,000,000 |          4.5 MB |
-| TURN   | 1,000,000 |          1.5 MB |
-| Room   |    40,000 |         0.06 MB |
-
-Dividing instead by the route's own seconds (`sum(turnSeconds)`) says what an
-hour played wholly by TURN would carry. Both ends of a link count its bytes,
-so TURN carried about half the TURN sum across all players, once in and once
-out. The visits are one in five: multiply totals by five, never the ratios.
-
-In PostHog:
-
-```sql
-select properties.build,
-    sum(properties.directBytes) / sum(properties.seconds) * 3600 as direct,
-    sum(properties.turnBytes) / sum(properties.seconds) * 3600 as turn,
-    sum(properties.roomBytes) / sum(properties.seconds) * 3600 as room,
-    sum(properties.probesLost) / sum(properties.probes) as lost
-from events
-where event = 'game health' and properties.kind = 'match-traffic'
-group by properties.build
-```
+The question behind a bill: what an hour of play sends directly, through TURN
+and through the server. `transport` windows have the bytes of each and the
+time they cover, and [traffic.sql](games/transport-health/traffic.sql)
+divides them, by game, release and build. Rates need no correction for the
+sample; totals do. A provider's own meter is the one to compare a bill with.
 
 ## Voice
 
@@ -95,7 +43,8 @@ One event for each minute of live voice in a game's room. `seconds` is time
 in which someone was heard or this visitor's microphone was on, `micSeconds`
 the microphone alone, and `streamSeconds` seconds times voices received,
 which is what voice costs to carry. Looked at every five seconds. Voice in
-the lobby and in native spaces is not counted yet, nor is the way it took.
+the lobby and in native spaces is not counted yet. The way it took, and its
+bytes, are in `transport`.
 
 ## Downloads
 
@@ -127,23 +76,23 @@ The arena and the lobby world each print `[metrics]` and a JSON object once
 a minute (every 15 minutes while empty): `fly logs -a oncyber-arena | grep
 metrics`.
 
-| Field                                  | Meaning                                                                                  |
-| -------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `service`, `release`, `region`         | `arena` or `lobby`; the image's tag on Fly, or `RELEASE_TAG`                             |
-| `cpuPercent`                           | Of one core, all threads together. Over 100 is possible on more cores                    |
-| `rssMb`, `heapMb`                      | Memory                                                                                   |
-| `loopDelayMs`                          | How late the main thread's timers ran, p50 and p99                                       |
-| `players`, `rooms`                     | Connections now, not NPCs, and rooms open                                                |
-| `peakPlayers`, `peakPlayersSinceStart` | Highest count in the minute and since the start, looked at every 5 s                     |
-| `relayed.party`, `relayed.table`       | Since the start: match packets the rooms carried, to how many, and JSON bytes in and out |
-| `receivedBytes`, `sentBytes`           | Lobby only, since the start: all traffic of its gateways                                 |
+| Field                                  | Meaning                                                               |
+| -------------------------------------- | --------------------------------------------------------------------- |
+| `service`, `release`, `region`         | `arena` or `lobby`; the image's tag on Fly, or `RELEASE_TAG`          |
+| `cpuPercent`                           | Of one core, all threads together. Over 100 is possible on more cores |
+| `rssMb`, `heapMb`                      | Memory                                                                |
+| `loopDelayMs`                          | How late the main thread's timers ran, p50 and p99                    |
+| `players`, `rooms`                     | Connections now, not NPCs, and rooms open                             |
+| `peakPlayers`, `peakPlayersSinceStart` | Highest count in the minute and since the start, looked at every 5 s  |
+| `receivedBytes`, `sentBytes`           | Lobby only, since the start: all traffic of its gateways              |
 
 On request: `/cyber-h/metrics` on the arena, with the monitor's password, and
 `http://127.0.0.1:2574/lobby/metrics` from the lobby's own machine
 (`fly ssh console`), under `server`. Neither is readable without that.
 
-`relayed.*.bytesOut` over the players in matches is the server's own side of
-the room route. It should fall as links take over.
+What the arena carries for matches, by game, is in its own lines:
+`game_transport_server` ([transport-health.md](games/transport-health.md)).
+It should fall as links take over.
 
 ## The console home
 

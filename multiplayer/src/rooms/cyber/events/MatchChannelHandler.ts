@@ -1,9 +1,9 @@
+import { relayMetrics } from "../match/transportMetrics";
 import { MatchSignals, matchRoute } from "../match/signaling";
 import { Client, Room } from "colyseus";
 
 import { MATCH_BURST, MATCH_MAX_BYTES, MATCH_RATE, isPartyRoom } from "../match/limits";
 import { PacketBudget, PartyRoster } from "../match/roster";
-import { relayed } from "../../../metrics";
 import { ServerPhysics } from "../../../physics/serverPhysics";
 
 // A party's room (see frontend/features/games/room/gameParty.ts) gets two things
@@ -63,7 +63,10 @@ export class MatchChannel {
 
     private signals: MatchSignals;
 
-    private constructor(private room: Room) {
+    private telemetry: ReturnType<typeof relayMetrics>;
+
+    private constructor(private room: Room, label: unknown) {
+        this.telemetry = relayMetrics(label, "game-match");
         this.signals = new MatchSignals(room, "game-match-rtc", matchRoute(true), (session) => {
             const member = this.roster.bySession(session);
             return member?.seat === "player" ? { id: member.id, scope: "party" } : null;
@@ -87,7 +90,7 @@ export class MatchChannel {
 
     /** Null for any room that isn't a party's: those keep no roster. */
     static for(room: Room, label: unknown) {
-        return isPartyRoom(label) ? new MatchChannel(room) : null;
+        return isPartyRoom(label) ? new MatchChannel(room, label) : null;
     }
 
     join(client: Client, options: any) {
@@ -99,10 +102,11 @@ export class MatchChannel {
         if (!joined) return;
         if (joined.replaced) {
             this.signals.leave(joined.replaced);
-            this.budgets.delete(joined.replaced);
+            if (this.budgets.delete(joined.replaced)) this.telemetry.presence(-1);
             this.room.clients.find((c) => c.sessionId === joined.replaced)?.leave(MATCH_REPLACED);
         }
         this.signals.join(client.sessionId);
+        if (!this.budgets.has(client.sessionId)) this.telemetry.presence(1);
         this.budgets.set(client.sessionId, {
             budget: new PacketBudget(MATCH_RATE, MATCH_BURST, Date.now()),
             dropped: 0,
@@ -114,7 +118,7 @@ export class MatchChannel {
 
     leave(client: Client, consented: boolean) {
         this.signals.leave(client.sessionId);
-        this.budgets.delete(client.sessionId);
+        if (this.budgets.delete(client.sessionId)) this.telemetry.presence(-1);
         this.physics?.leave(client);
         if (this.roster.leave(client.sessionId, consented, Date.now())) this.announce();
     }
@@ -122,6 +126,7 @@ export class MatchChannel {
     dispose() {
         this.sweeper?.clear();
         this.physics?.dispose();
+        this.telemetry.presence(-this.budgets.size);
         this.budgets.clear();
     }
 
@@ -140,18 +145,17 @@ export class MatchChannel {
         if (!sender || !state) return;
         const now = Date.now();
         const data = message?.data;
-        let size = 0;
         let allowed = sender.seat === "player" && Array.isArray(data);
         if (allowed) allowed = state.budget.take(now);
         if (allowed) {
             try {
-                size = JSON.stringify(data).length;
-                allowed = size <= MATCH_MAX_BYTES;
+                allowed = JSON.stringify(data).length <= MATCH_MAX_BYTES;
             } catch (err) {
                 allowed = false;
             }
         }
         if (!allowed) {
+            this.telemetry.reject();
             state.dropped += 1;
             if (now - state.toldAt >= 1000) {
                 client.send("game-match-limit", { dropped: state.dropped });
@@ -165,14 +169,15 @@ export class MatchChannel {
         // A retry may narrow delivery, never broaden room authorization.
         const sessions = this.signals.enabled ? message.sessions : undefined;
         if (sessions !== undefined && (!Array.isArray(sessions) || sessions.length > 7)) return;
-        let sent = 0;
+        let deliveries = 0;
         for (const peer of this.room.clients) {
             if (peer === client || (sessions && !sessions.includes(peer.sessionId))) continue;
             const member = this.roster.bySession(peer.sessionId);
-            if (!member || (to && member.id !== to)) continue;
-            peer.send("game-match", envelope);
-            sent++;
+            if (member && (!to || member.id === to)) {
+                peer.send("game-match", envelope);
+                deliveries++;
+            }
         }
-        relayed.party.add(size, sent);
+        this.telemetry.relay({ data, ...(to.length <= 80 && to ? { to } : {}) }, envelope, deliveries);
     }
 }

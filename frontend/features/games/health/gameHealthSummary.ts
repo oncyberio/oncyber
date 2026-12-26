@@ -19,6 +19,7 @@ import {
     type UsageEvent,
     type UsageSummary,
 } from "./usageSummary";
+import { readTransportWindow } from "./transportHealth";
 
 export interface ReleaseHealth {
     release: string;
@@ -75,6 +76,7 @@ const KINDS = [
     "load-failed",
     "multiplayer",
     ...USAGE_KINDS,
+    "transport",
 ];
 const isUsage = (
     event: GameHealthEvent
@@ -108,6 +110,10 @@ export function readGameHealthEvent(value: any): GameHealthEvent | null {
     if (USAGE_KINDS.includes(value.kind)) {
         const usage = readUsageEvent(value);
         return usage && ({ ...visit, ...usage } as GameHealthEvent);
+    }
+    if (value.kind === "transport") {
+        const window = readTransportWindow(value);
+        return window ? ({ ...visit, ...window } as GameHealthEvent) : null;
     }
     if (value.kind === "multiplayer") {
         // A recovery can fall in a later window than its drop. Never
@@ -189,6 +195,7 @@ export function summarizeGameHealth(
 ): ReleaseHealth[] {
     const releases = new Map<string, GameHealthEvent[]>();
     for (const event of events) {
+        if (event.kind === "transport") continue;
         if (event.game !== game) continue;
         const list = releases.get(event.release) ?? [];
         list.push(event);
@@ -249,6 +256,9 @@ export function summarizeGameHealth(
                         recoveryMaxMs ?? 0,
                         event.recoveryMaxMs
                     );
+            } else if (event.kind === "transport") {
+                // A separate transport analysis uses the complete versioned schema.
+                continue;
             } else if (event.kind === "load-failed") {
                 loadFailures++;
             } else {
@@ -403,7 +413,7 @@ export async function fetchPosthogGameHealth(
                     .map((field) => `properties.${field}`)
                     .join(
                         ", "
-                    )} from events where event = 'game health' and timestamp > now() - interval 7 day and ${environment}${onlyGames} order by timestamp desc limit 20000`,
+                    )} from events where event = 'game health' and coalesce(properties.kind, '') != 'transport' and timestamp > now() - interval 7 day and ${environment}${onlyGames} order by timestamp desc limit 20000`,
             },
         }),
         signal: AbortSignal.timeout(8000),
