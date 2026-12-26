@@ -68,3 +68,74 @@ it.each(["Escape", "popstate", "rejected"])(
         }
     }
 );
+
+it("carries a guest's stage model through a reduced-motion trip without mounting a cover", async () => {
+    const character = {
+        id: "regulars-orange",
+        name: "Orange",
+        url: "/models/regulars/orange.vrm",
+    };
+    const unregister = registerConsoleTravel({
+        character,
+        depart: async () => undefined,
+        restore: jest.fn(),
+    });
+    try {
+        await launchConsoleGame(href, async () => {
+            expect(pendingWorldTravel()?.fromHome).toEqual({
+                game: "hotfoot",
+                character,
+            });
+            expect(document.querySelector("[data-world-travel]")).toBeNull();
+            expect(claimWorldArrival(false)).toBeNull();
+            return true;
+        });
+        expect(pendingWorldTravel()).toBeUndefined();
+    } finally {
+        unregister();
+    }
+});
+
+it("releases a live renderer on Escape without routing or leaking the next visitor's outfit", async () => {
+    const dispose = jest.fn(),
+        restore = jest.fn(),
+        navigate = jest.fn();
+    const unregister = registerConsoleTravel({
+        restore,
+        depart: async () => ({
+            view: pose,
+            mount: () => ({ align: async () => {}, dispose }),
+        }),
+    });
+    try {
+        const launched = launchConsoleGame(href, navigate);
+        await Promise.resolve();
+        expect(document.querySelector("[data-world-travel=live]")).toBeTruthy();
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        expect(await launched).toBe(false);
+        expect(dispose).toHaveBeenCalledTimes(1);
+        expect(restore).toHaveBeenCalledTimes(1);
+        expect(navigate).not.toHaveBeenCalled();
+        expect(pendingWorldTravel()).toBeUndefined();
+    } finally {
+        unregister();
+    }
+});
+
+it("restores input if the Home avatar changes before the trip starts", async () => {
+    const restore = jest.fn();
+    const start = { depart: async () => pose, restore };
+    const unregister = registerConsoleTravel(start);
+    const navigate = jest.fn();
+    const launch = launchConsoleGame(href, navigate);
+    unregister();
+    const retire = registerConsoleTravel({ ...start });
+    try {
+        expect(await launch).toBe(false);
+        expect(restore).toHaveBeenCalledTimes(1);
+        expect(navigate).not.toHaveBeenCalled();
+        expect(pendingWorldTravel()).toBeUndefined();
+    } finally {
+        retire();
+    }
+});

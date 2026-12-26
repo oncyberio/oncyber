@@ -1,3 +1,4 @@
+import { shareGameFigure } from "./gameFigure";
 import {
     BufferAttribute,
     BufferGeometry,
@@ -175,6 +176,7 @@ export function createAvatarRenderer(
 
     function draw(now: number, snap = false) {
         if (
+            trip.held ||
             !avatar ||
             document.hidden ||
             context?.isContextLost() ||
@@ -266,6 +268,7 @@ export function createAvatarRenderer(
         if (!reduced.matches && !covered) frame = requestAnimationFrame(tick);
     }
     function wake() {
+        if (trip.held) return;
         if (failed && !document.hidden) void change(failed, true);
         else resume();
     }
@@ -274,6 +277,7 @@ export function createAvatarRenderer(
         wake();
     }
     function resize() {
+        if (trip.held) return;
         // The CSS turntable grows when opened. Keep the backing texture
         // stable for the entire transition and cap its size on large screens.
         const height = Math.round(
@@ -354,6 +358,7 @@ export function createAvatarRenderer(
     }
 
     async function change(character: Character, retried = false) {
+        if (trip.held) return;
         const { id, url } = character;
         const source = retried ? url : character.urlCompressed || url;
         clearTimeout(retry);
@@ -429,6 +434,56 @@ export function createAvatarRenderer(
                 );
         }
     }
+    const trip = shareGameFigure(
+        canvas,
+        () => {
+            if (!renderer || !avatar || covered || context.isContextLost())
+                return;
+            const current = avatar;
+            const model = scene.children[0];
+            return {
+                model,
+                camera,
+                scene,
+                height: current.mesh.geometry.boundingBox.max.y * model.scale.y,
+                render: (lens) => renderer.render(scene, lens),
+                resize: (w, h) => renderer.setSize(w, h, false),
+                idle: (time) => current.animate(time / 1000, 0),
+                async prepare() {
+                    const { prepareRegularTravel } = await import(
+                        "./regularTravel"
+                    );
+                    const sample = await prepareRegularTravel(model);
+                    return (elapsed, alignmentMs) => {
+                        current.animate(elapsed / 1000, 0);
+                        sample(elapsed, alignmentMs);
+                    };
+                },
+            };
+        },
+        () => cancelAnimationFrame(frame),
+        () => {
+            resize();
+            resume();
+        },
+        () => {
+            accessory.abort();
+            request?.abort();
+            clearTimeout(retry);
+            cancelAnimationFrame(frame);
+            window.removeEventListener("resize", resize);
+            window.removeEventListener("online", wake);
+            window.removeEventListener("pageshow", wake);
+            document.removeEventListener("visibilitychange", wake);
+            reduced.removeEventListener("change", resume);
+            canvas.removeEventListener("console-travel-frame", present);
+            canvas.removeEventListener(lostEvent, lost);
+            canvas.removeEventListener(restoredEvent, restored);
+            clear();
+            renderer?.dispose();
+            renderer?.forceContextLoss();
+        }
+    );
     resize();
     window.addEventListener("resize", resize);
     window.addEventListener("online", wake);
@@ -486,22 +541,6 @@ export function createAvatarRenderer(
             dragging = drag;
             if (reduced.matches || covered) draw(performance.now(), true);
         },
-        dispose() {
-            accessory.abort();
-            request?.abort();
-            clearTimeout(retry);
-            cancelAnimationFrame(frame);
-            window.removeEventListener("resize", resize);
-            window.removeEventListener("online", wake);
-            window.removeEventListener("pageshow", wake);
-            document.removeEventListener("visibilitychange", wake);
-            reduced.removeEventListener("change", resume);
-            canvas.removeEventListener("console-travel-frame", present);
-            canvas.removeEventListener(lostEvent, lost);
-            canvas.removeEventListener(restoredEvent, restored);
-            clear();
-            renderer?.dispose();
-            renderer?.forceContextLoss();
-        },
+        dispose: trip.dispose,
     };
 }

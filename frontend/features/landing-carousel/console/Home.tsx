@@ -213,12 +213,12 @@ export default function Home({
     const [editing, setEditing] = useState(false);
     const [editProfile, setEditProfile] = useState(false);
     const [departing, setDeparting] = useState(false);
-    useGameEntrance(root, !paused && !jump, setDeparting);
     const [gameFocus, setGameFocus] = useState(false);
     const [portrait, setPortrait] = useState("/models/regulars/orange.webp");
     const homeFriends = useHomeFriends();
     const seatPortrait = homeFriends?.photo || portrait;
     const [outfit, setOutfit] = useState<Outfit>();
+    useGameEntrance(root, !paused && !jump, setDeparting, outfit?.character);
     const rememberOutfit = useCallback(
         (next: Outfit | undefined) => {
             setOutfit(next);

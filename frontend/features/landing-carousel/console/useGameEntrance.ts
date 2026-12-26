@@ -4,6 +4,8 @@ import { offerRouteData, seedRouteData } from "@features/lobby/routeDataSeed";
 import { registerConsoleTravel } from "@utils/consoleGameTravel";
 import { captureWorldTravelFrame } from "@utils/nativeWorldTravel";
 import type { LobbyTravelView } from "@features/lobby/lobbyJourneyProtocol";
+import type { Character } from "./AvatarLooks";
+import { gameFigure } from "./gameFigure";
 import { orbitMs } from "./useJump";
 
 /** Start server props on the Play gesture. Next prefetch alone only
@@ -121,13 +123,15 @@ export function departingFigure(root: HTMLElement) {
 export function useGameEntrance(
     root: RefObject<HTMLElement>,
     enabled: boolean,
-    setDeparting: (value: boolean) => void
+    setDeparting: (value: boolean) => void,
+    character?: Character
 ) {
     useEffect(() => {
         if (!enabled) return;
         return registerConsoleTravel({
+            character,
             restore: () => setDeparting(false),
-            async depart(href) {
+            async depart(href, signal) {
                 warmGame(href);
                 if (
                     !root.current ||
@@ -136,6 +140,42 @@ export function useGameEntrance(
                         ?.matches
                 )
                     return;
+                const stage = root.current;
+                const canvas = Array.from(
+                    stage.querySelectorAll<HTMLCanvasElement>(
+                        "[data-console-figure] canvas"
+                    )
+                ).find((item) => !item.hidden && item.style.opacity !== "0");
+                const figure = canvas && gameFigure(canvas)?.read();
+                if (figure) {
+                    // Only a visitor who actually presses Play needs travel
+                    // clips. Start retargeting while the stage code arrives.
+                    const prepared = figure.prepare();
+                    void prepared.catch(() => {});
+                    // A slow optional graphics chunk must never hold Play.
+                    let timer: ReturnType<typeof setTimeout>;
+                    const fallback = new Promise<null>((resolve) => {
+                        timer = setTimeout(() => resolve(null), 650);
+                    });
+                    const module = await Promise.race([
+                        import("./travelStage").catch(() => null),
+                        fallback,
+                    ]);
+                    clearTimeout(timer);
+                    if (signal.aborted || stage !== root.current) return;
+                    if (
+                        module &&
+                        gameFigure(canvas)?.read()?.model === figure.model
+                    ) {
+                        setDeparting(true);
+                        return module.liveStage(
+                            stage,
+                            canvas,
+                            figure,
+                            prepared
+                        );
+                    }
+                }
                 setDeparting(true);
                 // Start the clock once the browser can paint the turn.
                 await new Promise<void>((resolve) => {
@@ -148,5 +188,5 @@ export function useGameEntrance(
                 if (root.current) return departingFigure(root.current);
             },
         });
-    }, [root, enabled, setDeparting]);
+    }, [root, enabled, setDeparting, character]);
 }

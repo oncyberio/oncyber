@@ -10,6 +10,7 @@
  * game has stood the visitor in that view. The cover never outlives a
  * failure, a stall or `WORLD_ARRIVAL_COVER_MS`.
  */
+import { baseTokens as base } from "@styles/tokens";
 import {
     finishWorldTravel,
     pendingWorldTravel,
@@ -22,6 +23,7 @@ export const WORLD_ARRIVAL_COVER_MS = 25_000;
 export const WORLD_ARRIVAL_FADE_MS = 320;
 
 export interface WorldArrival {
+    align?: () => Promise<void>;
     view: LobbyTravelView;
     /** Take the cover away: faded when the game is staged, at once (`now`)
      * when something went wrong. Safe to call again. */
@@ -50,6 +52,7 @@ export function claimWorldArrival(
         if (lifted) return;
         lifted = true;
         clearTimeout(timer);
+        if (pendingWorldTravel() !== trip) return;
         const cover = document.querySelector<HTMLElement>(
             "[data-world-travel]"
         );
@@ -58,14 +61,36 @@ export function claimWorldArrival(
             !cover?.animate ||
             window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
         if (still) return end();
-        const fade = cover.animate([{ opacity: 1 }, { opacity: 0 }], {
-            duration: WORLD_ARRIVAL_FADE_MS,
-            easing: "ease-out",
-            fill: "forwards",
-        });
-        // The cover no longer takes the visitor's first click.
-        cover.style.pointerEvents = "none";
-        fade.finished.then(end, end);
+        let frames: Keyframe[] = [{ opacity: 1 }, { opacity: 0 }];
+        if (trip.align) {
+            // Swap rigs in one frame. Even a small difference between game
+            // and lobby idle phases would double the head on a crossfade.
+            // Let the light open from the player to the edges of the pitch.
+            const canvas = cover.querySelector("canvas");
+            if (canvas) canvas.style.display = "none";
+            cover.style.background = `radial-gradient(ellipse 24vh 42vh at 50% 55%, transparent 58%, ${base.color.black} 106%)`;
+            cover.style.transformOrigin = "50% 55%";
+            frames = [
+                { transform: "scale(1)", opacity: 1 },
+                { transform: "scale(3)", opacity: 0 },
+            ];
+        }
+        try {
+            const fade = cover.animate(frames, {
+                duration: WORLD_ARRIVAL_FADE_MS,
+                easing: "ease-out",
+                fill: "forwards",
+            });
+            cover.style.pointerEvents = "none";
+            fade.finished.then(end, end);
+        } catch {
+            // An unavailable animation must not block the game's "entered".
+            end();
+        }
     }
-    return { view: trip.view, lift };
+    return {
+        view: trip.view,
+        lift,
+        align: trip.align,
+    };
 }

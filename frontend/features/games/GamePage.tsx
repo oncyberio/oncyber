@@ -130,6 +130,7 @@ import {
     sceneExitLabel,
     type GameScene,
 } from "./room/gameScene";
+import { pendingWorldTravel } from "@utils/nativeWorldTravel";
 import { claimWorldArrival } from "./room/worldArrival";
 import { readPartyLeave } from "./room/gamePartyLeave";
 import { matchConfig, unsaidTableRoute } from "./room/matchConfig";
@@ -622,6 +623,9 @@ export default function GamePage({
         // and its view is the one the visitor crouched in. The game is
         // staged in that view under the cover, exactly as the lobby stages
         // it, and the cover lifts on the game standing them up.
+        const home = !inJourney && pendingWorldTravel()?.fromHome;
+        const stageCharacter =
+            home && home.game === GAME ? home.character : undefined;
         const worldTrip = claimWorldArrival(inJourney);
         const onTrip = inJourney || !!worldTrip;
         let revealed = !onTrip;
@@ -918,10 +922,14 @@ export default function GamePage({
                 if (worldTrip && !revealed) {
                     // The lobby would ask for this once the game is ready.
                     void stageArrival({ travelView: worldTrip.view }).then(
-                        () => {
-                            if (disposed) return;
-                            revealed = true;
+                        async () => {
+                            if (disposed || failed) return;
+                            if (worldTrip.align) await worldTrip.align();
+                            if (disposed || failed) return;
+                            // The cover swaps rigs immediately. Begin the
+                            // rise as the world opens around the player.
                             worldTrip.lift();
+                            revealed = true;
                             announceEntry();
                         }
                     );
@@ -946,15 +954,19 @@ export default function GamePage({
             async () => {
                 if (disposed || approved) return;
                 const visitor = profile.current;
-                const next = await accountIdentity(visitor.userData);
+                const next = await accountIdentity(
+                    visitor.userData,
+                    stageCharacter
+                );
                 if (disposed || approved) return;
-                approved = hasPostcard
-                    ? parkIdentity(
-                          next,
-                          visitor.userData,
-                          signedInAccount(visitor)
-                      )
-                    : next;
+                approved =
+                    hasPostcard && !stageCharacter
+                        ? parkIdentity(
+                              next,
+                              visitor.userData,
+                              signedInAccount(visitor)
+                          )
+                        : next;
                 deliverIdentity();
             },
             inJourney ? 250 : 0

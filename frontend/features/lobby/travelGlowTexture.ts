@@ -1,7 +1,9 @@
 import type * as Three from "three";
 
 /** A soft highlight following the halo's radius, generated once with no asset fetch. */
-export function createTravelGlowTexture(THREE: typeof Three) {
+export function createTravelGlowTexture(
+    THREE: Pick<typeof Three, "DataTexture" | "RGBAFormat" | "LinearFilter">
+) {
     const size = 256;
     const pixels = new Uint8Array(size * size * 4);
     for (let y = 0; y < size; y++) {

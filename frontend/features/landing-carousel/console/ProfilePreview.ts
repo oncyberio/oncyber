@@ -1,3 +1,4 @@
+import { shareGameFigure } from "./gameFigure";
 import { PerspectiveCamera, Scene, WebGPURenderer } from "three/webgpu";
 import { cubicBezier } from "framer-motion";
 import {
@@ -45,7 +46,8 @@ export function createProfilePreview(
         disposed = false,
         ready = false;
     function draw(now: number) {
-        if (disposed || !model || covered || document.hidden) return;
+        if (trip.held || disposed || !model || covered || document.hidden)
+            return;
         const still = reduced.matches;
         const t = turning
             ? still
@@ -90,6 +92,7 @@ export function createProfilePreview(
         draw(performance.now());
     }
     function resize() {
+        if (trip.held) return;
         const h = Math.round(
             Math.min(1280, innerHeight * 1.2, innerWidth * 1.6)
         );
@@ -98,6 +101,46 @@ export function createProfilePreview(
         renderer.setSize(width, height, false);
         resume();
     }
+    const trip = shareGameFigure(
+        canvas,
+        () => {
+            if (!ready || !model || covered || disposed) return;
+            return {
+                model: model.root,
+                height: model.height,
+                camera,
+                scene,
+                render: (lens) => renderer.render(scene, lens),
+                resize: (width, height) =>
+                    renderer.setSize(width, height, false),
+                idle: (_, delta) =>
+                    model.update(Math.min(0.06, delta / 1000), "IDLE"),
+                async prepare() {
+                    const [{ bindProfileTravel }] = await Promise.all([
+                        import("./profileTravel"),
+                        model.prepareTravel?.(),
+                    ]);
+                    return bindProfileTravel(model);
+                },
+            };
+        },
+        () => cancelAnimationFrame(frame),
+        () => {
+            resize();
+            resume();
+        },
+        () => {
+            if (disposed) return;
+            disposed = true;
+            cancelAnimationFrame(frame);
+            window.removeEventListener("resize", resize);
+            document.removeEventListener("visibilitychange", resume);
+            reduced.removeEventListener("change", resume);
+            model?.dispose();
+            canvas.removeEventListener("console-travel-frame", resume);
+            renderer.dispose();
+        }
+    );
     canvas.addEventListener("console-travel-frame", resume);
     return {
         async load(url: string, profilePhoto: string, signal: AbortSignal) {
@@ -133,16 +176,6 @@ export function createProfilePreview(
             turning = next.turning;
             resume();
         },
-        dispose() {
-            if (disposed) return;
-            disposed = true;
-            cancelAnimationFrame(frame);
-            window.removeEventListener("resize", resize);
-            document.removeEventListener("visibilitychange", resume);
-            reduced.removeEventListener("change", resume);
-            model?.dispose();
-            canvas.removeEventListener("console-travel-frame", resume);
-            renderer.dispose();
-        },
+        dispose: trip.dispose,
     };
 }

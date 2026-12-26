@@ -33,9 +33,10 @@ export interface AccountPresentation {
  * to the guest's, so what crosses into a frame is always whole.
  */
 export async function presentAccount(
-    account: VisitorAccount
+    account: VisitorAccount,
+    stage?: LobbyAvatarSource
 ): Promise<AccountPresentation> {
-    const avatar = await resolveLobbyAvatar(account ?? undefined).catch(
+    const avatar = await resolveLobbyAvatar(account ?? undefined, stage).catch(
         () => null
     );
     const identity = readVisitorIdentity({
@@ -56,7 +57,8 @@ export async function presentAccount(
 
 /** The three fields a framed game is handed. */
 export async function accountIdentity(
-    account: VisitorAccount
+    account: VisitorAccount,
+    stage?: LobbyAvatarSource
 ): Promise<VisitorIdentity> {
-    return (await presentAccount(account)).identity;
+    return (await presentAccount(account, stage)).identity;
 }

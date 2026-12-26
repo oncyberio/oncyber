@@ -88,3 +88,63 @@ describe("a game as the destination of a trip from another world", () => {
         expect(cover()).toBeNull();
     });
 });
+
+test("a live Home arrival switches rigs before lifting the cover and releases exactly once", async () => {
+    const canvas = document.createElement("canvas");
+    const dispose = jest.fn();
+    let end: () => void;
+    const finished = new Promise<void>((resolve) => {
+        end = resolve;
+    });
+    const travel = beginWorldTravel(view, undefined, {
+        game: true,
+        live: {
+            view,
+            mount(overlay) {
+                overlay.append(canvas);
+                return { align: async () => {}, dispose };
+            },
+        },
+    });
+    (cover() as any).animate = jest.fn(() => ({ finished }));
+    const trip = claimWorldArrival(false);
+    await trip.align();
+    expect(canvas.style.display).not.toBe("none");
+    trip.lift();
+    expect(canvas.style.display).toBe("none");
+    expect(dispose).not.toHaveBeenCalled();
+    end();
+    await travel.done;
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(cover()).toBeNull();
+});
+
+test("a late live arrival cannot hide the next trip's renderer", () => {
+    const live = {
+        view,
+        mount: (overlay: HTMLElement) => {
+            overlay.append(document.createElement("canvas"));
+            return { align: async () => {}, dispose: jest.fn() };
+        },
+    };
+    const first = beginWorldTravel(view, undefined, { live });
+    const arrival = claimWorldArrival(false);
+    const second = beginWorldTravel(view, undefined, { live });
+    const next = cover();
+    (next as any).animate = jest.fn();
+    arrival.lift();
+    finishWorldTravel(first);
+    expect(pendingWorldTravel()).toBe(second);
+    expect(next.querySelector("canvas").style.display).not.toBe("none");
+    expect(next.animate).not.toHaveBeenCalled();
+});
+
+test("a failed browser animation still releases the game", async () => {
+    beginWorldTravel(view);
+    (cover() as any).animate = () => {
+        throw new Error("animation unavailable");
+    };
+    claimWorldArrival(false).lift();
+    expect(cover()).toBeNull();
+    expect(pendingWorldTravel()).toBeUndefined();
+});

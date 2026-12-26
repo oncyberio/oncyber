@@ -96,3 +96,16 @@ test("a stage handoff uses only the catalogued model and retains avatar scale", 
         ).id
     ).toBe("square");
 });
+
+test("a game receives the departing Regular without changing the visitor's default or profile", async () => {
+    const [orange] = characters;
+    const arrival = await presentAccount(null, orange);
+    expect(arrival.identity.avatarUrl).toBe(orange.url);
+    expect((await presentAccount(null)).identity.avatarUrl).toBe(
+        GUEST_IDENTITY.avatarUrl
+    );
+    const account = { walletId: "owner", avatar: "https://example.org/me.jpg" };
+    const next = await presentAccount(account, orange);
+    expect(next.identity.pfp).toBe(account.avatar);
+    expect((await presentAccount(account)).avatar?.id).toBe("square");
+});

@@ -5,6 +5,7 @@ import { consoleStage as stage } from "@styles/tokens/consoleStage";
 import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
 import { drawScreen, portraitStage, screenSize, wallGeometry } from "./display";
 import { createCoverWall, type CoverWall } from "./coverWall";
+import { paintedCovers } from "./travelCover";
 import type { Focus } from "./catalog";
 import {
     consoleThumbnail,
@@ -288,6 +289,7 @@ export default function Screen({
             const old = active ? undefined : wall.lastElementChild;
             // A cover painted flat stands in front of the wall.
             const covered = old && !("open" in (old as HTMLElement).dataset);
+            const crop = photo.getAttribute("src") === src ? focus : undefined;
             let drawn = false;
             try {
                 const lit = light(
@@ -299,13 +301,7 @@ export default function Screen({
                 );
                 if (lit) canvas.dataset.open = "";
                 else delete canvas.dataset.open;
-                drawn = drawScreen(
-                    canvas,
-                    photo,
-                    photo.getAttribute("src") === src ? focus : undefined,
-                    h,
-                    lit
-                );
+                drawn = drawScreen(canvas, photo, crop, h, lit);
             } catch {
                 // WebViews may lack Path2D or deny a drawing surface.
             }
@@ -318,6 +314,12 @@ export default function Screen({
                 return;
             }
             paintedSrc = photo.currentSrc;
+            paintedCovers.set(canvas, {
+                photo,
+                src: paintedSrc || photo.src,
+                focus: crop,
+                cssHeight: h,
+            });
             if (canvas === active) return;
             active = canvas;
             clearTimeout(timer);
