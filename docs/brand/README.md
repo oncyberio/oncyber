@@ -290,6 +290,15 @@ visitor in or publishes; no dialog does today. Contrast on the panel: title
 edge 7.0:1, field edge 3.8:1, focus ring 3.7:1. The panel's own edge is a
 quiet hairline by design (1.5:1 against black).
 
+With a controller in hand, a sheet that asks for one thing opens with that
+button chosen, and one press does it. Mark the button `data-main-action`; the
+page does the rest, and a press counts only once the button has stood there
+for 350 ms with no other press, so a jump never pays. The square goes around
+what is chosen, never around a panel or its title, and icons turn into the
+button that does the same: `PadOr` (`features/controller/PadGlyph.tsx`) with
+`menu-select` in the main button and `menu-back` on the cross or the arrow
+that Circle or B stands for.
+
 In code:
 
 -   [`frontend/components/Dialogs`](../../frontend/components/Dialogs): `showInfo`,

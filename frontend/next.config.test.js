@@ -488,8 +488,23 @@ test("dev signs payments only once it is selected and fully configured", () => {
         { VERCEL_ENV: "production" },
         { VERCEL_GIT_REPO_OWNER: "fork" },
         { VERCEL_GIT_PULL_REQUEST_ID: "7" },
+        // A fork's branch called dev, at the fork's own address.
+        {
+            VERCEL_GIT_PULL_REQUEST_ID: "7",
+            VERCEL_BRANCH_URL:
+                "oncyber-git-fork-someone-dev-oncyber.vercel.app",
+        },
     ])
         expect(flags(off)).toEqual(["", "", "", ""]);
+    // dev's own pull request into main leaves its shop open.
+    const release = {
+        VERCEL_GIT_PULL_REQUEST_ID: "7",
+        VERCEL_BRANCH_URL: "oncyber-git-dev-oncyber.vercel.app",
+    };
+    expect(flags(release)).toEqual(["mainnet", "1", site, ""]);
+    expect(
+        flags({ ...release, VERCEL_GIT_COMMIT_REF: "feature/shop" })
+    ).toEqual(["", "", "", ""]);
     // One site signs at a time: the others open its checkout in a window.
     for (const ref of ["dev-commerce", "feature/shop"])
         expect(flags({ VERCEL_GIT_COMMIT_REF: ref })).toEqual([

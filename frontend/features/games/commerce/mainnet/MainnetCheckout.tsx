@@ -11,6 +11,7 @@ import dynamic from "next/dynamic";
 import { baseTokens as base } from "@styles/tokens";
 import Icon from "@features/landing-carousel/components/Icon";
 import { ActionButton } from "../../interface/gameControls";
+import { PadOr } from "@features/controller/PadGlyph";
 import {
     balanceChanged,
     registerCounter,
@@ -526,6 +527,8 @@ export function CheckoutSheet({
         if (closing) return;
         visit.close();
     };
+    // Escape, and B on a controller: one step back while there is one.
+    const stepped = funding || !!wallet?.stage;
     return createPortal(
         <Sheet
             ref={ref}
@@ -547,7 +550,7 @@ export function CheckoutSheet({
             }
             onCancel={(event) => {
                 event.preventDefault();
-                if ((funding || wallet?.stage) && !busy && !closing) back();
+                if (stepped && !busy && !closing) back();
                 else dismiss();
             }}
             onClick={(event) => {
@@ -578,7 +581,13 @@ export function CheckoutSheet({
                         disabled={!!busy || closing}
                         onClick={dismiss}
                     >
-                        <Icon name="close" size={20} />
+                        {stepped ? (
+                            <Icon name="close" size={20} />
+                        ) : (
+                            <PadOr name="menu-back">
+                                <Icon name="close" size={20} />
+                            </PadOr>
+                        )}
                     </button>
                 </header>
                 <div className="scroll">
@@ -590,7 +599,9 @@ export function CheckoutSheet({
                                 disabled={locked}
                                 onClick={back}
                             >
-                                <Icon name="back" size={18} />
+                                <PadOr name="menu-back">
+                                    <Icon name="back" size={18} />
+                                </PadOr>
                                 Back
                             </button>
                         )}
@@ -604,7 +615,9 @@ export function CheckoutSheet({
                                     disabled={locked}
                                     onClick={back}
                                 >
-                                    <Icon name="back" size={20} />
+                                    <PadOr name="menu-back">
+                                        <Icon name="back" size={20} />
+                                    </PadOr>
                                 </button>
                             )}
                             {buyer && (
@@ -983,17 +996,21 @@ export function CheckoutSheet({
                                                 className="spinner"
                                                 aria-hidden="true"
                                             />
-                                        ) : ready &&
-                                          buyer &&
-                                          !checking &&
-                                          !walletIssue ? (
-                                            <img
-                                                src="/icons/lock.svg"
-                                                alt=""
-                                                width="17"
-                                                height="17"
-                                            />
-                                        ) : null}
+                                        ) : (
+                                            <PadOr name="menu-select">
+                                                {ready &&
+                                                    buyer &&
+                                                    !checking &&
+                                                    !walletIssue && (
+                                                        <img
+                                                            src="/icons/lock.svg"
+                                                            alt=""
+                                                            width="17"
+                                                            height="17"
+                                                        />
+                                                    )}
+                                            </PadOr>
+                                        )}
                                         {pending ? (
                                             <span key={label}>{label}</span>
                                         ) : (

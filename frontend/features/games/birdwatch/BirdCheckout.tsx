@@ -9,6 +9,7 @@ import {
 import { createPortal } from "react-dom";
 import { formatEther } from "ethers/lib/utils";
 import Icon from "@features/landing-carousel/components/Icon";
+import { PadOr } from "@features/controller/PadGlyph";
 import { ActionButton } from "../interface/gameControls";
 import dynamic from "next/dynamic";
 import CommerceSignIn from "../commerce/CommerceSignIn";
@@ -601,8 +602,11 @@ export function ObservationPanel({
     useLayoutEffect(() => {
         if (deposit) return;
         const el = dialog.current;
-        if (inline)
-            el.querySelector("[data-observe]")?.setAttribute("autofocus", "");
+        // Never on Close, or on the account: the sheet starts at its title.
+        el.querySelector(inline ? "[data-observe]" : "h2")?.setAttribute(
+            "autofocus",
+            ""
+        );
         if (provider) el.show();
         else el.showModal();
         return () => el.close();
@@ -944,7 +948,9 @@ export function ObservationPanel({
                         <CheckoutProfile account={account} item={item} />
                     )}
                     <button type="button" aria-label="Close" onClick={close}>
-                        <Icon name="close" size={20} />
+                        <PadOr name="menu-back">
+                            <Icon name="close" size={20} />
+                        </PadOr>
                     </button>
                 </header>
                 <div className="scroll">
@@ -954,7 +960,7 @@ export function ObservationPanel({
                                 key={s.sanctuary + "/" + s.bird}
                                 sighting={s}
                             />
-                            <h2>{s.name}</h2>
+                            <h2 tabIndex={-1}>{s.name}</h2>
                             <p>{s.place}</p>
                         </div>
                         {!signedIn ? (
@@ -1307,15 +1313,16 @@ export function ObservationPanel({
                                             aria-hidden="true"
                                         />
                                     ) : (
-                                        price &&
-                                        !funds && (
-                                            <img
-                                                src="/icons/lock.svg"
-                                                alt=""
-                                                width="17"
-                                                height="17"
-                                            />
-                                        )
+                                        <PadOr name="menu-select">
+                                            {price && !funds && (
+                                                <img
+                                                    src="/icons/lock.svg"
+                                                    alt=""
+                                                    width="17"
+                                                    height="17"
+                                                />
+                                            )}
+                                        </PadOr>
                                     )}
                                     {busy || action}
                                 </span>
