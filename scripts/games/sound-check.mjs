@@ -6,7 +6,8 @@
 //   - what the game plays arrives at the SDK's node, and nothing goes around it;
 //   - page mute is silence, at the speakers' end of the graph;
 //   - the game drops while someone speaks, and comes back;
-//   - no hiss plays under it all the time (a warning, never a failure).
+//   - no hiss plays under it all the time (a warning, never a failure);
+//   - it is made about as loud as every game is played (a warning too).
 //
 // A game may be quiet: one that has something connected to its output but
 // plays nothing just then is measured with a tone of the SDK's own.
@@ -79,6 +80,29 @@ async function hiss(page, looks = 34) {
     }
     const last = heard.slice(-8);
     return last.includes(null) ? null : Math.max(...last);
+}
+
+/** Further than this from the shared loudness, the maker is told. */
+const LOUDNESS_ROOM = 6;
+
+/**
+ * What to tell the maker about how loud the game is, or null. Players hear
+ * it levelled either way, but a game far off is held down or lifted by a
+ * machine, and its own mix is the better place. Null for an older SDK too.
+ */
+export function loudnessAdvice(facts) {
+    const { audioLoudness: loudness, audioTarget: target } = facts ?? {};
+    if (typeof loudness !== "number" || typeof target !== "number") return null;
+    const off = Math.round(loudness - target);
+    if (Math.abs(off) <= LOUDNESS_ROOM) return null;
+    return {
+        code: off > 0 ? "SOUND_LOUD" : "SOUND_QUIET",
+        message: `the game is ${loudness} LUFS and every game is played at ${target}: turn its sound ${
+            off > 0 ? "down" : "up"
+        } by about ${Math.abs(off)} dB, a gain of ${(10 ** (-off / 20)).toFixed(
+            2
+        )} (docs/games/sound.md)`,
+    };
 }
 
 /**
@@ -179,7 +203,15 @@ export async function soundStage(page, report, { required }) {
                 code: "SOUND_HISS",
                 message: `a hiss plays under the game all the time (${level} dB between 1.5 and 9 kHz): a crowd, a room or a wind made of noise that never stops is heard as white noise. Take it out, or let it be voices, notes or single events (docs/games/sound.md)`,
             });
-        done("passed", null, { ...facts, audioHiss: level });
+        const heard = (await probe(page)) ?? facts;
+        const advice = loudnessAdvice(heard);
+        if (advice) (report.warnings ??= []).push(advice);
+        done("passed", null, {
+            ...facts,
+            audioHiss: level,
+            audioLoudness: heard.audioLoudness,
+            audioTrim: heard.audioTrim,
+        });
     } catch (error) {
         done(
             "failed",

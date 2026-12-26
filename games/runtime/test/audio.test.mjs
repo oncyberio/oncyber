@@ -311,3 +311,22 @@ test("without Web Audio every call is a no-op", async () => {
     assert.deepEqual([audio.muted, audio.inspect().audioState], [true, "none"]);
     audio.dispose();
 });
+
+test("a bus is a place to connect, known by name, and said once", () => {
+    const audio = createGameAudio(fakeContext());
+    let told = 0;
+    audio.onChange(() => told++);
+    // This stand-in has no filters: the game then plays as it is.
+    assert.equal(audio.bus("music"), audio.output);
+    audio.bus("music");
+    audio.bus("effects");
+    assert.deepEqual([...audio.buses], ["music", "effects"]);
+    assert.equal(told, 2);
+    assert.throws(() => audio.bus("lasers"), /music, effects, ambience/);
+    assert.equal(audio.takes(audio.output), true);
+    assert.equal(audio.takes({}), false);
+    // Nothing heard, nothing to keep.
+    audio.measure();
+    assert.equal(audio.loudness, null);
+    assert.equal(createGameAudio(null).bus("music"), null);
+});
