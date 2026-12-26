@@ -3,22 +3,22 @@
 What the home page does with the people around it: the party beside your
 avatar, the Party page, the order of the games, the main button and the
 shortcuts. For whoever changes Home. What a party is to every other page is
-in `frontend/features/party/partyLine.ts`; how games are ranked is in
+in [party.md](party.md); how games are ranked is in
 [games/discovery.md](games/discovery.md).
 
 Everything here is in `frontend/features/landing-carousel/console/`, unless a
 path says otherwise.
 
-| Part                  | Where                                                                                                                              |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| The page              | `Home.tsx`, mounted by `../index.tsx`                                                                                              |
-| The connection        | `SocialSession.tsx`: the socket to the lobby, and the questions that float over Home                                               |
-| People on the floor   | `AvatarStage.tsx` (you, and the size of the stage), `partyStage.ts` (places), `PartyFigures.tsx`, `PartyRenderer.ts`               |
-| Party page            | `PartySidebar.tsx`, `PartyCards.tsx` (invitations), `usePartyActions.ts` (waiting and errors), `PartyJoin.tsx` (second controller) |
-| A friend's link       | `joinLink.ts`, `useJoinLink.ts`, `features/party-ui/partyLinks.ts`, `features/party-ui/copyLink.ts`                                |
-| Chat                  | `Social.tsx`, `SocialThreads.ts`                                                                                                   |
-| Main button and shelf | `homeAction.ts`, `shelfOrder.ts`                                                                                                   |
-| Shortcuts             | `shortcuts.ts`, `Hint.tsx`, `useController.ts`                                                                                     |
+| Part                  | Where                                                                                                                |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| The page              | `Home.tsx`, mounted by `../index.tsx`                                                                                |
+| The connection        | `SocialSession.tsx`: the socket to the lobby, and the questions that float over Home                                 |
+| People on the floor   | `AvatarStage.tsx` (you, and the size of the stage), `partyStage.ts` (places), `PartyFigures.tsx`, `PartyRenderer.ts` |
+| Party page            | `PartySidebar.tsx`, `PartyCards.tsx` (invitations), `usePartyActions.ts` (waiting and errors)                        |
+| A friend's link       | `joinLink.ts`, `useJoinLink.ts`, `features/party-ui/partyLinks.ts`, `features/party-ui/copyLink.ts`                  |
+| Chat                  | `Social.tsx`, `SocialThreads.ts`                                                                                     |
+| Main button and shelf | `homeAction.ts`, `shelfOrder.ts`                                                                                     |
+| Shortcuts             | `shortcuts.ts`, `Hint.tsx`, `useController.ts`                                                                       |
 
 ## When Home connects to the lobby
 

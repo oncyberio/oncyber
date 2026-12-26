@@ -1,4 +1,4 @@
-import { GROUP_RECONNECT_GRACE_MS, LobbyGroups } from "./groups";
+import { LobbyGroups, PARTY_AWAY_GRACE_MS } from "./groups";
 import { verifyLobbyClaims } from "../identity/lobby";
 import { StageAuthority } from "./stage";
 import { Worker } from "worker_threads";
@@ -554,7 +554,7 @@ export async function createWorldServer(options: WorldOptions = {}) {
             }
         for (const [ip, bucket] of ipRates) if (now - bucket.at > 60000) ipRates.delete(ip);
         for (const [token, seat] of departed) {
-            if (now - seat.at <= GROUP_RECONNECT_GRACE_MS) break;
+            if (now - seat.at <= PARTY_AWAY_GRACE_MS) break;
             departed.delete(token);
         }
     }, 1000);

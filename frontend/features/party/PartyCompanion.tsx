@@ -1,0 +1,156 @@
+import { useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { useRouter } from "next/router";
+import styled from "styled-components";
+import { UserContext } from "@components/context/UserContext";
+import { useCyberTranslation } from "@components/context/I18nContext";
+import { joinedParty } from "@features/games/room/gamePartyJoin";
+import { useProfilePhoto } from "@features/lobby/profilePhoto";
+import { ActionButton } from "@styles/brand";
+import { baseTokens as base } from "@styles/tokens";
+import { promptGlass } from "@ui/components/PromptGlass";
+import { lobbyAvatarScale } from "@utils/avatarSize";
+import { goToExperience } from "@utils/experienceNavigation";
+import { guestId, guestName } from "@utils/guestIdentity";
+import { readTravelAvatar } from "@utils/travelAvatar";
+import type { PartyPlay } from "./partyLine";
+import { insideFrame, partyStore } from "./partyStore";
+
+/** Long enough to read where the party goes, and to stay instead. */
+const NOTICE_MS = 3000;
+/** Home and the lobby carry the party on the connection they have anyway. */
+const HOME = new Set(["/", "/landing-carousel"]);
+/** Pages that show no game and no menu, and never a party. */
+const APART = new Set(["/gl/[id]", "/join-player", "/dev/lobby-network"]);
+
+/**
+ * The party on every page: it tells the party's connection which page this
+ * is, and brings the visitor along when the leader starts a game.
+ */
+export default function PartyCompanion() {
+    const [top, setTop] = useState(false);
+    useEffect(() => setTop(!insideFrame()), []);
+    const { pathname } = useRouter();
+    return top && !APART.has(pathname) ? <Companion /> : null;
+}
+
+function Companion() {
+    const router = useRouter();
+    const { user, userData, token, authenticated, isAnonymous, loading } =
+        useContext(UserContext);
+    const photo = useProfilePhoto(userData);
+    const member = authenticated && !isAnonymous;
+    const userId = (member && user?.id) || guestId();
+    const username = (member && userData?.username) || guestName(userId);
+    const connects = !HOME.has(router.pathname);
+    const model = readTravelAvatar(userData)?.url ?? "";
+    const scale = lobbyAvatarScale(userData?.settings);
+    const { asPath } = router;
+    const store = partyStore();
+
+    useEffect(() => {
+        if (loading) return;
+        store.setPage({
+            identity: {
+                userId,
+                username,
+                avatar: photo,
+                token: (member && token) || undefined,
+                vrmUrl: model,
+                scale,
+            },
+            connects,
+            play: joinedParty(asPath.split("?")[1]?.split("#")[0] ?? "")?.id,
+        });
+    }, [
+        store,
+        loading,
+        userId,
+        username,
+        photo,
+        member,
+        token,
+        model,
+        scale,
+        connects,
+        asPath,
+    ]);
+    useEffect(() => () => store.setPage(null), [store]);
+
+    const call = useSyncExternalStore(store.subscribe, store.call, () => null);
+    const leads = !!store.read().view?.leader;
+    if (!call) return null;
+    return (
+        <Follow
+            key={call.id}
+            call={call}
+            leads={leads}
+            answer={() => store.answerCall(call.id)}
+        />
+    );
+}
+
+/** Takes this page to the party's game, unless the visitor stays. */
+function Follow({
+    call,
+    leads,
+    answer,
+}: {
+    call: PartyPlay;
+    leads: boolean;
+    answer: () => void;
+}) {
+    const router = useRouter();
+    const { t } = useCyberTranslation();
+    useEffect(() => {
+        const go = () => {
+            answer();
+            const { href } = call;
+            // The same game again, in the party's own room this time.
+            if (href.split("?")[0] === window.location.pathname)
+                window.location.assign(href);
+            else goToExperience(href, (href) => router.push(href));
+        };
+        if (leads) return go();
+        const timer = setTimeout(go, NOTICE_MS);
+        return () => clearTimeout(timer);
+        // One trip per call: what renders around it changes nothing.
+    }, [call.id]);
+    if (leads) return null;
+    return createPortal(
+        <Notice role="status" data-party-call="">
+            <p>
+                {t("Your party is going to {title}.", {
+                    title: call.destination.title,
+                })}
+            </p>
+            <ActionButton $shape="pill" onClick={answer}>
+                {t("Stay here")}
+            </ActionButton>
+        </Notice>,
+        document.body
+    );
+}
+
+const Notice = styled.aside`
+    ${promptGlass}
+    position: fixed;
+    z-index: var(--zIndex-snackbar);
+    top: calc(env(safe-area-inset-top) + 16px);
+    left: 50%;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    max-width: calc(100vw - 32px);
+    padding: 8px 8px 8px 18px;
+    border-radius: ${base.radius.panel}px;
+    font-size: ${base.font.size.body}px;
+    transform: translateX(-50%);
+    p {
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+    button {
+        flex: none;
+    }
+`;

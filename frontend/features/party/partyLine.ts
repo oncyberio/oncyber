@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { partyStore } from "./partyStore";
+import { insideFrame, partyStore } from "./partyStore";
 
 /**
  * The visitor's party, as any page asks for it: Home, a game, a lobby.
@@ -85,5 +85,9 @@ export interface PartyLine {
 /** The party, or null where a page has none (inside a lobby's own frame). */
 export function usePartyLine(): PartyLine | null {
     const store = partyStore();
-    return useSyncExternalStore(store.subscribe, store.read, () => null);
+    return useSyncExternalStore(
+        store.subscribe,
+        () => (insideFrame() ? null : store.read()),
+        () => null
+    );
 }

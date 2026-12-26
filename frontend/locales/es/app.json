@@ -1033,7 +1033,6 @@
     "Global": "Global",
     "Global chat": "Chat global",
     "Conversation": "Conversación",
-    "Send": "Enviar",
     "Message everyone in the lobby": "Escribir a todo el lobby",
     "Message party": "Escribe a la fiesta",
     "Message the lobby": "Escribe al lobby",
@@ -1046,7 +1045,7 @@
     "Save, in Details": "Guardar, en Detalles",
     "Switch sections": "Cambiar de sección",
     "Avatar": "Avatar",
-    "Games": "Juegos",
-    "Galleries": "Galerías",
-    "Visit": "Visitar"
+    "Visit": "Visitar",
+    "Your party is going to {title}.": "Tu grupo va a {title}.",
+    "Stay here": "Quedarme aquí"
 }

@@ -1,6 +1,8 @@
 import {
     GROUP_RECONNECT_GRACE_MS,
     LobbyGroups,
+    PARTY_AWAY_GRACE_MS,
+    PARTY_LEADER_GRACE_MS,
 } from "../../../multiplayer/src/world/groups";
 import { readLobbyGroups } from "./lobbyGroupValidation";
 
@@ -115,10 +117,14 @@ describe("party snapshots through a dropped connection", () => {
         w.action("3", "create", { name: "Solo", memberIds: ["4"] });
         w.service.disconnect("1");
         w.service.disconnect("3");
-        w.time(1000 + GROUP_RECONNECT_GRACE_MS);
+        w.time(1000 + PARTY_LEADER_GRACE_MS);
+        const led = readLobbyGroups(w.service.snapshot("2"), "2");
+        expect(led.groups[0].id).toBe(groupId);
+        expect(led.groups[0].ownerId).toBe("2");
+        expect(led.groups[0].awayIds).toEqual(["1"]);
+        w.time(1000 + PARTY_AWAY_GRACE_MS);
         const left = readLobbyGroups(w.service.snapshot("2"), "2");
-        expect(left.groups[0].id).toBe(groupId);
-        expect(left.groups[0].ownerId).toBe("2");
+        expect(left.groups[0].members.map(({ id }) => id)).toEqual(["2"]);
         expect(w.service.snapshot("4").invitations).toEqual([]);
         w.allRead();
     });
