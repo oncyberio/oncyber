@@ -66,7 +66,11 @@ async function withScene(
             dispose: jest.fn(),
         }),
         defaultAvatarUrl: "/avatar.vrm",
-        createCrowd: () => ({ flush: jest.fn(), dispose: jest.fn() }),
+        createCrowd: () => ({
+            modelOf: (url: string) => url,
+            flush: jest.fn(),
+            dispose: jest.fn(),
+        }),
         createFloorMaterial: () => {
             const material = new THREE.MeshBasicMaterial();
             material.userData.lobbyBrightness = { value: 1 };

@@ -52,6 +52,10 @@ credit:
 | `regulars/rex.vrm` | Rex | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
 | `regulars/bramble.vrm` | Bramble | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
 | `regulars/clothes.png` | The light on the clothes of these five, to dye them another colour | Oncyber Regulars | CC0 |
+| `regulars/kit.glb` | Regulars wardrobe parts and Pip | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
+| `regulars/fabric.ktx2` | Regulars fabric sheet | Oncyber Regulars | CC0 |
+| `regulars/prints.ktx2` | Regulars uniform prints | Oncyber Regulars | CC0 |
+| `regulars/paint.ktx2` | Pip's painted sheet | Oncyber Regulars | CC0 |
 
 ## Used by Oncyber with permission
 
