@@ -6,6 +6,7 @@ import Create from "./Create";
 import { navigate, type Destination } from "./navigation";
 
 jest.mock("@features/games/gamesPreview");
+jest.mock("./previewAvatar", () => ({ usePreviewAvatar: () => undefined }));
 jest.mock("@features/world-builder/Viewport", () => () => null);
 
 const onTemplates = jest.fn();
@@ -171,6 +172,7 @@ test("copies the selected brief and never deselects the last control", async () 
     const content = dialog.querySelector("textarea").value;
     expect(content).toContain(`${window.location.origin}/games/llms.txt`);
     expect(content).toContain("Keep my working game intact");
+    expect(content).not.toContain("empty Oncyber grid");
     expect(content).toContain("a shared world");
     expect(content).toContain("Race");
     expect(content).toContain("Village");
@@ -219,9 +221,9 @@ test("offers Cloud Game Maker alongside the prompt only when available", async (
     try {
         process.env.NEXT_PUBLIC_GAME_MAKER_HREF = "/create/world";
         await click("Game");
-        // Game and Local share artwork. A fresh visit starts on Cloud.
+        // A fresh visit starts on Cloud.
         expect(document.activeElement).toBe(button("Cloud"));
-        expect(button("Cloud").textContent).toContain("Edit a sample");
+        expect(button("Cloud").textContent).toContain("Edit a world");
         expect(button("Local").textContent).toContain("Copy a prompt");
         expect(view.querySelector(".intro").textContent).toContain(
             "Full editor"
@@ -235,6 +237,7 @@ test("offers Cloud Game Maker alongside the prompt only when available", async (
         expect(
             view.querySelector('a[href="/create/world"]').hasAttribute("target")
         ).toBe(false);
+        expect(button("Add a tree")).toBeTruthy();
         await click("Make it night");
         expect(button("Make it sunset")).toBeTruthy();
         await click("Undo");
@@ -304,4 +307,19 @@ test("free answers, a previous question and local commands reach one prompt", as
     ])
         expect(prompt).toContain(line);
     expect(prompt).not.toMatch(/Village|Add a tree|Invent some rules/);
+});
+
+test("a new empty game keeps the grid, player and camera in the copied brief", async () => {
+    await click("Game");
+    await click("Race");
+    await click("Empty world");
+    await click("With friends");
+    await click("Next");
+    await click("Skip");
+    await click("Preview prompt");
+    const text = view.querySelector("dialog textarea") as HTMLTextAreaElement;
+    expect(text.value).toContain("empty Oncyber grid");
+    expect(text.value).toContain("player's avatar");
+    expect(text.value).toContain("zoomed-out isometric view");
+    expect(text.value).not.toContain("Carnival");
 });

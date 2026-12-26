@@ -7,13 +7,17 @@ import Viewport, { type Capture } from "@features/world-builder/Viewport";
 import { names } from "@features/world-builder/commands";
 import Icon from "../components/Icon";
 import MakerIcons from "./MakerIcons";
+import type { Outfit } from "./AvatarLooks";
+import { usePreviewAvatar } from "./previewAvatar";
 import { useCloudDraft } from "./useCloudDraft";
 
 export default function CloudEditor({
     maker,
+    outfit,
     back,
 }: {
     maker: string;
+    outfit?: Outfit;
     back: () => void;
 }) {
     const { t } = useCyberTranslation();
@@ -33,10 +37,16 @@ export default function CloudEditor({
     const input = useRef<HTMLTextAreaElement>(null);
     const [walking, walk] = useState(false);
     const [reset, setReset] = useState(0);
+    const [zoom, setZoom] = useState(0);
+    const avatar = usePreviewAvatar(outfit, plan.theme === "empty");
     const item = plan.items.find((i) => i.id === selected);
     const suggestions = [
         plan.time === "night" ? "Make it sunset" : "Make it night",
-        item ? "Paint it blue" : "Line the path with lamps",
+        item
+            ? "Paint it blue"
+            : plan.theme === "empty"
+            ? "Add a tree"
+            : "Line the path with lamps",
         item ? "Remove it" : "Add a pond",
     ];
     useEffect(() => {
@@ -71,12 +81,13 @@ export default function CloudEditor({
             >
                 <Viewport
                     plan={plan}
+                    avatar={avatar}
                     capture={capture}
                     selected={selected}
                     select={select}
                     view={walking ? "walk" : "orbit"}
                     reset={reset}
-                    zoom={0}
+                    zoom={zoom}
                     focus={0}
                     leave={leave}
                 />
@@ -92,14 +103,34 @@ export default function CloudEditor({
                         {t(walking ? "Edit" : "Play")}
                     </button>
                     {!walking && (
-                        <button
-                            type="button"
-                            aria-label={t("Reset camera")}
-                            title={t("Reset camera")}
-                            onClick={() => setReset((r) => r + 1)}
-                        >
-                            <Icon name="refresh" />
-                        </button>
+                        <>
+                            {[-1, 1].map((delta) => {
+                                const label = t(
+                                    delta > 0 ? "Zoom in" : "Zoom out"
+                                );
+                                return (
+                                    <button
+                                        key={delta}
+                                        type="button"
+                                        aria-label={label}
+                                        title={label}
+                                        onClick={() =>
+                                            setZoom((z) => z + delta)
+                                        }
+                                    >
+                                        {delta > 0 ? <Icon name="plus" /> : "−"}
+                                    </button>
+                                );
+                            })}
+                            <button
+                                type="button"
+                                aria-label={t("Reset camera")}
+                                title={t("Reset camera")}
+                                onClick={() => setReset((r) => r + 1)}
+                            >
+                                <Icon name="refresh" />
+                            </button>
+                        </>
                     )}
                 </div>
                 <div className="hint">

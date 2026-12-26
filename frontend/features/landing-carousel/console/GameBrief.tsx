@@ -5,7 +5,7 @@ import { useCyberTranslation } from "@components/context/I18nContext";
 import { useKeyboardLift } from "@utils/browser/keyboardLift";
 import { ActionButton } from "@styles/brand";
 import Icon from "../components/Icon";
-import { avatarStill, characters } from "./AvatarLooks";
+import type { Outfit } from "./AvatarLooks";
 import { moveToGlass, type BriefCamera } from "./briefCamera";
 import {
     choices,
@@ -24,42 +24,46 @@ import stride from "./walk.json";
 
 const BriefWorld = dynamic(() => import("./BriefWorld"), { ssr: false });
 
-function Scene({ state, host }: { state: Brief; host: string }) {
+function Scene({
+    state,
+    outfit,
+    camera,
+}: {
+    state: Brief;
+    outfit?: Outfit;
+    camera: BriefCamera;
+}) {
     const { t } = useCyberTranslation();
     const { answers, plan } = state;
     if (!plan) return null;
     const [game, place, players, controls] = answers;
-    const count =
-        players === "With friends" ? 2 : players === "Shared world" ? 4 : 0;
-    const group = characters
-        .filter((person) => person.id !== host)
-        .slice(0, count);
+    const group = players === "With friends" || players === "Shared world";
     return (
         <Picture>
-            <BriefWorld plan={plan} />
-            <div className="cast">
-                {group.map((person) => (
-                    <div key={person.id}>
-                        <img src={avatarStill(person)} alt="" />
-                    </div>
-                ))}
-            </div>
-            <div className="caption">
-                <strong>
-                    {title(state) ||
-                        (choices[0].includes(game) ? t(game) : game)}
-                </strong>
-                {place && (
-                    <span>
-                        <Icon name="pin" />
-                        {choices[1].includes(place) ? t(place) : place}
-                    </span>
-                )}
-            </div>
+            <BriefWorld
+                plan={plan}
+                outfit={outfit}
+                camera={camera}
+                settled={["settled", "asking", "done"].includes(state.phase)}
+            />
+            {game && (
+                <div className="caption">
+                    <strong>
+                        {title(state) ||
+                            (choices[0].includes(game) ? t(game) : game)}
+                    </strong>
+                    {place && (
+                        <span>
+                            <Icon name="pin" />
+                            {choices[1].includes(place) ? t(place) : place}
+                        </span>
+                    )}
+                </div>
+            )}
             <div className="bindings">
                 {players && (
                     <span>
-                        <Icon name={count ? "people" : "user"} />
+                        <Icon name={group ? "people" : "user"} />
                         {choices[2].includes(players) ? t(players) : players}
                     </span>
                 )}
@@ -75,10 +79,12 @@ function Scene({ state, host }: { state: Brief; host: string }) {
 }
 
 export default function GameBrief({
+    outfit,
     camera,
     portrait,
     onMessage,
 }: {
+    outfit?: Outfit;
     camera?: BriefCamera;
     portrait?: string;
     onMessage(message: string): void;
@@ -153,7 +159,7 @@ export default function GameBrief({
         >
             {screen &&
                 createPortal(
-                    <Scene state={state} host={screen.dataset.host} />,
+                    <Scene state={state} outfit={outfit} camera={camera} />,
                     screen
                 )}
             {visible && (
@@ -349,7 +355,9 @@ function Replies({
         ? [
               state.plan.time === "night" ? "Make it sunset" : "Make it night",
               "Add a pond",
-              "Line the path with lamps",
+              state.plan.theme === "empty"
+                  ? "Add a tree"
+                  : "Line the path with lamps",
           ]
         : choices[answers.length];
     function toggleDevice(device: string) {

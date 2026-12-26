@@ -24,7 +24,7 @@ export { shirtMasks } from "@features/avatar-picker/regularShirts";
 
 export type Body = SkinnedMesh<BufferGeometry, MeshBasicMaterial>;
 
-function shade(
+export function shade(
     mesh: Body,
     id: string,
     dye: { value: Color },

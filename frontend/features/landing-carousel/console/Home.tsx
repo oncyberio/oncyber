@@ -1,4 +1,5 @@
 import {
+    useCallback,
     useEffect,
     useMemo,
     useReducer,
@@ -185,6 +186,14 @@ export default function Home({
     const [departing, setDeparting] = useState(false);
     const [gameFocus, setGameFocus] = useState(false);
     const [portrait, setPortrait] = useState("/models/regulars/orange.webp");
+    const [outfit, setOutfit] = useState<Outfit>();
+    const rememberOutfit = useCallback(
+        (next: Outfit | undefined) => {
+            setOutfit(next);
+            onOutfitChange?.(next);
+        },
+        [onOutfitChange]
+    );
     const [preview, setPreview] = useState<string>();
     const [templates, setTemplates] = useState<TemplateGridData>();
     const [saved, setSaved] = useState<string[]>([]);
@@ -591,7 +600,7 @@ export default function Home({
                         onPerson={(id) => openSocial("party", id)}
                         hidden={view === "cloud" && !jump}
                         paused={paused}
-                        onOutfitChange={onOutfitChange}
+                        onOutfitChange={rememberOutfit}
                         gameFocus={
                             view === "create" &&
                             gameFocus &&
@@ -627,6 +636,7 @@ export default function Home({
                 >
                     {creating ? (
                         <Create
+                            outfit={outfit}
                             camera={camera}
                             portrait={portrait}
                             step={view}

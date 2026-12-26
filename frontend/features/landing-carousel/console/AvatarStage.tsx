@@ -157,6 +157,15 @@ export default function AvatarStage({
     const canvas = useRef<HTMLCanvasElement>(null);
     const trigger = useRef<HTMLButtonElement>(null);
     const [renderer, setRenderer] = useState<Renderer>();
+    const [inWorld, setInWorld] = useState(false);
+    useEffect(() => {
+        if (!camera) return;
+        camera.setInWorld = setInWorld;
+        return () => {
+            camera.setInWorld = undefined;
+            setInWorld(false);
+        };
+    }, [camera]);
     const [enabled, setEnabled] = useState(false);
     const [renderedId, setRenderedId] = useState<string>(null);
     const [saved, setSaved] = useState(() =>
@@ -294,8 +303,10 @@ export default function AvatarStage({
     }, [enabled]);
 
     useEffect(() => {
-        renderer?.setCovered(still || hidden || paused || wearingProfile);
-    }, [renderer, still, hidden, paused, wearingProfile]);
+        renderer?.setCovered(
+            still || hidden || paused || wearingProfile || inWorld
+        );
+    }, [renderer, still, hidden, paused, wearingProfile, inWorld]);
 
     useEffect(() => {
         renderer?.gameFocus(pose);
@@ -420,6 +431,7 @@ export default function AvatarStage({
             ref={frame}
             style={together}
             data-brief-stage={!!camera || undefined}
+            data-in-world={(!!camera && inWorld) || undefined}
             data-party-count={figures.length}
             hidden={hidden}
             data-editing={editing}
@@ -452,7 +464,9 @@ export default function AvatarStage({
                             key={owner + ":" + profile}
                             identity={userData}
                             hidden={!wearingProfile}
-                            covered={!wearingProfile || paused || hidden}
+                            covered={
+                                !wearingProfile || paused || hidden || inWorld
+                            }
                             turning={turning}
                             camera={camera}
                             gameFocus={pose}
@@ -501,12 +515,7 @@ export default function AvatarStage({
                         ref={camera.glass}
                         aria-hidden="true"
                     >
-                        <div
-                            ref={camera.screen}
-                            data-host={
-                                wearingProfile ? undefined : outfit.character.id
-                            }
-                        />
+                        <div ref={camera.screen} />
                         <Figure className="closeup" ref={camera.closeup}>
                             <div className="shadow" />
                             <canvas

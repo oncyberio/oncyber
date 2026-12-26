@@ -73,6 +73,12 @@ export const Stage = styled.div`
         .closeup {
             transform-origin: 50% 95.55%;
         }
+        &[data-in-world] {
+            [data-console-figure],
+            .closeup {
+                visibility: hidden;
+            }
+        }
         [data-console-figure]::before {
             content: "";
             position: absolute;

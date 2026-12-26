@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { starter, themes } from "./plan";
+import { applyEdits, starter, themes } from "./plan";
 import { buildScene } from "./scene";
 
 test.each([...themes])(
@@ -38,7 +38,10 @@ test.each([...themes])(
                             geometry.attributes.position.count)) /
                     3;
             });
-            expect(triangles).toBeGreaterThan(10000);
+            if (theme === "empty") {
+                expect(triangles).toBe(2);
+                expect(calls).toBe(1);
+            } else expect(triangles).toBeGreaterThan(10000);
             expect(triangles).toBeLessThan(100000);
             expect(calls).toBeLessThanOrEqual(20);
             model.dispose();
@@ -49,9 +52,37 @@ test.each([...themes])(
     }
 );
 
+test("an edited grid keeps the floor and releases it when replaced", () => {
+    const scene = new THREE.Scene();
+    const original = new THREE.Color(0xabcdef);
+    scene.background = original;
+    const plan = applyEdits(starter(), [{ op: "add", kind: "tree" }]);
+    const model = buildScene(scene, plan);
+    expect(scene.background).toEqual(new THREE.Color(0));
+    expect(scene.fog).toBeNull();
+    const floors: THREE.ShaderMaterial[] = [];
+    let instances = 0;
+    scene.traverse((node) => {
+        if (
+            node instanceof THREE.Mesh &&
+            node.material instanceof THREE.ShaderMaterial
+        )
+            floors.push(node.material);
+        if (node instanceof THREE.InstancedMesh) instances += node.count;
+    });
+    expect(instances).toBeGreaterThan(0);
+    expect(floors).toHaveLength(1);
+    const release = jest.fn();
+    floors[0].addEventListener("dispose", release);
+    model.dispose();
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(scene.background).toBe(original);
+    expect(scene.children).toHaveLength(0);
+});
+
 test("a rider looks past the wheel spokes and the carousel pole throughout a revolution", () => {
     const scene = new THREE.Scene();
-    const plan = starter();
+    const plan = starter("carnival");
     const wheel = plan.items.find((item) => item.kind === "wheel")!;
     wheel.turn = 27;
     const model = buildScene(scene, plan);

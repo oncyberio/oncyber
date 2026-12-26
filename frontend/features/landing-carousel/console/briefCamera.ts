@@ -8,6 +8,7 @@ export function createBriefCamera() {
         closeup: createRef<HTMLDivElement>(),
         screen: createRef<HTMLDivElement>(),
         lens: createRef<HTMLCanvasElement>(),
+        setInWorld: undefined as ((ready: boolean) => void) | undefined,
         started: 0,
         reduced: false,
         stride: undefined as typeof import("./walk.json") | undefined,

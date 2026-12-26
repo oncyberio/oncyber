@@ -20,6 +20,19 @@ path says otherwise.
 | Main button and shelf | `homeAction.ts`, `shelfOrder.ts`                                                                                     |
 | Shortcuts             | `shortcuts.ts`, `Hint.tsx`, `useController.ts`                                                                       |
 
+## Create a game
+
+Open **Create → Game**. The first view is the empty Oncyber grid and your
+selected avatar in a zoomed-out isometric view. Answering the genre or player
+count keeps the scene empty. Picking Carnival, Garden or Village explicitly
+loads that template. Going back to the location question restores the grid.
+
+`briefMachine.ts` holds the plan and `BriefWorld.tsx` renders it. The guided
+brief and the scene editor share `previewAvatar.ts` and the isometric camera
+in `features/world-builder/isoCamera.ts`. New drafts use `starter()`. Saved
+drafts retain their theme. To check placement, add a tree and undo it. The
+avatar should stay visible and the original framing should return.
+
 ## When Home connects to the lobby
 
 Until someone wants it, Home only reads the lobby's public head count, for the

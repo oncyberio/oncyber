@@ -15,7 +15,7 @@ export const questions = [
 ] as const;
 export const choices = [
     ["Race", "Hide and seek", "Treasure hunt"],
-    ["Carnival", "Village", "Garden"],
+    ["Empty world", "Carnival", "Village", "Garden"],
     ["Solo", "With friends", "Shared world"],
     ["Desktop", "Mobile", "Controller"],
     ["Skip"],
@@ -83,23 +83,17 @@ export function title(state: GameBrief) {
 }
 
 function scene([kind, place]: string[]) {
-    if (!kind) return;
-    const theme = /village|pueblo|city|ciudad/i.test(place)
+    // A genre or a custom setting is a description, not permission to
+    // populate the world. Only a named template supplies scenery.
+    const theme = /^(village|pueblo)$/i.test(place)
         ? "village"
-        : /garden|jardín|forest|bosque/i.test(place)
+        : /^(garden|jardín)$/i.test(place)
         ? "garden"
-        : /carnival|feria|carnaval/i.test(place)
+        : /^(carnival|feria|carnaval)$/i.test(place)
         ? "carnival"
-        : kind === "Hide and seek"
-        ? "village"
-        : kind === "Treasure hunt"
-        ? "garden"
-        : "carnival";
-    const time = !place
-        ? "day"
-        : /night|noche/i.test(place) || theme === "village"
-        ? "night"
-        : "sunset";
+        : "empty";
+    if (theme === "empty") return starter("empty");
+    const time = theme === "village" ? "night" : "sunset";
     const gameColor = paint[Math.max(0, choices[0].indexOf(kind))];
     const plan = starter(theme);
     plan.time = time;
@@ -114,7 +108,11 @@ export function transition(state: GameBrief, event: Event): GameBrief {
     switch (event.type) {
         case "start":
             return phase === "off"
-                ? { ...initialBrief, phase: event.reduced ? "asking" : "dark" }
+                ? {
+                      ...initialBrief,
+                      plan: scene([]),
+                      phase: event.reduced ? "asking" : "dark",
+                  }
                 : state;
         case "tick": {
             if (phase === "off" || phase === "asking" || phase === "done")
@@ -133,7 +131,7 @@ export function transition(state: GameBrief, event: Event): GameBrief {
                     error: "Use up to 48 characters without angle brackets.",
                 };
             const next = [...answers, value];
-            const plan = next.length <= 2 ? scene(next) : state.plan;
+            const plan = next.length === 2 ? scene(next) : state.plan;
             return {
                 ...state,
                 phase: name ? "done" : "asking",

@@ -1,4 +1,5 @@
 import {
+    choices,
     initialBrief,
     motion,
     readyAt,
@@ -86,6 +87,41 @@ test("only a name can be skipped and previous restores the right world", () => {
     expect(answer(naming, "  Golden hour  ").plan.title).toBe("Golden hour");
     expect(transition(state, { type: "tick", elapsed: 0 })).toBe(state);
     expect(transition(state, { type: "exit" })).toBe(initialBrief);
+});
+
+test.each([...choices[0], "Other"])(
+    "%s starts on the empty grid until a template is chosen",
+    (kind) => {
+        const empty = { theme: "empty", items: [] };
+        expect(choices[1][0]).toBe("Empty world");
+        expect(start().plan).toMatchObject(empty);
+        const entry = answer(start(true), kind);
+        expect(entry.plan).toMatchObject(empty);
+        for (const setting of ["Empty world", "A moonlit street"]) {
+            const plan = [
+                setting,
+                "Shared world",
+                "Controller",
+                "Orbit",
+            ].reduce(answer, entry).plan;
+            expect(plan).toMatchObject({ ...empty, title: "Orbit" });
+        }
+        const themed = answer(entry, "Carnival");
+        expect(themed.plan.theme).toBe("carnival");
+        expect(transition(themed, { type: "previous" }).plan).toMatchObject(
+            empty
+        );
+    }
+);
+
+test("an edit and undo leave only the original grid", () => {
+    const state = ["Race", "Empty world", "Solo", "Mobile", ""].reduce(
+        answer,
+        start(true)
+    );
+    const next = edit(transition(state, { type: "continue" }), "Add a tree");
+    expect(next.plan.items).toHaveLength(1);
+    expect(transition(next, { type: "undo" }).plan).toEqual(state.plan);
 });
 
 test.each(["Race", "Hide and seek", "Treasure hunt", "Other"])(

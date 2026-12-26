@@ -340,7 +340,6 @@ export const Picture = styled.div`
     }
     @media (prefers-reduced-motion: no-preference) {
         > canvas,
-        .cast > div,
         .caption,
         .bindings span {
             animation: ${appear} var(--oc-enter) var(--oc-ease) both;
@@ -356,40 +355,6 @@ export const Picture = styled.div`
             transparent 72%,
             ${ui.edge}
         );
-    }
-    .cast {
-        display: flex;
-        justify-content: center;
-        align-items: flex-end;
-        position: absolute;
-        inset: 0 0 21%;
-        gap: 4%;
-    }
-    .cast > div {
-        position: relative;
-        height: 50%;
-        max-width: 15%;
-        aspect-ratio: 0.58;
-    }
-    .cast > div:nth-child(1):nth-last-child(2),
-    .cast > div:nth-child(2):nth-last-child(3) {
-        margin-right: 22%;
-    }
-    .cast > div::before {
-        content: "";
-        position: absolute;
-        inset: auto 6% 0;
-        height: 10%;
-        background: radial-gradient(ellipse, ${ui.edge}, transparent 70%);
-    }
-    .cast img {
-        position: absolute;
-        bottom: 0;
-        width: 100%;
-        max-height: 100%;
-        object-fit: contain;
-        object-position: bottom;
-        filter: brightness(0.92);
     }
     .caption,
     .bindings,

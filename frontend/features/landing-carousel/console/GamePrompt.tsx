@@ -51,6 +51,13 @@ export default function GamePrompt({
                 kind: choices[0].includes(kind) ? t(kind) : kind,
                 place: choices[1].includes(place) ? t(place) : place,
             }),
+            ...(!existing && state.plan?.theme === "empty"
+                ? [
+                      t(
+                          "Start with the empty Oncyber grid and the player's avatar in a zoomed-out isometric view."
+                      ),
+                  ]
+                : []),
             t("Build for {mode}. Support {controls} controls.", {
                 mode: mode ? t(mode) : players,
                 controls,

@@ -5,15 +5,17 @@ import MakerIcons from "./MakerIcons";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
 import GameBrief from "./GameBrief";
+import type { Outfit } from "./AvatarLooks";
 import type { BriefCamera } from "./briefCamera";
 import Icon from "../components/Icon";
 import type { Destination } from "./navigation";
 import { CloudFrame, ChoiceStage } from "./CreateStyles";
 
 const CloudEditor = dynamic(() => import("./CloudEditor"), { ssr: false });
-const cloudCover = "/console-home/wonder-pier.webp";
+const cloudCover = "/console-home/empty-grid.svg";
 
 interface Props {
+    outfit?: Outfit;
     camera?: BriefCamera;
     portrait?: string;
     step: "create" | "game" | "brief" | "cloud";
@@ -140,6 +142,7 @@ function Choices({
 }
 
 export default function Create({
+    outfit,
     camera,
     portrait,
     step,
@@ -195,7 +198,11 @@ export default function Create({
                         onStep("back");
                     }}
                 >
-                    <CloudEditor maker={maker} back={() => onStep("back")} />
+                    <CloudEditor
+                        outfit={outfit}
+                        maker={maker}
+                        back={() => onStep("back")}
+                    />
                 </PanelBoundary>
             </CloudFrame>
         );
@@ -223,7 +230,7 @@ export default function Create({
                 title: "Game",
                 outcome: maker ? "Edit or code" : "Code a game",
                 description: maker
-                    ? "Try a sample scene or build with a coding agent."
+                    ? "Edit a world or build with a coding agent."
                     : "Start fresh or bring your own game.",
                 cover: "/console-home/game-stage.webp",
                 thumbnail: "/console-home/game-jump.webp",
@@ -265,9 +272,9 @@ export default function Create({
                 options={[
                     {
                         title: "Cloud",
-                        outcome: "Edit a sample",
+                        outcome: "Edit a world",
                         description:
-                            "Edit a sample scene here. Use Full editor to publish.",
+                            "Build on the Oncyber grid. Use Full editor to publish.",
                         target: "cloud",
                         cover: cloudCover,
                     },
@@ -299,6 +306,11 @@ export default function Create({
     }
 
     return (
-        <GameBrief camera={camera} portrait={portrait} onMessage={onMessage} />
+        <GameBrief
+            outfit={outfit}
+            camera={camera}
+            portrait={portrait}
+            onMessage={onMessage}
+        />
     );
 }
