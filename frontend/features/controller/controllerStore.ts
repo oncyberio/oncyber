@@ -75,6 +75,18 @@ export function closeOncyberMenu() {
     menu = null;
     tell();
 }
+let hosts = 0;
+/** This page draws the menu (ControllerHost), so a button for it works. */
+export const oncyberMenuHosted = () => hosts > 0;
+export function hostOncyberMenu() {
+    hosts++;
+    tell();
+    return () => {
+        hosts--;
+        closeOncyberMenu();
+        tell();
+    };
+}
 export function setControllerVibration(on: boolean) {
     setHapticsEnabled(on);
     if (!on) void padHardware.reset();

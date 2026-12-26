@@ -16,8 +16,8 @@ import { rumble } from "../../../games/runtime/src/rumble";
 import ControllerPanel from "./ControllerPanel";
 import ControllerRemap from "./ControllerRemap";
 import {
-    closeOncyberMenu,
     controllerPanelOpen,
+    hostOncyberMenu,
     oncyberMenuOpen,
     restoreControllerSettings,
     setControllerPanelOpen,
@@ -201,13 +201,8 @@ export default function ControllerHost() {
     const connected = usePadConnected();
     useEffect(restoreControllerSettings, []);
     // Losing the last pad should return an open panel to its pairing guide.
-    useEffect(
-        () => () => {
-            setControllerPanelOpen(false);
-            closeOncyberMenu();
-        },
-        []
-    );
+    useEffect(() => () => setControllerPanelOpen(false), []);
+    useEffect(hostOncyberMenu, []);
     useEffect(() => watchMenuKey(), []);
     useEffect(() => {
         if (!connected) return;

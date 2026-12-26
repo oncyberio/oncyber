@@ -23,9 +23,13 @@ import ExperienceControlIcon, {
 import { brandFoundation } from "@styles/brand";
 import { baseTokens, lobbyTokens } from "@styles/tokens";
 import { goToLobby, goToPreviousExperience } from "@utils/experienceNavigation";
+import { isLobbyDestination } from "@utils/lobbyDestinationBridge";
 import { useIsWorldDocument } from "@features/worlds/worldDocument";
 import { useWorldDock } from "@features/worlds/useWorldDock";
 import { isTypingTarget } from "@features/games/contract/gameInput";
+import Shortcut, { type ShortcutProps } from "@features/controller/Shortcut";
+import MenuButton from "@features/oncyber-menu/MenuButton";
+import { useMenuPlace, type MenuPlace } from "@features/oncyber-menu/menuPlace";
 import type { WalletActivity } from "@features/games/commerce/mainnet/WalletActivity";
 import {
     aboveDockBottom,
@@ -74,12 +78,26 @@ export interface ExperienceShellAction {
      * action. Only ever with the modifier: a key on its own is the world's.
      */
     shortcut?: string;
+    /**
+     * A shortcut that something else here answers (M for the sound, a
+     * controller's button for the emotes), drawn beside the label. Only one
+     * that works in this place.
+     */
+    keys?: Pick<ShortcutProps, "keyboard" | "pad">;
     onClick(): void;
     buttonRef?: React.Ref<HTMLButtonElement>;
 }
 
-/** The key of a shortcut as people read it: `KeyM` is M. */
-const shortcutKey = (code: string) => code.replace(/^(Key|Digit)/, "");
+/** What an action's label says: its chord with Control, else its own keys. */
+const actionKeys = ({ shortcut, keys }: ExperienceShellAction) =>
+    shortcut
+        ? {
+              ...keys,
+              // Control on a Mac too: with Command some letters are the
+              // system's own (⌘M puts the window away).
+              keyboard: `Control+${shortcut.replace(/^(Key|Digit)/, "")}`,
+          }
+        : keys;
 
 /**
  * Why the last dock action did not go through, said just above the dock
@@ -155,6 +173,11 @@ export interface ExperienceShellProps {
      * picker), so the dock steps out of its way, as it does unframed.
      */
     dockAway?: boolean;
+    /**
+     * What the Oncyber menu knows of this place beside its name and its way
+     * out, which the shell tells it (features/oncyber-menu).
+     */
+    menu?: Omit<MenuPlace, "title" | "leave">;
     onConnected?: (
         userData: any,
         account: string,
@@ -213,6 +236,7 @@ export default function ExperienceShell({
     onTitleClick,
     lookHint = false,
     dockAway = false,
+    menu,
     onConnected,
 }: ExperienceShellProps) {
     const locked = usePointerLocked();
@@ -220,6 +244,20 @@ export default function ExperienceShell({
     // Inside the site's frame the page draws the header, the title and
     // Back; the world keeps only its own controls (features/worlds).
     const framedWorld = useIsWorldDocument();
+    const place: MenuPlace = {
+        title,
+        sound: true,
+        keyboard: true,
+        // Home, by the page's own way out: never the world before this one.
+        leave: () =>
+            onBack
+                ? onBack()
+                : isLobbyDestination()
+                ? goToLobby(onExit)
+                : (onHome ?? onExit)(),
+        ...menu,
+    };
+    useMenuPlace(framedWorld ? null : place);
     // On a phone the chat is a dock button, as in the lobby and spaces:
     // closed, its lines sit above the dock and the composer is away; open,
     // the composer takes the dock's row beside the mic and close buttons.
@@ -245,10 +283,8 @@ export default function ExperienceShell({
     // on its own, and never while the visitor types.
     const shortcuts = useRef(actions);
     shortcuts.current = actions;
-    const [mac, setMac] = useState(false);
     useEffect(() => {
         const onMac = /Mac|iPhone|iPad/.test(navigator.platform);
-        setMac(onMac);
         const key = (event: KeyboardEvent) => {
             if (
                 // Control on a Mac, as the tooltip says: Command with some
@@ -347,6 +383,7 @@ export default function ExperienceShell({
                 >
                     <Icon name="back" size={17} />
                 </button>
+                <MenuButton keyboard={place.keyboard} />
                 <div
                     className="experience-title"
                     data-machine={connectionState && "space-connection"}
@@ -452,14 +489,7 @@ export default function ExperienceShell({
                                     aria-hidden="true"
                                 >
                                     {action.label}
-                                    {/* On a Mac the key shown is Control:
-                                    with Command, some letters are the
-                                    system's own (⌘M puts the window
-                                    away) and never reach the page. */}
-                                    {action.shortcut &&
-                                        ` · ${mac ? "⌃" : "Ctrl+"}${shortcutKey(
-                                            action.shortcut
-                                        )}`}
+                                    <Shortcut {...actionKeys(action)} />
                                 </span>
                             )}
                             <button
@@ -467,13 +497,7 @@ export default function ExperienceShell({
                                 ref={action.buttonRef}
                                 aria-label={action.label}
                                 data-dock-action={action.id}
-                                aria-keyshortcuts={
-                                    action.shortcut
-                                        ? `Control+${shortcutKey(
-                                              action.shortcut
-                                          )}`
-                                        : undefined
-                                }
+                                aria-keyshortcuts={actionKeys(action)?.keyboard}
                                 aria-pressed={
                                     action.expanded == null
                                         ? action.active
@@ -679,8 +703,22 @@ const Shell = styled.div`
         max-width: calc(50% - 110px);
         pointer-events: auto;
     }
-    .experience-back {
+    .experience-back,
+    .experience-menu > button {
         ${experienceControl}
+    }
+    .experience-menu {
+        position: relative;
+        .pad-glyph {
+            display: inline-flex;
+            font-size: 24px;
+        }
+        .experience-tooltip {
+            top: calc(100% + 8px);
+            bottom: auto;
+            left: 0;
+            transform: none;
+        }
     }
     .experience-title {
         min-width: 0;
@@ -790,6 +828,9 @@ const Shell = styled.div`
     .experience-tooltip {
         &:not([data-sound-hint]) {
             ${experienceDockLabel}
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
         }
         position: absolute;
         bottom: calc(100% + var(--dock-label-gap));
@@ -816,6 +857,8 @@ const Shell = styled.div`
     }
     /* Show on hover or keyboard focus only (a clicked button keeps focus, so
        :focus-within left labels stuck), and fade out after a few seconds. */
+    .experience-menu:hover .experience-tooltip,
+    .experience-menu:has(:focus-visible) .experience-tooltip,
     .experience-dock-item:hover .experience-tooltip:not([data-sound-hint]),
     .experience-dock-item:has(:focus-visible)
         .experience-tooltip:not([data-sound-hint]) {
@@ -911,9 +954,10 @@ const Shell = styled.div`
         .experience-place {
             top: 22px;
             left: ${phoneHeaderLeft};
-            /* Stop short of the centred logo (about 40px wide). */
-            max-width: calc(50% - 52px);
-            gap: 8px;
+            /* Stop short of the centred logo (about 40px wide). The menu
+               says the whole name. */
+            max-width: calc(50% - 38px);
+            gap: 6px;
         }
         .experience-title {
             font-size: 12px;
