@@ -292,6 +292,7 @@ export default function createGame(context) {
             context.loading.progress(value, label);
         progress(0.1, "Drawing the grid…");
         await renderer.init();
+        if (signal.aborted) return;
         world = createWorld();
         sound = createSound(context.audio);
         // Oncyber avatars may carry compressed textures.
@@ -318,12 +319,14 @@ export default function createGame(context) {
         placePlayer(walker.state);
         placeCamera();
         await renderer.compileAsync(scene, camera);
+        if (signal.aborted) return;
         progress(0.6, "Finding your avatar…");
         // The visitor's own avatar, or Oncyber's guest avatar without one.
         await Promise.race([
             kit.loadSelf(),
             new Promise((resolve) => setTimeout(resolve, 15000)),
         ]);
+        if (signal.aborted) return;
         progress(1, "Ready");
         booted = true;
         render();

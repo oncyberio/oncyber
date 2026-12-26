@@ -430,6 +430,47 @@ test("WebGPU: samples kept in memory that nothing reads again", () => {
     assert.deepEqual([own.unread, own.named], [DEPTH, undefined]);
 });
 
+test("the phone probe loses the visible device and needs a fresh WebGL 2 draw in that frame", () => {
+    const win = fakeWindow();
+    installSceneProbe(win);
+    const probe = win.__oncyberScene;
+    const surface = () => ({
+        id: "stage",
+        clientWidth: 412,
+        clientHeight: 839,
+        isConnected: true,
+    });
+    const first = surface();
+    const gpu = new win.GPUCanvasContext(first);
+    let lost = 0;
+    gpu.configure({
+        device: { lost: new Promise(() => {}), destroy: () => lost++ },
+    });
+    const encoder = new win.GPUCommandEncoder();
+    encoder
+        .beginRenderPass({
+            colorAttachments: [{ view: gpu.getCurrentTexture().createView() }],
+        })
+        .draw(3);
+    new win.GPUQueue().submit([encoder.finish()]);
+    assert.equal(probe.lose(), "webgpu");
+    assert.equal(lost, 1);
+    assert.equal(probe.recovered(), false);
+    first.isConnected = false;
+    const next = surface();
+    const gl = new win.WebGL2RenderingContext(next);
+    next.getContext = (api) => (api === "webgl2" ? gl : null);
+    gl.isContextLost = () => lost > 1;
+    gl.getExtension = (name) =>
+        name === "WEBGL_lose_context" ? { loseContext: () => lost++ } : null;
+    assert.equal(probe.recovered(), false);
+    gl.drawArrays(TRIANGLES, 0, 3);
+    assert.equal(probe.recovered(), true);
+    assert.equal(probe.lose(), "webgl");
+    assert.equal(lost, 2);
+    assert.equal(probe.recovered(), false);
+});
+
 test("every call still reaches the graphics card, with what it returned", () => {
     const win = fakeWindow();
     const seen = [];
