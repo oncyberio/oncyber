@@ -288,6 +288,29 @@ export function installSceneProbe(win) {
     const targets = new WeakMap();
     const devices = new WeakMap();
     const lost = new WeakSet();
+    const simulated = new WeakSet();
+    // A renderer can ignore intentional teardown ("destroyed"). Subscribe
+    // before it does so only the device the phone check drops reports the
+    // unexpected loss ("unknown") a visitor would actually encounter.
+    wrapResult(
+        win.GPUAdapter?.prototype,
+        "requestDevice",
+        (_, args, request) => {
+            request
+                .then((device) =>
+                    device.lost.then((info) => {
+                        if (
+                            simulated.has(device) &&
+                            info.reason === "destroyed"
+                        )
+                            Object.defineProperty(info, "reason", {
+                                value: "unknown",
+                            });
+                    })
+                )
+                .catch(() => {});
+        }
+    );
     // Samples written to memory: which texture a view shows, the textures
     // that something looks at, and what was kept and not looked at yet.
     const shows = new WeakMap();
@@ -542,6 +565,7 @@ export function installSceneProbe(win) {
             if (api === "webgpu") {
                 const device = devices.get(canvas);
                 if (!device) return null;
+                simulated.add(device);
                 device.destroy();
             } else {
                 const ext = canvas
