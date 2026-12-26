@@ -3,7 +3,7 @@
 Numbers from real visits and from the servers: which way matches travel and
 what that carries, voice, downloads, server load, and how the console home
 renders. Failures, load times and frame times of games are in
-[field-health.md](field-health.md).
+[field-health.md](games/field-health.md).
 
 **What is never in it:** names, account, session, room or party ids, IP
 addresses, SDP or ICE candidates, file names, URLs, or anything typed.
@@ -132,7 +132,7 @@ metrics`.
 | `service`, `release`, `region`         | `arena` or `lobby`; the image's tag on Fly, or `RELEASE_TAG`                             |
 | `cpuPercent`                           | Of one core, all threads together. Over 100 is possible on more cores                    |
 | `rssMb`, `heapMb`                      | Memory                                                                                   |
-| `loopDelayMs`                          | How late the main thread's timers ran, p50 and p99, with 20 ms steps                     |
+| `loopDelayMs`                          | How late the main thread's timers ran, p50 and p99                                       |
 | `players`, `rooms`                     | Connections now, not NPCs, and rooms open                                                |
 | `peakPlayers`, `peakPlayersSinceStart` | Highest count in the minute and since the start, looked at every 5 s                     |
 | `relayed.party`, `relayed.table`       | Since the start: match packets the rooms carried, to how many, and JSON bytes in and out |

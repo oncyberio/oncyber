@@ -1,7 +1,7 @@
 import { monitorEventLoopDelay } from "perf_hooks";
 
 // What a server costs and carries, for the arena and the lobby world
-// (docs/games/telemetry.md): one JSON line a minute and the same numbers on
+// (docs/telemetry.md): one JSON line a minute and the same numbers on
 // request. Totals only. No player, room, address or message is in it.
 
 export interface Load {
@@ -38,10 +38,12 @@ class Relayed {
 export const relayed = { party: new Relayed(), table: new Relayed() };
 
 const MB = 1024 * 1024;
+/** Node measures from one tick of its timer to the next, this included. */
+const TICK_MS = 20;
 const tenth = (value: number) => Math.round(value * 10) / 10;
 
 export class ServerMetrics {
-    private delay = monitorEventLoopDelay({ resolution: 20 });
+    private delay = monitorEventLoopDelay({ resolution: TICK_MS });
     private cpu = process.cpuUsage();
     private at = process.hrtime.bigint();
     private peak = 0;
@@ -78,7 +80,7 @@ export class ServerMetrics {
         const cpu = process.cpuUsage(this.cpu);
         const seconds = Number(process.hrtime.bigint() - this.at) / 1e9;
         const { rss, heapUsed } = process.memoryUsage();
-        const ms = (nanoseconds: number) => (Number.isFinite(nanoseconds) ? tenth(nanoseconds / 1e6) : 0);
+        const late = (percentile: number) => tenth(Math.max(0, (this.delay.percentile(percentile) || 0) / 1e6 - TICK_MS));
         return {
             service: this.service,
             release: releaseTag(env),
@@ -89,7 +91,7 @@ export class ServerMetrics {
             cpuPercent: seconds ? tenth(((cpu.user + cpu.system) / 1e6 / seconds) * 100) : 0,
             rssMb: tenth(rss / MB),
             heapMb: tenth(heapUsed / MB),
-            loopDelayMs: { p50: ms(this.delay.percentile(50)), p99: ms(this.delay.percentile(99)) },
+            loopDelayMs: { p50: late(50), p99: late(99) },
             ...load,
             ...bytes,
             peakPlayers: this.peak,

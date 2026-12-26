@@ -3,7 +3,7 @@
  * totals only, never a name or an address. The frame uses it for a game's
  * files (health.ts) and the page for the few it fetches on a game's behalf
  * (frontend/features/games/health/gameDownloads.ts). What each number can
- * and cannot say: docs/games/telemetry.md.
+ * and cannot say: docs/telemetry.md.
  */
 export interface DownloadTotals {
     files: number;

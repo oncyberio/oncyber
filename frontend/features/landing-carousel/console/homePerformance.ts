@@ -1,7 +1,7 @@
 /**
  * How the console home really runs: what it renders at, how evenly, and how
  * soon it painted, by kind of device and window. One event for one visit in
- * ten, of rounded numbers and bucket names (docs/games/telemetry.md). It
+ * ten, of rounded numbers and bucket names (docs/telemetry.md). It
  * reads what the browser already measured, watches frames for five seconds
  * once and for a second of one cover change, and draws nothing itself.
  */

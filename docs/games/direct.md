@@ -39,8 +39,9 @@ The runtime says in `hello` that it keeps these promises (`match: 2`). The
 page uses links only for such a build. A build from before it (the portable
 SDK 0.3.0 among them) stays on the room, where order comes for free, and
 needs no change to keep working. Rebuild it on the current runtime to move
-it over. One player on an older build keeps the pairs they are in on the
-room; the others still link.
+it over. A broadcast takes links only
+when every other player has one, so one player on an older build keeps the
+broadcasts of their match on the room.
 
 `TRIED_GAMES` in `frontend/features/games/room/matchConfig.ts` lists the
 site's own games whose older builds were tried on links. It holds
@@ -82,7 +83,7 @@ All optional. Each of the first three alone is enough to go back.
 A room reads the arena's settings when it opens. `fly secrets set` and a
 deploy restart the server, so every room reads them again. The page and the
 server can be deployed in either order. Watch what it does in
-[telemetry.md](telemetry.md).
+[telemetry.md](../telemetry.md).
 
 ## Routing and trust
 

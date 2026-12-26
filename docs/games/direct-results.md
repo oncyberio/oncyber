@@ -220,7 +220,7 @@ The individual game reports document the seeds, controls and limits.
 Since 26 December 2026 links are [on by default](direct.md) for builds
 whose runtime keeps packets in order, and strangers connect only through
 TURN. What follows is the decision these measurements supported at the
-time, and what they still do not show. [Telemetry](telemetry.md) now
+time, and what they still do not show. [Telemetry](../telemetry.md) now
 collects some of it from real visits.
 
 Keep the [flags](direct.md) off by default. Prioritize an opt-in test of

@@ -1,7 +1,7 @@
 /**
  * What one visit to a game used: match traffic by route, voice, and the
  * game's files. Sampled and summed here, sent by gameHealth.ts, described in
- * docs/games/telemetry.md.
+ * docs/telemetry.md.
  */
 import {
     NO_DOWNLOADS,

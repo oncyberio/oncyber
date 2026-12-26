@@ -1,7 +1,7 @@
 /**
  * What sampled visits used (gameUsage.ts), read back: per player-hour, so
  * releases and routes can be compared and a bill estimated. The arithmetic
- * is in docs/games/telemetry.md. Server-side only, like gameHealthSummary.ts.
+ * is in docs/telemetry.md. Server-side only, like gameHealthSummary.ts.
  */
 import { readDownloads, type UsageWindow } from "./gameUsage";
 

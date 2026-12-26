@@ -1,7 +1,7 @@
 /**
  * What a visit's matches put on the wire, and by which way: straight to the
  * other player, through TURN, or through the room's server
- * (docs/games/telemetry.md). Bridges and links report here; this adds up
+ * (docs/telemetry.md). Bridges and links report here; this adds up
  * and sends one bounded summary a minute. It never sees who anyone is, and
  * reads no address: of a connection it keeps only whether a relay is in it.
  */

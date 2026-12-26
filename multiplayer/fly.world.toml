@@ -9,7 +9,7 @@ kill_timeout = "15s"
 
 [env]
   # Load and peak players: a [metrics] line a minute in `fly logs`
-  # (docs/games/telemetry.md).
+  # (docs/telemetry.md).
   NODE_ENV = "production"
   LOBBY_WORLD_BIND = "0.0.0.0"
   LOBBY_WORLD_PORT = "2575"

@@ -9,7 +9,7 @@
  *   - `stage-failed`  a lifecycle stage that threw (prepare, enter, update, ...)
  *   - `load-failed`   the game said `error` before `ready`, or never got there
  *   - `match-traffic`, `voice`, `downloads`   what a sampled visit used
- *                     (gameUsage.ts, docs/games/telemetry.md)
+ *                     (gameUsage.ts, docs/telemetry.md)
  *
  * each with the device type. The frame reports errors, stages and frame
  * times (`games/runtime/src/health.ts`); everything from the frame is

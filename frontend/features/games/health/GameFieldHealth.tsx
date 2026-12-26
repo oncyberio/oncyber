@@ -3,7 +3,7 @@ import type { FieldHealth } from "./gameHealthSummary";
 import type { UsageSummary } from "./usageSummary";
 import { gameChrome } from "../interface/gameChrome";
 
-/** What sampled visits used (docs/games/telemetry.md), in one line each. */
+/** What sampled visits used (docs/telemetry.md), in one line each. */
 function usageLines({ match, voice, downloads }: UsageSummary) {
     const mb = (bytes: number) => `${Math.round(bytes / 1e5) / 10} MB`;
     const percent = (share: number) => `${Math.round(share * 1000) / 10}%`;

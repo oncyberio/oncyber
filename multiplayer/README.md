@@ -37,7 +37,7 @@ peak, and the match bytes the rooms relayed. The same numbers are at
 one the address answers 404). The lobby world logs the same line and adds it
 to `/lobby/metrics` on its machine-only admin port. `RELEASE_TAG` names the
 build when `FLY_IMAGE_REF` does not. See
-[docs/games/telemetry.md](../docs/games/telemetry.md).
+[docs/telemetry.md](../docs/telemetry.md).
 
 ### [Account session key rotation](../docs/session-rotation.md)
 
