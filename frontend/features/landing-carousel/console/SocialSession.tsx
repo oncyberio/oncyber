@@ -225,8 +225,10 @@ export default function SocialSession({
             )}
             {!inside && chatDock && (
                 <HomeChat
-                    // Someone else's account starts with an empty chat.
-                    key={String(account)}
+                    // Someone else's account starts with an empty chat. The
+                    // Party page beside it needs a key of its own: with the
+                    // same one React leaves a copy behind on every render.
+                    key={`chat-${account}`}
                     social={social}
                     dock={chatDock}
                     chat={chat}
@@ -240,7 +242,7 @@ export default function SocialSession({
                 <PartySidebar
                     // Keep the dialog in place as the lobby assigns its first
                     // session ID. Only a different account reopens it.
-                    key={String(account)}
+                    key={`party-${account}`}
                     line={line}
                     social={social}
                     face={faceOf({ id: "me", avatar, vrmUrl })}
