@@ -236,7 +236,12 @@ test("says why nothing can be sent while offline, and tries again", () => {
     render({ groups: [friday] });
     open();
     expect(dock.querySelector('[role="alert"]')).toBeNull();
-    render({ status: "offline" });
+    for (const status of ["offline", "connecting"]) {
+        render({ status, retrying: true });
+        expect(dock.querySelector('[role="alert"]')).toBeNull();
+        expect(dock.querySelector(".notice-primary")).toBeNull();
+    }
+    render({ status: "offline", retrying: false });
     expect(dock.querySelector('[role="alert"]').textContent).toBe(
         "You’re offline."
     );

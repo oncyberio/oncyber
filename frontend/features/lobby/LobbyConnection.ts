@@ -196,7 +196,9 @@ export type LobbyAdminAction =
 export type LobbyVoiceState = "off" | "connecting" | "muted" | "live";
 export type LobbySnapshot = {
     status: "connecting" | "connected" | "offline";
-    /** Set once reconnection has ended for good; the UI words it accordingly. */
+    /** Automatic recovery spans both the wait and the following join. */
+    retrying: boolean;
+    /** Set when the server has ended this session. */
     stopped: LobbyStopReason | null;
     error: string;
     sessionId: string;
@@ -232,6 +234,7 @@ export type LobbySnapshot = {
 
 export const initialLobbySnapshot = (): LobbySnapshot => ({
     status: "connecting",
+    retrying: false,
     stopped: null,
     error: "",
     sessionId: "",
@@ -466,19 +469,27 @@ export class LobbyConnection {
         if (document.hidden) this.pauseRetries();
         else this.resume();
     };
+    private get canRetry() {
+        return !this.stopped && this.retryCount < MAX_RETRIES;
+    }
+    // Publish the final reason in the same snapshot as the failed attempt,
+    // so the UI never offers a manual retry between automatic attempts.
+    private offline(message: string) {
+        return {
+            status: "offline" as const,
+            stopped: this.stopped,
+            retrying: this.canRetry,
+            error: this.canRetry
+                ? message
+                : this.stopped === "replaced"
+                ? LOBBY_REPLACED
+                : this.stopped === "removed"
+                ? LOBBY_REMOVED
+                : LOBBY_SOLO,
+        };
+    }
     private scheduleRetry() {
-        if (this.closed) return;
-        if (this.stopped || this.retryCount >= MAX_RETRIES) {
-            // Each way of stopping keeps its own explanation.
-            const error =
-                this.stopped === "replaced"
-                    ? LOBBY_REPLACED
-                    : this.stopped === "removed"
-                    ? LOBBY_REMOVED
-                    : LOBBY_SOLO;
-            if (this.snapshot.error !== error) this.update({ error });
-            return;
-        }
+        if (this.closed || !this.canRetry) return;
         if (this.connecting || this.retryTimer || !this.available()) return;
         const delay =
             Math.min(30000, 500 * 2 ** this.retryCount) *
@@ -487,7 +498,7 @@ export class LobbyConnection {
             this.retryTimer = null;
             if (this.closed || !this.available()) return;
             this.retryCount++;
-            this.update({ status: "connecting", error: "" });
+            this.update({ status: "connecting", retrying: true, error: "" });
             void this.connect();
         }, delay);
     }
@@ -915,6 +926,7 @@ export class LobbyConnection {
             this.connectionPhase = "connected";
             this.update({
                 status: "connected",
+                retrying: false,
                 sessionId: room.sessionId,
                 error: "",
             });
@@ -932,8 +944,9 @@ export class LobbyConnection {
                 controller.abort();
                 invalidateLobbyEndpoint();
                 this.update({
-                    status: "offline",
-                    error: "You’re exploring solo. Reconnecting to everyone…",
+                    ...this.offline(
+                        "You’re exploring solo. Reconnecting to everyone…"
+                    ),
                     players: [],
                     population: 0,
                     sessionId: "",
@@ -963,14 +976,7 @@ export class LobbyConnection {
         this.connectedAt = 0;
         if (stop) this.stopped = stop;
         this.update({
-            status: "offline",
-            stopped: this.stopped,
-            error:
-                stop === "replaced"
-                    ? LOBBY_REPLACED
-                    : stop === "removed"
-                    ? LOBBY_REMOVED
-                    : LOBBY_LOST,
+            ...this.offline(LOBBY_LOST),
             players: [],
             population: 0,
             sessionId: "",

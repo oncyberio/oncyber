@@ -126,11 +126,53 @@ test("the first connection keeps the invitation above lobby progress and keyboar
     expect(line.create).not.toHaveBeenCalled();
 });
 
+test("automatic retries keep the invitation, local controls and one status in place", async () => {
+    const line = partyLine();
+    const pending = { players: [], sessionId: "" };
+    show(line, {}, { ...pending, status: "connecting" });
+    const sidebar = dialog();
+    const progress = sidebar.querySelector(".connection");
+    const invite = named("Invite with a link");
+    const local = named("Play locally");
+    await press("Invite with a link");
+    local.focus();
+    for (const status of ["offline", "connecting", "offline", "connecting"]) {
+        show(line, {}, { ...pending, status, retrying: true });
+        expect(dialog()).toBe(sidebar);
+        expect(dialog().querySelector(".connection")).toBe(progress);
+        expect(progress.textContent).toBe("Reconnecting…");
+        expect(dialog().querySelector('[role="alert"]')).toBeNull();
+        expect(named("Starting a party…")).toBe(invite);
+        expect(document.activeElement).toBe(local);
+    }
+    await act(async () => show({ ...line, view: leading() }));
+    expect(named("Link copied")).toBe(invite);
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(local);
+    expect(words()).not.toContain("Reconnecting…");
+});
+
+test("a recovered socket does not remount the local controls", () => {
+    const line = partyLine();
+    show(line);
+    const local = named("Play locally");
+    local.focus();
+    show(
+        line,
+        {},
+        { status: "offline", sessionId: "", players: [], retrying: true }
+    );
+    expect(document.activeElement).toBe(local);
+    show(line, {}, { sessionId: "another-seat" });
+    expect(document.activeElement).toBe(local);
+});
+
 test("a first visit alone explains Chats and offers one link, created only on press", async () => {
     const line = partyLine();
     const alone = { players: [lobby.players[0]] };
     show(line, {}, alone);
     const help = () => dialog().querySelector(".chat-help");
+    expect(section("In the lobby").contains(help())).toBe(true);
     expect(help().textContent).toMatch(
         /chat box.*create a party.*direct message/
     );
@@ -317,6 +359,13 @@ test("the first invitation by name starts the party, and lapses after two minute
     expect(line.invite).toHaveBeenCalledWith("sam");
     const again = named("Sam is invited");
     expect(again.textContent).toBe("Invited");
+    show(
+        started,
+        {},
+        { status: "offline", retrying: true, sessionId: "", players: [] }
+    );
+    expect(named("Invite Sam")).toBeUndefined();
+    show(started);
     await press("Sam is invited");
     expect(line.invite).toHaveBeenCalledTimes(1);
     act(() => jest.advanceTimersByTime(120_000));

@@ -48,7 +48,9 @@ function useInvitations(line: PartyLine | null, social: SocialConnection) {
         [players, messages, sessionId]
     );
     const [invited, setInvited] = useState<Record<string, number>>({});
-    const view = party?.view;
+    // The store retains the party through a socket retry. Keep its pending
+    // invitations, while the connected-only gate above prevents new sends.
+    const view = line?.view;
     // The provider stays mounted across sidebar and chat visits. Once this
     // visitor has been in a party, leaving it needn't teach them again.
     const [joined, setJoined] = useState(false);
@@ -56,8 +58,8 @@ function useInvitations(line: PartyLine | null, social: SocialConnection) {
     active.current = view?.id;
     useEffect(() => {
         if (view) setJoined(true);
-        else setInvited({});
-    }, [view?.id, sessionId]);
+        setInvited({});
+    }, [view?.id]);
     useEffect(() => {
         const next = Math.min(...Object.values(invited));
         if (!Number.isFinite(next)) return;

@@ -170,7 +170,7 @@ export default function HomeChat({
         const timer = setTimeout(() => setPeek(false), 5000);
         return () => clearTimeout(timer);
     }, [lastKey, open]);
-    const offline = !connected && status !== "connecting";
+    const offline = !connected && status !== "connecting" && !social.retrying;
     const error = lobbyErrorMessage(social.error, t("You’re offline."));
     // The card says why, and how to come back. The field says it shortly.
     const card = offline && social.stopped !== "removed";
@@ -180,7 +180,7 @@ export default function HomeChat({
         ? error
         : connected
         ? ""
-        : t("Connecting…");
+        : t(social.retrying ? "Reconnecting…" : "Connecting…");
     return createPortal(
         <>
             {last && (

@@ -78,18 +78,9 @@ export default function PartySidebar({
     const party = line?.supported ? line : null;
     const view = party?.view;
     useStagePresses(onPerson);
-    // An empty ID gains its first value while the visitor may already be
-    // tabbing or copying a link. Reset private controls only when leaving
-    // an established session, and never restart the dialog's entrance.
-    const [session, setSession] = useState({
-        id: social.sessionId,
-        revision: 0,
-    });
-    if (session.id !== social.sessionId)
-        setSession({
-            id: social.sessionId,
-            revision: session.id ? session.revision + 1 : session.revision,
-        });
+    // SocialSession keys the dialog by account. A new socket for the same
+    // visitor must not discard their focus or an invitation in progress.
+    const offline = social.status === "offline" && !social.retrying;
     return (
         <Sidebar
             title={t("Party")}
@@ -106,8 +97,17 @@ export default function PartySidebar({
             data-console-dialog="party"
         >
             <Party
-                key={session.revision}
-                {...{ party, social, face, unread, person, controls, chat }}
+                key={offline ? "offline" : "session"}
+                {...{
+                    party,
+                    social,
+                    face,
+                    unread,
+                    person,
+                    controls,
+                    chat,
+                    offline,
+                }}
                 notice={notice}
             />
         </Sidebar>
@@ -143,6 +143,7 @@ function useStagePresses(show?: (id: string) => void) {
 
 function Party({
     party,
+    offline,
     social,
     face,
     unread,
@@ -153,7 +154,7 @@ function Party({
 }: Pick<
     Props,
     "social" | "face" | "unread" | "person" | "controls" | "chat" | "notice"
-> & { party: PartyLine | null }) {
+> & { party: PartyLine | null; offline: boolean }) {
     const { t } = useCyberTranslation();
     const body = useRef<HTMLDivElement>(null);
     const friends = useHomeFriends();
@@ -172,8 +173,7 @@ function Party({
     const faceFor = (member: PartyPerson) =>
         member.self ? face : faceOf(member);
     const welcoming = !!party && !others;
-    const showChatHelp = useChatParty()?.showChatHelp;
-    const needsConnection = status === "offline" && !!party && !view?.joinCode;
+    const needsConnection = offline && !!party && !view?.joinCode;
     const full = !!view && members.length >= party.limit;
     const play = view?.play?.joined === false ? view.play : undefined;
     // On an older server nobody waits for anyone, so nobody says it.
@@ -298,13 +298,6 @@ function Party({
                     preferred={follows || play ? undefined : preferred}
                 />
             )}
-            {showChatHelp && (
-                <p className="chat-help">
-                    {t(
-                        "When friends are online, use the menu on the left of the chat box to create a party or send a direct message."
-                    )}
-                </p>
-            )}
             {others && (
                 <Section title={t("In the party")}>
                     {members.map((member) => (
@@ -397,10 +390,10 @@ function Faces({
 function Connection({ social }: { social: SocialConnection }) {
     const { t } = useCyberTranslation();
     if (social.status === "connected") return null;
-    if (social.status === "connecting")
+    if (social.status === "connecting" || social.retrying)
         return (
             <p className="connection" role="status">
-                {t("Connecting…")}
+                {t(social.retrying ? "Reconnecting…" : "Connecting…")}
             </p>
         );
     return (
@@ -780,6 +773,7 @@ function LobbyPeople({
 }) {
     const { t } = useCyberTranslation();
     const [query, setQuery] = useState("");
+    const showChatHelp = useChatParty()?.showChatHelp;
     const view = party?.view;
     const count = (id: string) => unread[directKey(id)] || 0;
     const others = [...people.values()]
@@ -808,9 +802,15 @@ function LobbyPeople({
                             : "No one else is here yet."
                     )}
                     detail={
-                        !query && view && !full
-                            ? t("Send a friend your link.")
-                            : undefined
+                        !query && showChatHelp ? (
+                            <span className="chat-help">
+                                {t(
+                                    "When friends are online, use the menu on the left of the chat box to create a party or send a direct message."
+                                )}
+                            </span>
+                        ) : !query && view && !full ? (
+                            t("Send a friend your link.")
+                        ) : undefined
                     }
                 />
             )}
@@ -922,12 +922,6 @@ const Body = styled.div`
     }
     .connection {
         padding: 0 8px;
-    }
-    .chat-help {
-        padding: 0 8px;
-        text-align: center;
-        font-size: ${base.font.size.md}px;
-        font-weight: ${base.font.weight.regular};
     }
     .main {
         display: grid;

@@ -326,6 +326,7 @@
     "Couldn’t sign you in": "No pudimos iniciar tu sesión",
     "Connecting": "Conectando",
     "Connecting…": "Conectando…",
+    "Reconnecting…": "Reconectando…",
     "Couldn’t send your sign-in link. Please try again.": "No se pudo enviar tu enlace de acceso. Inténtalo de nuevo.",
     "Enter a valid email address.": "Escribe un correo válido.",
     "Email sign-in is temporarily unavailable. Please try again later or use another sign-in method.": "El acceso con correo no está disponible por ahora. Inténtalo más tarde o usa otra forma de entrar.",

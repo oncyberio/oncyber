@@ -10,6 +10,7 @@ beforeEach(() => {
     delete process.env.NEXT_PUBLIC_LOBBY_REGION;
 });
 afterEach(() => {
+    jest.useRealTimers();
     jest.restoreAllMocks();
 });
 
@@ -58,6 +59,65 @@ test("selection ignores incompatible servers and caches a reachable v1 region", 
     expect(fetchMock).toHaveBeenCalledTimes(3);
     await selectLobbyEndpoint(new AbortController().signal, config);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+});
+
+test.each([false, true])(
+    "one region gets a single health check, even on a cold connection (pinned=%s)",
+    async (pinned) => {
+        jest.useFakeTimers();
+        const regions = [
+            { id: "dev", httpUrl: "https://dev.example.com", protocol: 2 },
+        ];
+        if (pinned) {
+            process.env.NEXT_PUBLIC_LOBBY_REGION = "dev";
+            regions.push({
+                id: "eu",
+                httpUrl: "https://eu.example.com",
+                protocol: 2,
+            });
+        }
+        (globalThis.fetch as jest.Mock).mockImplementationOnce(
+            (_url, { signal }) =>
+                new Promise((resolve, reject) => {
+                    signal.addEventListener("abort", () => reject(new Error()));
+                    setTimeout(
+                        () =>
+                            resolve({
+                                ok: true,
+                                json: async () => ({ lobbyProtocol: 2 }),
+                            }),
+                        2000
+                    );
+                })
+        );
+        const selection = selectLobbyEndpoint(
+            new AbortController().signal,
+            JSON.stringify(regions)
+        );
+        jest.advanceTimersByTime(2000);
+        await expect(selection).resolves.toMatchObject(regions[0]);
+        expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    }
+);
+
+test("a stalled single-region check respects cancellation and its own deadline", async () => {
+    jest.useFakeTimers();
+    const config = JSON.stringify([
+        { id: "dev", httpUrl: "https://dev.example.com", protocol: 2 },
+    ]);
+    (globalThis.fetch as jest.Mock).mockImplementation(
+        (_url, { signal }) =>
+            new Promise((_resolve, reject) =>
+                signal.addEventListener("abort", () => reject(new Error()))
+            )
+    );
+    const controller = new AbortController();
+    const cancelled = selectLobbyEndpoint(controller.signal, config);
+    controller.abort();
+    await expect(cancelled).rejects.toThrow("cancelled");
+    const stalled = selectLobbyEndpoint(new AbortController().signal, config);
+    jest.advanceTimersByTime(4000);
+    await expect(stalled).rejects.toThrow("No lobby region");
 });
 
 test("explicit region routing does not fall back into an unrelated legacy room", async () => {
