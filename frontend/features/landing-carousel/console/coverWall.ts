@@ -64,8 +64,7 @@ void main() {
         vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2. - 1., 0., 1.);
 }`;
 
-// The part of a cover the wall shows, rolled out flat. Beside a cover too
-// tall for the screen, a soft and dim one.
+// The part of a cover the wall shows, rolled out flat.
 const readCover = `#version 300 es
 precision highp float;
 uniform sampler2D cover;
@@ -91,11 +90,6 @@ vec3 enlarged(vec2 at) {
             * across[i & 3] * down[i >> 2];
     return clamp(sum, 0., 1.);
 }
-vec3 shown(vec2 at, float level) {
-    float beside = step(.5, abs(at.x - .5));
-    return textureLod(cover, at, level + beside * 5.).rgb
-        * (1. - beside * .6);
-}
 void main() {
     vec2 at = gl_FragCoord.xy / size;
     bool pixels = grid.x > 0.;
@@ -104,7 +98,7 @@ void main() {
     // Texels of the cover to one of these.
     float share = float(textureSize(cover, 0).x) * crop.z / cells.x;
     vec2 middle = crop.xy + at * crop.zw;
-    if (!pixels && share < 1. && abs(middle.x - .5) < .5) {
+    if (!pixels && share < 1.) {
         color = vec4(enlarged(middle), 1.);
         return;
     }
@@ -114,9 +108,11 @@ void main() {
     vec3 around = vec3(0.);
     for (int i = 0; i < 4; i++) {
         vec2 aside = vec2(i & 1, i >> 1) - .5;
-        own += shown(middle + aside * .5 / cells * crop.zw, level);
+        own += textureLod(cover,
+            middle + aside * .5 / cells * crop.zw, level).rgb;
         if (pixels)
-            around += shown(middle + aside * 2. / cells * crop.zw, level + 1.);
+            around += textureLod(cover,
+                middle + aside * 2. / cells * crop.zw, level + 1.).rgb;
     }
     // Set a pixel off from the ones around it, or they run into each other.
     if (pixels) own += (own - around) * .35;
@@ -266,11 +262,11 @@ export function createCoverWall(canvas: HTMLCanvasElement, duration: number) {
         gl.activeTexture(gl.TEXTURE0 + unit);
         gl.bindTexture(gl.TEXTURE_2D, texture);
     }
-    function blank(wrap: number, filter: number) {
+    function blank(filter: number) {
         const made = gl.createTexture();
         bind(0, made);
         for (const [name, value] of [
-            [gl.TEXTURE_WRAP_S, wrap],
+            [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
             [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
             [gl.TEXTURE_MIN_FILTER, filter],
         ])
@@ -284,10 +280,8 @@ export function createCoverWall(canvas: HTMLCanvasElement, duration: number) {
         keep = program(gl, keepChange);
         draw = program(gl, drawWall);
         board = gl.createFramebuffer();
-        cover = blank(gl.MIRRORED_REPEAT, gl.LINEAR_MIPMAP_LINEAR);
-        [from, to, spare] = [0, 1, 2].map(() =>
-            blank(gl.CLAMP_TO_EDGE, gl.LINEAR)
-        );
+        cover = blank(gl.LINEAR_MIPMAP_LINEAR);
+        [from, to, spare] = [0, 1, 2].map(() => blank(gl.LINEAR));
     }
     /** Fine enough for the ends of the wall, which come closer. */
     function resolution(next: WallView) {

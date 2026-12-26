@@ -23,8 +23,10 @@ describe("cylindrical preview", () => {
         [1024, 1366, true],
         [1600, 900, false],
         [3440, 1440, false],
+        [3840, 2160, false],
+        [5120, 1440, false],
     ])(
-        "never stretches a cover one way at %d x %d",
+        "fills the screen and never stretches a cover one way at %d x %d",
         (w: number, h: number, mobile: boolean) => {
             for (const [x, y] of [
                 [1280, 720],
@@ -40,12 +42,10 @@ describe("cylindrical preview", () => {
                 const across = (texWidth * x) / ((w * layout.span) / lens);
                 const down = (vSpan * y) / height;
                 expect(across / down).toBeCloseTo(1, 5);
-                // Fill the screen, or show at least this much of a tall cover.
-                if (texWidth > 1.00001) expect(vSpan).toBeCloseTo(0.36, 5);
-                else {
-                    expect(x0).toBeGreaterThanOrEqual(-0.00001);
-                    expect(x0 + texWidth).toBeLessThanOrEqual(1.00001);
-                }
+                // As much of the cover as fits, and nothing beside it.
+                expect(Math.max(texWidth, vSpan)).toBe(1);
+                expect(x0).toBeGreaterThanOrEqual(0);
+                expect(x0 + texWidth).toBeLessThanOrEqual(1);
                 expect(y0).toBeGreaterThanOrEqual(0);
                 expect(y0 + vSpan).toBeLessThanOrEqual(1);
                 const edge = height * 0.5 * Math.hypot(1, lens);
@@ -59,28 +59,13 @@ describe("cylindrical preview", () => {
     );
 
     it.each([
-        [390, 844],
-        [1440, 900],
-        [1728, 1000],
-        [2560, 1440],
-    ])("fills a %d x %d window with a game's or Studio's cover", (w, h) => {
-        for (const [x, y] of [
-            [1280, 720],
-            [1024, 420],
-        ]) {
-            const layout = displayGeometry(w, h, x, y, w < h, undefined, h);
-            expect(layout.x0).toBeGreaterThanOrEqual(0);
-            expect(layout.texWidth).toBeLessThanOrEqual(1);
-        }
-    });
-
-    it.each([
         [320, 568],
         [393, 852],
         [844, 390],
         [1440, 900],
         [1728, 1000],
         [3440, 1440],
+        [5120, 1440],
     ])("keeps what a game's picture is about in view at %d x %d", (w, h) => {
         const subjects = {
             // The sign, and Joga3000's striker.

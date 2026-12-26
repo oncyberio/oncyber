@@ -1,5 +1,6 @@
 import { RefObject, useEffect, useRef, useState } from "react";
 import { PadState, samplePad } from "./navigation";
+import { padFamily, type PadFamily } from "../../../../games/runtime/src/pad";
 import {
     controllers,
     useLocalPlayers,
@@ -44,11 +45,11 @@ type Options = {
     joinPad?: number;
     requestJoin?: (index: number) => void;
     /** On the way to the lobby: nothing here answers. */
-    jumping: boolean;
+    booting: boolean;
     editing: boolean;
     browsing: boolean;
     cycle: (delta: number) => void;
-    move: (delta: number) => void;
+    move: (delta: number, keepFocus?: boolean) => void;
     launch: () => void;
     search: () => void;
     chat: () => void;
@@ -60,7 +61,7 @@ type Options = {
 function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
     const active = document.activeElement as HTMLElement;
     if (!active || document.hidden) return;
-    if (opt.jumping) return;
+    if (opt.booting) return;
     const sendKey = () =>
         active.dispatchEvent(
             new KeyboardEvent("keydown", {
@@ -172,7 +173,11 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
     } else if (x || y) {
         const category = find('.gallery-options [aria-pressed="true"]');
         const currentTile = find(selectedTile) ?? find("[data-tile]");
-        if (opt.browsing && tile) {
+        if (!pad && opt.browsing && x && active.closest("header nav")) {
+            // Clicking a shelf tab leaves keyboard focus there. Its arrow
+            // keys browse the shelf; Tab still reaches the other sections.
+            opt.move(x, true);
+        } else if (opt.browsing && tile) {
             if (x) opt.move(x);
             else {
                 const track = currentTile?.closest("[data-expanded] .track");
@@ -254,6 +259,8 @@ export default function useController(
     const local = useRef<ReturnType<typeof useLocalPlayers>>(null);
     local.current = useLocalPlayers();
     const [connected, setConnected] = useState(false);
+    const [family, setFamily] = useState<PadFamily>("generic");
+    const lastFamily = useRef<PadFamily>("generic");
     const [input, setInput] = useState<"keyboard" | "controller" | "pointer">(
         "pointer"
     );
@@ -292,7 +299,7 @@ export default function useController(
             if (event.repeat && !key.startsWith("Arrow")) return;
             if (
                 key === "Tab" &&
-                !latest.current.jumping &&
+                !latest.current.booting &&
                 !latest.current.editing &&
                 (document.activeElement === document.body ||
                     root.current.contains(document.activeElement)) &&
@@ -319,6 +326,12 @@ export default function useController(
             const pad = state
                 ? pads.find((p) => p.index === state.host)
                 : pads[0];
+            // Labels follow the pad that actually drives Home, never a guest.
+            const nextFamily = padFamily(pad?.id ?? "");
+            if (nextFamily !== lastFamily.current) {
+                lastFamily.current = nextFamily;
+                setFamily(nextFamily);
+            }
             for (const index of seen) {
                 if (pads.some((p) => p.index === index)) continue;
                 seen.delete(index);
@@ -374,7 +387,7 @@ export default function useController(
                 // text entry, another setup, or a dialog such as Search.
                 if (
                     joining != null ||
-                    opt.jumping ||
+                    opt.booting ||
                     opt.editing ||
                     !opt.browsing ||
                     state.session.players.some((p) => p.controller < 0) ||
@@ -429,6 +442,7 @@ export default function useController(
     }, [root, options.paused]);
     return {
         connected,
+        family,
         hints: input === "controller",
         keyboardHints: input === "keyboard",
         setHints: (pad: boolean) => setInput(pad ? "controller" : "keyboard"),

@@ -18,13 +18,11 @@ export function screenSize(w: number, h: number, dpr: number) {
     return { width: Math.round(w * ratio), height: Math.round(h * ratio) };
 }
 
-/** The least of a tall cover to show. Beyond that, its sides stay soft. */
-const SHORTEST_CROP = 0.36;
-
 /**
- * Where the screen is, and which part of a cover it shows. The part is the
- * same at any render resolution, and never stretched one way. It is the middle
- * of the cover, or, with a `focus`, the part around that point.
+ * Where the screen is, and which part of a cover fills it. The part is the
+ * same at any render resolution, and never stretched one way: a wider window
+ * shows a shallower part. It is the middle of the cover, or, with a `focus`,
+ * the part around that point.
  */
 export function displayGeometry(
     w: number,
@@ -51,20 +49,14 @@ export function displayGeometry(
     const span = Math.asinh(lens);
     const wallAspect = (w * span) / lens / height;
     const imageAspect = width / ph;
-    const vSpan = Math.min(
-        1,
-        Math.max(SHORTEST_CROP, imageAspect / wallAspect)
-    );
-    const texWidth = (vSpan * wallAspect) / imageAspect;
+    const texWidth = Math.min(1, wallAspect / imageAspect);
+    const vSpan = Math.min(1, imageAspect / wallAspect);
     const within = (from: number, span: number) =>
         Math.max(0, Math.min(1 - span, from));
     const [x, y] = focus ?? [0.5, 0.5];
     // On a phone held upright the avatar covers the right of the screen. Keep
     // the point a little left of the middle there.
-    const x0 =
-        texWidth > 1
-            ? 0.5 - texWidth * 0.5
-            : within(x - texWidth * (focus && mobile ? 0.42 : 0.5), texWidth);
+    const x0 = within(x - texWidth * (focus && mobile ? 0.42 : 0.5), texWidth);
     const y0 = within(y - vSpan * 0.5, vSpan);
 
     return { mid, height, lens, span, x0, y0, texWidth, vSpan };
@@ -152,8 +144,7 @@ export function drawScreen(
     if (!glow) return false;
     glow.scale(bleed.width / w, bleed.height / h);
     /** Where on the cover a column of the screen starts. */
-    const shown = (x: number) =>
-        Math.min(1, Math.max(0, x0 + U(x) * texWidth)) * width;
+    const shown = (x: number) => (x0 + U(x) * texWidth) * width;
     for (let x = 0; x < w; x += 8) {
         const from = shown(x);
         const part = Math.max(1, shown(x + 8) - from);
@@ -206,34 +197,20 @@ export function drawScreen(
     ctx.restore();
     function drawCover() {
         ctx.fillRect(0, 0, w, h);
-        const sy = y0 * ph,
-            sh = vSpan * ph;
-        // Beside a cover too tall for the screen, a soft and dim one.
-        const soft = document.createElement("canvas");
-        soft.width = 24;
-        soft.height = 12;
-        soft.getContext("2d")?.drawImage(photo, 0, sy, width, sh, 0, 0, 24, 12);
         for (let x = 0; x < w; x++) {
-            const from = x0 + U(x) * texWidth;
-            const beside = from < 0 ? -from : from > 1 ? 2 - from : undefined;
             const tall = 2 * Y(x + 0.5) + 2;
-            const top = mid * h - tall / 2;
-            ctx.globalAlpha = beside === undefined ? 1 : 0.4;
-            if (beside === undefined)
-                ctx.drawImage(
-                    photo,
-                    from * width,
-                    sy,
-                    (U(x + 1) - U(x)) * texWidth * width,
-                    sh,
-                    x,
-                    top,
-                    1,
-                    tall
-                );
-            else ctx.drawImage(soft, beside * 23, 0, 1, 12, x, top, 1, tall);
+            ctx.drawImage(
+                photo,
+                shown(x),
+                y0 * ph,
+                shown(x + 1) - shown(x),
+                vSpan * ph,
+                x,
+                mid * h - tall / 2,
+                1,
+                tall
+            );
         }
-        ctx.globalAlpha = 1;
         const fade = ctx.createLinearGradient(0, 0, w, 0);
         for (const [k, a] of endShade)
             fade.addColorStop(k, "rgba(2,6,15," + a + ")");

@@ -30,7 +30,6 @@ const APP_PATHS = [
     "gl",
     "ingest",
     "ja",
-    // A phone joining the game on someone's screen (pages/join-player.tsx).
     "join-player",
     "landing-carousel",
     "marketplace",

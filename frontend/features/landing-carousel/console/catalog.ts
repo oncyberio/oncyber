@@ -15,8 +15,8 @@ export type Focus = readonly [x: number, y: number];
  */
 const focus: Partial<Record<(typeof HOME_GAME_IDS)[number], Focus>> = {
     // The gate, and the sign above it.
-    "luna-luna-1987": [0.5, 0.36],
-    hotfoot: [0.5, 0.42],
+    "luna-luna-1987": [0.5, 0.34],
+    hotfoot: [0.5, 0.45],
 };
 
 /** The wide picture of one of Home's games, by the address it is played at. */

@@ -74,8 +74,9 @@ export function useGameDeparture(options: {
         if (inParty && room)
             announcePartyLeave((data) => room.relay(data), name);
         // In a lobby trip the bridge runs `depart` below, then goes back.
+        // A standalone game returns to the console home, not an extra 3D lobby.
         if (requestLobbyDestinationBack()) return;
-        void departure.current.stage(why).then(() => router.push("/?lobby=1"));
+        void departure.current.stage(why).then(() => router.replace("/"));
     });
 
     return {
