@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useCyberTranslation } from "@components/context/I18nContext";
-import GameActivity from "@features/games/discovery/GameActivity";
+import GameActivity from "@features/games/discovery/GameActivityView";
 import type { GamesActivity } from "@features/games/discovery/gameActivity";
 import { gameIdOf, playOf } from "@features/games/discovery/rankGames";
 import { CoverImage } from "../components/ExperienceCard";

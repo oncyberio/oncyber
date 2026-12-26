@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import GameActivity from "./GameActivity";
+import GameActivity from "./GameActivityView";
 import {
     SteadyActivity,
     activityText,
