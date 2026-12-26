@@ -20,7 +20,7 @@ import { addressesWorker, type Worker } from "./address";
 import { guideAnswer, repeats, stopOf } from "./guide";
 import { gestureCue, type Gesture, type GestureCue } from "./gestures";
 import { localReply } from "./localReply";
-import { listenOnce, recognizer, sayLine } from "./speech";
+import { listenOnce, readLine, recognizer, sayLine } from "./speech";
 import { WorkerSpeech, phrases, type Answer } from "./WorkerSpeech";
 import { tourLines } from "./parkTour";
 
@@ -286,12 +286,12 @@ export function useWorkerTalk(props: Host) {
                 acting("idle");
             }
         };
-        const unsubscribe = soundStore().subscribe(sound);
+        const unsubscribe = npcCast && soundStore().subscribe(sound);
         window.addEventListener("message", receive);
         window.addEventListener("resize", place);
         document.addEventListener("visibilitychange", background);
         return () => {
-            unsubscribe();
+            unsubscribe?.();
             window.removeEventListener("message", receive);
             window.removeEventListener("resize", place);
             document.removeEventListener("visibilitychange", background);
@@ -404,11 +404,6 @@ export function useWorkerTalk(props: Host) {
             (npcCast ? npcLine(person, turns) : parkLine(person, turns, seen));
         // The model's gesture goes with the model's own line only.
         if (text !== modelLine) given = undefined;
-        const lang = /^Moin, ich/.test(text)
-            ? "de"
-            : voice
-            ? navigator.language
-            : "en";
         const start = setTimeout(() => {
             if (id !== generation.current) return;
             append(person, "townsperson", text);
@@ -419,20 +414,23 @@ export function useWorkerTalk(props: Host) {
                 npcCast ? () => undefined : stopOf
             );
             acting("speaking", true, true, cue);
-            const setting = soundStore().get();
-            cancel.current = sayLine(
-                text,
-                lang,
-                person.pitch,
-                person.rate,
-                // Keep the timed acting for silent replies. Creator NPCs
-                // only read a reply aloud after the visitor chooses Speak.
-                setting.muted || (npcCast && !voice) ? 0 : setting.volume,
-                () => acting("speaking", true),
-                () => {
-                    if (id === generation.current) acting("idle");
-                }
-            );
+            const beat = () => acting("speaking", true);
+            const done = () => {
+                if (id === generation.current) acting("idle");
+            };
+            // Park staff use captions and gestures, even after dictation.
+            if (npcCast && voice && npcVoice(npcCast.npcs, person.cast)) {
+                const setting = soundStore().get();
+                cancel.current = sayLine(
+                    text,
+                    navigator.language,
+                    setting.muted ? 0 : setting.volume,
+                    beat,
+                    done
+                );
+            } else {
+                cancel.current = readLine(text, beat, done);
+            }
             hide.current = setTimeout(() => {
                 setAnswer(undefined);
                 acting(mode.current, false, false);

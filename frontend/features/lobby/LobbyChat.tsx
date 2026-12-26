@@ -38,8 +38,12 @@ function LiveCount({ count, label }: { count: number; label: string }) {
 }
 /** How many messages stay visible above the closed chat bar. */
 export const FEED_LENGTH = 5;
+/** Time to read the departure notice before chat returns. */
+export const CHARACTER_AWAY_MS = 2600;
 type Contact = Pick<LobbyPlayer, "id" | "name" | "avatar"> & {
     groupId?: string;
+    /** A character the visitor can talk to only while nearby. */
+    localOnly?: boolean;
 };
 export interface GroupConversations {
     groups: LobbyGroup[];
@@ -55,7 +59,7 @@ export type ConversationSocial = {
     visit?: object;
     sessionId: string;
     status: "connecting" | "connected" | "offline";
-    players: Array<Contact & { isLocal?: boolean; localOnly?: boolean }>;
+    players: Array<Contact & { isLocal?: boolean }>;
     /** Everyone in the room now, the visitor included, where the room
      * knows it (the player list may be only the nearby crowd). */
     liveCount?: number;
@@ -206,6 +210,7 @@ export default function LobbyChat({
     liveGroups.current = groupConversations?.groups || [];
     const sendGeneration = useRef(0);
     const pendingSendGroup = useRef<string | null>(null);
+    const beforeCharacter = useRef<Contact | null>(null);
     const current = recipient?.id || GLOBAL;
     useEffect(() => {
         onDirectChange?.(
@@ -485,6 +490,7 @@ export default function LobbyChat({
         focusInput.current = false;
         focusPicker.current = false;
         setActivity({});
+        beforeCharacter.current = null;
         setRecipient(null);
         groupConversations?.onSelect(null);
         setHighlightedContact(null);
@@ -615,6 +621,9 @@ export default function LobbyChat({
             )
                 return;
             focusInput.current = true;
+            // Several characters in a row still lead back to the first chat.
+            if (person?.localOnly && !recipient?.localOnly)
+                beforeCharacter.current = recipient;
             setRecipient(person);
             groupConversations?.onSelect(person?.groupId || null);
             setSearch("");
@@ -673,6 +682,34 @@ export default function LobbyChat({
         shown.current =
             !hidden && (open || pickerOpen || feedMessages.length > 0);
     });
+    // Never switch a draft to another recipient. Check the latest roster
+    // again after the fade, without restarting the delay on each update.
+    const leavingCharacter =
+        recipient?.localOnly && !liveRecipient && !message.trim()
+            ? recipient.id
+            : undefined;
+    const returnChat = useRef<() => void>();
+    returnChat.current = () => {
+        if (!leavingCharacter || pickerOpen) return;
+        const before = beforeCharacter.current;
+        const present = before?.groupId
+            ? groupConversations?.groups.some((g) => g.id === before.groupId)
+            : before && social.players.some((p) => p.id === before.id);
+        const back = present ? before : null;
+        beforeCharacter.current = null;
+        setRecipient(back);
+        groupConversations?.onSelect(back?.groupId || null);
+        setSendError("");
+    };
+    useEffect(() => {
+        if (!leavingCharacter || pickerOpen || switching) return;
+        const timer = setTimeout(() => {
+            const commit = () => returnChat.current();
+            if (open && !hidden) switchView(commit);
+            else commit();
+        }, CHARACTER_AWAY_MS);
+        return () => clearTimeout(timer);
+    }, [leavingCharacter, pickerOpen, switching, open, hidden, switchView]);
     const showSearch = () => {
         if (switching) return;
         focusPicker.current = false;
@@ -856,7 +893,9 @@ export default function LobbyChat({
     const chatNotice =
         sendError ||
         (!pickerOpen && unavailable
-            ? `${currentName} is no longer nearby. You can message them when they return.`
+            ? leavingCharacter
+                ? `${currentName} is no longer nearby.`
+                : `${currentName} is no longer nearby. You can message them when they return.`
             : "");
 
     const contactStrip = (

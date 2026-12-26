@@ -77,8 +77,6 @@ export function npcWorker(
         lines: npc.lines?.length
             ? npc.lines
             : [npc.knowledge.split(/(?<=[.!?])\s+/)[0].slice(0, 180)],
-        pitch: 1,
-        rate: 1,
     };
 }
 

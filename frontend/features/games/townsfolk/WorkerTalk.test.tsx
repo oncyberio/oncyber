@@ -2,6 +2,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { useWorkerTalk } from "./WorkerTalk";
+import { WORD_MS } from "./speech";
 
 const mockSay = jest.fn();
 jest.mock("@api/townsfolk/_api", () => ({
@@ -63,6 +64,12 @@ test("only a direct local turn goes to the worker, and leaving cancels a delayed
     };
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     jest.useFakeTimers();
+    const synth = Object.getOwnPropertyDescriptor(window, "speechSynthesis");
+    const requestVoice = jest.fn();
+    Object.defineProperty(window, "speechSynthesis", {
+        configurable: true,
+        get: requestVoice,
+    });
     try {
         act(() => root.render(<Page />));
         const visit = staff.social.visit;
@@ -104,6 +111,11 @@ test("only a direct local turn goes to the worker, and leaving cancels a delayed
             expect.objectContaining({ bubble: true })
         );
         expect(JSON.stringify(post.mock.calls)).not.toMatch(/keeper|see me/);
+        const beats = () => post.mock.calls.filter(([, cue]) => cue.beat);
+        expect(beats()).toHaveLength(1);
+        act(() => jest.advanceTimersByTime(WORD_MS));
+        expect(beats()).toHaveLength(2);
+        expect(requestVoice).not.toHaveBeenCalled();
         mockSay.mockImplementationOnce(
             () =>
                 new Promise((resolve) => {
@@ -155,6 +167,8 @@ test("only a direct local turn goes to the worker, and leaving cancels a delayed
         );
         expect(sendMessage).toHaveBeenCalledTimes(3);
     } finally {
+        if (synth) Object.defineProperty(window, "speechSynthesis", synth);
+        else Reflect.deleteProperty(window, "speechSynthesis");
         act(() => root.unmount());
         jest.useRealTimers();
         delete (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
