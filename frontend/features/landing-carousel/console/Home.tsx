@@ -23,6 +23,7 @@ import { coverSources, fallbackCover, screenCover } from "../coverSources";
 import type { FeedCategory, LandingCard } from "../types";
 import type { TemplateGridData } from "../components/TemplateCatalog";
 import AvatarStage from "./AvatarStage";
+import { createBriefCamera } from "./briefCamera";
 import type { PartyMember } from "./PartyFigures";
 import type { Outfit } from "./AvatarLooks";
 import Screen from "./Screen";
@@ -226,10 +227,13 @@ export default function Home({
         view === "game" ||
         view === "brief" ||
         view === "cloud";
-    const choosing =
-        view === "cloud" ||
-        view === "create" ||
-        (view === "game" && !!process.env.NEXT_PUBLIC_GAME_MAKER_HREF);
+    const briefing =
+        view === "brief" ||
+        (view === "game" && !process.env.NEXT_PUBLIC_GAME_MAKER_HREF);
+    const camera = useMemo(
+        () => (briefing ? createBriefCamera() : undefined),
+        [briefing]
+    );
     const tab = creating || inTemplates ? "create" : shelf;
     const tabs: Navigation["previous"][] = gamesPreviewEnabled()
         ? ["Games", "Galleries"]
@@ -260,7 +264,7 @@ export default function Home({
     const last = useRef<{ src: string; pixelated: boolean }>();
     if (cover) last.current = { src: cover, pixelated };
     const shown =
-        choosing && preview
+        creating && preview
             ? { src: preview }
             : cover || loading
             ? last.current
@@ -443,6 +447,7 @@ export default function Home({
             data-machine="home-console"
             data-console-input={!inputPaused || undefined}
             data-state={expanded ? "home" : view}
+            data-brief={briefing || undefined}
             data-chat={chatOpen ? "open" : undefined}
             data-beside={social || local?.active ? "" : undefined}
             data-companions={Math.min(companions, 4) || undefined}
@@ -471,7 +476,7 @@ export default function Home({
                     />
                 </PanelBoundary>
             )}
-            {(browsing || choosing || !!jump) && (
+            {(browsing || creating || !!jump) && (
                 <>
                     <Screen
                         {...shown}
@@ -479,12 +484,13 @@ export default function Home({
                         placeholder={fallbackCover(current?.id || "oncyber")}
                         ahead={ahead}
                         focus={
-                            choosing
+                            creating
                                 ? undefined
                                 : gameScreen(current?.href)?.focus
                         }
                     />
                     <AvatarStage
+                        camera={camera}
                         partyMembers={browsing ? partyMembers : undefined}
                         localPlayers={browsing ? localPlayers : undefined}
                         hidden={view === "cloud" && !jump}
@@ -544,6 +550,8 @@ export default function Home({
                 >
                     {creating ? (
                         <Create
+                            camera={camera}
+                            portrait={portrait}
                             step={view}
                             onStep={go}
                             initialCover={preview}

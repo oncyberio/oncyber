@@ -277,6 +277,44 @@ export const Shell = styled.div`
         /* Longer pages fade out above the footer instead of being cut. */
         mask-image: linear-gradient(${white} calc(100% - 16px), transparent);
     }
+    &[data-brief] {
+        --brief-inset: max(var(--pad), calc(50vw - 100dvh));
+        --brief-glass: calc((100vw - 2 * var(--brief-inset)) * 0.57);
+        --brief-top: min(35dvh, 65vw);
+        .interface > [data-content] {
+            overflow: visible;
+            mask-image: none;
+            pointer-events: none;
+            z-index: 3;
+        }
+        @media (max-height: 740px) {
+            --brief-top: 28dvh;
+        }
+        @media (max-height: 640px) {
+            --brief-top: 24dvh;
+        }
+        /* Keep the avatar above a phone's keyboard and leave the field in reach. */
+        html[data-keyboard-open] & {
+            --brief-top: max(
+                0px,
+                min(
+                    26dvh,
+                    calc(100dvh - var(--head) - var(--keyboard-lift) - 150px)
+                )
+            );
+            .interface > [data-content] {
+                bottom: calc(var(--keyboard-lift) + 10px);
+            }
+        }
+        @media ${portraitStage} {
+            .notice {
+                bottom: auto;
+                top: calc(var(--head) + var(--brief-top) / 2);
+                width: max-content;
+                font-size: ${base.font.size.body}px;
+            }
+        }
+    }
     &[data-state="home"] .interface > [data-content] {
         inset: 0;
         pointer-events: none;

@@ -11,6 +11,7 @@ import {
 import { characters, stageDefault } from "./AvatarLooks";
 import { phoneHome } from "./display";
 import { createAvatarRenderer } from "./AvatarRenderer";
+import { createBriefCamera } from "./briefCamera";
 import { orbitMs } from "./useJump";
 
 // Exercise the real render loop and loading lifecycle with no GPU or network.
@@ -288,4 +289,30 @@ test("without any canvas API the stage keeps its static fallback", () => {
     Object.assign(canvas, { getContext: () => null });
     expect(createAvatarRenderer(canvas, visible)).toBeNull();
     expect(load).not.toHaveBeenCalled();
+});
+
+test("the same avatar turns, walks and is copied into the glass on each draw until departure", async () => {
+    jest.setSystemTime(0);
+    await stage.change(stageDefault);
+    const drawImage = jest.fn();
+    const lens = document.createElement("canvas");
+    Object.assign(lens, { getContext: () => ({ drawImage }) });
+    const brief = createBriefCamera();
+    Object.assign(brief.lens, { current: lens });
+    stage.setBrief(brief);
+    const start = model.rotation.y;
+    jest.advanceTimersByTime(1010);
+    expect(model.rotation.y).toBeCloseTo(Math.PI / 2);
+    expect(mockIdle.mock.calls.at(-1)[3]).toBe(1);
+    expect(drawImage).toHaveBeenLastCalledWith(canvas, 0, 0);
+    expect(mockRender.mock.invocationCallOrder.at(-1)).toBeLessThan(
+        drawImage.mock.invocationCallOrder.at(-1)
+    );
+    jest.advanceTimersByTime(1600);
+    expect(model.rotation.y).toBeCloseTo(start);
+    stage.setBrief(undefined);
+    drawImage.mockClear();
+    jest.advanceTimersByTime(500);
+    expect(drawImage).not.toHaveBeenCalled();
+    expect(load).toHaveBeenCalledTimes(1);
 });
