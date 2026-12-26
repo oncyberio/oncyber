@@ -73,3 +73,15 @@ A site has parties only if the lobby server lists its address in
 -   `frontend/features/party/partyStore.test.ts`: the pages of two and of four
     people, against the server's own code: into a game, on to another, home,
     after a reload, after the server was replaced.
+-   `frontend/features/party/live/partyLive.test.ts`: the same over real sockets.
+    It is skipped unless a lobby server runs beside it:
+
+```sh
+cd multiplayer
+LOBBY_WORLD_TEST_MODE=1 LOBBY_WORLD_PORT=2575 LOBBY_WORLD_ADMIN_PORT=2574 \
+    LOBBY_WORLD_WORKERS=2 LOBBY_WORLD_CAPACITY=64 LOBBY_WORLD_SINGLE_PORT=1 \
+    npm run lobby:world
+# in another terminal
+cd frontend
+PARTY_LIVE_URL=http://127.0.0.1:2575 npx jest --forceExit features/party/live
+```

@@ -337,14 +337,24 @@ export function partyStage({
                 raised: lines && index % 2 === 0,
             };
         }),
-        marker: plus ? markerAt(plus) : undefined,
+        marker: plus ? markerAt(plus, party.row[people - 1]) : undefined,
     };
 
-    function markerAt({ x, feet, column }: (typeof stood)[number]): Marker {
+    function markerAt(
+        { x, feet, column }: (typeof stood)[number],
+        beside: (typeof stood)[number]
+    ): Marker {
         const radius = 0.44 * column;
         const flat = radius * ringTilt;
-        // The whole ring is on the floor, and the words stand over it.
-        const near = Math.max(feet, floor(x) + 2 * flat);
+        // The whole ring is on the floor, and the words stand over it. It
+        // lies a little nearer than the next person will stand, so that it
+        // belongs to whoever is beside it and not to the wall behind.
+        // Beside the shelf only: behind it, the + keeps to the back.
+        const clear = !shelf || x + column / 2 - 170 > shelf.right;
+        const near = Math.max(
+            feet + (clear ? 0.42 * Math.max(0, beside.feet - feet) : 0),
+            floor(x) + 2 * flat
+        );
         const bottom = near - 2 * flat - 10;
         const top = bottom - labelHeight;
         const right = x + column / 2;

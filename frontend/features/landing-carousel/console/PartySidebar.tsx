@@ -678,7 +678,7 @@ function LocalPlayers({
                         {t(
                             session.players.length
                                 ? "Add another player"
-                                : "Add a second player"
+                                : "Play locally"
                         )}
                     </span>
                 </button>

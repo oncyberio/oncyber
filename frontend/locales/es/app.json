@@ -1017,7 +1017,6 @@
     "Controller disconnected": "Mando desconectado",
     "Reconnect": "Reconectar",
     "Add another player": "Añadir otro jugador",
-    "Add a second player": "Añadir un segundo jugador",
     "Controls": "Controles",
     "In the lobby": "En el lobby",
     "Find people": "Buscar personas",
@@ -1046,6 +1045,6 @@
     "Switch sections": "Cambiar de sección",
     "Avatar": "Avatar",
     "Visit": "Visitar",
-    "Your party is going to {title}.": "Tu grupo va a {title}.",
+    "Your party is going to {title}.": "Tu fiesta va a {title}.",
     "Stay here": "Quedarme aquí"
 }
