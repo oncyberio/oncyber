@@ -716,6 +716,28 @@ function assertOwner(record: PublishedGame | null, owner: string, id: string) {
         refuse(`${id} is another account's game; choose another id.`);
 }
 
+// The dev site doubles as the playtest environment for house games.
+// The authenticated owner and deployment decide the allowance. Neither
+// the manifest nor a client-supplied house flag grants extra releases.
+function assertReleaseAvailable(
+    record: PublishedGame | null,
+    owner: string,
+    publisher: Publisher
+) {
+    const playtest =
+        process.env.VERCEL_ENV === "preview" &&
+        process.env.VERCEL_GIT_COMMIT_REF === "dev" &&
+        record?.owner === owner &&
+        houseOwner(owner);
+    const max = playtest
+        ? PUBLISH_MAX_UPLOADS_PER_DAY
+        : PUBLISH_MAX_RELEASES_PER_DAY;
+    if (publisher.releases >= max)
+        refuse(
+            `An account publishes at most ${max} releases a day; try again tomorrow.`
+        );
+}
+
 /** Before an upload starts: may this account publish to this id today? */
 export function planBegin(options: {
     record: PublishedGame | null;
@@ -730,10 +752,7 @@ export function planBegin(options: {
     assertMayTake(owner, id);
     if (!record && publisher.games.length >= PUBLISH_MAX_GAMES)
         refuse(`An account holds at most ${PUBLISH_MAX_GAMES} games.`);
-    if (publisher.releases >= PUBLISH_MAX_RELEASES_PER_DAY)
-        refuse(
-            `An account publishes at most ${PUBLISH_MAX_RELEASES_PER_DAY} releases a day; try again tomorrow.`
-        );
+    assertReleaseAvailable(record, owner, publisher);
     if (publisher.uploads >= PUBLISH_MAX_UPLOADS_PER_DAY)
         refuse("Too many uploads started today; try again tomorrow.");
     return { ...publisher, uploads: publisher.uploads + 1 };
@@ -801,10 +820,7 @@ export function planPublish(options: {
         (stored) => stored.release === release.release
     );
     // Moving back to a release already listed stores nothing new.
-    if (!listed && publisher.releases >= PUBLISH_MAX_RELEASES_PER_DAY)
-        refuse(
-            `An account publishes at most ${PUBLISH_MAX_RELEASES_PER_DAY} releases a day; try again tomorrow.`
-        );
+    if (!listed) assertReleaseAvailable(record, owner, publisher);
     const at = now.toISOString();
     const releases = [
         ...(record?.releases ?? []).filter(

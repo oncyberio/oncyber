@@ -28,6 +28,7 @@ import { pinataSigner, pinnedUploadsConfig } from "./pinnedUploads";
 import {
     PUBLISH_MAX_GAMES,
     PUBLISH_MAX_RELEASES_PER_DAY,
+    PUBLISH_MAX_UPLOADS_PER_DAY,
     PUBLISH_THUMBNAIL_MAX,
     PUBLISH_UPLOAD_TTL_MS,
     publishBeginSchema,
@@ -778,6 +779,64 @@ describe("ids, ownership and limits", () => {
             day: "2026-11-18",
             releases: 1,
         });
+    });
+
+    test("only an existing house game on dev can use the rest of the daily upload allowance", async () => {
+        const admin = ADMINS[0];
+        const path = `gamePublishers/${admin}`;
+        process.env.VERCEL_ENV = "preview";
+        process.env.VERCEL_GIT_COMMIT_REF = "dev";
+        await publish(admin, "house-game");
+        const spent = {
+            games: ["house-game"],
+            day: "2026-11-17",
+            releases: PUBLISH_MAX_RELEASES_PER_DAY,
+            uploads: PUBLISH_MAX_RELEASES_PER_DAY,
+        };
+        memoryDocs.set(path, spent);
+        await expect(publish(admin, "new-title")).rejects.toThrow(
+            /20 releases/
+        );
+        await expect(publish("user-a", "house-game")).rejects.toThrow(
+            /another account/
+        );
+        await publish("user-a", "my-game");
+        memoryDocs.set("gamePublishers/user-a", {
+            ...spent,
+            games: ["my-game"],
+        });
+        await expect(publish("user-a", "my-game")).rejects.toThrow(
+            /20 releases/
+        );
+        await publish(admin, "house-game", { ...BUILD, "credits.json": "[]" });
+        expect(memoryDocs.get(path)).toMatchObject({
+            releases: 21,
+            uploads: 21,
+        });
+        process.env.VERCEL_GIT_COMMIT_REF = "other";
+        await expect(publish(admin, "house-game")).rejects.toThrow(
+            /20 releases/
+        );
+        process.env.VERCEL_GIT_COMMIT_REF = "dev";
+        process.env.VERCEL_ENV = "production";
+        await expect(publish(admin, "house-game")).rejects.toThrow(
+            /20 releases/
+        );
+        process.env.VERCEL_ENV = "preview";
+        memoryDocs.set(path, {
+            ...spent,
+            uploads: PUBLISH_MAX_UPLOADS_PER_DAY,
+        });
+        await expect(publish(admin, "house-game")).rejects.toThrow(
+            /Too many uploads/
+        );
+        memoryDocs.set(path, {
+            ...spent,
+            releases: PUBLISH_MAX_UPLOADS_PER_DAY,
+        });
+        await expect(publish(admin, "house-game")).rejects.toThrow(
+            /60 releases/
+        );
     });
 
     test("uploads nobody finished are cleared away", async () => {
