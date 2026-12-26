@@ -100,6 +100,12 @@ function pageKinds(file: string, source: string) {
         "stage",
         "stage-failed",
         "load-failed",
+        // What a visit used, as the page records it (usageSummary.ts), and
+        // the browser's names for WebRTC statistics (matchTraffic.ts).
+        "downloads",
+        "match-traffic",
+        "transport",
+        "candidate-pair",
         // Ledger inventory classes and authenticated private room proofs.
         // None of these are game-frame messages.
         "consumable",
@@ -125,7 +131,11 @@ function pageKinds(file: string, source: string) {
 
 test.each([
     ["health/gameHealthSummary.ts", "multiplayer", 'post("multiplayer")'],
-    ["health/gameHealthSummary.ts", "multiplayer", 'message.kind === "multiplayer"'],
+    [
+        "health/gameHealthSummary.ts",
+        "multiplayer",
+        'message.kind === "multiplayer"',
+    ],
     [identity, "wallet", 'messages.some((l) => l.type === "wallet")'],
     [identity, "wallet", 'verified.filter((l) => l.type === "wallet")'],
     [identity, "wallet", 'message.type === "wallet"'],

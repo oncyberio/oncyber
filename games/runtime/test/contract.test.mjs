@@ -314,6 +314,7 @@ test("the page client greets with its declarations and reads identity and enter"
         message: {
             type: "oncyber:game:hello",
             contract: CONTRACT_VERSION,
+            match: 2,
             arrival: { walkable: true },
             party: null,
         },

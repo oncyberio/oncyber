@@ -2,6 +2,7 @@
 import { MatchBridge } from "./gameMatch";
 import { TablesBridge } from "./gameTables";
 import { MatchMesh } from "./matchMesh";
+import { MatchTraffic } from "../health/matchTraffic";
 import { decodePacket, encodePacket } from "./matchWire";
 
 // Signature checks have their own suite. Exercise the real peer, both
@@ -44,6 +45,8 @@ class Connection {
 }
 
 const createConnection = jest.fn(() => new Connection());
+/** The configuration a connection was made with. */
+const made = () => (createConnection.mock.calls as unknown[][]).map(([c]) => c);
 const player = (id: string) => ({
     id,
     session: id,
@@ -230,7 +233,7 @@ it("keeps table events on the room while connected", async () => {
     const room = fakeRoom();
     const mesh = new MatchMesh(false, ice, jest.fn(), jest.fn());
     mesh.attach(room);
-    mesh.roster("table", "a", [self, other]);
+    mesh.roster("table", "a", [self, other], "direct");
     await room.connect("game-table-rtc");
     expect(mesh.send(state)).toBe(true);
     expect(mesh.send(event(2))).toBe(false);
@@ -254,7 +257,7 @@ it("paces a retry together with a full burst after a path change", async () => {
     const { room, match } = party();
     await room.connect();
     match.send(event(1));
-    jest.advanceTimersByTime(500);
+    jest.advanceTimersByTime(200);
     for (let n = 2; n <= 17; n++) expect(match.send(event(n))).toBe(true);
     expect(room.relayed()).toHaveLength(15);
     jest.advanceTimersByTime(70);
@@ -273,6 +276,169 @@ it("recovers from a saturated event queue during a signaling outage", async () =
     pc.events.receive("a1");
     expect(match.send(event(18))).toBe(true);
     expect(room.relayed()).toHaveLength(0);
+});
+
+it("sends a lost event by the room soon, for the states that wait on it", async () => {
+    const { room, match } = party();
+    await room.connect();
+    match.send(event(1));
+    jest.advanceTimersByTime(250);
+    expect(room.relayed()).toHaveLength(0);
+    jest.advanceTimersByTime(200);
+    expect(room.relayed()).toEqual([
+        ["game-match", { ...event(1), sessions: ["b"] }],
+    ]);
+});
+
+it("sends a state that nothing follows by the room, and says so to nobody", async () => {
+    const { room, match } = party();
+    const { state: samples } = await room.connect();
+    samples.send.mockClear();
+    match.send({ data: [1, 0, "last", [0, 0]], sure: true });
+    expect(samples.send).not.toHaveBeenCalled();
+    expect(room.relayed()).toEqual([
+        ["game-match", { data: [1, 0, "last", [0, 0]] }],
+    ]);
+    // With the room away, a link that holds is the only way left.
+    match.attach(null, true);
+    match.send({ data: [2, 0, "last"], sure: true });
+    expect(samples.send).toHaveBeenCalledTimes(1);
+});
+
+it("carries what a state follows over a link", async () => {
+    const { room, match, post } = party();
+    const { state: samples } = await room.connect();
+    const packet = [3, 0, { x: 1 }, [0, 2, "b", 1]];
+    match.send({ data: packet });
+    const bytes = samples.send.mock.calls.at(-1)![0];
+    expect(decodePacket(bytes)).toEqual(packet);
+    samples.receive(bytes);
+    expect(post).toHaveBeenLastCalledWith("match", { from: "b", data: packet });
+});
+
+it.each([
+    // What the room said, and the way it may be taken.
+    ["a party", "game-match-rtc", { rtc: 1, route: "direct" }, "direct"],
+    ["a party on an older server", "game-match-rtc", { rtc: 1 }, "direct"],
+    [
+        "a party kept to TURN",
+        "game-match-rtc",
+        { rtc: 1, route: "relay" },
+        "relay",
+    ],
+    ["strangers", "game-table-rtc", { rtc: 1, route: "relay" }, "relay"],
+    ["strangers on an older server", "game-table-rtc", { rtc: 1 }, "relay"],
+    [
+        "strangers let through",
+        "game-table-rtc",
+        { rtc: 1, route: "direct" },
+        "direct",
+    ],
+    [
+        "a route from the future",
+        "game-table-rtc",
+        { rtc: 1, route: "any" },
+        "relay",
+    ],
+])(
+    "connects %s no more openly than the room says",
+    async (_, kind, said, way) => {
+        const room = fakeRoom();
+        const asked = jest.fn(async (route: string) => ({ route } as any));
+        const members = [self, other];
+        if (kind === "game-match-rtc") {
+            new MatchBridge(jest.fn(), Date.now, asked).attach(room);
+            room.emit("game-roster", {
+                self: "a",
+                host: "a",
+                members,
+                ...said,
+            });
+        } else {
+            const post = jest.fn();
+            new TablesBridge(post, Date.now, asked).attach(room);
+            room.emit("game-table", {
+                activity: "",
+                table: "t1",
+                self: "a",
+                phase: "playing",
+                members,
+                ...said,
+            });
+            // Not the game's business.
+            const { state } = post.mock.calls.at(-1)![1];
+            expect(state).not.toHaveProperty("route");
+            expect(state).not.toHaveProperty("rtc");
+        }
+        await room.connect(kind);
+        expect(asked.mock.calls).toEqual([[way]]);
+        expect(made()).toEqual([{ route: way }]);
+    }
+);
+
+it("makes no link where the room allows none", () => {
+    const room = fakeRoom();
+    const match = new MatchBridge(jest.fn(), Date.now, ice);
+    match.attach(room);
+    const roster = { self: "a", host: "a", members: [self, other] };
+    room.emit("game-roster", roster);
+    jest.advanceTimersByTime(5000);
+    expect(room.send).not.toHaveBeenCalled();
+});
+
+it("counts what went by the room, by links and unanswered", async () => {
+    const sent: any[] = [];
+    const traffic = new MatchTraffic((window) => sent.push(window));
+    const room = fakeRoom();
+    const match = new MatchBridge(jest.fn(), Date.now, ice, undefined, traffic);
+    match.attach(room);
+    room.emit("game-roster", {
+        self: "a",
+        host: "a",
+        members: [self, other],
+        rtc: 1,
+    });
+    room.emit("game-match", ["b", [1, 0, "x".repeat(5000)]]);
+    const pc = await room.connect();
+    Object.assign(pc, {
+        getStats: async () =>
+            new Map<string, object>([
+                ["T", { type: "transport", selectedCandidatePairId: "P" }],
+                [
+                    "P",
+                    {
+                        id: "P",
+                        type: "candidate-pair",
+                        localCandidateId: "L",
+                        remoteCandidateId: "R",
+                        bytesSent: 3000,
+                        bytesReceived: 4000,
+                    },
+                ],
+                ["L", { type: "local-candidate", candidateType: "srflx" }],
+                ["R", { type: "remote-candidate", candidateType: "host" }],
+            ]),
+    });
+    for (let i = 2; i < 40; i++) {
+        match.send({ data: [i, 0, 1] });
+        jest.advanceTimersByTime(500);
+        for (let turn = 0; turn < 3; turn++) await Promise.resolve();
+    }
+    match.dispose();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+        kind: "match-traffic",
+        roomType: "party",
+        players: "2",
+        directBytes: 7000,
+        turnBytes: 0,
+        roomBytes: 5000,
+        rttP50Ms: 0,
+        probesLost: 0,
+    });
+    expect(sent[0].seconds).toBeGreaterThanOrEqual(15);
+    expect(sent[0].directSeconds).toBeGreaterThanOrEqual(10);
+    expect(sent[0].probes).toBeGreaterThan(20);
 });
 
 it("does not reclaim an activity abandoned during grace", async () => {

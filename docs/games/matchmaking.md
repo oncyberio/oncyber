@@ -173,6 +173,9 @@ the match channel of `docs/games/party.md` scoped to the table:
 place), `channel.event(value)` for what must each arrive (a bump, a
 finish). The limits are the same: about 30 packets a second, 1200
 characters each. Packets reach the table's members and nobody else.
+The players of a public room did not choose each other, so their packets
+go through a relay or the room and never show anyone's address
+([direct.md](direct.md)). The channel keeps each player's order either way.
 
 Decide who rules on what. The usual split for a race: every player moves
 their own boat and sends it, and the host decides the finishing order.
@@ -183,8 +186,8 @@ The host ends the match for everyone with `boats.end(result)`: a small
 JSON value (1000 characters) every member gets in `end`. Put the final
 scores in the result: it is what everyone is sure to get. What the host
 put on the channel in the same frame is sent first (`end` and `leave`
-send the waiting events and the newest state at once), but a packet is
-still a packet and may be lost. A match also
+send the waiting events and the newest state at once, by the room), but a
+packet is still a packet and may be lost. A match also
 ends when everyone has left (`"empty"`) or after 15 minutes
 (`"timeout"`). The host may start before the countdown ends with
 `boats.start()`, once `min` players are in.

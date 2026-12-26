@@ -25,6 +25,20 @@ credentials through Cloudflare's API; the token never reaches browsers),
 otherwise coturn with `TURN_SECRET` + `TURN_HOST`. The lobby world server
 serves the same `/turnCredentials`.
 
+Matches go from player to player where they may, and the arena decides
+([docs/games/direct.md](../docs/games/direct.md)). `GAME_DIRECT=0` puts every
+match back on the room, with nothing else to deploy. `GAME_DIRECT_STRANGERS`
+is the route for tables in public rooms: `relay` (the default, TURN only),
+`direct` or `off`.
+
+`src/metrics.ts` writes a `[metrics]` line a minute: load, players and their
+peak, and the match bytes the rooms relayed. The same numbers are at
+`/cyber-h/metrics`, behind the monitor's password (`MONITOR_PASSWORD`; without
+one the address answers 404). The lobby world logs the same line and adds it
+to `/lobby/metrics` on its machine-only admin port. `RELEASE_TAG` names the
+build when `FLY_IMAGE_REF` does not. See
+[docs/telemetry.md](../docs/telemetry.md).
+
 ### [Account session key rotation](../docs/session-rotation.md)
 
 Keep `SECRET_JWT_KEY` for existing sessions. To rotate, deploy the verifier

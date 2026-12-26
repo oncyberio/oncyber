@@ -108,14 +108,15 @@ One PostHog event, `game health`, per fact. Every event carries the game
 id, the release id (`release.json`), the device type (`phone`, `tablet`,
 `headset` or `desktop`) and a `kind`:
 
-| `kind`         | Fields                                            | Why                                                            |
-| -------------- | ------------------------------------------------- | -------------------------------------------------------------- |
-| `first-frame`  | `ms`: the game's own `first-frame` loading signal | How long visitors wait, per release and device. One per visit. |
-| `frames`       | `medianMs`, `p95Ms`, `frames` for 20 s of play    | Whether a release got slower, and on which devices.            |
-| `error`        | `message`, `where` (`file.js:line`), `afterReady` | A game that throws for visitors but not in its check.          |
-| `stage-failed` | `stage`, `message`, `where`                       | Which lifecycle stage broke: `prepare`, `enter`, `update`, ... |
-| `load-failed`  | `reason`: `error` (the game said so) or `timeout` | Visitors who never saw the game (the page waits two minutes).  |
-| `multiplayer`  | Room kind, occupancy band, intervals, late count, timing variation, drops and recoveries | Sampled shared play on dev |
+| `kind`                                | Fields                                                                                   | Why                                                                             |
+| ------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `first-frame`                         | `ms`: the game's own `first-frame` loading signal                                        | How long visitors wait, per release and device. One per visit.                  |
+| `frames`                              | `medianMs`, `p95Ms`, `frames` for 20 s of play                                           | Whether a release got slower, and on which devices.                             |
+| `error`                               | `message`, `where` (`file.js:line`), `afterReady`                                        | A game that throws for visitors but not in its check.                           |
+| `stage-failed`                        | `stage`, `message`, `where`                                                              | Which lifecycle stage broke: `prepare`, `enter`, `update`, ...                  |
+| `load-failed`                         | `reason`: `error` (the game said so) or `timeout`                                        | Visitors who never saw the game (the page waits two minutes).                   |
+| `multiplayer`                         | Room kind, occupancy band, intervals, late count, timing variation, drops and recoveries | Sampled shared play on dev                                                      |
+| `match-traffic`, `voice`, `downloads` | Totals of bytes, seconds and trips, with the site's `build`                              | What a visit costs to carry, one visit in five: [telemetry.md](../telemetry.md) |
 
 How it is collected:
 
@@ -135,6 +136,8 @@ How it is collected:
     ([loading-and-pausing.md](loading-and-pausing.md)), read by the page's
     one reader of it (`readGameLoadingMessage`). A build that only says
     `ready` has no first-frame time. The page adds the release and device.
+-   The frame also adds up its own downloads (`downloads.ts`) and tells the
+    page the totals: counts and bytes, never a file's name.
 -   Limits per visit: ten failures (each distinct one once), thirty frame
     windows (ten minutes). Frame times are sent for one visit in five
     (`FRAME_SAMPLE_RATE`); failures and the first frame for every visit.

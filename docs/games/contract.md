@@ -354,24 +354,24 @@ loading, sound, saved data, results, leaving, voice, health) is in one list,
 the tests on both sides fail on a kind that is used and not listed, and on a
 listed kind its file no longer handles.
 
-| From | Kind                       | Meaning                                                                                                  |
-| ---- | -------------------------- | -------------------------------------------------------------------------------------------------------- |
-| game | `hello`                    | `{ contract, arrival, party }` from `game.json`. Repeated until `identity` arrives.                      |
-| page | `identity`                 | `{ name, pfp, avatarUrl, motion }`. The name is at most 24 characters; `motion: true` offers the clips.  |
-| game | `ready`                    | Prepared: the game can be entered.                                                                       |
-| page | `enter`                    | `{ arrival, trip }` for `enter()`. With `identity` on a direct visit; just before the reveal on a trip.  |
-| game | `arrival-ready`            | The arrival frame is drawn.                                                                              |
-| page | `entered`                  | The game is revealed. Hold the clock from `arrival-ready` until this on a lobby trip.                    |
-| page | `party`                    | `{ party: trip }`: the trip changed (members named, someone arrived or left, the roster changed).        |
-| both | `match`                    | The party room's real-time channel: `{ data, to? }` from the game, `{ from, data }` to it.               |
-| page | `match-limit`              | `{ dropped }`: packets of this game's that broke the channel's limits.                                   |
-| both | `room-time`                | `{ id }` asks the party room its time; `{ id, at, clock, within? }` answers. See [direct.md](direct.md). |
-| both | `table`, `table-data`      | [Matchmaking](matchmaking.md) in any game room: requests and the table's state, and its packets.         |
-| page | `table-limit`              | `{ dropped }`: table packets of this game's that broke the channel's limits.                             |
-| page | `self`, `peers`, `net`     | The room: the visitor's room id, everyone else, relayed packets.                                         |
-| game | `movement-hint`            | Optional `{ mode, moved }` for [first-visit walking and flight keys](keys-focus.md).                     |
-| game | `pose`, `net`              | The visitor's pose, a packet for the room.                                                               |
-| both | `exit`, `error`, `dispose` | Back to the lobby, failed to load, the visit is over.                                                    |
+| From | Kind                       | Meaning                                                                                                                                                                |
+| ---- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| game | `hello`                    | `{ contract, match, arrival, party }`: `match` is the runtime's match protocol ([direct.md](direct.md)), the rest from `game.json`. Repeated until `identity` arrives. |
+| page | `identity`                 | `{ name, pfp, avatarUrl, motion }`. The name is at most 24 characters; `motion: true` offers the clips.                                                                |
+| game | `ready`                    | Prepared: the game can be entered.                                                                                                                                     |
+| page | `enter`                    | `{ arrival, trip }` for `enter()`. With `identity` on a direct visit; just before the reveal on a trip.                                                                |
+| game | `arrival-ready`            | The arrival frame is drawn.                                                                                                                                            |
+| page | `entered`                  | The game is revealed. Hold the clock from `arrival-ready` until this on a lobby trip.                                                                                  |
+| page | `party`                    | `{ party: trip }`: the trip changed (members named, someone arrived or left, the roster changed).                                                                      |
+| both | `match`                    | The party room's real-time channel: `{ data, to?, sure? }` from the game, `{ from, data }` to it. `sure`: nothing follows it, so it goes by the room.                  |
+| page | `match-limit`              | `{ dropped }`: packets of this game's that broke the channel's limits.                                                                                                 |
+| both | `room-time`                | `{ id }` asks the party room its time; `{ id, at, clock, within? }` answers. See [direct.md](direct.md).                                                               |
+| both | `table`, `table-data`      | [Matchmaking](matchmaking.md) in any game room: requests and the table's state, and its packets.                                                                       |
+| page | `table-limit`              | `{ dropped }`: table packets of this game's that broke the channel's limits.                                                                                           |
+| page | `self`, `peers`, `net`     | The room: the visitor's room id, everyone else, relayed packets.                                                                                                       |
+| game | `movement-hint`            | Optional `{ mode, moved }` for [first-visit walking and flight keys](keys-focus.md).                                                                                   |
+| game | `pose`, `net`              | The visitor's pose, a packet for the room.                                                                                                                             |
+| both | `exit`, `error`, `dispose` | Back to the lobby, failed to load, the visit is over.                                                                                                                  |
 
 ### Movement timing
 

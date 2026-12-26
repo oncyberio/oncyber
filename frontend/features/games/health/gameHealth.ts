@@ -8,6 +8,8 @@
  *   - `error`         an uncaught error in the frame
  *   - `stage-failed`  a lifecycle stage that threw (prepare, enter, update, ...)
  *   - `load-failed`   the game said `error` before `ready`, or never got there
+ *   - `match-traffic`, `voice`, `downloads`   what a sampled visit used
+ *                     (gameUsage.ts, docs/telemetry.md)
  *
  * each with the device type. The frame reports errors, stages and frame
  * times (`games/runtime/src/health.ts`); everything from the frame is
@@ -17,23 +19,35 @@
  * as load timings, and only when an analytics key is configured. They hold
  * no account data and no game content: see docs/games/field-health.md.
  */
-import { useEffect, useRef, type RefObject } from "react";
+import {
+    useEffect,
+    useRef,
+    type MutableRefObject,
+    type RefObject,
+} from "react";
+import {
+    createGameUsage,
+    USAGE_SAMPLE_RATE,
+    type GameUsage,
+    type UsageWindow,
+} from "./gameUsage";
 import {
     observeMultiplayer,
     type MultiplayerWindow,
 } from "./multiplayerWindow";
-import { capturePreviewHealth, previewHealthEnabled } from "./previewHealth";
+import {
+    capturePreviewHealth,
+    previewHealthEnabled,
+    siteBuild,
+} from "./previewHealth";
+import { gameDevice, type VisitorDevice } from "./visitorDevice";
 import { fromFrame } from "../../frame/frameOrigin";
 import { amplitude_logAnalyticsEvent } from "@utils/analytics";
 import { fetchGameRelease } from "./gameDisabled";
 import { readGameMessage } from "../contract/gameContract";
 import { readGameLoadingMessage } from "../loading/gameLoading";
 
-/**
- * What the visitor is on, as the page works it out (`gameDevice`). Not the
- * devices a game claims to support: that is `GameDevice` in catalog.ts.
- */
-export type VisitorDevice = "phone" | "tablet" | "headset" | "desktop";
+export { gameDevice, type VisitorDevice };
 
 export type GameHealthEvent = {
     game: string;
@@ -41,6 +55,7 @@ export type GameHealthEvent = {
     device: VisitorDevice;
 } & (
     | MultiplayerWindow
+    | (UsageWindow & { build: string })
     | { kind: "first-frame"; ms: number }
     | { kind: "frames"; medianMs: number; p95Ms: number; frames: number }
     | {
@@ -76,23 +91,6 @@ const ms = (value: unknown, max: number) =>
     typeof value === "number" && Number.isFinite(value) && value >= 0
         ? Math.min(max, Math.round(value * 10) / 10)
         : null;
-
-export function gameDevice(
-    nav:
-        | { userAgent?: string; maxTouchPoints?: number }
-        | undefined = typeof navigator !== "undefined" ? navigator : undefined
-): VisitorDevice {
-    const agent = nav?.userAgent ?? "";
-    if (/OculusBrowser|Quest|Pico|VisionOS|XR\b/i.test(agent)) return "headset";
-    if (/iPad|Tablet|PlayBook|Silk/i.test(agent)) return "tablet";
-    if (/Android/i.test(agent))
-        return /Mobile/i.test(agent) ? "phone" : "tablet";
-    if (/iPhone|iPod|Mobile/i.test(agent)) return "phone";
-    // An iPad asks for the desktop site by default: a Mac with a touch screen.
-    if (/Macintosh/i.test(agent) && (nav?.maxTouchPoints ?? 0) > 1)
-        return "tablet";
-    return "desktop";
-}
 
 /**
  * One visit's health. Events wait until the release id is known
@@ -147,6 +145,10 @@ export function createGameHealth({
         // frame are restricted to the explicitly handled kinds in report().
         multiplayer(window: MultiplayerWindow) {
             if (readyAt !== null) emit(window);
+        },
+        /** The page's own counts, with the build of the site that counted. */
+        usage(window: UsageWindow) {
+            emit({ ...window, build: siteBuild() });
         },
         /** The release id from release.json; "unknown" when it can't be read. */
         setRelease(id: string | null) {
@@ -267,7 +269,9 @@ export function useGameHealth(
      * id is in its release.json.
      */
     hostedRelease?: string | null,
-    roomType?: MultiplayerWindow["roomType"]
+    roomType?: MultiplayerWindow["roomType"],
+    /** Filled for a visit whose usage is counted, for GamePage to feed. */
+    usage?: MutableRefObject<GameUsage | null>
 ) {
     const forward = useRef<((data: MultiplayerWindow) => void) | null>(null);
     const observer = useRef<ReturnType<typeof observeMultiplayer> | null>(null);
@@ -291,6 +295,16 @@ export function useGameHealth(
             local || (previewHealthEnabled() && Math.random() < 0.05)
                 ? health.multiplayer
                 : null;
+        const counted =
+            usage && (local || Math.random() < USAGE_SAMPLE_RATE)
+                ? createGameUsage({
+                      send: health.usage,
+                      frameSrc: () => frame.current?.src,
+                  })
+                : null;
+        if (usage) usage.current = counted;
+        const leaving = () => document.hidden && counted?.flush();
+        document.addEventListener("visibilitychange", leaving);
         let current = true;
         if (hostedRelease) health.setRelease(hostedRelease);
         else
@@ -305,7 +319,10 @@ export function useGameHealth(
             if (!fromFrame(event, frame.current)) return;
             // `oncyber:game:<kind>`, or `<game>:<kind>` from an older build.
             const kind = readGameMessage(event.data?.type, game)?.kind;
-            if (kind === "health") return health.report(event.data);
+            if (kind === "health")
+                return event.data.kind === "downloads"
+                    ? counted?.downloads(event.data)
+                    : health.report(event.data);
             // Loading is read by the page's one reader (gameLoading.ts).
             const loading = readGameLoadingMessage(game, event.data);
             if (loading?.type === "first-frame") health.firstFrame(loading.ms);
@@ -318,6 +335,9 @@ export function useGameHealth(
             forward.current = null;
             clearTimeout(timeout);
             window.removeEventListener("message", receive);
+            document.removeEventListener("visibilitychange", leaving);
+            counted?.dispose();
+            if (usage) usage.current = null;
             health.dispose();
         };
     }, [game, hostedRelease]);

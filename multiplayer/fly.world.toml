@@ -8,6 +8,8 @@ kill_timeout = "15s"
   dockerfile = "Dockerfile.world"
 
 [env]
+  # Load and peak players: a [metrics] line a minute in `fly logs`
+  # (docs/telemetry.md).
   NODE_ENV = "production"
   LOBBY_WORLD_BIND = "0.0.0.0"
   LOBBY_WORLD_PORT = "2575"

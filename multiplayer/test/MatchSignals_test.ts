@@ -5,7 +5,7 @@ import { MatchChannel, MATCH_REPLACED } from "../src/rooms/cyber/events/MatchCha
 import { MatchTablesHandler } from "../src/rooms/cyber/events/MatchTablesHandler";
 import { MATCH_PLAYER_SEATS } from "../src/rooms/cyber/match/limits";
 import { seatId } from "../src/rooms/cyber/match/roster";
-import { signSignal } from "../src/rooms/cyber/match/signaling";
+import { matchRoute, relayedSdp, signSignal } from "../src/rooms/cyber/match/signaling";
 
 const party = "oncyber-ace-party-dev-party-2-preview";
 const key = "seat-key-0123456789abcdef";
@@ -44,15 +44,86 @@ function fakeRoom() {
 }
 
 describe("direct match signaling", () => {
-    const originalFlag = process.env.GAME_DIRECT;
+    const settings = ["GAME_DIRECT", "GAME_DIRECT_STRANGERS", "TURN_SECRET", "TURN_HOST", "CLOUDFLARE_TURN_KEY_ID", "CLOUDFLARE_TURN_API_TOKEN"];
+    const original = settings.map((name) => process.env[name]);
     const now = Date.now;
+    const turn = { TURN_SECRET: "a test secret", TURN_HOST: "turn.example.org" };
     beforeEach(() => {
-        process.env.GAME_DIRECT = "1";
+        for (const name of settings) delete process.env[name];
     });
     afterEach(() => {
         Date.now = now;
-        if (originalFlag === undefined) delete process.env.GAME_DIRECT;
-        else process.env.GAME_DIRECT = originalFlag;
+        settings.forEach((name, i) => {
+            if (original[i] === undefined) delete process.env[name];
+            else process.env[name] = original[i];
+        });
+    });
+
+    it("is on for parties and through a relay for strangers, with nothing set", () => {
+        assert.strictEqual(matchRoute(true, {}), "direct");
+        assert.strictEqual(matchRoute(false, turn), "relay");
+        assert.strictEqual(matchRoute(false, { CLOUDFLARE_TURN_KEY_ID: "id", CLOUDFLARE_TURN_API_TOKEN: "token" }), "relay");
+        // No relay to offer: the room, never a direct link.
+        assert.strictEqual(matchRoute(false, {}), null);
+    });
+
+    it("has one switch for everybody and one for strangers", () => {
+        for (const GAME_DIRECT of ["0", "off", "false", "room", "typo"]) for (const party of [true, false]) assert.strictEqual(matchRoute(party, { ...turn, GAME_DIRECT, GAME_DIRECT_STRANGERS: "direct" }), null);
+        for (const GAME_DIRECT of [undefined, "", "1", "on", "direct"]) {
+            assert.strictEqual(matchRoute(true, { GAME_DIRECT }), "direct");
+            assert.strictEqual(matchRoute(false, { GAME_DIRECT, GAME_DIRECT_STRANGERS: "direct" }), "direct");
+            for (const off of ["off", "0", "typo"]) {
+                assert.strictEqual(matchRoute(false, { ...turn, GAME_DIRECT, GAME_DIRECT_STRANGERS: off }), null);
+                assert.strictEqual(matchRoute(true, { GAME_DIRECT, GAME_DIRECT_STRANGERS: off }), "direct");
+            }
+        }
+        // Relay for parties too: nothing is ever more open than that.
+        for (const party of [true, false]) {
+            assert.strictEqual(matchRoute(party, { ...turn, GAME_DIRECT: "relay", GAME_DIRECT_STRANGERS: "direct" }), "relay");
+            assert.strictEqual(matchRoute(party, { GAME_DIRECT: "relay" }), null);
+        }
+    });
+
+    it("lets no address through between strangers, whatever their pages send", () => {
+        const host = "a=candidate:1 1 udp 2122260223 192.0.2.10 50000 typ host generation 0";
+        const srflx = "a=candidate:2 1 udp 1686052607 203.0.113.7 50001 typ srflx raddr 192.0.2.10 rport 50000";
+        const relay = "a=candidate:3 1 udp 41885439 198.51.100.9 60000 typ relay raddr 203.0.113.7 rport 50001 generation 0";
+        const make = (...lines: string[]) => ["v=0", "o=- 1 2 IN IP4 127.0.0.1", "m=application 50001 UDP/DTLS/SCTP webrtc-datachannel", "c=IN IP4 203.0.113.7", ...lines, "a=fingerprint:sha-256 " + Array(32).fill("AB").join(":"), ""].join("\r\n");
+        const clean = relayedSdp(make(host, srflx, relay));
+        assert.ok(clean.includes("198.51.100.9 60000 typ relay raddr 0.0.0.0 rport 0 generation 0\r\n"));
+        assert.ok(!/192\.0\.2|203\.0\.113/.test(clean));
+        assert.strictEqual(clean.match(/^a=candidate/gm).length, 1);
+        assert.strictEqual(relayedSdp(make(host, srflx)), null);
+
+        const a = { id: "a", scope: "t1" };
+        const b = { id: "b", scope: "t1" };
+        const offer = { scope: "t1", kind: "offer", nonce: hello.nonce, sdp: make(host, srflx, relay) };
+        const signed = JSON.parse(signSignal("room", "a", a, "b", b, offer, now(), "relay").claim);
+        assert.strictEqual(signed.sdp, clean);
+        // An older page that knows no relay simply gets no link.
+        assert.strictEqual(signSignal("room", "a", a, "b", b, { ...offer, sdp: make(host) }, now(), "relay"), null);
+        assert.strictEqual(JSON.parse(signSignal("room", "a", a, "b", b, offer, now()).claim).sdp, offer.sdp);
+    });
+
+    it("tells each room its own way", () => {
+        Object.assign(process.env, turn);
+        const { room, connect } = fakeRoom();
+        const a = connect(MatchChannel.for(room, party), "a");
+        const roster = a.received("game-roster").pop();
+        assert.deepStrictEqual([roster.rtc, roster.route], [1, "direct"]);
+        const seat = (label: string) => {
+            const { room, connect } = fakeRoom();
+            const player = connect(MatchTablesHandler.for(room, label), "a");
+            player.send("game-table", { op: "join", activity: "boats" });
+            const { rtc, route } = player.received("game-table").pop();
+            return [rtc, route];
+        };
+        assert.deepStrictEqual(seat("oncyber-ace-social-v1"), [1, "relay"]);
+        // A party's own tables seat the same people as the party.
+        assert.deepStrictEqual(seat(party), [1, "direct"]);
+        process.env.GAME_DIRECT_STRANGERS = "off";
+        assert.deepStrictEqual(seat("oncyber-ace-social-v1"), [undefined, undefined]);
+        assert.deepStrictEqual(seat(party), [1, "direct"]);
     });
 
     it("rejects invalid directions, nonces and non-data offers", () => {
@@ -98,8 +169,8 @@ describe("direct match signaling", () => {
         assert.strictEqual(await verify(packet), null);
     });
 
-    it("defaults to room relay only", () => {
-        delete process.env.GAME_DIRECT;
+    it("goes back to the room for everybody with GAME_DIRECT=0", () => {
+        process.env.GAME_DIRECT = "0";
         const { room, connect } = fakeRoom();
         const partyHandler = MatchChannel.for(room, party);
         const a = connect(partyHandler, "a");
@@ -185,6 +256,7 @@ describe("direct match signaling", () => {
     });
 
     it("restricts signaling to current members of the same table", () => {
+        process.env.GAME_DIRECT_STRANGERS = "direct";
         const { room, connect } = fakeRoom();
         const handler = MatchTablesHandler.for(room, "oncyber-ace-social-v1");
         const [a, b, c, d] = ["a", "b", "c", "d"].map((id) => connect(handler, id));

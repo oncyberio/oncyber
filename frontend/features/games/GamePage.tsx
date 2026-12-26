@@ -119,7 +119,7 @@ import { readLocalPacket } from "./room/localParty";
 import { useBirdLandings } from "./birdwatch/useBirdLandings";
 import { claimWorldArrival } from "./room/worldArrival";
 import { readPartyLeave } from "./room/gamePartyLeave";
-import { matchConfig } from "./room/matchConfig";
+import { matchConfig, unsaidTableRoute } from "./room/matchConfig";
 import { edgeClock } from "./room/edgeClock";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
 import { TablesBridge, tableActivity } from "./room/gameTables";
@@ -143,6 +143,7 @@ import { attachSavedData, signedInAccount } from "./saved/savedDataBridge";
 import { createRemoteSavedStore } from "./saved/savedDataRemote";
 import { joinedParty, rememberGameParty } from "./room/gamePartyJoin";
 import { useGameHealth } from "./health/gameHealth";
+import type { GameUsage } from "./health/gameUsage";
 import { useGameAvatar } from "./interface/useGameAvatar";
 import { useGameLive, type LiveMode } from "./live/useGameLive";
 import { useGameMedia } from "./media/useGameMedia";
@@ -300,6 +301,8 @@ export default function GamePage({
     // message goes to this frame's window only, and carries public fields.
     // The form the game greeted with; until then both forms go out.
     const dialect = useRef<GameDialect | null>(null);
+    // The match protocol its runtime speaks; known before the room is joined.
+    const matchProtocol = useRef(0);
     // The one way out to the game. A message typed `<id>:<kind>` (how the
     // page's helpers name kinds) goes out in the form the game speaks, so a
     // contract game only ever hears `oncyber:game:<kind>`.
@@ -400,6 +403,7 @@ export default function GamePage({
     });
     // What breaks and how fast it runs on real visits (gameHealth.ts): it
     // only listens, and times the first frame by the loading signal above.
+    const usage = useRef<GameUsage | null>(null);
     const roomHealth = useGameHealth(
         isolated ? null : GAME,
         frame,
@@ -408,7 +412,8 @@ export default function GamePage({
             ? party
                 ? "party"
                 : "social"
-            : undefined
+            : undefined,
+        usage
     );
     // Chat and voice are the page's: carried from the lobby, in this room.
     const social = useGameSocial({
@@ -774,6 +779,7 @@ export default function GamePage({
                         return;
                     }
                     walkable = declared.walkable;
+                    matchProtocol.current = declared.match;
                     local.declared(event.data.party);
                 }
                 if (greeted && dialect.current !== message.dialect) {
@@ -998,11 +1004,15 @@ export default function GamePage({
             );
         // A party's room also carries its roster and the match channel. The
         // roster is part of the trip: the game hears it through `party`.
-        const ice = matchConfig(
-            nodeEnv.GAME_DIRECT,
-            nodeEnv.GAME_DIRECT_GAMES,
-            game.id
-        );
+        const ice = matchConfig({
+            game: game.id,
+            protocol: matchProtocol.current,
+            policy: nodeEnv.GAME_DIRECT,
+            tried: nodeEnv.GAME_DIRECT_GAMES,
+            except: nodeEnv.GAME_DIRECT_EXCEPT,
+        });
+        const traffic = usage.current?.traffic;
+        usage.current?.voice(() => gameRoom.voiceUse());
         const match = party
             ? new MatchBridge(
                   (kind, data) => {
@@ -1013,14 +1023,21 @@ export default function GamePage({
                   },
                   undefined,
                   ice,
-                  edgeClock(nodeEnv.GAME_CLOCK)
+                  edgeClock(nodeEnv.GAME_CLOCK),
+                  traffic
               )
             : null;
         // Matchmaking works in any game room, public or a party's.
         const tables = new TablesBridge(
             (kind, data) => postGame.current(kind, data),
             undefined,
-            ice
+            ice,
+            traffic,
+            unsaidTableRoute(
+                game.id,
+                nodeEnv.GAME_DIRECT,
+                nodeEnv.GAME_DIRECT_GAMES
+            )
         );
         tables.watch(askedTables.current);
         tables.observe(matches.watch);
@@ -1114,6 +1131,7 @@ export default function GamePage({
             if (roomNow.current === gameRoom) roomNow.current = null;
             setRoom(null);
             setRoomState(null);
+            usage.current?.voice(null);
             match?.dispose();
             tables.dispose();
             void gameRoom.close();

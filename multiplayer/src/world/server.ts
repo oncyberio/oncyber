@@ -11,6 +11,7 @@ import { availableParallelism } from "os";
 import express from "express";
 import cors from "cors";
 import { issueTurnCredentials } from "../utils/turnIssuer";
+import { ServerMetrics } from "../metrics";
 import { createSharedWorld, SharedWorld, blankPose } from "./shared";
 import { profile } from "../rooms/crowd/protocol";
 import { Member, Reservation, readTravelDestination } from "./gateway";
@@ -488,23 +489,33 @@ export async function createWorldServer(options: WorldOptions = {}) {
         res.setHeader("Cache-Control", "no-store");
         return res.json({ lobbyProtocol: 2, roomId, region, sessionId: String(id), token, wsUrl: options.singlePort ? `${scheme}://${host}${options.publicHost ? "" : `:${port}`}/lobby-v2/${owner}` : `${scheme}://${host}:${wsBase + owner}/lobby-v2`, ...(tls ? { webTransportUrl: `https://${host}:${wtBase}/lobby-v2`, certificateHashes } : {}), expiresAt: reservation.expires });
     });
+    const totals = new ServerMetrics("lobby", () => ({ players: metadata.size, rooms: 1 }), {
+        async traffic() {
+            const stats = await workerStats(false);
+            const sum = (key: string) => stats.reduce((total, worker) => total + (worker[key] || 0), 0);
+            return { receivedBytes: sum("receivedBytes"), sentBytes: sum("sentBytes") };
+        },
+    });
+    function workerStats(reset: boolean): Promise<any[]> {
+        const request = ++statsId;
+        return new Promise((resolve) => {
+            const timer = setTimeout(() => {
+                const p = pendingStats.get(request);
+                pendingStats.delete(request);
+                resolve(p?.results || []);
+            }, 2000);
+            pendingStats.set(request, { resolve, results: [], expected: live.size, timer });
+            for (const i of live) workers[i].postMessage({ type: reset ? "reset-stats" : "stats", request });
+            if (!live.size) {
+                clearTimeout(timer);
+                pendingStats.delete(request);
+                resolve([]);
+            }
+        });
+    }
     async function metrics(reset = false) {
-        const request = ++statsId,
-            results: any[] = await new Promise((resolve) => {
-                const timer = setTimeout(() => {
-                    const p = pendingStats.get(request);
-                    pendingStats.delete(request);
-                    resolve(p?.results || []);
-                }, 2000);
-                pendingStats.set(request, { resolve, results: [], expected: live.size, timer });
-                for (const i of live) workers[i].postMessage({ type: reset ? "reset-stats" : "stats", request });
-                if (!live.size) {
-                    clearTimeout(timer);
-                    pendingStats.delete(request);
-                    resolve([]);
-                }
-            });
-        return { lobbyProtocol: 2, roomId, region, epoch, population: metadata.size, reservations: seats.size - metadata.size, capacity, workers: results, workerCount: live.size, metadataRevision, networkBudget: updateBudget(), webtransport: webtransport?.stats(), proxy: { sessions: proxySessions.size, ingressBytes: proxyInBytes, egressBytes: proxyOutBytes, staleDatagrams: staleProxyDatagrams, pendingBytes: proxyInputBytes.reduce((a, b) => a + b, 0), inFlightBatches: proxyInputInFlight.filter(Boolean).length }, memory: process.memoryUsage() };
+        const results = await workerStats(reset);
+        return { lobbyProtocol: 2, roomId, region, epoch, population: metadata.size, reservations: seats.size - metadata.size, capacity, workers: results, workerCount: live.size, metadataRevision, networkBudget: updateBudget(), webtransport: webtransport?.stats(), proxy: { sessions: proxySessions.size, ingressBytes: proxyInBytes, egressBytes: proxyOutBytes, staleDatagrams: staleProxyDatagrams, pendingBytes: proxyInputBytes.reduce((a, b) => a + b, 0), inFlightBatches: proxyInputInFlight.filter(Boolean).length }, memory: process.memoryUsage(), server: await totals.read() };
     }
     if (loopback) app.get("/lobby/metrics", async (_req, res) => res.json(await metrics()));
     if (loopback && options.testMode) app.post("/lobby/metrics/reset", async (_req, res) => res.json(await metrics(true)));
@@ -533,6 +544,7 @@ export async function createWorldServer(options: WorldOptions = {}) {
         await Promise.all(workers.map((w) => w.terminate()));
         throw error;
     }
+    totals.start();
     const cleanup = setInterval(() => {
         const now = Date.now();
         groups.tick();
@@ -549,6 +561,7 @@ export async function createWorldServer(options: WorldOptions = {}) {
     async function close() {
         if (shuttingDown) return;
         shuttingDown = true;
+        totals.stop();
         clearInterval(cleanup);
         clearInterval(proxyFlush);
         await webtransport?.close();

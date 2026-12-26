@@ -12,6 +12,7 @@ jest.mock("./gameDisabled", () => ({
 }));
 
 import { useGameHealth } from "./gameHealth";
+import type { GameUsage } from "./gameUsage";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 const env = process.env as Record<string, string | undefined>;
@@ -21,11 +22,22 @@ afterEach(() => {
     mockLog.mockClear();
 });
 
-async function mount(game: string | null, roomType?: "social") {
+async function mount(
+    game: string | null,
+    roomType?: "social",
+    counted = false
+) {
+    const usage = { current: null as GameUsage | null };
     let monitor: ReturnType<typeof useGameHealth>;
     const frame = createRef<HTMLIFrameElement>();
     function Probe() {
-        monitor = useGameHealth(game, frame, undefined, roomType);
+        monitor = useGameHealth(
+            game,
+            frame,
+            undefined,
+            roomType,
+            counted ? usage : undefined
+        );
         return <iframe ref={frame} />;
     }
     const container = document.body.appendChild(document.createElement("div"));
@@ -37,7 +49,7 @@ async function mount(game: string | null, roomType?: "social") {
                 new MessageEvent("message", { data, origin: "null", source })
             );
         });
-    return { say, monitor, unmount: () => act(() => root.unmount()) };
+    return { say, monitor, usage, unmount: () => act(() => root.unmount()) };
 }
 const events = () => mockLog.mock.calls.map(([, event]) => event);
 
@@ -227,4 +239,52 @@ test("private version reviews contribute no visits or room measurements", async 
     expect(review.monitor.current).toBeNull();
     expect(mockLog).not.toHaveBeenCalled();
     await review.unmount();
+});
+
+test("a sampled visit reports its usage once, before it ends", async () => {
+    env.NEXT_PUBLIC_POSTHOG_KEY = "phc_test";
+    const random = jest.spyOn(Math, "random");
+    const totals = {
+        files: 2,
+        unseen: 0,
+        cached: 1,
+        networkBytes: 500,
+        cdnBytes: 0,
+        originBytes: 500,
+        bodyBytes: 900,
+    };
+    const report = {
+        type: "oncyber:game:health",
+        kind: "downloads",
+        ...totals,
+        file: "secret.glb",
+    };
+    for (const [draw, sent] of [
+        [0.9, 0],
+        [0.1, 1],
+    ]) {
+        random.mockReturnValue(draw);
+        mockLog.mockClear();
+        const ace = await mount("ace", undefined, true);
+        expect(!!ace.usage.current).toBe(!!sent);
+        await ace.say(report);
+        await ace.unmount();
+        expect(ace.usage.current).toBeNull();
+        expect(events()).toEqual(
+            sent
+                ? [
+                      {
+                          game: "ace",
+                          release: "rel1",
+                          device: "desktop",
+                          kind: "downloads",
+                          by: "frame",
+                          ...totals,
+                          build: "unknown",
+                      },
+                  ]
+                : []
+        );
+    }
+    random.mockRestore();
 });

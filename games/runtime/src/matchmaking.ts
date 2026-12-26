@@ -423,12 +423,22 @@ export function createMatchmaker(
     };
     const channel = createMatchChannel({
         now,
-        post: (packet, to) =>
-            transport.send(
-                "table-data",
-                to ? { data: packet, to } : { data: packet }
-            ),
+        post: (packet, to, sure) =>
+            transport.send("table-data", {
+                data: packet,
+                ...(to && { to }),
+                ...(sure && { sure }),
+            }),
+        order: {
+            self: () => state.self,
+            // One that waited may find its sender gone.
+            deliver: (packet) => {
+                if (seated(packet.from)) fire("data", packet);
+            },
+        },
     });
+    const seated = (id: unknown) =>
+        state.members.some((m) => m.id === id && m.state === "here");
     let state: MatchmakerState = { ...IDLE, min: asked.min, max: asked.max };
     // When a join was asked and nothing has answered it yet.
     let askedAt: number | null = null;
@@ -558,13 +568,10 @@ export function createMatchmaker(
                 (data.activity !== undefined &&
                     data.activity !== asked.activity) ||
                 data.from === state.self ||
-                !state.members.some(
-                    (m) => m.id === data.from && m.state === "here"
-                )
+                !seated(data.from)
             )
                 return;
-            const packet = channel.receive(data.from, data.data);
-            if (packet) fire("data", packet);
+            channel.accept(data.from, data.data);
             return;
         }
         if (kind === "table-limit") return channel.limited(data.dropped);

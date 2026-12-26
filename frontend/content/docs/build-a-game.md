@@ -201,8 +201,12 @@ stops, a late join and a disconnect with two independent clients. Report
 simulated party checks separately from real network tests. Check installed
 exports first, since earlier SDK builds may lack these helpers.
 
-The page automatically routes match packets when permitted and falls back
-to the room channel (`docs/games/direct.md`). For small deterministic
+The page connects players directly where it may, through a relay between
+strangers, and falls back to the room (`docs/games/direct.md`). Do nothing
+for it. The party link and the matchmaker keep each sender's events and
+states in the order they were sent, and repeat a quiet sender's last state.
+Netcode that numbers its own samples opts a state out with
+`channel.state(value, to, { loose: true })`. For small deterministic
 matches use `createTableRollback` or `createRollback` to predict local
 input and replay corrections. Tune a game’s input delivery locally with
 `npx oncyber netbench football` (`docs/games/netbench.md`).

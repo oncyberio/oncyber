@@ -10,6 +10,12 @@ export function previewHealthEnabled() {
     );
 }
 
+/** The commit this page was built from; events carry it as their build. */
+export const siteBuild = () =>
+    process.env.NEXT_PUBLIC_GAME_HEALTH_BUILD ||
+    process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ||
+    "unknown";
+
 export function capturePreviewHealth(event: GameHealthEvent, visit: string) {
     if (!previewHealthEnabled()) return;
     // A sandboxed game's exception can contain anything, including player
@@ -18,6 +24,21 @@ export function capturePreviewHealth(event: GameHealthEvent, visit: string) {
         event.kind === "error" || event.kind === "stage-failed"
             ? { ...event, message: "Details withheld", where: "" }
             : event;
+    capturePreviewEvent(
+        "game health",
+        { ...safe, gameBuild: siteBuild() },
+        visit
+    );
+}
+
+/** One event from the dev preview, for a sender that checked it holds nothing
+ * about anyone. */
+export function capturePreviewEvent(
+    event: string,
+    properties: object,
+    visit: string
+) {
+    if (!previewHealthEnabled()) return;
     // PostHog capture via the same-origin rewrite. A fresh random identifier
     // groups this visit's windows without sending a URL, account or room id.
     void fetch("/ingest/i/v0/e", {
@@ -28,14 +49,10 @@ export function capturePreviewHealth(event: GameHealthEvent, visit: string) {
         keepalive: true,
         body: JSON.stringify({
             api_key: process.env.NEXT_PUBLIC_GAME_HEALTH_KEY,
-            event: "game health",
+            event,
             properties: {
-                ...safe,
+                ...properties,
                 gameEnvironment: "dev",
-                gameBuild:
-                    process.env.NEXT_PUBLIC_GAME_HEALTH_BUILD ||
-                    process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ||
-                    "unknown",
                 distinct_id: visit,
                 $process_person_profile: false,
                 $geoip_disable: true,

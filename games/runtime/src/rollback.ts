@@ -318,7 +318,11 @@ export function createRollback<State>(options: RollbackOptions<State>) {
                     if (t <= 0 || stamps[i] !== t) break;
                     batch.push(samples[i]);
                 }
-                channel.state([TAG, round, tick, batch.reverse()]);
+                // Every sample carries its tick: no need to wait for a
+                // checkpoint, which may take the slower way.
+                channel.state([TAG, round, tick, batch.reverse()], undefined, {
+                    loose: true,
+                });
             }
             return state;
         },
