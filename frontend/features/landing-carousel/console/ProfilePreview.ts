@@ -98,6 +98,7 @@ export function createProfilePreview(
         renderer.setSize(width, height, false);
         resume();
     }
+    canvas.addEventListener("console-travel-frame", resume);
     return {
         async load(url: string, profilePhoto: string, signal: AbortSignal) {
             await renderer.init();
@@ -140,6 +141,7 @@ export function createProfilePreview(
             document.removeEventListener("visibilitychange", resume);
             reduced.removeEventListener("change", resume);
             model?.dispose();
+            canvas.removeEventListener("console-travel-frame", resume);
             renderer.dispose();
         },
     };

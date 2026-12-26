@@ -8,7 +8,7 @@ jest.mock("@features/games/publish/publishedGamesServer", () => ({
     recordsResults: async () => false,
 }));
 jest.mock("@features/games/gameSlugServer", () => ({
-    linkedGameIds: async () => ["hoops"],
+    linkedGameIds: async () => ["hoops", "hotfoot"],
 }));
 jest.mock("@utils/staffPicks", () => ({
     readStaffPickIds: async () => ["game:sky"],
@@ -38,9 +38,26 @@ it("lists the public games with who they are for, and keeps the list", async () 
     // The registry is down: nothing is listed, and nothing is remembered.
     mockLoad.mockRejectedValue(new Error("down"));
     expect(await GamesService.discover({})).toEqual({ games: [] });
-    mockLoad.mockImplementation(async (id: string) => game(id));
+    mockLoad.mockClear();
+    mockLoad.mockImplementation(async (id: string) => ({
+        game: {
+            ...game(id).game,
+            // An eligible Home release without a short address or staff
+            // pick. The unlisted Luna release must stay out of discovery.
+            house: id === "hoop3000",
+            slug: id === "hotfoot" ? "joga" : undefined,
+        },
+    }));
     const { games } = await GamesService.discover({});
-    expect(games.map((g: any) => g.id)).toEqual(["sky", "hoops"]);
+    expect(games.map((g: any) => g.id)).toEqual([
+        "sky",
+        "hoops",
+        "hotfoot",
+        "hoop3000",
+    ]);
+    expect(
+        mockLoad.mock.calls.flat().filter((id) => id === "hotfoot")
+    ).toHaveLength(1);
     expect(games[0].play).toMatchObject({ matchmaking: true, formats: [2] });
     const asked = mockLoad.mock.calls.length;
     await GamesService.discover({});

@@ -65,6 +65,7 @@ export function beginWorldTravel(
          * The page around a framed world already holds the departure's
          * frame over it: the world arrives under that, drawing no cover.
          */
+        game?: boolean;
         covered?: boolean;
         /** With `covered`: the frame the page's own cover shows. */
         cover?: HTMLCanvasElement;
@@ -120,7 +121,8 @@ export function beginWorldTravel(
         } catch {}
     }
     const label = document.createElement("span");
-    label.textContent = "Opening space…";
+    label.textContent = options.game ? "Opening game…" : "Opening space…";
+    if (options.game) overlay.setAttribute("aria-label", "Opening game");
     Object.assign(label.style, {
         position: "absolute",
         bottom: "32px",
@@ -128,7 +130,7 @@ export function beginWorldTravel(
         right: "0",
         textAlign: "center",
         color: "#c2c2bd",
-        font: "12px sans-serif",
+        font: options.game ? "500 14px Aeonik, sans-serif" : "12px sans-serif",
     });
     overlay.append(label);
     document.body.append(overlay);

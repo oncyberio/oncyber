@@ -25,6 +25,7 @@ import ExperienceControlIcon, {
 import { brandFoundation } from "@styles/brand";
 import { baseTokens, lobbyTokens } from "@styles/tokens";
 import { goToLobby, goToPreviousExperience } from "@utils/experienceNavigation";
+import { returnWithParty } from "@features/party/partyLine";
 import { isLobbyDestination } from "@utils/lobbyDestinationBridge";
 import { useIsWorldDocument } from "@features/worlds/worldDocument";
 import { useWorldDock } from "@features/worlds/useWorldDock";
@@ -251,6 +252,14 @@ export default function ExperienceShell({
     // Inside the site's frame the page draws the header, the title and
     // Back; the world keeps only its own controls (features/worlds).
     const framedWorld = useIsWorldDocument();
+    const leaveForLobby = () => {
+        returnWithParty("lobby");
+        goToLobby(onExit);
+    };
+    const leaveForHome = () => {
+        returnWithParty("home");
+        (onHome ?? onExit)();
+    };
     const place: MenuPlace = {
         title,
         sound: true,
@@ -260,8 +269,8 @@ export default function ExperienceShell({
             onBack
                 ? onBack()
                 : isLobbyDestination()
-                ? goToLobby(onExit)
-                : (onHome ?? onExit)(),
+                ? leaveForLobby()
+                : leaveForHome(),
         ...menu,
     };
     useMenuPlace(framedWorld ? null : place);
@@ -369,7 +378,7 @@ export default function ExperienceShell({
                     search={null}
                     immersive
                     walletActivity={walletActivity}
-                    onHome={() => goToLobby(onExit)}
+                    onHome={leaveForLobby}
                     onConnected={onConnected}
                 />
             )}
@@ -389,8 +398,9 @@ export default function ExperienceShell({
                             : // Back to the 3D lobby only for a visitor who
                               // came from it; otherwise to the 2D main page.
                               goToPreviousExperience(
-                                  () => goToLobby(onExit),
-                                  onHome ?? onExit
+                                  leaveForLobby,
+                                  leaveForHome,
+                                  () => returnWithParty("home")
                               )
                     }
                 >

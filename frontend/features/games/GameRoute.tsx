@@ -1,6 +1,7 @@
 import Head from "next/head";
 import { useRouter } from "next/router";
 import { nodeEnv } from "@env";
+import { isPartyId } from "./room/gamePartyJoin";
 import GamePage from "./GamePage";
 import { PARK } from "./townsfolk/npcCast";
 import GameDeviceGate from "./interface/GameDeviceGate";
@@ -108,6 +109,7 @@ export default function GameRoute({
                         key={JSON.stringify([
                             frame?.src,
                             frame?.preview,
+                            isPartyId(query.join) ? query.join : null,
                             liveMode,
                         ])}
                         game={game}

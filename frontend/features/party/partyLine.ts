@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { insideFrame, partyStore } from "./partyStore";
 
 /**
@@ -28,6 +28,7 @@ export interface PartyDestination {
     title: string;
     href: string;
 }
+export type PartyReturn = "home" | "lobby";
 /** The game the leader took the party to. */
 export interface PartyPlay {
     id: string;
@@ -90,4 +91,30 @@ export function usePartyLine(): PartyLine | null {
         () => (insideFrame() ? null : store.read()),
         () => null
     );
+}
+
+/** The leader starts their normal exit locally. Only followers are called. */
+export function returnWithParty(target: PartyReturn): boolean {
+    return !insideFrame() && partyStore().returnWithParty(target);
+}
+
+type ReturnHandler = (target: PartyReturn) => void | boolean;
+let returnFromPage: ReturnHandler | undefined;
+
+/** Games and entered lobby destinations have a staged exit of their own. */
+export function usePartyReturn(leave: ReturnHandler) {
+    const latest = useRef(leave);
+    latest.current = leave;
+    useEffect(() => {
+        if (insideFrame()) return;
+        const handle: ReturnHandler = (target) => latest.current(target);
+        returnFromPage = handle;
+        return () => {
+            if (returnFromPage === handle) returnFromPage = undefined;
+        };
+    }, []);
+}
+
+export function followPartyReturn(target: PartyReturn): boolean {
+    return !!returnFromPage && returnFromPage(target) !== false;
 }

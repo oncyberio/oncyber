@@ -6,10 +6,16 @@ import {
     useSyncExternalStore,
 } from "react";
 import GamesService from "@api/games/_api";
+import {
+    localPlayers,
+    subscribeLocalPlayers,
+} from "@features/controller/localPlayers";
+import { playersHere } from "@features/landing-carousel/console/homeAction";
+import { coverSources } from "@features/landing-carousel/coverSources";
 import { usePartyLine } from "@features/party/partyLine";
 import type { LandingCard } from "@features/landing-carousel/types";
-import { nextGame } from "../discovery/nextGame";
-import { actionHref, primaryAction } from "../discovery/rankGames";
+import { recommendedGames } from "../discovery/recommendedGames";
+import { actionHref, gameIdOf, primaryAction } from "../discovery/rankGames";
 import { useGameActivity } from "../discovery/useGameActivity";
 import { staffPickGameCards } from "../interface/staffPickCards";
 import type { GameMenuItem } from "../contract/gameMenu";
@@ -29,7 +35,6 @@ const ROW = {
     stop: "page-stop-looking",
     rematch: "page-rematch",
     stay: "page-stay-together",
-    next: "page-next-game",
 } as const;
 
 const names = (list: string[]) =>
@@ -42,7 +47,7 @@ type Stay = "" | "asking" | "asked" | "failed" | "joined";
 /**
  * Before and after a match, as the page draws it: the search for players
  * (its Cancel, and Find match from the home), then Rematch, Stay together
- * and Next game for the card of a finished one. GamePage hands it the room
+ * and games to try on the card of a finished one. GamePage hands it the room
  * and shows what it returns.
  */
 export function useAfterMatch({
@@ -73,7 +78,7 @@ export function useAfterMatch({
     const party = usePartyLine();
     const line = party?.supported ? party : null;
 
-    // Another game to go to: asked for once a result is on screen.
+    // Ask for games only when the visitor's own result is on screen.
     const [finished, setFinished] = useState(false);
     const [games, setGames] = useState<LandingCard[]>([]);
     useEffect(() => {
@@ -89,12 +94,26 @@ export function useAfterMatch({
             current = false;
         };
     }, [finished, games.length]);
-    const activity = useGameActivity(finished && games.length > 0 && !playing);
-    const partySize = line?.view?.members.length || 1;
+    const local = useSyncExternalStore(
+        subscribeLocalPlayers,
+        () => (finished ? localPlayers().players.length : 0),
+        () => 0
+    );
+    const partySize = playersHere(line, local);
+    const view = line?.view;
+    const leader = view?.members.find((member) => member.leader);
+    const online = inParty || view?.members.length > 1;
+    const follows = online && view && !view.leader;
+    // Room arrival can precede the party connection. Never send someone
+    // on a solo trip while the group or its leader is still being resolved.
+    const mayChoose = online
+        ? view?.leader && line.lasting && line.status === "connected"
+        : line?.status !== "connecting";
+    const choosing = finished && !playing && !search && mayChoose;
+    const activity = useGameActivity(
+        choosing && games.length > 0 && partySize === 1
+    );
     const discovery = { partySize, activity };
-    const next = finished ? nextGame(games, game, discovery) : null;
-    const leader = line?.view?.members.find((member) => member.leader);
-    const follows = partySize > 1 && !line?.view?.leader;
 
     // Staying together: this player's own ask, and the others'.
     const [stay, setStay] = useState<Stay>("");
@@ -174,19 +193,29 @@ export function useAfterMatch({
     };
 
     const [stuck, setStuck] = useState(false);
-    const openNext = () => {
-        if (!next) return;
-        setStuck(false);
-        if (partySize > 1 && line)
-            void line
-                .play({
-                    id: next.id.replace(/^game-/, ""),
-                    title: next.title,
-                    href: next.href,
-                })
-                .catch(() => setStuck(true));
-        else go(actionHref(next, primaryAction(next, discovery)));
-    };
+    const picks =
+        choosing && joining !== "joining" && stay !== "asking"
+            ? recommendedGames(games, game, discovery)
+            : [];
+    const suggestions = picks.map((card) => {
+        const { title, href } = card;
+        const id = gameIdOf(card);
+        const action = primaryAction(card, discovery);
+        return {
+            id,
+            title,
+            covers: coverSources(card),
+            label: online ? "Play together" : action.label,
+            onPress() {
+                setStuck(false);
+                if (online) {
+                    void line
+                        .play({ id, title, href })
+                        .catch(() => setStuck(true));
+                } else go(actionHref(card, action));
+            },
+        };
+    });
 
     // The offer of a rematch runs out by itself.
     const [now, setNow] = useState(0);
@@ -235,7 +264,7 @@ export function useAfterMatch({
             : "";
 
     const node =
-        match || (next && !follows) ? (
+        match || suggestions.length || (finished && follows && leader) ? (
             <AfterMatch
                 onLost={focusGame}
                 byPad={byPad}
@@ -267,11 +296,8 @@ export function useAfterMatch({
                           }
                         : null
                 }
-                next={
-                    next && !follows
-                        ? { onPress: openNext, title: next.title }
-                        : null
-                }
+                games={suggestions}
+                partySize={partySize}
             />
         ) : null;
 
@@ -307,9 +333,11 @@ export function useAfterMatch({
             : canStay && !stay
             ? [{ id: ROW.stay, label: "Stay together", run: stayTogether }]
             : []),
-        ...(next && !follows && !playing
-            ? [{ id: ROW.next, label: "Next game", run: openNext }]
-            : []),
+        ...suggestions.map(({ id, title, onPress }) => ({
+            id: `page-game-${id}`,
+            label: `Play ${title}`,
+            run: onPress,
+        })),
     ];
     const menu = useRef(rows);
     menu.current = rows;

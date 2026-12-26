@@ -155,3 +155,24 @@ test("only a live input can transfer, disabled, to a matching room", async () =>
     room.restoreInput(held.track as any);
     expect(held.track.stop).toHaveBeenCalled();
 });
+
+test("a mute while the permission sheet is up discards the late stream", async () => {
+    const { room, capture, mock } = setup();
+    const inputA = input();
+    let grant: (s: unknown) => void;
+    capture.mockReturnValue(
+        new Promise((resolve) => {
+            grant = resolve;
+        })
+    );
+    const pending = room.toggle();
+    await Promise.resolve();
+    expect(room.state).toBe("connecting");
+    room.mute();
+    grant(inputA.stream);
+    await pending;
+    expect(inputA.track.stop).toHaveBeenCalledTimes(1);
+    expect(mock.publish).not.toHaveBeenCalled();
+    expect(room.state).toBe("muted");
+    room.close();
+});

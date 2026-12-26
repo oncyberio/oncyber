@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import styled from "styled-components";
+import { lobbyTokens as lobby } from "@styles/tokens";
 import GamesService from "@api/games/_api";
 import { readGameMessage } from "../contract/gameContract";
 import type { GameRoom } from "../room/gameRoom";
@@ -312,7 +314,7 @@ export function useGameResults(options: {
 
     // An ask from someone they played is shown even with no result to show.
     const node = shows && (
-        <GameGlass
+        <Result
             ref={element}
             // With buttons in it, only its words are read out as they change.
             role={after?.node ? "group" : "status"}
@@ -325,78 +327,68 @@ export function useGameResults(options: {
             onPointerLeave={() => {
                 pointed.current = false;
             }}
-            style={{
-                position: "absolute",
-                left: "50%",
-                // Above the dock, where the page's notices sit: at the
-                // bottom edge it covered the dock's buttons.
-                bottom: aboveDockBottom,
-                transform: "translateX(-50%)",
-                minWidth: 260,
-                maxWidth: "min(92vw, 420px)",
-                padding: "14px 18px",
-                borderRadius: gameChrome.radius.panel,
-                font: gameChrome.font.text,
-            }}
         >
-            {card && (
-                <div role={after?.node ? "status" : undefined}>
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "baseline",
-                            justifyContent: "space-between",
-                            gap: 16,
-                        }}
-                    >
-                        <strong style={{ fontSize: 15 }}>
-                            {card.summary.headline}
-                        </strong>
-                        <span
-                            style={{
-                                fontWeight: gameChrome.weight.bold,
-                                whiteSpace: "nowrap",
-                            }}
-                        >
-                            {card.summary.score}
-                        </span>
-                    </div>
-                    <div style={{ opacity: 0.7, marginTop: 2 }}>
-                        {card.note}
-                    </div>
-                </div>
-            )}
-            {card?.board.length > 0 && (
-                <ol
-                    aria-label="Top players"
-                    style={{
-                        listStyle: "none",
-                        margin: "10px 0 0",
-                        padding: "8px 0 0",
-                        borderTop: `1px solid ${gameChrome.color.line}`,
-                    }}
-                >
-                    {card.board.map((entry, index) => (
-                        <li
-                            key={index}
+            <Content>
+                {card && (
+                    <div role={after?.node ? "status" : undefined}>
+                        <div
                             style={{
                                 display: "flex",
+                                alignItems: "baseline",
                                 justifyContent: "space-between",
                                 gap: 16,
                             }}
                         >
-                            <span>
-                                {index + 1}. {entry.name}
+                            <strong style={{ fontSize: 15 }}>
+                                {card.summary.headline}
+                            </strong>
+                            <span
+                                style={{
+                                    fontWeight: gameChrome.weight.bold,
+                                    whiteSpace: "nowrap",
+                                }}
+                            >
+                                {card.summary.score}
                             </span>
-                            <span style={{ opacity: 0.8 }}>
-                                {entry.wins} {entry.wins === 1 ? "win" : "wins"}{" "}
-                                · {entry.played} played
-                            </span>
-                        </li>
-                    ))}
-                </ol>
-            )}
-            {(own || !card) && after?.node}
+                        </div>
+                        <div style={{ opacity: 0.7, marginTop: 2 }}>
+                            {card.note}
+                        </div>
+                    </div>
+                )}
+                {card?.board.length > 0 && (
+                    <ol
+                        aria-label="Top players"
+                        style={{
+                            listStyle: "none",
+                            margin: "10px 0 0",
+                            padding: "8px 0 0",
+                            borderTop: `1px solid ${gameChrome.color.line}`,
+                        }}
+                    >
+                        {card.board.map((entry, index) => (
+                            <li
+                                key={index}
+                                style={{
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    gap: 16,
+                                }}
+                            >
+                                <span>
+                                    {index + 1}. {entry.name}
+                                </span>
+                                <span style={{ opacity: 0.8 }}>
+                                    {entry.wins}{" "}
+                                    {entry.wins === 1 ? "win" : "wins"} ·{" "}
+                                    {entry.played} played
+                                </span>
+                            </li>
+                        ))}
+                    </ol>
+                )}
+                {(own || !card) && after?.node}
+            </Content>
             {card && (
                 <GameMark
                     aria-label="Dismiss result"
@@ -409,7 +401,44 @@ export function useGameResults(options: {
                     ×
                 </GameMark>
             )}
-        </GameGlass>
+        </Result>
     );
     return { card: node || null, fromParty };
 }
+
+const Result = styled(GameGlass)`
+    position: absolute;
+    bottom: ${aboveDockBottom};
+    right: max(${lobby.header.experienceGutter}px, env(safe-area-inset-right));
+    width: ${lobby.panel.compactWidth}px;
+    max-width: calc(100% - 48px);
+    border-radius: ${gameChrome.radius.panel}px;
+    font: ${gameChrome.font.text};
+    @media (max-width: 680px) {
+        right: max(16px, env(safe-area-inset-right));
+        max-width: calc(100% - 32px);
+    }
+    @media (max-height: 500px) {
+        width: 304px;
+    }
+`;
+
+// Let a long leaderboard scroll without clipping the close button.
+const Content = styled.div`
+    box-sizing: border-box;
+    max-height: calc(
+        100svh - ${aboveDockBottom} - max(64px, env(safe-area-inset-top))
+    );
+    padding: 14px 16px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    @media (max-height: 500px) {
+        padding: 10px 12px;
+        display: grid;
+        /* Keep the games within reach on a phone held sideways. */
+        > ol {
+            order: 1;
+        }
+    }
+`;

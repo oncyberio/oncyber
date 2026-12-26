@@ -10,6 +10,7 @@ import { soundStore } from "@features/games/contract/gameAudio";
 import { heardSound, resetSoundHint } from "@features/sound/soundHint";
 import { resetPadState } from "../../../games/runtime/src/pad";
 import ExperienceShell from "./ExperienceShell";
+import { returnWithParty } from "@features/party/partyLine";
 
 // The shell's side of the Oncyber menu, and the shortcuts on its dock. The
 // menu itself has tests of its own (features/oncyber-menu).
@@ -19,7 +20,10 @@ jest.mock("@features/landing-carousel/components/Header", () => ({
     __esModule: true,
     default: () => <header />,
 }));
-jest.mock("@features/party/partyLine", () => ({ usePartyLine: () => null }));
+jest.mock("@features/party/partyLine", () => ({
+    usePartyLine: () => null,
+    returnWithParty: jest.fn(),
+}));
 
 const PS5 = "Wireless Controller (Vendor: 054c)";
 const XBOX = "Xbox Wireless Controller (Vendor: 045e)";
@@ -200,11 +204,13 @@ describe("the way out of the menu", () => {
         show({ onBack: back });
         leave();
         expect(back).toHaveBeenCalledTimes(1);
+        expect(returnWithParty).not.toHaveBeenCalled();
         expect(exit).not.toHaveBeenCalled();
         const home = jest.fn();
         show({ onHome: home });
         leave();
         expect(home).toHaveBeenCalledTimes(1);
+        expect(returnWithParty).toHaveBeenCalledWith("home");
         show();
         leave();
         expect(exit).toHaveBeenCalledTimes(1);

@@ -2,6 +2,7 @@ import {
     readLobbyFlash,
     LobbyFlash,
 } from "../../../multiplayer/protocol/lobby-flash.js";
+import { PartyVoice } from "@features/party/partyVoice";
 import { readGroupLocation } from "../../../multiplayer/protocol/group-location";
 import {
     isLobbyTravelLive,
@@ -221,6 +222,7 @@ export type LobbySnapshot = {
     gameTravelSupported: boolean;
     /** Parties last through page changes: ready, leader, playing together. */
     partyPlaySupported: boolean;
+    partyVoiceSupported?: boolean;
     /** Older deployments and legacy CyberRoom keep Flash local. */
     flashSupported: boolean;
     groupClock: { serverNow: number; receivedAt: number } | null;
@@ -307,6 +309,7 @@ export class LobbyConnection {
     private room: Room<any> | null = null;
     private world: WorldLobbyTransport | null = null;
     private chat: ColyseusChatProvider | null = null;
+    private partyCall?: PartyVoice;
     private voice: WebRTCClient | null = null;
     private signaling: LobbyVoiceSignaling | null = null;
     private microphone: MediaStream | null = null;
@@ -988,6 +991,7 @@ export class LobbyConnection {
             groupPreviewSupported: false,
             gameTravelSupported: false,
             partyPlaySupported: false,
+            partyVoiceSupported: false,
             groupClock: null,
             groupPosition: null,
             groupError: "",
@@ -1558,6 +1562,7 @@ export class LobbyConnection {
                 next.supported && next.groupPreviewSupported === true,
             gameTravelSupported:
                 next.supported && next.gameTravelSupported === true,
+            partyVoiceSupported: next.supported && next.partyVoice === true,
             partyPlaySupported:
                 next.supported && next.partyPlaySupported === true,
             groupClock: {
@@ -1576,6 +1581,42 @@ export class LobbyConnection {
         )
             this.publishWorldPresence();
     };
+    /** A private party call survives presence changes. A public stage mic
+     * never follows the listener into that call. */
+    setPartyVoice(id?: string) {
+        const { sessionId, groups, partyVoiceSupported, status, stage } =
+            this.snapshot;
+        const group =
+            !this.closed &&
+            this.room &&
+            partyVoiceSupported &&
+            status === "connected" &&
+            id
+                ? groups.find(
+                      (group) =>
+                          group.id === id &&
+                          group.members.some(
+                              (person) => person.id === sessionId
+                          )
+                  )
+                : undefined;
+        if (this.partyCall && this.partyCall.groupId !== group?.id) {
+            this.partyCall.close();
+            this.partyCall = undefined;
+        }
+        if (!group) return;
+        if (!this.partyCall) {
+            this.partyCall = new PartyVoice(this.room, id);
+            ++this.microphonePermissionRevision;
+            if (this.snapshot.voiceState === "live") void this.toggleVoice();
+        }
+        this.partyCall.update(
+            group.members
+                .filter((person) => !group.awayIds?.includes(person.id))
+                .map((person) => person.id),
+            !!stage?.muted
+        );
+    }
     private receiveGroupPreview = (value: any) => {
         const { groups, groupPreviewSupported, sessionId } = this.snapshot;
         const preview = readLobbyGroupPreview(value);
@@ -2259,6 +2300,8 @@ export class LobbyConnection {
     };
 
     private releaseRoom = async () => {
+        this.partyCall?.close();
+        this.partyCall = undefined;
         for (const request of this.groupRequests.values()) {
             clearTimeout(request.timer);
             request.reject(new Error("The lobby connection changed."));

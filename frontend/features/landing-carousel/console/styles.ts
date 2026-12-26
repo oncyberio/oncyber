@@ -94,14 +94,21 @@ export const Shell = styled.div`
             opacity ${orbitMs * 0.8}ms ease ${orbitMs * 0.2}ms;
     }
     &[data-jump="departing"] {
+        background: ${base.color.black};
+        [data-party-id] {
+            opacity: 0;
+            transition: opacity 260ms ease;
+        }
         [data-console-wall] {
             transform-origin: 50% 49%;
-            transform: scale(1.45);
-            transition: transform ${orbitMs}ms cubic-bezier(0.55, 0, 0.9, 0.63);
+            transform: scale(1.28);
+            opacity: 0;
+            transition: transform ${orbitMs}ms cubic-bezier(0.55, 0, 0.9, 0.63),
+                opacity ${orbitMs * 0.65}ms ease ${orbitMs * 0.35}ms;
         }
         [data-console-figure] {
             transform-origin: 50% 36%;
-            transform: scale(1.65);
+            transform: scale(1);
             transition: top var(--avatar-travel), left var(--avatar-travel),
                 height var(--avatar-travel),
                 transform ${orbitMs}ms cubic-bezier(0.68, 0, 0.89, 0.54);
@@ -947,8 +954,26 @@ export const Shell = styled.div`
             display: flex;
             align-items: center;
         }
-        [data-console-chat] ~ [data-console-controller] {
+        [data-console-chat] ~ [data-console-mic],
+        [data-console-chat] ~ .chat-dock + [data-console-controller] {
             margin-left: var(--chat-gap);
+        }
+        .social > [data-console-mic] {
+            flex: none;
+            border-radius: 50%;
+            width: 44px;
+            height: 44px;
+            &:hover,
+            &:focus-visible {
+                background: ${line.soft};
+            }
+            &[aria-pressed="true"] {
+                color: ${ui.active};
+                background: ${ui.glass};
+            }
+            &[aria-busy="true"] {
+                opacity: 0.55;
+            }
         }
         .social > [data-console-controller] {
             position: relative;
@@ -1190,6 +1215,16 @@ export const Shell = styled.div`
                 flex: 1;
                 min-width: 0;
             }
+        }
+    }
+    @media (max-width: 520px) {
+        .utility:has([data-console-mic]) > a.plain {
+            display: none;
+        }
+    }
+    @media (max-width: 405px) {
+        .utility:has([data-console-mic]) > button.plain {
+            display: none;
         }
     }
     @media (max-width: 374px) {

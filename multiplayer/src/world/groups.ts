@@ -81,6 +81,13 @@ export class LobbyGroups {
     private inLobby(id: string) {
         return this.connected.has(id) && !this.activeWorld.has(id) && (this.locations.get(id)?.state ?? "lobby") === "lobby";
     }
+    /** A disconnected member keeps their place, but cannot send or receive signaling during that grace period. */
+    partyRTC(actor: string, { groupId, to, payload }: { groupId: string; to: string; payload: unknown }) {
+        const group = this.groups.get(groupId);
+        if (actor === to || !group?.members.has(actor) || !group.members.has(to)) return;
+        if (!this.connected.has(actor) || !this.connected.has(to)) return;
+        this.options.send(to, "party-rtc", { groupId, from: actor, payload });
+    }
     /** Ephemeral, view-only updates. No travel command, history or participant-supplied media. */
     preview(actor: string, value: unknown) {
         const next = readLobbyGroupPreview(value);
@@ -127,7 +134,7 @@ export class LobbyGroups {
     }
     snapshot(id: string): LobbyGroupsSnapshot {
         const snapshot: LobbyGroupsSnapshot = {
-            supported: true, groupPreviewSupported: true, gameTravelSupported: true, partyPlaySupported: true, serverNow: this.now(),
+            supported: true, groupPreviewSupported: true, gameTravelSupported: true, partyPlaySupported: true, partyVoice: true, serverNow: this.now(),
             groups: [...this.groups.values()].filter(group => group.members.has(id)).map(group => this.wireGroup(group, id)),
             invitations: [...this.invitations.values()].filter(invite => invite.inviteeId === id).map(({ inviteeId, ...invite }) => ({ ...invite, inviter: { ...invite.inviter } })),
         };

@@ -12,6 +12,11 @@ jest.mock("@api/games/_api", () => ({
     },
 }));
 let mockParty: any = null;
+let mockLocal = 0;
+jest.mock("@features/controller/localPlayers", () => ({
+    subscribeLocalPlayers: () => () => {},
+    localPlayers: () => ({ players: Array(mockLocal) }),
+}));
 jest.mock("@features/party/partyLine", () => ({
     usePartyLine: () => mockParty,
 }));
@@ -161,6 +166,7 @@ const press = (name: string) => act(() => page.button(name).click());
 beforeEach(() => {
     jest.useFakeTimers();
     mockParty = null;
+    mockLocal = 0;
     mockGames = [game("hoops", "Hoops"), game("sky", "Sky Run")];
 });
 afterEach(() => {
@@ -198,7 +204,9 @@ describe("rematch", () => {
         page = mount();
         await page.finish(null);
         expect(page.button("Rematch")).toBeUndefined();
-        expect(page.after.rows.map((row) => row.label)).toEqual(["Next game"]);
+        expect(page.after.rows.map((row) => row.label)).toEqual([
+            "Play Sky Run",
+        ]);
     });
 });
 
@@ -255,12 +263,48 @@ describe("how long the card stays", () => {
     });
 });
 
-describe("next game", () => {
-    it("opens the next one that suits a player alone, looking for a match", async () => {
+describe("games to try", () => {
+    it("names each option and opens the selected match for a solo player", async () => {
+        mockGames.push(game("star", "Star Race"));
         page = mount();
         await page.finish();
-        press("Next game");
-        expect(page.went).toEqual(["/games/sky?match=1"]);
+        expect(page.host.textContent).toContain("More to play");
+        expect(page.button("Next game")).toBeUndefined();
+        expect(page.host.querySelectorAll("img")).toHaveLength(2);
+        const first = page.button("Sky Run");
+        act(() => {
+            first.focus();
+            first.dispatchEvent(
+                new KeyboardEvent("keydown", {
+                    key: "ArrowRight",
+                    bubbles: true,
+                })
+            );
+        });
+        expect(document.activeElement).toBe(page.button("Star Race"));
+        pass(30_000);
+        press("Star Race");
+        expect(page.went).toEqual(["/games/star?match=1"]);
+    });
+
+    it("counts local players without taking them into online matchmaking", async () => {
+        mockLocal = 1;
+        mockGames.push(game("one", "Alone", 1));
+        page = mount();
+        await page.finish();
+        expect(page.host.textContent).toContain("2 players");
+        expect(page.button("Alone")).toBeUndefined();
+        press("Sky Run");
+        expect(page.went).toEqual(["/games/sky"]);
+    });
+
+    it("never offers solo travel while the party is unresolved", async () => {
+        mockParty = { supported: true, status: "connecting", view: null };
+        page = mount({ inParty: true });
+        await page.finish();
+        expect(page.button("Sky Run")).toBeUndefined();
+        expect(page.after.select("page-game-sky")).toBe(false);
+        expect(page.went).toEqual([]);
     });
 
     it("takes the party when they lead it, and is the leader's to pick", async () => {
@@ -271,6 +315,8 @@ describe("next game", () => {
         ];
         mockParty = {
             supported: true,
+            lasting: true,
+            status: "connected",
             view: { id: "p", joinCode: "", leader: true, members: people },
             play,
         };
@@ -281,7 +327,9 @@ describe("next game", () => {
         ];
         page = mount({ inParty: true });
         await page.finish();
-        press("Next game");
+        expect(page.host.textContent).toContain("For your party");
+        expect(page.button("One")).toBeUndefined();
+        press("Sky Run");
         expect(play).toHaveBeenCalledWith({
             id: "sky",
             title: "Sky Run",
@@ -300,7 +348,8 @@ describe("next game", () => {
             },
         };
         page.render();
-        expect(page.button("Next game")).toBeUndefined();
+        expect(page.button("Sky Run")).toBeUndefined();
+        expect(page.after.select("page-game-sky")).toBe(false);
         expect(page.host.textContent).toContain("Cy picks the next game");
     });
 });
@@ -430,8 +479,10 @@ it("keeps every action in More, for a controller", async () => {
     await page.finish();
     expect(page.after.rows.map((row) => row.label)).toEqual([
         "Rematch",
-        "Next game",
+        "Play Sky Run",
     ]);
+    act(() => void page.after.select("page-game-sky"));
+    expect(page.went).toEqual(["/games/sky?match=1"]);
     act(() => void page.after.select("page-rematch"));
     expect(page.asked.at(-1)).toEqual({ op: "rematch", table: "t1" });
 });

@@ -10,11 +10,12 @@ import { ActionButton } from "@styles/brand";
 import { baseTokens as base } from "@styles/tokens";
 import { promptGlass } from "@ui/components/PromptGlass";
 import { lobbyAvatarScale } from "@utils/avatarSize";
-import { goToExperience } from "@utils/experienceNavigation";
+import { goToExperience, goToLobby } from "@utils/experienceNavigation";
 import { guestId, guestName } from "@utils/guestIdentity";
 import { readTravelAvatar } from "@utils/travelAvatar";
-import type { PartyPlay } from "./partyLine";
+import { followPartyReturn, type PartyPlay } from "./partyLine";
 import { insideFrame, partyStore } from "./partyStore";
+import { returnTarget } from "./partyView";
 
 /** Long enough to read where the party goes, and to stay instead. */
 const NOTICE_MS = 3000;
@@ -36,8 +37,14 @@ export default function PartyCompanion() {
 
 function Companion() {
     const router = useRouter();
-    const { user, userData, token, authenticated, isAnonymous, loading } =
-        useContext(UserContext);
+    const {
+        user,
+        userData,
+        token,
+        authenticated,
+        isAnonymous,
+        isAnonInitialized,
+    } = useContext(UserContext);
     const photo = useProfilePhoto(userData);
     const member = authenticated && !isAnonymous;
     const userId = (member && user?.id) || guestId();
@@ -49,7 +56,7 @@ function Companion() {
     const store = partyStore();
 
     useEffect(() => {
-        if (loading) return;
+        if (!isAnonInitialized) return;
         store.setPage({
             identity: {
                 userId,
@@ -64,7 +71,7 @@ function Companion() {
         });
     }, [
         store,
-        loading,
+        isAnonInitialized,
         userId,
         username,
         photo,
@@ -98,25 +105,38 @@ function Follow({
 }: {
     call: PartyPlay;
     leads: boolean;
-    answer: () => void;
+    answer: () => boolean;
 }) {
     const router = useRouter();
     const { t } = useCyberTranslation();
     useEffect(() => {
         const go = () => {
-            answer();
+            if (!answer()) return;
+            const target = returnTarget(call.destination);
+            if (target) {
+                if (followPartyReturn(target)) return;
+                const here = HOME.has(router.pathname);
+                const inLobby = here && router.query.lobby === "1";
+                if (target === "lobby") {
+                    if (!inLobby)
+                        goToLobby(() => void router.push("/?lobby=1"));
+                } else if (inLobby) void router.push("/");
+                else if (!here)
+                    goToExperience("/", (href) => router.push(href));
+                return;
+            }
             const { href } = call;
             // The same game again, in the party's own room this time.
             if (href.split("?")[0] === window.location.pathname)
-                window.location.assign(href);
+                void router.push(href);
             else goToExperience(href, (href) => router.push(href));
         };
-        if (leads) return go();
+        if (leads || returnTarget(call.destination)) return go();
         const timer = setTimeout(go, NOTICE_MS);
         return () => clearTimeout(timer);
         // One trip per call: what renders around it changes nothing.
     }, [call.id]);
-    if (leads) return null;
+    if (leads || returnTarget(call.destination)) return null;
     return createPortal(
         <Notice role="status" data-party-call="">
             <p>

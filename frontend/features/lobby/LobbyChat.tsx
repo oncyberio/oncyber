@@ -175,12 +175,14 @@ export default function LobbyChat({
     directActions,
     layout = "world",
     dockToggle = false,
+    beside,
     onReading,
 }: {
     social: ConversationSocial;
     /** Home owns its toggle, and a folded phone dock owns the mobile one. */
     layout?: "home" | "world";
     dockToggle?: boolean;
+    beside?: React.ReactNode;
     /**
      * Open this conversation when `nonce` changes: a person (or character),
      * a party as `group:<id>`, or the room itself with null.
@@ -1704,6 +1706,7 @@ export default function LobbyChat({
                         Tab
                     </kbd>
                 )}
+                {beside}
             </form>
         </section>
     );

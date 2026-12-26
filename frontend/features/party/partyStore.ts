@@ -9,9 +9,15 @@ import type {
     PartyInvite,
     PartyLine,
     PartyPlay,
+    PartyReturn,
     PartyView,
 } from "./partyLine";
-import { partyView } from "./partyView";
+import {
+    partyPlay,
+    partyView,
+    returnDestination,
+    returnTarget,
+} from "./partyView";
 import {
     forgetSavedParty,
     saveParty,
@@ -42,12 +48,13 @@ type Client = Pick<
     | "connect"
     | "close"
     | "snapshot"
->;
-type Open = (
+> &
+    Partial<Pick<LobbyConnection, "setPartyVoice">>;
+type Open<C extends Client> = (
     identity: LobbyIdentity,
     seat: string | undefined,
     onChange: (client: Client, next: LobbySnapshot) => void
-) => Promise<Client>;
+) => Promise<C>;
 
 /** What the page around the party knows (PartyCompanion.tsx). */
 export interface PartyPage {
@@ -61,16 +68,14 @@ export interface PartyPage {
 /**
  * One party, one connection, on every page.
  *
- * Home and the lobby hold the page's connection (useLobbySocial): they
- * `claim` the visitor's seat, then report what they hear. Any other page of a
- * visitor in a party opens a connection of its own. Between two of them the
- * lobby keeps the visitor's place, and gives it to whoever names the seat
- * they had. If it has forgotten them, or restarted, the party's link brings
- * them back in.
+ * Home and the lobby hand their live connection to the party for a soft
+ * trip, then take it back on return. A new document needs a new connection:
+ * the lobby keeps the visitor's place for whoever names the same seat.
  */
-export class PartyStore {
+export class PartyStore<C extends Client = Client> {
     private listeners = new Set<() => void>();
-    private client: Client | null = null;
+    private client: C | null = null;
+    private social?: (snapshot: LobbySnapshot) => void;
     /** The connection is this store's own, not Home's or the lobby's. */
     private own = false;
     private opening = 0;
@@ -86,12 +91,17 @@ export class PartyStore {
     /** Connected to a lobby that never spoke of parties. */
     private without = false;
     private withoutTimer: ReturnType<typeof setTimeout> | null = null;
-    private seen: { group?: LobbyGroup; self?: string; view?: PartyView } = {};
+    private seen: {
+        group?: LobbyGroup;
+        self?: string;
+        view?: PartyView;
+        call?: PartyPlay;
+    } = {};
     /** Someone asked for a party on a page that had no connection. */
     private wanted = 0;
     private line: PartyLine;
 
-    constructor(private open: Open, private now = Date.now) {
+    constructor(private open: Open<C>, private now = Date.now) {
         this.line = this.draw();
     }
     subscribe = (listener: () => void) => {
@@ -102,7 +112,7 @@ export class PartyStore {
 
     /** The game everyone is going to now, for a page that has not answered. */
     call = (): PartyPlay | null => {
-        const play = this.line.view?.play;
+        const play = this.seen.view === this.line.view ? this.seen.call : null;
         const { groupClock, groups } = this.heard ?? {};
         const at = groups?.find(({ id }) => id === this.line.view?.id)?.play
             ?.at;
@@ -116,14 +126,43 @@ export class PartyStore {
             : null;
     };
     answerCall(id: string) {
-        if (!this.party || this.party.answered === id) return;
+        if (this.call()?.id !== id) return false;
         this.party.answered = id;
         this.changed();
+        return true;
+    }
+    /** Send on the current seat before the leader starts their local exit.
+     * Never queue a trip to send after a reconnect or a change of party. */
+    returnWithParty(target: PartyReturn): boolean {
+        const { client, line } = this;
+        const { view } = line;
+        if (
+            !client ||
+            line.status !== "connected" ||
+            !line.lasting ||
+            !view?.leader ||
+            view.members.length < 2 ||
+            this.restoring ||
+            this.left.has(view.id)
+        )
+            return false;
+        void client
+            .groupAction({
+                action: "play",
+                groupId: view.id,
+                destination: returnDestination(target),
+            })
+            .catch(() => {
+                // A rejected trip must not trap the leader on this page.
+            });
+        return true;
     }
 
     // The page.
     setPage(page: PartyPage | null) {
         this.page = page;
+        if (page && this.own && this.party?.owner !== page.identity.userId)
+            this.claim(page.identity.userId);
         if (this.own) this.client?.setPlay(page?.play);
         this.settle();
     }
@@ -158,22 +197,51 @@ export class PartyStore {
         this.changed();
         return this.party?.seat;
     }
-    hold(client: Client) {
+    hold(client: C, social?: (snapshot: LobbySnapshot) => void) {
         this.client = client;
+        this.social = social;
         this.own = false;
         this.listen(client.snapshot);
+    }
+    /** Home unmounted. Keep a party member's socket and retire only the UI. */
+    handOff(client: Client): boolean {
+        if (client !== this.client || !this.party || client.snapshot.stopped)
+            return false;
+        this.social = undefined;
+        this.own = true;
+        client.setLobbyPresence(false, { state: "space" });
+        client.setPlay(this.page?.play);
+        return true;
+    }
+    /** Attach the new Home to the same person's connection. */
+    resume(owner: string, social: (snapshot: LobbySnapshot) => void): C | null {
+        if (
+            !this.own ||
+            !this.client ||
+            this.party?.owner !== owner ||
+            this.client.snapshot.stopped
+        )
+            return null;
+        this.own = false;
+        this.social = social;
+        this.client.setPlay(undefined);
+        return this.client;
     }
     /** They leave it on purpose, wherever the button is. */
     leaving(groupId?: string) {
         if (groupId) this.left.add(groupId);
     }
     receive(client: Client, next: LobbySnapshot) {
-        if (client === this.client) this.listen(next);
+        if (client !== this.client) return;
+        this.social?.(next);
+        this.listen(next);
     }
     release(client: Client) {
         if (client !== this.client) return;
         if (this.party) this.party.seat = client.seat ?? this.party.seat;
         this.client = null;
+        this.social = undefined;
+        this.own = false;
         this.heard = null;
         this.changed();
         this.settle();
@@ -192,6 +260,13 @@ export class PartyStore {
             this.party = {
                 owner: this.party?.owner ?? this.page?.identity.userId ?? "",
                 ...(same ? this.party : {}),
+                // A return is for existing followers only. The leader is
+                // already going, and someone joining later starts here.
+                ...(group.play &&
+                returnTarget(group.play.destination) &&
+                (!same || view.leader)
+                    ? { answered: group.play.id }
+                    : {}),
                 seat: this.client?.seat ?? undefined,
                 view,
                 at: this.now(),
@@ -228,8 +303,15 @@ export class PartyStore {
     }
     /** The same object until the party changes, for whoever renders it. */
     private view(group: LobbyGroup, self: string): PartyView {
-        if (this.seen.group !== group || this.seen.self !== self)
-            this.seen = { group, self, view: partyView(group, self) };
+        if (this.seen.group !== group || this.seen.self !== self) {
+            const call = partyPlay(group.play, self);
+            this.seen = {
+                group,
+                self,
+                call,
+                view: partyView(group, self, call),
+            };
+        }
         return this.seen.view;
     }
     /** The place is gone, the party's link is not. */
@@ -312,6 +394,7 @@ export class PartyStore {
 
     // The line.
     private changed() {
+        this.client?.setPartyVoice?.(this.party?.view.id);
         const next = this.draw();
         const old = this.line;
         const keys = Object.keys(next) as (keyof PartyLine)[];
@@ -415,6 +498,9 @@ export class PartyStore {
             owner: this.party?.owner ?? this.page?.identity.userId ?? "",
             seat: this.client?.seat ?? undefined,
             view: this.view(group, heard.sessionId),
+            ...(group.play && returnTarget(group.play.destination)
+                ? { answered: group.play.id }
+                : {}),
             at: this.now(),
         };
         this.changed();
@@ -472,15 +558,19 @@ export class PartyStore {
         this.ask({ action: "play", destination });
 }
 
-const store = new PartyStore(async (identity, seat, onChange) => {
-    const { LobbyConnection } = await import("@features/lobby/LobbyConnection");
-    const client = new LobbyConnection(
-        identity,
-        (next) => onChange(client, next),
-        { seat }
-    );
-    return client;
-});
+const store = new PartyStore<LobbyConnection>(
+    async (identity, seat, onChange) => {
+        const { LobbyConnection } = await import(
+            "@features/lobby/LobbyConnection"
+        );
+        const client = new LobbyConnection(
+            identity,
+            (next) => onChange(client, next),
+            { seat }
+        );
+        return client;
+    }
+);
 
 let awake = false;
 /** The visitor's party on this page. */

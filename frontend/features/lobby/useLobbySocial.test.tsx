@@ -3,6 +3,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import useLobbySocial from "./useLobbySocial";
 import { LobbyPrediction } from "./LobbyPrediction";
+import { partyStore } from "@features/party/partyStore";
 
 const mockConnections: any[] = [];
 let mockWelcomeOnConnect = true;
@@ -14,7 +15,7 @@ jest.mock("./LobbyConnection", () => {
     const original = jest.requireActual("./LobbyConnection");
     return {
         ...original,
-        LobbyConnection: jest.fn().mockImplementation(() => {
+        LobbyConnection: jest.fn().mockImplementation((_identity, onChange) => {
             const prediction =
                 new (require("./LobbyPrediction").LobbyPrediction)();
             const client = {
@@ -36,6 +37,12 @@ jest.mock("./LobbyConnection", () => {
                 sendMessage: jest.fn(),
                 toggleVoice: jest.fn(),
                 setLobbyPresence: jest.fn(),
+                setPlay: jest.fn(),
+                setPartyVoice: jest.fn(),
+                update(patch) {
+                    client.snapshot = { ...client.snapshot, ...patch };
+                    onChange(client.snapshot);
+                },
                 setFlash: jest.fn(() => true),
                 groupAction: jest.fn(async () => ({
                     requestId: "group-command",
@@ -96,6 +103,51 @@ test("welcome before scene initialization starts at reconciled spawn without a s
     act(() => root.render(<Harness />));
     expect(social.initializePose).toBe(initialize);
     expect(mockConnections).toHaveLength(1);
+});
+
+test("Home lends a party the live socket and takes it back with its current snapshot", async () => {
+    const store = partyStore();
+    const identity = { userId: "Anon-test", username: "Ada" };
+    store.setPage({ identity, connects: false });
+    act(() => root.render(<Harness />));
+    const client = mockConnections[0];
+    const group = {
+        id: "friends",
+        name: "Friends",
+        ownerId: "me",
+        joinCode: "code",
+        members: [
+            { id: "me", name: "Ada" },
+            { id: "friend", name: "Ben" },
+        ],
+    };
+    act(() =>
+        client.update({
+            sessionId: "me",
+            status: "connected",
+            groupsSupported: true,
+            partyPlaySupported: true,
+            groups: [group],
+        })
+    );
+    act(() => root.render(null));
+    store.setPage({ identity, connects: true, play: "party-room" });
+    expect(client.close).not.toHaveBeenCalled();
+    expect(client.setPlay).toHaveBeenLastCalledWith("party-room");
+    expect(client.setPartyVoice).toHaveBeenLastCalledWith("friends");
+    client.update({ groups: [{ ...group, ownerId: "friend" }] });
+    expect(store.read().view.leader).toBe(false);
+    store.setPage({ identity, connects: false });
+    act(() => root.render(<Harness />));
+    expect(mockConnections).toHaveLength(1);
+    expect(client.connect).toHaveBeenCalledTimes(1);
+    expect(client.setPlay).toHaveBeenLastCalledWith(undefined);
+    expect(social.groups[0].ownerId).toBe("friend");
+    act(() => client.update({ groups: [group] }));
+    expect(social.groups[0].ownerId).toBe("me");
+    await act(async () => store.read().leave());
+    expect(client.setPartyVoice).toHaveBeenLastCalledWith(undefined);
+    store.setPage(null);
 });
 
 test("welcome after scene initialization delivers one delta against the same initial origin", () => {

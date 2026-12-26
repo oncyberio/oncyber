@@ -437,6 +437,8 @@ export function createAvatarRenderer(
     reduced.addEventListener("change", resume);
     const lostEvent = software ? "contextlost" : "webglcontextlost";
     const restoredEvent = software ? "contextrestored" : "webglcontextrestored";
+    const present = () => draw(performance.now());
+    canvas.addEventListener("console-travel-frame", present);
     canvas.addEventListener(lostEvent, lost);
     canvas.addEventListener(restoredEvent, restored);
 
@@ -494,6 +496,7 @@ export function createAvatarRenderer(
             window.removeEventListener("pageshow", wake);
             document.removeEventListener("visibilitychange", wake);
             reduced.removeEventListener("change", resume);
+            canvas.removeEventListener("console-travel-frame", present);
             canvas.removeEventListener(lostEvent, lost);
             canvas.removeEventListener(restoredEvent, restored);
             clear();

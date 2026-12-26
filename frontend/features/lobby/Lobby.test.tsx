@@ -950,8 +950,9 @@ test("native gallery entry without any group keeps the extra host chat surface h
     };
     render();
     const toggle = container.querySelector(".destination-group-toggle");
-    expect(toggle.parentElement.hasAttribute("data-hidden")).toBe(true);
-    expect(toggle.parentElement.getAttribute("aria-hidden")).toBe("true");
+    const surface = toggle.closest('[data-game-overlay="party-chat"]');
+    expect(surface.hasAttribute("data-hidden")).toBe(true);
+    expect(surface.getAttribute("aria-hidden")).toBe("true");
 });
 
 test("shared place chrome keeps lobby navigation and presence connected", () => {
@@ -1609,4 +1610,30 @@ test("Enter on the compact chat control preserves native keyboard activation", (
     expect(document.activeElement).toBe(
         container.querySelector('input[aria-label="Message the lobby"]')
     );
+});
+
+test("desktop mic sits beside chat, never sends text and respects requests to speak", () => {
+    render();
+    const mic = container.querySelector<HTMLButtonElement>(
+        ".chat-composer > [data-lobby-mic]"
+    );
+    expect(mic.type).toBe("button");
+    click(mic);
+    expect(social.toggleVoice).toHaveBeenCalledTimes(1);
+    expect(social.sendMessage).not.toHaveBeenCalled();
+    social.stage = {
+        spatial: true,
+        requested: false,
+        muted: false,
+        speakers: [],
+        requests: [],
+        mutedPeople: [],
+    };
+    social.requestVoice = jest.fn();
+    social.listen = jest.fn();
+    render();
+    click(button("Request to speak"));
+    expect(social.requestVoice).toHaveBeenCalledWith(false);
+    expect(social.listen).toHaveBeenCalledTimes(1);
+    expect(social.toggleVoice).toHaveBeenCalledTimes(1);
 });

@@ -3,6 +3,7 @@ import {
     finishWorldTravel,
     takeWorldTravelFrame,
 } from "./nativeWorldTravel";
+import { launchConsoleGame } from "./consoleGameTravel";
 import { requestLobbyDestinationBack } from "./lobbyDestinationBridge";
 import type {
     LobbyDestinationEntryOptions,
@@ -225,6 +226,11 @@ export function goToExperience(
     navigate: (href: string) => Promise<boolean>
 ) {
     if (pathOf(href) === window.location.pathname) return;
+    const launch = launchConsoleGame(href, navigate);
+    if (launch) {
+        void launch.catch(() => {});
+        return;
+    }
     // A framed world cannot leave its frame: the page around it travels.
     // The world still plays its exit, and hands the page the pose it left
     // in and its last frame: the page holds that frame while the next
@@ -310,7 +316,12 @@ function landingView(href: string): "lobby" | "grid" | null {
  * lobby (`lobby`) when they travelled from it, and to the 2D main page when
  * they came from its grid or opened the world by its link (`home`). Without
  * `home`, every way out of the worlds is `lobby`. */
-export function goToPreviousExperience(lobby: () => void, home?: () => void) {
+export function goToPreviousExperience(
+    lobby: () => void,
+    home?: () => void,
+    /** The grid is already in history, so its usual `home` callback won't run. */
+    beforeHomeBack?: () => void
+) {
     // A world inside the lobby's frame came from the lobby, wherever its own
     // short history points.
     if (window.parent !== window) home = undefined;
@@ -325,6 +336,7 @@ export function goToPreviousExperience(lobby: () => void, home?: () => void) {
             // The grid is the entry before this one: going back to it keeps
             // the search and the place the visitor had scrolled to.
             if (pendingDeparture || pendingLobbyReturn()) return;
+            beforeHomeBack?.();
             history.beginBack();
             window.history.back();
             return;
@@ -368,6 +380,7 @@ export function goToPreviousExperience(lobby: () => void, home?: () => void) {
                 }
                 if (landing) {
                     if (pendingDeparture || pendingLobbyReturn()) return;
+                    beforeHomeBack?.();
                     window.history.back();
                     return;
                 }

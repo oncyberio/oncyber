@@ -1,6 +1,9 @@
 import type { Room } from "colyseus.js";
 import { ARENA_HTTP_URL } from "@utils/arena/constants";
-import { ColyseusSignaling } from "@utils/voiceChat/ColyseusSignaling";
+import {
+    ColyseusSignaling,
+    type SignalingTransport,
+} from "@utils/voiceChat/ColyseusSignaling";
 import type { WebRTCClient } from "@utils/voiceChat/WebRTCClient";
 import { VoiceLevels } from "./voiceLevels";
 import { TalkingMeter } from "./gameTalking";
@@ -26,8 +29,10 @@ export class RoomVoice {
     state: VoiceState = "off";
     error = "";
     private closed = false;
+    private inputRevision = 0;
     private voice: WebRTCClient | null = null;
-    private signaling: ColyseusSignaling | null = null;
+    private signaling: SignalingTransport | null = null;
+    private roomSignals: ColyseusSignaling | null = null;
     private microphone: MediaStream | null = null;
     private audio = new Map<string, HTMLAudioElement>();
     private listening: Promise<void> | null = null;
@@ -38,6 +43,8 @@ export class RoomVoice {
     constructor(
         private room: Room,
         private options: {
+            /** A private party has its own peer list, independent of the room plan. */
+            transport?: SignalingTransport;
             /** How loud a room member is heard, 0 to 1. */
             volume(id: string): number;
             transportObserver?: WebRTCClient["transportObserver"];
@@ -62,7 +69,7 @@ export class RoomVoice {
 
     private update(next: { state?: VoiceState; error?: string }) {
         if (next.state && next.state !== this.state)
-            this.signaling?.setFlags({ mic: next.state === "live" });
+            this.roomSignals?.setFlags({ mic: next.state === "live" });
         this.state = next.state ?? this.state;
         this.error = next.error ?? this.error;
         if (!this.closed) this.options.onChange(this.state, this.error);
@@ -159,12 +166,16 @@ export class RoomVoice {
                 this.removeAudio(user.uid);
         });
         voice.on("user-left", (user) => this.removeAudio(user.uid));
-        this.signaling = new ColyseusSignaling(this.room);
-        this.signaling.onPlan(this.receivePlan);
-        this.signaling.setFlags({
-            mic: this.state === "live",
-            phone: isPhone(),
-        });
+        if (this.options.transport) this.signaling = this.options.transport;
+        else {
+            this.roomSignals = new ColyseusSignaling(this.room);
+            this.roomSignals.onPlan(this.receivePlan);
+            this.roomSignals.setFlags({
+                mic: this.state === "live",
+                phone: isPhone(),
+            });
+            this.signaling = this.roomSignals;
+        }
         await voice.init({
             transport: this.signaling,
             userId: this.room.sessionId,
@@ -260,7 +271,12 @@ export class RoomVoice {
 
     /** A one-way operation for forwarded mute requests, even with a stale device. */
     mute() {
-        if (this.closed || this.state !== "live") return;
+        if (
+            this.closed ||
+            (this.state !== "live" && this.state !== "connecting")
+        )
+            return;
+        this.inputRevision++;
         this.stopChecking();
         this.microphone
             ?.getTracks()
@@ -276,6 +292,7 @@ export class RoomVoice {
         if (this.closed || this.state === "connecting") return;
         this.resumePlayback();
         if (this.state === "live") return this.mute();
+        const revision = ++this.inputRevision;
         this.update({ state: "connecting", error: "" });
         try {
             if (!navigator.mediaDevices?.getUserMedia)
@@ -283,7 +300,8 @@ export class RoomVoice {
                     "Voice needs a browser with microphone access."
                 );
             await this.listen();
-            if (this.closed || !this.voice) return;
+            if (this.closed || !this.voice || revision !== this.inputRevision)
+                return;
             const reenabled = !!this.microphone;
             const previous = this.microphone?.getAudioTracks()[0];
             if (
@@ -299,7 +317,7 @@ export class RoomVoice {
                     },
                     video: false,
                 });
-                if (this.closed) {
+                if (this.closed || revision !== this.inputRevision) {
                     stream.getTracks().forEach((track) => track.stop());
                     return;
                 }
@@ -311,7 +329,10 @@ export class RoomVoice {
                 if (this.microphone) {
                     // Preserve the negotiated sender and the remote audio element.
                     await this.voice.replaceLocalTrack(this.microphone, track);
-                    if (this.closed) return;
+                    if (this.closed || revision !== this.inputRevision) {
+                        track.stop();
+                        return;
+                    }
                 } else {
                     this.microphone = stream;
                     this.voice.publish(stream, "mic");
@@ -321,7 +342,7 @@ export class RoomVoice {
             }
             this.enableInput(reenabled);
         } catch (error) {
-            if (this.closed) return;
+            if (this.closed || revision !== this.inputRevision) return;
             this.update({
                 state: this.voice ? "muted" : "off",
                 error:
@@ -414,5 +435,6 @@ export class RoomVoice {
         this.voice = null;
         this.signaling?.dispose();
         this.signaling = null;
+        this.roomSignals = null;
     }
 }

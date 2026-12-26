@@ -1,6 +1,7 @@
 import { ChatButton as FacesButton } from "@features/social/ChatButton";
 import type { ChatPresence } from "@features/social/chatPresence";
 import { useId } from "react";
+import type { LobbyMic } from "@features/lobby/useLobbyMic";
 import Link from "@components/InAppLink";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { useLocalPlayers } from "@features/local-players/LocalPlayers";
@@ -299,6 +300,7 @@ function PartyNote({
 
 interface Props extends PartyButtonProps {
     chat?: ChatProps;
+    mic?: LobbyMic;
     /** Where the chat opens, between its button and the controller. */
     chatDock?: (element: HTMLDivElement | null) => void;
     current: LandingCard | null;
@@ -337,6 +339,7 @@ export function Footer({
     failure,
     chat,
     chatDock,
+    mic,
     muted,
     toggle,
     showBack = true,
@@ -359,6 +362,24 @@ export function Footer({
                 <div className="social">
                     {chat && <ChatButton {...chat} />}
                     <div className="chat-dock" ref={chatDock} />
+                    {mic && (
+                        <button
+                            className="plain"
+                            type="button"
+                            data-console-mic=""
+                            title={t(mic.label)}
+                            aria-label={t(mic.label)}
+                            aria-pressed={mic.pressed}
+                            aria-busy={mic.busy}
+                            disabled={mic.busy}
+                            onClick={mic.toggle}
+                        >
+                            <ExperienceControlIcon
+                                name={mic.live ? "mic" : "mic-off"}
+                                size={23}
+                            />
+                        </button>
+                    )}
                     <ControllerButton />
                 </div>
                 <button

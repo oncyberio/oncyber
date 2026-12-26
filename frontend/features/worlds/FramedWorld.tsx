@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
+import { usePartyVoice } from "@features/party/partyVoice";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/router";
 import { baseTokens } from "@styles/tokens";
@@ -198,6 +199,7 @@ export default function FramedWorld({
     // Whether the visitor is connected and how many are here: the world
     // knows, the page shows it beside the title it draws.
     const [connection, setConnection] = useState<DockConnection | null>(null);
+    const partyMic = usePartyVoice();
     const [voice, setVoice] = useState<WorldVoiceView | null>(null);
     const world = useRef<WorldControls | null>(null);
     // A microphone that was on in the world left comes on again here, once
@@ -206,6 +208,12 @@ export default function FramedWorld({
     // later is not a reason to open it).
     const resumeMic = useRef(trip && carried.mic ? Date.now() : 0);
     useEffect(() => {
+        if (partyMic) {
+            resumeMic.current = 0;
+            carried.mic = false;
+            if (voice?.state === "live") world.current?.toggleVoice();
+            return;
+        }
         if (!voice) return;
         if (resumeMic.current) {
             if (Date.now() - resumeMic.current > MIC_RESUME_MS)
@@ -221,7 +229,7 @@ export default function FramedWorld({
             return;
         }
         carried.mic = voice.state === "live";
-    }, [voice]);
+    }, [voice, !!partyMic]);
     // The world's sticks and buttons, as over a world the page draws.
     const chatAvailable = useRef(false);
     chatAvailable.current = !!connection && !trip && !failed && !stalled;
@@ -272,6 +280,18 @@ export default function FramedWorld({
     const actions = ordered.map((action) =>
         trip && action.id === "chat"
             ? { ...waitingChat, onClick() {} }
+            : action.id === VOICE_ACTION && partyMic
+            ? {
+                  ...action,
+                  label:
+                      partyMic.state === "live"
+                          ? "Mute party microphone"
+                          : "Enable party microphone",
+                  icon: partyMic.state === "live" ? "mic" : "mic-off",
+                  active: partyMic.state === "live",
+                  disabled: partyMic.state === "connecting",
+                  onClick: partyMic.toggle,
+              }
             : action.id === VOICE_ACTION && voice?.allowed
             ? {
                   id: VOICE_ACTION,

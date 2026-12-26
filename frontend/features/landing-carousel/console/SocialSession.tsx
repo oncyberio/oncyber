@@ -8,6 +8,7 @@ import {
 } from "react";
 import { UserContext } from "@components/context/UserContext";
 import { useProfilePhoto } from "@features/lobby/profilePhoto";
+import { useLobbyMic, type LobbyMic } from "@features/lobby/useLobbyMic";
 import useLobbySocial from "@features/lobby/useLobbySocial";
 import { usePartyLine } from "@features/party/partyLine";
 import { chatPresence, type ChatPresence } from "@features/social/chatPresence";
@@ -64,6 +65,7 @@ export default function SocialSession({
     onUnread,
     onJoined,
     onInvitable,
+    onMic,
     stageModel,
 }: {
     controls?: () => void;
@@ -88,6 +90,7 @@ export default function SocialSession({
     onJoined: (joined: boolean) => void;
     /** How many people here could be invited. Undefined while unknown. */
     onInvitable?: (count?: number) => void;
+    onMic?: (mic?: LobbyMic) => void;
     stageModel?: string;
 }) {
     const { t } = useCyberTranslation();
@@ -109,6 +112,9 @@ export default function SocialSession({
     });
     const { setLobbyPresence, sessionId, messages, groupMessages } = social;
     const inside = !!lobby;
+    const mic = useLobbyMic(social);
+    useEffect(() => onMic?.(mic), [onMic, mic]);
+    useEffect(() => () => onMic?.(undefined), [onMic]);
     // Someone can join a party and stay in Home. Show the same pending
     // invitation there, but leave consent and travel to the 3D lobby.
     const offers = social.groups.filter(

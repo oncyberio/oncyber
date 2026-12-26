@@ -154,7 +154,13 @@ import { toggleSound } from "@features/sound/soundKey";
 import { MOTION_OFFER, useGameMotion } from "./motion/useGameMotion";
 import { attachSavedData, signedInAccount } from "./saved/savedDataBridge";
 import { createRemoteSavedStore } from "./saved/savedDataRemote";
-import { joinedParty, rememberGameParty } from "./room/gamePartyJoin";
+import { usePartyLine } from "@features/party/partyLine";
+import { usePartyVoice } from "@features/party/partyVoice";
+import {
+    joinedParty,
+    rememberGameParty,
+    travellingParty,
+} from "./room/gamePartyJoin";
 import { useGameHealth } from "./health/gameHealth";
 import type { GameUsage } from "./health/gameUsage";
 import { useTransportHealth } from "./health/useTransportHealth";
@@ -300,6 +306,9 @@ export default function GamePage({
     const [identity, setIdentity] = useState<GameIdentity | null>(null);
     // A party that travelled here together plays in a room of its own,
     // with the relay on so its members can run matches between them.
+    const travelling = usePartyLine()?.view;
+    const partyMic = usePartyVoice();
+    // A private channel must never leave a second, public sender running.
     const [party, setParty] = useState<GameParty | null>(null);
     const partyRef = useRef<GameParty | null>(null);
     // A game with no room of its own still has one for chat and voice; the
@@ -390,6 +399,14 @@ export default function GamePage({
         postGame.current("party", { party: trip });
     });
     useEffect(() => announceTrip.current(), [identity]);
+    useEffect(() => {
+        const current = partyRef.current;
+        const full = travellingParty(current, travelling, GAME);
+        if (current === full) return;
+        partyRef.current = full;
+        setParty(full);
+        announceTrip.current();
+    }, [GAME, travelling]);
     const fromGame = (event: MessageEvent) => fromFrame(event, frame.current);
     // Progress and the first frame (gameLoading.ts): a cover until the game
     // has drawn. Dock panels pause a solo game under them (gamePause.ts).
@@ -637,7 +654,11 @@ export default function GamePage({
         };
         announceParty(
             gameParty(readLobbyGroupCohort()) ??
-                joinedParty(window.location.search) ??
+                travellingParty(
+                    joinedParty(window.location.search),
+                    travelling,
+                    GAME
+                ) ??
                 developmentParty(window.location.search)
         );
         const deliverIdentity = () => {
@@ -1236,12 +1257,22 @@ export default function GamePage({
         const timer = setTimeout(() => leave.current(), REMOVED_NOTICE_MS);
         return () => clearTimeout(timer);
     }, [removed]);
-    const voiceLive = roomState?.voiceState === "live";
+    useEffect(() => {
+        if (
+            partyMic &&
+            (roomState?.voiceState === "live" ||
+                roomState?.voiceState === "connecting")
+        )
+            room?.muteVoice();
+    }, [!!partyMic, room, roomState?.voiceState]);
+    const micState = partyMic?.state ?? roomState?.voiceState;
+    const voiceError = partyMic?.error ?? roomState?.voiceError;
+    const voiceLive = micState === "live";
     const connected = roomState?.status === "connected";
-    const voiceConnecting = roomState?.voiceState === "connecting";
-    const canCancel = voiceConnecting && !!roomState?.voiceError;
+    const voiceConnecting = micState === "connecting";
+    const canCancel = !partyMic && voiceConnecting && !!voiceError;
     const micStatus =
-        voiceConnecting || (voiceLive && !!roomState?.voiceError)
+        voiceConnecting || (voiceLive && !!voiceError)
             ? ("pending" as const)
             : voiceLive
             ? ("live" as const)
@@ -1426,26 +1457,33 @@ export default function GamePage({
                   },
               ]
             : []),
-        ...(roomLabel
+        ...(roomLabel || partyMic
             ? [
                   {
                       id: "voice",
                       micStatus,
-                      label: canCancel
-                          ? "Cancel microphone reconnect"
-                          : voiceLive
-                          ? "Mute microphone"
-                          : voiceConnecting
-                          ? "Connecting voice…"
-                          : "Enable microphone",
+                      label:
+                          partyMic && !voiceConnecting
+                              ? voiceLive
+                                  ? "Mute party microphone"
+                                  : "Enable party microphone"
+                              : canCancel
+                              ? "Cancel microphone reconnect"
+                              : voiceLive
+                              ? "Mute microphone"
+                              : voiceConnecting
+                              ? "Connecting voice…"
+                              : "Enable microphone",
                       icon: voiceLive ? "mic" : "mic-off",
                       active: voiceLive,
                       shortcut: GAME_MIC_KEY,
-                      disabled:
-                          !room ||
-                          (!canCancel && (!connected || voiceConnecting)),
+                      disabled: partyMic
+                          ? voiceConnecting
+                          : !room ||
+                            (!canCancel && (!connected || voiceConnecting)),
                       onClick: () => {
-                          void room?.toggleVoice();
+                          if (partyMic) partyMic.toggle();
+                          else void room?.toggleVoice();
                           backToGame();
                       },
                   },
@@ -1657,7 +1695,7 @@ export default function GamePage({
                         ? "Microphone on"
                         : voiceConnecting
                         ? "Connecting microphone"
-                        : roomState?.voiceState === "muted"
+                        : micState === "muted"
                         ? "Microphone muted"
                         : "Microphone off"}
                 </span>
@@ -1901,8 +1939,8 @@ export default function GamePage({
                                   }
                                 : parkTravel.message
                                 ? { message: parkTravel.message }
-                                : roomState?.voiceError && ready && !error
-                                ? { message: roomState.voiceError }
+                                : voiceError && ready && !error
+                                ? { message: voiceError }
                                 : undefined
                         }
                     >
@@ -1928,7 +1966,8 @@ export default function GamePage({
             {!error && !replaced && (
                 <GameInputLayer
                     muteMicrophone={
-                        roomLabel ? () => room?.muteVoice() : undefined
+                        partyMic?.mute ??
+                        (roomLabel ? () => room?.muteVoice() : undefined)
                     }
                     menuPauses={ready && !sharedRoom && !game.together}
                     onHands={setHands}

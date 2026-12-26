@@ -46,6 +46,23 @@ describe("route data seeds", () => {
         jest.useRealTimers();
     });
 
+    it("keeps a game's prefetch scoped to one party or solo visit", async () => {
+        const url = "http://localhost/_next/data/build/en/games/hotfoot.json";
+        const match = url + "?game=hotfoot&join=first";
+        const solo = url + "?game=hotfoot";
+        const other = url + "?join=second&game=hotfoot";
+        const waiting = middlewareOnly();
+        sdc[match] = sdc[other] = sdc[solo] = waiting;
+        fetchMock.mockResolvedValueOnce(
+            answer({ pageProps: { name: "match" } })
+        );
+        await seedRouteData(url + "?join=first");
+        expect(await offerRouteData(url + "?join=first")).toBe(true);
+        expect((await sdc[match]).json.pageProps.name).toBe("match");
+        expect(sdc[other]).toBe(waiting);
+        expect(sdc[solo]).toBe(waiting);
+    });
+
     it("hands the full answer to the router under its own key", async () => {
         fetchMock.mockResolvedValueOnce(answer({ pageProps: { a: 1 } }));
         const json = seedRouteData(DATA);

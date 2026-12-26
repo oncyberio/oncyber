@@ -2,6 +2,10 @@ import React, { AnchorHTMLAttributes, forwardRef, useRef } from "react";
 import { useRouter } from "next/router";
 import { prepareNavigation } from "@utils/navigationSaves";
 import { showError } from "@components/Dialogs";
+import {
+    consoleTravelReady,
+    launchConsoleGame,
+} from "@utils/consoleGameTravel";
 import { beginSpaceEntrance, SpaceEntrance } from "@utils/spaceEntrance";
 
 type Props = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> & {
@@ -63,18 +67,23 @@ const InAppLink = forwardRef<HTMLAnchorElement, Props>(function InAppLink(
         const sourcePath = router.asPath;
         let cancelled = false;
         let routing = false;
-        const entrance = spaceEntrance
-            ? beginSpaceEntrance(anchor, spaceEntrance, () => {
-                  cancelled = true;
-                  if (!routing) return;
-                  void router
-                      .replace(sourcePath, undefined, {
-                          shallow: true,
-                          scroll: false,
-                      })
-                      .catch(() => {});
-              })
-            : undefined;
+        const gameTrip =
+            consoleTravelReady() &&
+            !!spaceEntrance?.departure &&
+            /^\/games\//.test(href);
+        const entrance =
+            spaceEntrance && !gameTrip
+                ? beginSpaceEntrance(anchor, spaceEntrance, () => {
+                      cancelled = true;
+                      if (!routing) return;
+                      void router
+                          .replace(sourcePath, undefined, {
+                              shallow: true,
+                              scroll: false,
+                          })
+                          .catch(() => {});
+                  })
+                : undefined;
         const popstate = () => {
             cancelled = true;
         };
@@ -88,10 +97,15 @@ const InAppLink = forwardRef<HTMLAnchorElement, Props>(function InAppLink(
                     if (!(await entrance.departing) || cancelled) return false;
                 }
                 routing = true;
-                return router[replace ? "replace" : "push"](href, undefined, {
-                    scroll,
-                    shallow,
-                });
+                const navigate = () =>
+                    router[replace ? "replace" : "push"](href, undefined, {
+                        scroll,
+                        shallow,
+                    });
+                return (
+                    (gameTrip && launchConsoleGame(href, navigate)) ||
+                    navigate()
+                );
             })
             .then((completed) => {
                 // Next returns false when another navigation wins. It is not a load error.

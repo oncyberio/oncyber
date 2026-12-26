@@ -2,6 +2,7 @@
 import React, { act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { LEAVE_FORCE_MS, useGameDeparture } from "./useGameDeparture";
+import { followPartyReturn } from "@features/party/partyLine";
 import { partyLeavePacket } from "./gamePartyLeave";
 
 const mockReplace = jest.fn();
@@ -305,3 +306,20 @@ describe("a trip that does not happen", () => {
         expect(posted.map((m) => m.type)).toEqual(["ace:departure"]);
     });
 });
+
+test.each(["lobby", "home"] as const)(
+    "a party return stages the same departure to %s without echoing a leave offer",
+    async (target) => {
+        const { posted, relayed, fromGame } = mount();
+        act(() => {
+            expect(followPartyReturn(target)).toBe(true);
+        });
+        expect(relayed).toHaveLength(0);
+        expect(posted).toEqual([{ type: "ace:departure", reason: "party" }]);
+        fromGame("departure-ready", { view });
+        await act(async () => {});
+        expect(replace).toHaveBeenCalledWith(
+            target === "home" ? "/" : "/?lobby=1"
+        );
+    }
+);

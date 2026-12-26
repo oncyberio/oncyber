@@ -79,6 +79,15 @@ export default function useLobbySocial({
 
     const flashRef = useRef<LobbyFlash | null>(null);
     const avatarRef = useRef<LobbyAvatar>({ vrmUrl: vrmUrl || "", scale });
+    // Only an unmount hands the connection to the party. A retry or an
+    // identity change on this page deliberately replaces it.
+    const mounted = useRef(false);
+    useEffect(() => {
+        mounted.current = true;
+        return () => {
+            mounted.current = false;
+        };
+    }, []);
 
     useEffect(() => {
         if (!enabled) {
@@ -90,22 +99,24 @@ export default function useLobbySocial({
         // The page's one connection to the lobby is also its party's. A
         // connection of its own to another place has nothing to do with it.
         const party = nativeSpace || endpointConfig ? null : partyStore();
-        const client = new LobbyConnection(
-            {
-                userId: id,
-                username: lobbyDisplayName(id, username),
-                avatar,
-                token,
-                ...avatarRef.current,
-            },
-            (next) => {
-                if (!active) return;
-                setSnapshot(next);
-                party?.receive(client, next);
-            },
-            { endpointConfig, nativeSpace, seat: party?.claim(id) }
-        );
-        party?.hold(client);
+        const resumed = party?.resume(id, setSnapshot);
+        const client =
+            resumed ??
+            new LobbyConnection(
+                {
+                    userId: id,
+                    username: lobbyDisplayName(id, username),
+                    avatar,
+                    token,
+                    ...avatarRef.current,
+                },
+                (next) => {
+                    if (party) party.receive(client, next);
+                    else if (active) setSnapshot(next);
+                },
+                { endpointConfig, nativeSpace, seat: party?.claim(id) }
+            );
+        if (!resumed) party?.hold(client, setSnapshot);
         connection.current = client;
         if (locationRef.current)
             client.setLobbyPresence?.(presentRef.current, locationRef.current);
@@ -117,11 +128,13 @@ export default function useLobbySocial({
                 ? flashRef.current
                 : null
         );
-        setSnapshot(initialLobbySnapshot());
-        void client.connect();
+        setSnapshot(client.snapshot);
+        if (!resumed) void client.connect();
         return () => {
             active = false;
-            if (connection.current === client) connection.current = null;
+            if (connection.current !== client) return;
+            connection.current = null;
+            if (!mounted.current && party?.handOff(client)) return;
             party?.release(client);
             void client.close();
         };

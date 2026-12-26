@@ -6,6 +6,7 @@ import {
 import { readLobbyGroups } from "@features/lobby/lobbyGroupValidation";
 import { initialLobbySnapshot } from "@features/lobby/LobbyConnection";
 import { PartyStore } from "./partyStore";
+import { returnTarget } from "./partyView";
 import { forgetSavedParty } from "./savedParty";
 
 /**
@@ -136,6 +137,13 @@ function lobby({ lasting = true } = {}) {
             async home() {
                 store ??= new PartyStore(open, () => now);
                 store.setPage({ identity, connects: false });
+                const retained = store.resume(userId, () => {});
+                if (retained) {
+                    home = retained as any;
+                    home.setLobbyPresence(true);
+                    await settled();
+                    return;
+                }
                 home = client(identity, store.claim(userId), (self, next) =>
                     store.receive(self, next)
                 );
@@ -144,10 +152,12 @@ function lobby({ lasting = true } = {}) {
                 await settled();
             },
             /** From one page to the next in the same document. */
-            async go(play?: string) {
+            async go(play?: string, retain = false) {
                 if (home) {
-                    store.release(home as any);
-                    void home.close();
+                    if (!retain || !store.handOff(home as any)) {
+                        store.release(home as any);
+                        void home.close();
+                    }
                     home = null;
                 }
                 store.setPage({ identity, connects: true, play });
@@ -175,6 +185,9 @@ function lobby({ lasting = true } = {}) {
     }
     return {
         tab,
+        get connections() {
+            return seats;
+        },
         time(value: number) {
             now = value;
             service.tick();
@@ -216,6 +229,51 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 describe("the party on every page", () => {
+    it.each(["home", "lobby"] as const)(
+        "returns everyone to %s on their original connection, only when the leader asks",
+        async (target) => {
+            const world = lobby();
+            const [ada, ben, cleo] = ["Ada", "Ben", "Cleo"].map(world.tab);
+            await ada.home();
+            await ben.home();
+            await ada.line.create("Friday");
+            expect(ada.store.returnWithParty(target)).toBe(false);
+            await ben.line.joinByCode(ada.line.view.joinCode);
+            await ada.line.play(sushi);
+            const play = ada.store.call().id;
+            for (const page of [ada, ben]) {
+                page.store.answerCall(play);
+                await page.go(play, true);
+            }
+            expect(ada.line.view.play.players).toBe(2);
+            expect(ben.store.returnWithParty(target)).toBe(false);
+            expect(ada.store.call()).toBeNull();
+            expect(ada.store.returnWithParty(target)).toBe(true);
+            await ada.home();
+            expect(ada.store.call()).toBeNull();
+            const call = ben.store.call();
+            expect(returnTarget(call.destination)).toBe(target);
+            expect(ben.line.view.play).toBeNull();
+            expect(ben.store.answerCall(call.id)).toBe(true);
+            expect(ben.store.answerCall(call.id)).toBe(false);
+            await ben.home();
+            expect(world.connections).toBe(2);
+            for (const page of [ada, ben]) {
+                expect(page.line.status).toBe("connected");
+                expect(page.line.view.play).toBeNull();
+                expect(names(page.line)).toEqual(["Ada", "Ben"]);
+                expect(page.store.call()).toBeNull();
+            }
+            // Someone joining afterwards never follows a stale return.
+            await cleo.home();
+            await cleo.line.joinByCode(ada.line.view.joinCode);
+            expect(cleo.store.call()).toBeNull();
+            expect(cleo.line.view.play).toBeNull();
+            await ada.line.play(golf);
+            expect(ben.store.call().destination).toEqual(golf);
+            expect(cleo.store.call().destination).toEqual(golf);
+        }
+    );
     it.each([2, 4])(
         "keeps a party of %d through a game, another game and home",
         async (count) => {

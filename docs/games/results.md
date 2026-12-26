@@ -147,7 +147,7 @@ it; that packet goes page to page and is never handed to a game.
 
 ## What the card offers next
 
-Under the visitor's own result the card has up to three buttons
+Under the visitor's own result the card offers these actions
 (`results/useAfterMatch.tsx`):
 
 -   **Rematch**, after a match at a matchmaking table: everyone who presses
@@ -158,9 +158,9 @@ Under the visitor's own result the card has up to three buttons
     people from that match. Each of them sees "Ada wants to stay together"
     and joins only by pressing Join. The offer goes from page to page, to
     that match's players and nobody else; a game never sees or sends one.
--   **Next game**: the best fit among the published games
-    ([discovery.md](discovery.md)). In a party the leader picks and takes
-    everyone along.
+-   **For your party** or **More to play** shows up to two other games
+    [the group can play](discovery.md). Each button names the game it
+    opens. In a party the leader picks and takes everyone along.
 
 With someone to play again or stay with, the card stays twenty seconds in
 place of nine, for as long as the keyboard or a controller is on it, and
@@ -171,7 +171,7 @@ On a controller the card shows d-pad down while the game hands it over, and
 the button that presses once the focus is there.
 
 A game that reports no result gets no card. Its own round-over screen stays
-in front; keep the bottom centre above the dock free of buttons that must be
+in front. Keep the bottom right above the dock free of buttons that must be
 pressed ([safe-area.md](safe-area.md)).
 
 ## The check

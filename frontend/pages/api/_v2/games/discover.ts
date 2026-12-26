@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { proc, NoApi } from "@utils/rpc/server";
 import { publicGames } from "@features/games/publish/searchGames";
+import { readHomeGames } from "@features/games/publish/homeGamesServer";
 import type { StaffPickGame } from "@features/games/interface/staffPickCards";
 
 /** The list changes when someone publishes: a minute old is fresh. */
@@ -14,17 +15,29 @@ async function read() {
             import("@features/games/gameSlugServer"),
             import("@utils/staffPicks"),
         ]);
-    return publicGames({
-        linked: () => linkedGameIds(),
-        picks: () => readStaffPickIds(),
-        load: (id) => loadRegisteredGame(id),
-    });
+    // A featured game can also be a staff pick. Read each release once,
+    // keeping the order of the public list and Home's cover when available.
+    const reads = new Map<string, ReturnType<typeof loadRegisteredGame>>();
+    const load = (id: string) => {
+        if (!reads.has(id)) reads.set(id, loadRegisteredGame(id));
+        return reads.get(id);
+    };
+    const [listed, home] = await Promise.all([
+        publicGames({
+            linked: () => linkedGameIds(),
+            picks: () => readStaffPickIds(),
+            load,
+        }),
+        readHomeGames(load),
+    ]);
+    return Array.from(
+        new Map([...listed, ...home].map((game) => [game.id, game])).values()
+    );
 }
 
 /**
- * The published games anyone may be offered, staff picks first: the same
- * public list world search uses, for "Next game" on a game's page. No
- * draft is ever in it.
+ * Public games to recommend after a match. Include the featured releases
+ * on Home even when they have no short address or staff pick.
  */
 export const discover = proc({
     schema: z.object({}),

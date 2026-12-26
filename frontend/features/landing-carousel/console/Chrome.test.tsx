@@ -427,3 +427,39 @@ test("leads to the others' game, and says why one isn't for this many", () => {
     reason("Needs 3 players", 1);
     expect(note().textContent).toBe("Needs 3 players");
 });
+
+test("the same mic stays between chat and the controller as chat opens", () => {
+    const toggle = jest.fn();
+    const chat = { open: false, unread: 0, toggle: jest.fn() };
+    const mic = {
+        live: false,
+        pressed: false,
+        busy: false,
+        error: "",
+        toggle,
+        label: "Enable party microphone",
+    };
+    render({ mic, chat });
+    const button = view.querySelector<HTMLButtonElement>("[data-console-mic]");
+    expect(button.previousElementSibling.classList.contains("chat-dock")).toBe(
+        true
+    );
+    expect(
+        button.nextElementSibling.hasAttribute("data-console-controller")
+    ).toBe(true);
+    act(() => button.click());
+    expect(toggle).toHaveBeenCalledTimes(1);
+    expect(chat.toggle).not.toHaveBeenCalled();
+    render({
+        mic: {
+            ...mic,
+            live: true,
+            pressed: true,
+            label: "Mute party microphone",
+        },
+        chat: { ...chat, open: true },
+    });
+    expect(view.querySelector("[data-console-mic]")).toBe(button);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(button.title).toBe("Mute party microphone");
+});

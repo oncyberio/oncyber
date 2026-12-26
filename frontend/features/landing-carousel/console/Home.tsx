@@ -31,6 +31,8 @@ import Header from "../components/Header";
 import { coverSources, fallbackCover, screenCover } from "../coverSources";
 import type { FeedCategory, LandingCard } from "../types";
 import type { TemplateGridData } from "../components/TemplateCatalog";
+import type { LobbyMic } from "@features/lobby/useLobbyMic";
+import { useGameEntrance } from "./useGameEntrance";
 import AvatarStage from "./AvatarStage";
 import { createBriefCamera } from "./briefCamera";
 import {
@@ -84,6 +86,8 @@ interface Props {
     onOutfitChange?: (outfit: Outfit | undefined) => void;
     chat?: HomeChatState;
     closeChat: () => void;
+    mic?: LobbyMic;
+    connectMic?: () => void;
     chatDock?: (element: HTMLDivElement | null) => void;
     social?: "party";
     /** How many people in the lobby could be invited, once it says so. */
@@ -178,6 +182,8 @@ export default function Home({
     chat,
     closeChat,
     chatDock,
+    mic,
+    connectMic,
     openSocial,
     closeSocial,
     alerts,
@@ -190,9 +196,24 @@ export default function Home({
     const root = useRef<HTMLDivElement>(null);
     const { t } = useCyberTranslation();
     const { muted, toggle, sound, message, notify } = useFeedback();
+    const [wake, setWake] = useState(false);
+    useEffect(() => {
+        if (!wake) return;
+        if (paused || (mic && !mic.busy)) {
+            setWake(false);
+            if (!paused && mic && !mic.live) mic.toggle();
+            return;
+        }
+        const timer = setTimeout(() => setWake(false), 8000);
+        return () => clearTimeout(timer);
+    }, [wake, mic, paused]);
+    useEffect(() => {
+        if (mic?.error) notify(t(mic.error));
+    }, [mic?.error]);
     const [editing, setEditing] = useState(false);
     const [editProfile, setEditProfile] = useState(false);
     const [departing, setDeparting] = useState(false);
+    useGameEntrance(root, !paused && !jump, setDeparting);
     const [gameFocus, setGameFocus] = useState(false);
     const [portrait, setPortrait] = useState("/models/regulars/orange.webp");
     const homeFriends = useHomeFriends();
@@ -790,6 +811,24 @@ export default function Home({
                     current={browsing ? current : null}
                     showBack={creating}
                     chatDock={chatDock}
+                    mic={
+                        mic ??
+                        (connectMic
+                            ? {
+                                  live: false,
+                                  pressed: false,
+                                  busy: wake,
+                                  label: wake
+                                      ? "Connecting voice…"
+                                      : "Enable lobby microphone",
+                                  error: "",
+                                  toggle: () => {
+                                      setWake(true);
+                                      connectMic();
+                                  },
+                              }
+                            : undefined)
+                    }
                     chat={{
                         open: chatOpen,
                         unread: alerts?.messages ?? 0,

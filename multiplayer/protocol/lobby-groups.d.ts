@@ -106,6 +106,8 @@ export interface LobbyGroupsSnapshot {
     gameTravelSupported?: boolean;
     /** The server knows `ready`, `transfer`, `play` and `restore`, and keeps a party while its members change pages. */
     partyPlaySupported?: boolean;
+    /** Private party signaling remains available while members are in a game or space. */
+    partyVoice?: boolean;
     groups: LobbyGroup[];
     invitations: LobbyGroupInvitation[];
     serverNow: number;

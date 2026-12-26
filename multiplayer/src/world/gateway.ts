@@ -278,6 +278,17 @@ export class WorldGateway {
             if (preview) this.options.post({ type: "group-preview", actor: c.id, data: preview });
             return;
         }
+        if (type === "party-rtc") {
+            // Party voice follows membership across worlds. Only the coordinator
+            // knows who is still in the party, including on other workers.
+            if (!c.ready || !this.allow(c, "signal")) return;
+            const { groupId, to, payload } = data || {};
+            if (typeof groupId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(groupId)) return;
+            if (typeof to !== "string" || !/^[1-9]\d{0,15}$/.test(to) || !Number.isSafeInteger(Number(to)) || to === sessionId) return;
+            if (!["ready", "offer", "answer", "candidate"].includes(payload?.kind) || Buffer.byteLength(JSON.stringify(payload)) > 15000) return;
+            this.options.post({ type: "party-rtc", actor: c.id, data: { groupId, to, payload } });
+            return;
+        }
         if (type === "lobby-flash") {
             if (!c.ready) return;
             if (data?.flash === null) {
@@ -435,7 +446,7 @@ export class WorldGateway {
     }
     deliverGroup(to: string, event: string, data: unknown) {
         const c = this.sessions.get(to);
-        if (c?.ready && ["lobby-groups", "lobby-group-result", "lobby-group-preview"].includes(event)) this.control(c, event, data);
+        if (c?.ready && ["lobby-groups", "lobby-group-result", "lobby-group-preview", "party-rtc"].includes(event)) this.control(c, event, data);
     }
     placeGroup(id: string, travelId: string, pose: LobbyGroupPose, peers: string[], held: boolean) {
         const c = this.sessions.get(id);

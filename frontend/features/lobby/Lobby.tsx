@@ -71,6 +71,7 @@ import { lobbyPanelSurface } from "./lobbyPanelStyles";
 import EmotePanel from "./EmotePanel";
 import LobbyGroupsModal from "./LobbyGroupsModal";
 import LobbyGroupNotices from "./LobbyGroupNotices";
+import { useLobbyMic } from "./useLobbyMic";
 import LobbyVoiceRequests from "./LobbyVoiceRequests";
 import { useLobbySocialHandoff } from "@features/games/social/lobbySocialHandoff";
 import LobbySummonNotice from "./LobbySummonNotice";
@@ -1382,39 +1383,20 @@ export default function Lobby({
         []
     );
 
-    const stage = social.stage;
-    const onStage = !!stage?.speakers.some(
-        (speaker) => speaker.sessionId === social.sessionId
+    const mic = useLobbyMic(social);
+    const chatMic = (
+        <button
+            type="button"
+            data-lobby-mic=""
+            aria-label={mic.label}
+            title={mic.label}
+            aria-pressed={mic.pressed}
+            disabled={mic.busy}
+            onClick={mic.toggle}
+        >
+            <LobbyDockIcon name={mic.live ? "mic" : "mic-off"} />
+        </button>
     );
-    // Lobby voice is admin-approved: until then the mic button asks to speak.
-    const voiceGated =
-        !!stage?.spatial && !onStage && social.voiceState !== "live";
-    const voiceLabel = voiceGated
-        ? stage.muted
-            ? "An admin muted you"
-            : stage.role
-            ? "Join voice"
-            : stage.requested
-            ? "Request sent · Cancel"
-            : "Request to speak"
-        : social.voiceState === "live"
-        ? "Mute microphone"
-        : social.voiceState === "connecting"
-        ? "Connecting voice…"
-        : "Enable microphone";
-    const pressVoice = () => {
-        if (!voiceGated) return void social.toggleVoice();
-        if (stage.muted) return void social.listen();
-        if (stage.role) {
-            // Admins skip the queue; the server still applies the speaker cap.
-            void social.adminAction("stage-add", social.sessionId);
-            return void social.toggleVoice();
-        }
-        social.requestVoice(stage.requested);
-        // Hear whoever is on voice while the request waits.
-        if (!stage.requested && social.voiceState === "off")
-            void social.listen();
-    };
     return (
         <>
             <LobbySurface
@@ -1731,31 +1713,22 @@ export default function Lobby({
                                 undefined
                             }
                         >
-                            <div className="dock-item">
-                                <span>{voiceLabel}</span>
-                                <button
-                                    className="dock-button"
-                                    aria-label={voiceLabel}
-                                    aria-pressed={
-                                        voiceGated
-                                            ? stage.requested
-                                            : social.voiceState === "live"
-                                    }
-                                    disabled={
-                                        social.status !== "connected" ||
-                                        social.voiceState === "connecting"
-                                    }
-                                    onClick={pressVoice}
-                                >
-                                    <LobbyDockIcon
-                                        name={
-                                            social.voiceState === "live"
-                                                ? "mic"
-                                                : "mic-off"
-                                        }
-                                    />
-                                </button>
-                            </div>
+                            {phoneControls && (
+                                <div className="dock-item">
+                                    <span>{mic.label}</span>
+                                    <button
+                                        className="dock-button"
+                                        aria-label={mic.label}
+                                        aria-pressed={mic.pressed}
+                                        disabled={mic.busy}
+                                        onClick={mic.toggle}
+                                    >
+                                        <LobbyDockIcon
+                                            name={mic.live ? "mic" : "mic-off"}
+                                        />
+                                    </button>
+                                </div>
+                            )}
                             {phoneControls && (
                                 <div
                                     className="dock-item"
@@ -2047,13 +2020,13 @@ export default function Lobby({
                             )}
                         </div>
                     )}
-                {social.voiceError && !avatarOpen && (
+                {mic.error && !avatarOpen && (
                     <div
                         className="voice-notice"
                         data-search={exploreMounted || undefined}
                         role="status"
                     >
-                        {social.voiceError}
+                        {mic.error}
                     </div>
                 )}
                 {avatarOpen && (
@@ -2345,22 +2318,30 @@ export default function Lobby({
                 }
             >
                 {away && (
-                    <button
-                        className="destination-group-toggle"
-                        onClick={() =>
-                            setDestinationGroupsOpen((value) => !value)
-                        }
-                        aria-expanded={destinationGroupsOpen}
-                    >
-                        <LobbyDockIcon name="people" />
-                        <span>{selectedGroup?.name || "Your parties"}</span>
-                        <Icon
-                            name={destinationGroupsOpen ? "close" : "chevron"}
-                            size={13}
-                        />
-                    </button>
+                    <div className="destination-party">
+                        <button
+                            className="destination-group-toggle"
+                            onClick={() =>
+                                setDestinationGroupsOpen((value) => !value)
+                            }
+                            aria-expanded={destinationGroupsOpen}
+                        >
+                            <LobbyDockIcon name="people" />
+                            <span>{selectedGroup?.name || "Your parties"}</span>
+                            <Icon
+                                name={
+                                    destinationGroupsOpen ? "close" : "chevron"
+                                }
+                                size={13}
+                            />
+                        </button>
+                        {social.partyVoiceSupported &&
+                            groups.length > 0 &&
+                            chatMic}
+                    </div>
                 )}
                 <LobbyChat
+                    beside={!phoneControls && !away ? chatMic : undefined}
                     social={social}
                     open={chatOpen}
                     dockToggle={phoneControls && !away}

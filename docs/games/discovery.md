@@ -98,6 +98,8 @@ The counts are taken at most every two seconds, whoever asks.
 
 ## After a match
 
-The page's result card ends with what to do next ([results.md](results.md)):
-Rematch, Stay together, Next game. Next game takes `nextGame`: the best
-fit for the party among the published games, going round the list.
+After a match the [result card](results.md) offers up to two other public
+games, including releases featured on Home. `recommendedGames` checks the
+party size, counting extra players on this device. Joga3000 and Hoop3000
+suggest each other if everyone fits. Other games follow the usual ranking,
+with shared tags breaking ties and then the order around the shelf.

@@ -799,7 +799,7 @@ export const conversationStyles = css`
             backdrop-filter: none;
             -webkit-backdrop-filter: none;
             /* Programmatic focus on Enter still opens the same input. */
-            > :not([data-chat-toggle]) {
+            > :not([data-chat-toggle]):not([data-lobby-mic]) {
                 position: absolute;
                 opacity: 0;
                 pointer-events: none;

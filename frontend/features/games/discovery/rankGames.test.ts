@@ -1,7 +1,7 @@
 import { staffPickGameCards } from "../interface/staffPickCards";
 import { publicGameEntry } from "../publish/searchGames";
 import { gamePlay, readGamePlay } from "./gamePlay";
-import { nextGame } from "./nextGame";
+import { recommendedGames } from "./recommendedGames";
 import {
     actionHref,
     asksForMatch,
@@ -222,7 +222,7 @@ describe("what the button says", () => {
 
 it("goes round the games for the next one, among those that suit", () => {
     const next = (current: string, partySize: number) =>
-        nextGame(shelf, current, { partySize })?.id ?? null;
+        recommendedGames(shelf, current, { partySize })[0]?.id ?? null;
     expect(next("tag", 1)).toBe("puzzle");
     // From puzzle on to hoops, not back to the game before.
     expect(next("puzzle", 1)).toBe("hoops");
@@ -233,7 +233,40 @@ it("goes round the games for the next one, among those that suit", () => {
     ]);
     expect(next("tag", 7)).toBeNull();
     expect(next("not-listed", 8)).toBe("tag");
-    expect(nextGame([], "tag", { partySize: 1 })).toBeNull();
+    expect(recommendedGames([], "tag", { partySize: 1 })).toEqual([]);
+});
+
+it("pairs the two sports, only when published and the whole group fits", () => {
+    const football = game("hotfoot", [1, 8], [2, 3, 4]);
+    const basketball = game("hoop3000", [1, 4], [2, 4]);
+    const games = [football, tag, puzzle, basketball, basketball, football];
+    const picks = (from: string, partySize: number) =>
+        order(recommendedGames(games, from, { partySize }));
+    expect(picks("hotfoot", 2)).toEqual(["hoop3000", "tag"]);
+    expect(picks("hoop3000", 1)).toEqual(["hotfoot", "tag"]);
+    expect(picks("hotfoot", 3)).toEqual(["tag"]);
+    expect(recommendedGames([football], "hotfoot", { partySize: 2 })).toEqual(
+        []
+    );
+});
+
+it("favours shared tags among equal fits, skipping unknown and undersized groups", () => {
+    const same = { ...hoops, tags: ["game", "sports"] };
+    const games = [
+        { ...tag, tags: ["game", "sports"] },
+        { id: "old", href: "/games/old" },
+        game("needs-three", [3, 5]),
+        duel,
+        same,
+        same,
+    ];
+    expect(order(recommendedGames(games, "tag", { partySize: 2 }))).toEqual([
+        "hoops",
+        "duel",
+    ]);
+    expect(
+        recommendedGames(games.slice(0, 3), "tag", { partySize: 2 })
+    ).toEqual([]);
 });
 
 it("knows a card's game by where it goes", () => {

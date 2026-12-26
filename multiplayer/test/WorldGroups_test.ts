@@ -63,6 +63,35 @@ function trip(accepting: string[] = ["2", "3"]) {
     return { ...f, groupId, travelId, travel, act, ready, wellFormed: () => wellFormed(f.events) };
 }
 describe("authoritative lobby groups", () => {
+    it("keeps party voice private to two connected members through a world change, disconnect and rejoin", () => {
+        const f = fixture(), groupId = f.create(), payload = { kind: "ready" };
+        const signal = (actor: string, to: string, party = groupId) => f.service.partyRTC(actor, { groupId: party, to, payload });
+        const deliveries = () => f.events.filter(item => item.event === "party-rtc");
+        assert.equal(f.service.snapshot("1").partyVoice, true);
+        f.accept("2");
+        const other = f.action("2", "create", { name: "Another party" }).groupId;
+        assert(other);
+        signal("1", "2", other); signal("2", "1", other);
+        signal("1", "1"); signal("1", "3"); signal("3", "1"); signal("4", "2");
+        assert.deepStrictEqual(deliveries(), [], "neither a pending invitation nor another shared party grants access");
+        f.accept("3");
+        assert(!f.action("2", "active-world", { active: true }).error);
+        signal("1", "2");
+        assert.deepStrictEqual(deliveries(), [{ id: "2", event: "party-rtc", data: { groupId, from: "1", payload } }]);
+        assert.deepStrictEqual(f.service.snapshot("3").groups[0].messages, []);
+        f.service.disconnect("2");
+        signal("1", "2"); signal("2", "1");
+        f.time(1000 + PARTY_AWAY_SHOWN_MS);
+        signal("1", "2"); signal("2", "1");
+        f.arrive("5", "traveller-2");
+        signal("1", "2"); signal("2", "1");
+        assert.equal(deliveries().length, 1, "the reserved seat cannot signal, even before it is shown as away");
+        signal("5", "1");
+        assert.deepStrictEqual(deliveries()[1], { id: "1", event: "party-rtc", data: { groupId, from: "5", payload } });
+        assert(!f.action("5", "leave", { groupId }).error);
+        signal("1", "5"); signal("5", "1");
+        assert.equal(deliveries().length, 2);
+    });
     it("shares only the owner's bounded card id with joined members in the lobby", () => {
         const f = fixture(), groupId = f.create(), cardId = "game-luna-luna-1987";
         const preview = (actor: string, card: unknown) => f.service.preview(actor, { groupId, cardId: card, ownerId: "1", href: "https://elsewhere.test" });
@@ -779,6 +808,25 @@ describe("authoritative lobby groups", () => {
 });
 
 describe("worker-owned group formation", () => {
+    it("bounds party voice traffic before it reaches the coordinator, including outside the lobby", async () => {
+        const posts: any[] = [], gateway = new WorldGateway({ owner: 0, shared: createSharedWorld(2), epoch: 1, roomId: "world", region: "local", post: message => posts.push(message) });
+        gateway.reserve({ id: 1, slot: 0, owner: 0, token: "group", expires: Date.now() + 10000, profile: { sessionId: "1", username: "Guest", userId: "guest", avatar: "", VRM: "", scale: 1 } });
+        await gateway.accept("group", { sendControl: () => true, sendDatagram: () => true, bufferedAmount: () => 0, close: () => {} });
+        const send = (data = {}) => gateway.receiveControl("1", "party-rtc", { groupId: "party", to: "2", from: "3", payload: { kind: "ready" }, ...data });
+        const signals = () => posts.filter(post => post.type === "party-rtc");
+        send();
+        gateway.receiveControl("1", "lobby-ready", {});
+        gateway.groupPresence("1", true);
+        for (const kind of ["ready", "offer", "answer", "candidate"]) send({ payload: { kind } });
+        assert.deepStrictEqual(signals(), ["ready", "offer", "answer", "candidate"].map(kind => ({ type: "party-rtc", actor: 1, data: { groupId: "party", to: "2", payload: { kind } } })));
+        for (const to of ["1", 2, "02", "x", ["2"], null]) send({ to });
+        for (const groupId of [null, "a/b", "x".repeat(129)]) send({ groupId });
+        for (const payload of [null, {}, { kind: "message" }, { kind: "offer", sdp: "界".repeat(5000) }]) send({ payload });
+        assert.equal(signals().length, 4);
+        for (let i = 0; i < 60; i++) send();
+        assert(signals().length <= 40, "a sender cannot exceed the signaling burst by varying payloads");
+        gateway.stop();
+    });
     for (const input of [false, true]) it(`holds authoritative pose against stale and new movement (input: ${input})`, async () => {
         const shared = createSharedWorld(2), messages: any[] = [], posts: any[] = [];
         const gateway = new WorldGateway({ owner: 0, shared, epoch: 1, roomId: "world", region: "local", post: message => posts.push(message) });
@@ -858,6 +906,15 @@ describe("cross-worker lobby group sockets", function () {
             await send(b, "active-world", { active: true, location: { state: "space", destination } });
             await until(() => latest(a).groups[0].members.find((member: any) => member.id === b.id)?.location?.state === "space");
             assert.deepEqual(latest(a).groups[0].members.find((member: any) => member.id === b.id).location, { state: "space", destination });
+            assert(latest(a).partyVoice && latest(b).partyVoice);
+            const ready = { kind: "ready" }, offer = { kind: "offer", offer: { offer: { type: "offer", sdp: "private" }, map: {} } };
+            b.ws.send(JSON.stringify({ type: "party-rtc", data: { groupId, to: a.id, from: witness.id, payload: ready } }));
+            await until(() => a.events.some(event => event.type === "party-rtc"));
+            assert.deepStrictEqual(a.events.find(event => event.type === "party-rtc").data, { groupId, from: b.id, payload: ready });
+            a.ws.send(JSON.stringify({ type: "party-rtc", data: { groupId, to: b.id, payload: offer } }));
+            await until(() => b.events.some(event => event.type === "party-rtc"));
+            assert.deepStrictEqual(b.events.find(event => event.type === "party-rtc").data, { groupId, from: a.id, payload: offer });
+            assert(!witness.events.some(event => event.type === "party-rtc"));
             await send(b, "message", { groupId, text: "Still chatting inside the gallery" });
             await until(() => latest(a).groups[0].messages.length === 2);
             assert(!witness.events.some(event => JSON.stringify(event).includes("Still chatting inside the gallery")));

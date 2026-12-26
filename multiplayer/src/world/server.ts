@@ -183,13 +183,14 @@ export async function createWorldServer(options: WorldOptions = {}) {
                         updateBudget();
                         metadataRevision++;
                         broadcast({ type: "member", member });
-                    } else if (["group-ready", "group-action", "group-preview", "group-placed"].includes(message.type)) {
+                    } else if (["group-ready", "group-action", "group-preview", "group-placed", "party-rtc"].includes(message.type)) {
                         const seat = seats.get(message.actor);
                         if (!seat?.active || seat.owner !== owner) return;
                         const actor = String(seat.id);
                         if (message.type === "group-ready") groups.connect(actor);
                         else if (message.type === "group-action") groups.action(actor, message.data);
                         else if (message.type === "group-preview") groups.preview(actor, message.data);
+                        else if (message.type === "party-rtc") groups.partyRTC(actor, message.data);
                         else groups.placed(actor, message.travelId);
                     } else if (message.type === "stage-action") {
                         const seat = seats.get(message.actor),

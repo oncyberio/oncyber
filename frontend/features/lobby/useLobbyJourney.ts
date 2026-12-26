@@ -1,5 +1,6 @@
 import { warmDestination } from "./destinationWarmup";
 import { prepareGameDestination } from "@features/games/loading/gamePrepare";
+import { returnWithParty, usePartyReturn } from "@features/party/partyLine";
 import { createHostedExperienceLocation } from "@utils/experienceLocation";
 import {
     getLobbyPortalPreview,
@@ -15,6 +16,7 @@ import {
     destinationFrameUrl,
     canOpenDestinationNormally,
     isLobbyDestinationMessage,
+    LOBBY_DESTINATION_PROTOCOL,
     lobbyHostMessage,
     readLobbyTravelView,
     type LobbyTravelView,
@@ -192,6 +194,34 @@ export function useLobbyJourney(
         );
         send({ type: "cancel" });
     }, [send]);
+    // A hosted gallery or game has no party socket of its own. Give its
+    // normal departure a chance to hand back the last view, even through
+    // a nested world frame. A stalled frame must not strand a follower.
+    const following = useRef<ReturnType<typeof setTimeout>>();
+    useEffect(
+        () => () => {
+            clearTimeout(following.current);
+            following.current = undefined;
+        },
+        [snapshot.attempt, snapshot.phase]
+    );
+    usePartyReturn((target) => {
+        if (target !== "lobby") return false;
+        const { phase, attempt } = current.current;
+        if (phase === "entered" && frameRef.current?.contentWindow) {
+            clearTimeout(following.current);
+            following.current = setTimeout(cancel, 4000);
+            frameRef.current.contentWindow.postMessage(
+                {
+                    protocol: LOBBY_DESTINATION_PROTOCOL,
+                    attempt,
+                    type: "relay:back",
+                },
+                window.location.origin
+            );
+        } else if (phase !== "idle" && phase !== "returning") cancel();
+        return true;
+    });
     const prepareDestination = useCallback(
         (
             selected: LobbyDestination,
@@ -390,6 +420,12 @@ export function useLobbyJourney(
             )
                 return;
             const data = event.data;
+            if (
+                data.type === "back" &&
+                active.phase === "entered" &&
+                !following.current
+            )
+                returnWithParty("lobby");
             // The visitor chose another world for their party. The world
             // has already dissolved: come back as for the back arrow, then
             // the lobby asks the party along.

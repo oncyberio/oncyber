@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { fromFrame } from "../../frame/frameOrigin";
+import {
+    returnWithParty,
+    usePartyReturn,
+    type PartyReturn,
+} from "@features/party/partyLine";
 import { useRouter } from "next/router";
 import { requestLobbyDestinationBack } from "@utils/lobbyDestinationBridge";
 import { createGameDeparture, type DepartureReason } from "./gameDeparture";
@@ -83,43 +88,56 @@ export function useGameDeparture(options: {
         return () => clearTimeout(timer);
     }, [offer]);
 
-    const leave = useRef((why: DepartureReason = "self") => {
-        if (departure.current.started) return;
-        const { room, inParty, name } = latest.current;
-        reason.current = why;
-        document.exitPointerLock?.();
-        setLeaving(true);
-        setOffer(null);
-        // Tell the party first: the room closes when this page goes away.
-        if (inParty && room)
-            announcePartyLeave((data) => room.relay(data), name);
-        // In a lobby trip the bridge runs `depart` below, then goes back.
-        // A standalone game returns to the console home, not an extra 3D lobby.
-        if (requestLobbyDestinationBack()) return;
-        const trip = departure.current;
-        const attempt = ++navigation.current;
-        const cancelled = () => {
-            // A replacement which unmounted this page already owns the visit.
-            setTimeout(() => {
+    const leave = useRef(
+        (
+            why: DepartureReason = "self",
+            target: PartyReturn = "home",
+            following = false
+        ) => {
+            if (departure.current.started) return;
+            const { room, inParty, name } = latest.current;
+            reason.current = why;
+            document.exitPointerLock?.();
+            setLeaving(true);
+            setOffer(null);
+            // Tell the party first: the room closes when this page goes away.
+            const together =
+                following ||
+                (inParty && why === "self" && returnWithParty(target));
+            if (inParty && room && !together)
+                announcePartyLeave((data) => room.relay(data), name);
+            // In a lobby trip the bridge runs `depart` below, then goes back.
+            // A standalone game returns to the console home, not an extra 3D lobby.
+            if (requestLobbyDestinationBack()) return;
+            const href = target === "lobby" ? "/?lobby=1" : "/";
+            void router.prefetch?.(href)?.catch(() => {});
+            const trip = departure.current;
+            const attempt = ++navigation.current;
+            const cancelled = () => {
+                // A replacement which unmounted this page already owns the visit.
+                setTimeout(() => {
+                    if (attempt !== navigation.current) return;
+                    trip.callOff();
+                    stay.current();
+                }, 0);
+            };
+            void trip.stage(why).then(async () => {
+                // Back also works during loading, before there is a frame to stage.
                 if (attempt !== navigation.current) return;
-                trip.callOff();
-                stay.current();
-            }, 0);
-        };
-        void trip.stage(why).then(async () => {
-            // Back also works during loading, before there is a frame to stage.
-            if (attempt !== navigation.current) return;
-            force.current = setTimeout(
-                () => window.location.replace("/"),
-                LEAVE_FORCE_MS
-            );
-            try {
-                if ((await router.replace("/")) === false) cancelled();
-            } catch {
-                cancelled();
-            }
-        });
-    });
+                force.current = setTimeout(
+                    () => window.location.replace(href),
+                    LEAVE_FORCE_MS
+                );
+                try {
+                    if ((await router.replace(href)) === false) cancelled();
+                } catch {
+                    cancelled();
+                }
+            });
+        }
+    );
+
+    usePartyReturn((target) => leave.current("party", target, true));
 
     return {
         /** Start the trip back. Every exit goes through here. */

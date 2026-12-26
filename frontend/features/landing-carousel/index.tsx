@@ -18,6 +18,7 @@ import {
 import type { LandingCard } from "./types";
 import { creationToggleStep, creationStep } from "./creationSteps";
 import { homeQuery } from "./console/catalog";
+import type { LobbyMic } from "@features/lobby/useLobbyMic";
 import ConsoleHome from "./console/Home";
 import { LocalPlayersProvider } from "@features/local-players/LocalPlayers";
 import { useJump } from "./console/useJump";
@@ -239,6 +240,7 @@ function LandingContent(props: LandingPageProps) {
     }, []);
     // The connection to the lobby. It opens for whoever chats or looks at
     // their party, comes with a friend's link, or already has a party.
+    const [mic, setMic] = useState<LobbyMic>();
     const [joined, setJoined] = useState(false);
     const [alerts, setAlerts] = useState<SocialAlerts>();
     // Party opens over the chat, which is still there once Party closes.
@@ -851,6 +853,8 @@ function LandingContent(props: LandingPageProps) {
                 chat={chat}
                 closeChat={closeChat}
                 chatDock={setChatDock}
+                mic={mic}
+                connectMic={() => setJoined(true)}
                 openSocial={openSocial}
                 closeSocial={closeSocial}
                 alerts={alerts}
@@ -1261,6 +1265,7 @@ function LandingContent(props: LandingPageProps) {
                             chatDock={home && !blocked ? chatDock : null}
                             openSocial={openSocial}
                             onJoined={setJoined}
+                            onMic={setMic}
                             onInvitable={setInvitable}
                             stageModel={stageModel}
                             reviewTrip={
