@@ -1,5 +1,6 @@
 import { decodePacket } from "./matchWire";
 import type { MatchSeat, Signal } from "./matchSignal";
+import type { MatchTraffic } from "../health/matchTraffic";
 
 /** This page's own way to the room and back, and when it was last asked. */
 export type RoomLeg = { rtt: number; last: number; at: number };
@@ -10,6 +11,7 @@ type Options = {
     config: () => Promise<RTCConfiguration | null>;
     failed: () => void;
     ack: (n: number) => void;
+    traffic?: MatchTraffic;
 };
 
 // Both ends create negotiated streams with the same ids. No remote-created
@@ -100,7 +102,10 @@ export class MatchPeer {
         // Sample twice per second once stable. Give backgrounded tabs
         // enough time to answer before rebuilding a live connection.
         if (this.probe && now - this.probe < 450) return;
-        if (this.probe > this.echo) {
+        const lost = this.probe > this.echo;
+        // Not the network's doing when this page itself stood still.
+        if (this.probe && late <= 250) this.options.traffic?.probe(lost);
+        if (lost) {
             // This page stood still (a game loads, say): the answer may be
             // waiting behind this very tick. Ask again. Three times at most,
             // so a page that is always busy still notices a dead link.
@@ -182,6 +187,7 @@ export class MatchPeer {
             if (this.nonce !== nonce) return;
             if (!config) return this.reset();
             const pc = (this.pc = new RTCPeerConnection(config));
+            this.options.traffic?.watch(pc);
             pc.onconnectionstatechange = () => {
                 if (
                     this.pc === pc &&
@@ -268,6 +274,7 @@ export class MatchPeer {
                     this.echo = n;
                     this.misses = this.retries = this.held = 0;
                     const latency = now - n;
+                    this.options.traffic?.answered(latency);
                     this.samplesMs.push(latency);
                     if (this.samplesMs.length > 5) this.samplesMs.shift();
                     if (!this.samples++) this.rtt = latency;
@@ -350,6 +357,7 @@ export class MatchPeer {
             performance.now() +
             Math.min(30000, 1000 * 2 ** Math.min(this.retries++, 5));
         pc?.close();
+        if (pc) this.options.traffic?.unwatch(pc);
         if (pc) this.options.failed();
     }
 }

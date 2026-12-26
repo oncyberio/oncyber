@@ -1,4 +1,6 @@
 import { MatchMesh, type IceConfig } from "./matchMesh";
+import { readMatchRoute } from "./matchRoute";
+import type { MatchTraffic } from "../health/matchTraffic";
 /**
  * The page's half of matchmaking (docs/games/matchmaking.md): a game asks
  * to gather players for itself or for one part of it, the game's room
@@ -120,7 +122,8 @@ export class TablesBridge {
         /** `table`, `table-data` and `table-limit`, to the game's frame. */
         private post: (kind: string, data: object) => void,
         private now: () => number = () => Date.now(),
-        ice?: IceConfig
+        ice?: IceConfig,
+        private traffic?: MatchTraffic
     ) {
         if (ice)
             this.mesh = new MatchMesh(
@@ -128,12 +131,14 @@ export class TablesBridge {
                 ice,
                 (from, data) =>
                     post("table-data", { from, data, ...this.active }),
-                () => this.attach(null)
+                () => this.attach(null),
+                traffic
             );
     }
 
     dispose() {
         clearTimeout(this.expiry);
+        this.traffic?.stop("table");
         this.mesh?.close();
         this.room = null;
     }
@@ -157,6 +162,7 @@ export class TablesBridge {
             return;
         } else this.mesh?.close();
         if (!room) {
+            this.traffic?.stop("table");
             this.active = null;
             for (const activity of this.watched) this.offline(activity);
             return;
@@ -180,21 +186,30 @@ export class TablesBridge {
                     activity: message.activity,
                     table: message.table,
                 };
-                if (message.rtc === 1)
+                const route = readMatchRoute(message, "relay");
+                if (route)
                     this.mesh?.roster(
                         message.table,
                         message.self,
-                        message.members
+                        message.members,
+                        route
                     );
                 else this.mesh?.clear();
+                if (message.phase === "playing")
+                    this.traffic?.players(
+                        "table",
+                        message.self,
+                        message.members
+                    );
             } else if (
                 message.activity === this.active?.activity &&
                 ["ended", "idle"].includes(message.phase)
             ) {
+                this.traffic?.stop("table");
                 this.mesh?.clear();
                 this.active = null;
             }
-            const { rtc, ...state } = message;
+            const { rtc, route, ...state } = message;
             this.post("table", { state });
         });
         room.onMessage("game-table-data", (message) => {
@@ -202,6 +217,7 @@ export class TablesBridge {
             const [from, data, table] = message;
             if (table !== undefined && table !== this.active?.table) return;
             if (typeof from === "string" && Array.isArray(data)) {
+                this.traffic?.byRoom(data);
                 if (this.mesh) this.mesh.receive(from, data);
                 else this.post("table-data", { from, data, ...this.active });
             }
@@ -261,6 +277,7 @@ export class TablesBridge {
         }
         if (!this.ops.take(this.now())) return false;
         if (request.op === "leave") {
+            this.traffic?.stop("table");
             this.active = null;
             this.mesh?.clear();
         }
@@ -280,6 +297,8 @@ export class TablesBridge {
         try {
             if (this.mesh?.send(packet)) return true;
             if (!this.room) return false;
+            delete packet.sure;
+            this.traffic?.byRoom(packet.data);
             this.room.send("game-table-data", packet);
             return true;
         } catch {
