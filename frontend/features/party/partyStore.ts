@@ -484,7 +484,56 @@ const store = new PartyStore(async (identity, seat, onChange) => {
 
 let awake = false;
 /** The visitor's party on this page. */
+/** Stand-in friends for pictures (`/?demo=4`). Only on the demo branch. */
+const DEMO = [
+    ["You", "orange"],
+    ["Mina", "luna"],
+    ["Theo", "tide"],
+    ["Ines", "ember"],
+    ["Kofi", "lime"],
+    ["Yara", "summer"],
+    ["Sol", "onyx"],
+    ["Bea", "rex"],
+];
+let demoed = false;
+function demo() {
+    if (demoed) return;
+    demoed = true;
+    const count = Number(
+        new URLSearchParams(window.location.search).get("demo")
+    );
+    if (!(count >= 1 && count <= 8)) return;
+    const people = DEMO.slice(0, count).map(([name, model], index) => ({
+        id: model,
+        name,
+        avatar: `/models/regulars/${model}.webp`,
+        vrmUrl: `/models/regulars/${model}.vrm`,
+        scale: 1,
+        self: index === 0,
+        leader: index === 0,
+        ready: index === 1 || index === 2,
+        away: false,
+        playing: false,
+    }));
+    const line: PartyLine = {
+        ...store.read(),
+        view: {
+            id: "demo",
+            name: "Friday",
+            joinCode: "demo-party-code-0000",
+            leader: true,
+            members: people,
+            play: null,
+        },
+        status: "connected",
+        supported: true,
+        lasting: true,
+        limit: 8,
+    };
+    store.read = () => line;
+}
 export function partyStore() {
+    if (typeof window !== "undefined") demo();
     if (!awake && typeof window !== "undefined") {
         awake = true;
         if (!insideFrame()) wake();
