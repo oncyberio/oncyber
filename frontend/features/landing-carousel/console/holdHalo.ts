@@ -26,11 +26,24 @@ function project(height: number, view: LobbyTravelView) {
     const above = y - (0.026 * view.avatarHeight) / height - 0.001;
     const depth = above * sin + z * cos;
     const focal = innerHeight / (2 * Math.tan((view.fov * Math.PI) / 360));
-    const scale = focal / depth / radius;
-    const top = (focal * (above * cos - z * sin)) / depth;
-    return `matrix3d(${scale},0,0,0,0,${scale * sin},0,${
-        -cos / (depth * radius)
-    },0,0,1,0,0,${top},0,1)`;
+
+    // The projection is an ellipse. Put the perspective in the angle
+    // instead of a CSS matrix3d, which can collapse a masked layer in WebKit.
+    const ring = 0.7925;
+    const q = (cos * ring) / depth;
+    const k = Math.sqrt(1 - q * q);
+    const center = (focal * (above * cos - z * sin)) / depth;
+    const rise = (focal * ring * sin) / depth;
+    const top = (center + q * rise) / (k * k);
+    const sx = focal / (depth * radius * k);
+    const sy = (rise + q * center) / (k * k * radius * ring);
+    return (angle: number) => {
+        const phase = Math.atan2(Math.sin(angle) - q, k * Math.cos(angle));
+        const turns = Math.round((angle - phase) / (2 * Math.PI));
+        return `translateY(${top}px) scale(${sx},${sy}) rotate(${
+            phase + turns * 2 * Math.PI
+        }rad)`;
+    };
 }
 
 /** Keep the moving glint on the compositor while the game occupies the main
@@ -69,7 +82,7 @@ export function holdHalo(
     const plane = project(height, view);
     const frames = Array.from({ length: 49 }, (_, i) => {
         const angle = -sampleTravelGlowAngle(elapsed + (i * 1000) / 48);
-        return { transform: `${plane} rotate(${angle}rad)` };
+        return { transform: plane(angle) };
     });
     try {
         const spin = arc.animate(frames, {

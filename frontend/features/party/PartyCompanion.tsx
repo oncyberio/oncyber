@@ -1,4 +1,10 @@
-import { useContext, useEffect, useState, useSyncExternalStore } from "react";
+import {
+    useContext,
+    useEffect,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/router";
 import styled from "styled-components";
@@ -11,6 +17,10 @@ import { baseTokens as base } from "@styles/tokens";
 import ExperienceControlIcon from "@ui/components/ExperienceControlIcon";
 import { promptGlass } from "@ui/components/PromptGlass";
 import { lobbyAvatarScale } from "@utils/avatarSize";
+import {
+    consoleTravelReady,
+    launchConsoleGame,
+} from "@utils/consoleGameTravel";
 import { goToExperience, goToLobby } from "@utils/experienceNavigation";
 import { guestId, guestName } from "@utils/guestIdentity";
 import { readTravelAvatar } from "@utils/travelAvatar";
@@ -21,6 +31,8 @@ import { returnTarget } from "./partyView";
 
 /** Long enough to read where the party goes, and to stay instead. */
 const NOTICE_MS = 3000;
+/** Home can bind a cold rig before everyone's first animation frame. */
+const PARTY_LEAD_MS = 500;
 /** Home and the lobby carry the party on the connection they have anyway. */
 const HOME = new Set(["/", "/landing-carousel"]);
 /** Pages that show no game and no menu, and never a party. */
@@ -135,6 +147,7 @@ function Companion() {
         <Follow
             key={call.id}
             call={call}
+            at={store.callAt(call.id)}
             leads={leads}
             answer={() => store.answerCall(call.id)}
         />
@@ -144,15 +157,18 @@ function Companion() {
 /** Takes this page to the party's game, unless the visitor stays. */
 function Follow({
     call,
+    at,
     leads,
     answer,
 }: {
     call: PartyPlay;
+    at?: number;
     leads: boolean;
     answer: () => boolean;
 }) {
     const router = useRouter();
     const { t } = useCyberTranslation();
+    const trip = useRef<AbortController>();
     useEffect(() => {
         const go = () => {
             if (!answer()) return;
@@ -175,9 +191,54 @@ function Follow({
                 void router.push(href);
             else goToExperience(href, (href) => router.push(href));
         };
-        if (leads || returnTarget(call.destination)) return go();
-        const timer = setTimeout(go, NOTICE_MS);
-        return () => clearTimeout(timer);
+        if (returnTarget(call.destination)) return go();
+        const now = performance.now();
+        let timer: ReturnType<typeof setTimeout>;
+        const usual = () => {
+            if (leads) go();
+            else timer = setTimeout(go, NOTICE_MS);
+        };
+        if (
+            HOME.has(router.pathname) &&
+            router.query.lobby !== "1" &&
+            consoleTravelReady() &&
+            /^\/games\/[a-z0-9_-]+\/?(?:[?#]|$)/i.test(call.href) &&
+            call.players === 0 &&
+            Number.isFinite(at) &&
+            now - at < NOTICE_MS
+        ) {
+            // The notice runs over the motion, never before it. Keep the
+            // call unanswered until navigation so Stay and a replacement
+            // call can still cancel the same live cover.
+            const request = new AbortController();
+            trip.current = request;
+            timer = setTimeout(() => {
+                let committed = false;
+                const launch = launchConsoleGame(
+                    call.href,
+                    async (href) => {
+                        committed = true;
+                        return answer() && router.push(href);
+                    },
+                    {
+                        startAt: Math.min(at, now) + PARTY_LEAD_MS,
+                        stayUntil: leads ? 0 : now + NOTICE_MS,
+                        signal: request.signal,
+                    }
+                );
+                if (!launch) return usual();
+                void launch
+                    .catch(() => false)
+                    .then(() => {
+                        // Escape and Back dismiss this call, too.
+                        if (!committed && !request.signal.aborted) answer();
+                    });
+            }, 0);
+        } else usual();
+        return () => {
+            clearTimeout(timer);
+            trip.current?.abort();
+        };
         // One trip per call: what renders around it changes nothing.
     }, [call.id]);
     if (leads || returnTarget(call.destination)) return null;
@@ -188,7 +249,13 @@ function Follow({
                     title: call.destination.title,
                 })}
             </p>
-            <ActionButton $shape="pill" onClick={answer}>
+            <ActionButton
+                $shape="pill"
+                onClick={() => {
+                    trip.current?.abort();
+                    answer();
+                }}
+            >
                 {t("Stay here")}
             </ActionButton>
         </Notice>,
@@ -200,17 +267,24 @@ const Notice = styled.aside`
     ${promptGlass}
     position: fixed;
     z-index: var(--zIndex-snackbar);
+    /* The full-screen travel cover sits above normal notifications. */
+    body:has([data-world-travel]) & {
+        z-index: 2147483101;
+    }
     top: calc(env(safe-area-inset-top) + 16px);
     left: 50%;
     display: flex;
     gap: 12px;
     align-items: center;
+    box-sizing: border-box;
+    width: max-content;
     max-width: calc(100vw - 32px);
     padding: 8px 8px 8px 18px;
     border-radius: ${base.radius.panel}px;
     font-size: ${base.font.size.body}px;
     transform: translateX(-50%);
     p {
+        min-width: 0;
         margin: 0;
         overflow-wrap: anywhere;
     }

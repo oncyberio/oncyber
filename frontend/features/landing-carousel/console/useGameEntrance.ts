@@ -6,7 +6,8 @@ import { captureWorldTravelFrame } from "@utils/nativeWorldTravel";
 import type { LobbyTravelView } from "@features/lobby/lobbyJourneyProtocol";
 import type { Character } from "./AvatarLooks";
 import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
-import { gameFigure, type GameFigure } from "./gameFigure";
+import { loadTravelAnimationPack } from "@features/lobby/travelAnimationPack";
+import { gameFigure, requestGameFigure, type GameFigure } from "./gameFigure";
 import { orbitMs } from "./useJump";
 
 /** Start server props on the Play gesture. Next prefetch alone only
@@ -54,10 +55,14 @@ function prepareOnce(figure: GameFigure) {
     return pending;
 }
 
-function visibleCanvas(root: HTMLElement) {
-    return Array.from(
-        root.querySelectorAll<HTMLCanvasElement>("[data-console-figure] canvas")
-    ).find((item) => !item.hidden && item.style.opacity !== "0");
+function visibleFigure(root: HTMLElement) {
+    for (const canvas of root.querySelectorAll<HTMLCanvasElement>(
+        "[data-console-figure] canvas"
+    )) {
+        if (canvas.hidden || canvas.style.opacity === "0") continue;
+        const figure = gameFigure(canvas)?.read();
+        if (figure) return { canvas, figure };
+    }
 }
 
 function reduceMotion() {
@@ -97,10 +102,9 @@ export function useWarmGame(root: RefObject<HTMLElement>, href?: string) {
                     .catch(() => {});
             }
             if (reduceMotion()) return;
-            const canvas = visibleCanvas(root.current);
-            const figure = canvas && gameFigure(canvas)?.read();
-            if (!figure) return;
-            void prepareOnce(figure);
+            const current = visibleFigure(root.current);
+            if (current) void prepareOnce(current.figure);
+            else void loadTravelAnimationPack().catch(() => {});
             void import("./travelStage")
                 .then(({ warmTravelStage }) => warmTravelStage())
                 .catch(() => {});
@@ -132,6 +136,62 @@ function warmGame(href: string) {
     const url = gameDataUrl(href, location.origin, next?.buildId, next?.locale);
     if (url) void seedRouteData(url);
     void prefetchPage(href, url ?? undefined);
+}
+
+// Let a Play during hydration start the live preview immediately. The stage,
+// selected rig and clip data all load in parallel under one startup budget.
+async function prepareDeparture(root: HTMLElement, signal: AbortSignal) {
+    const current = visibleFigure(root);
+    if (!current) {
+        const target = root.querySelector<HTMLCanvasElement>(
+            "[data-console-figure] canvas"
+        );
+        if (
+            !target ||
+            target.dataset.avatarRenderer === "software" ||
+            typeof window.WebGL2RenderingContext === "undefined"
+        )
+            return;
+        target.dispatchEvent(
+            new CustomEvent(requestGameFigure, { detail: signal })
+        );
+    }
+    void loadTravelAnimationPack().catch(() => {});
+    let frame = 0,
+        timer: number;
+    let cancel: () => void;
+    const deadline = new Promise<null>((resolve) => {
+        cancel = () => resolve(null);
+        signal.addEventListener("abort", cancel, { once: true });
+        timer = window.setTimeout(cancel, current ? 650 : 1000);
+    });
+    const rig = new Promise<ReturnType<typeof visibleFigure>>((resolve) => {
+        function check() {
+            const live = current || visibleFigure(root);
+            if (live) resolve(live);
+            else frame = requestAnimationFrame(check);
+        }
+        check();
+    }).then(async ({ canvas, figure }) => {
+        // Consume a sampler only on the rig that produced it. Binding the
+        // final stance does not wait for the optional motion download.
+        const prepared = prepareOnce(figure);
+        preparedModels.delete(figure.model);
+        await prepared;
+        return { canvas, figure, prepared };
+    });
+    try {
+        return await Promise.race([
+            Promise.all([import("./travelStage"), rig]),
+            deadline,
+        ]);
+    } catch {
+        // A missing graphics chunk can still use the portrait.
+    } finally {
+        window.clearTimeout(timer);
+        if (frame) cancelAnimationFrame(frame);
+        signal.removeEventListener("abort", cancel);
+    }
 }
 
 /** Preserve the visitor's last turn on black until the game stages the
@@ -219,41 +279,39 @@ export function useGameEntrance(
         return registerConsoleTravel({
             character,
             restore: () => setDeparting(false),
-            async depart(href, signal) {
+            async depart(href, signal, cue) {
                 warmGame(href);
-                if (!root.current || document.hidden || reduceMotion()) return;
+                if (
+                    !root.current ||
+                    document.hidden ||
+                    reduceMotion() ||
+                    signal.aborted
+                )
+                    return;
                 const stage = root.current;
-                const canvas = visibleCanvas(stage);
-                const figure = canvas && gameFigure(canvas)?.read();
-                if (figure) {
-                    // Consume a sampler only on the rig that produced it.
-                    const prepared = prepareOnce(figure);
-                    preparedModels.delete(figure.model);
-                    // A slow optional graphics chunk must never hold Play.
-                    let timer: ReturnType<typeof setTimeout>;
-                    const fallback = new Promise<null>((resolve) => {
-                        timer = setTimeout(() => resolve(null), 650);
-                    });
-                    const module = await Promise.race([
-                        import("./travelStage").catch(() => null),
-                        fallback,
-                    ]);
-                    clearTimeout(timer);
-                    if (signal.aborted || stage !== root.current) return;
-                    if (
-                        module &&
-                        gameFigure(canvas)?.read()?.model === figure.model
-                    ) {
-                        setDeparting(true);
+                const ready = await prepareDeparture(stage, signal);
+                // Load the local rig immediately, then move on the shared
+                // party cue. A late rig still plays the complete gesture.
+                const startAt = cue && (await cue);
+                if (
+                    signal.aborted ||
+                    stage !== root.current ||
+                    document.hidden ||
+                    reduceMotion()
+                )
+                    return;
+                setDeparting(true);
+                if (ready) {
+                    const [module, { canvas, figure, prepared }] = ready;
+                    if (gameFigure(canvas)?.read()?.model === figure.model)
                         return module.liveStage(
                             stage,
                             canvas,
                             figure,
-                            prepared
+                            prepared,
+                            startAt
                         );
-                    }
                 }
-                setDeparting(true);
                 // Start the clock once the browser can paint the turn.
                 await new Promise<void>((resolve) => {
                     const fallback = setTimeout(resolve, orbitMs + 150);
@@ -262,7 +320,12 @@ export function useGameEntrance(
                         setTimeout(resolve, orbitMs);
                     });
                 });
-                if (root.current) return departingFigure(root.current);
+                if (
+                    !signal.aborted &&
+                    root.current === stage &&
+                    !document.hidden
+                )
+                    return departingFigure(stage);
             },
         });
     }, [root, enabled, setDeparting, character]);

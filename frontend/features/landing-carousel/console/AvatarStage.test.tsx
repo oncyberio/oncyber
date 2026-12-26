@@ -16,6 +16,7 @@ import {
 } from "./AvatarLooks";
 import type { PartyPerson } from "@features/party/partyLine";
 import { createAvatarRenderer } from "./AvatarRenderer";
+import { requestGameFigure } from "./gameFigure";
 import AvatarStage from "./AvatarStage";
 import { phoneHome } from "./display";
 import { createPartyRenderer } from "./PartyRenderer";
@@ -181,6 +182,45 @@ test("the default preview waits for idle, while customization starts it immediat
         window.cancelIdleCallback = cancel;
     }
 });
+
+test.each([{ saveData: true }, { effectiveType: "3g" }])(
+    "an explicit Play can animate on %p, returning to a still on cancel",
+    async (connection) => {
+        const previous = Object.getOwnPropertyDescriptor(
+            navigator,
+            "connection"
+        );
+        Object.defineProperty(navigator, "connection", {
+            configurable: true,
+            value: connection,
+        });
+        try {
+            await mount();
+            expect(createAvatarRenderer).not.toHaveBeenCalled();
+            const canvas = host.querySelector<HTMLCanvasElement>(
+                "[data-console-figure] canvas"
+            );
+            const controller = new AbortController();
+            await act(async () => {
+                canvas.dispatchEvent(
+                    new CustomEvent(requestGameFigure, {
+                        detail: controller.signal,
+                    })
+                );
+            });
+            expect(preview.change).toHaveBeenCalledWith(stageDefault);
+            expect(preview.setCovered).toHaveBeenLastCalledWith(false);
+            expect(canvas.style.opacity).toBe("1");
+            act(() => controller.abort());
+            expect(canvas.style.opacity).toBe("0");
+            expect(preview.setCovered).toHaveBeenLastCalledWith(true);
+        } finally {
+            if (previous)
+                Object.defineProperty(navigator, "connection", previous);
+            else Reflect.deleteProperty(navigator, "connection");
+        }
+    }
+);
 
 test("Save-Data keeps both poses lightweight, with a live editor on demand", async () => {
     const previous = Object.getOwnPropertyDescriptor(navigator, "connection");

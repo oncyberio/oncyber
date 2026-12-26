@@ -144,6 +144,7 @@ export function actuatorCall(
 const STORAGE_KEY = "oncyber:haptics";
 let enabled = readStored();
 let paused = false;
+let blurred = false;
 
 function readStored() {
     try {
@@ -176,6 +177,10 @@ export function pauseRumble(on: boolean) {
 
 const hidden = () =>
     typeof document !== "undefined" && document.visibilityState === "hidden";
+/** Moving focus to the game's iframe can blur its parent while the page
+ * still has focus. A background window must stay quiet even if it renders. */
+export const hapticsActive = () =>
+    enabled && !paused && !hidden() && (!blurred || document.hasFocus?.());
 const now = () =>
     typeof performance !== "undefined" ? performance.now() : Date.now();
 
@@ -198,8 +203,12 @@ const motorKey = (pad: any) => `${pad?.index ?? 0}:${pad?.id ?? ""}`;
 
 function resetActuator(actuator: any) {
     try {
-        if (typeof actuator?.reset === "function")
-            Promise.resolve(actuator.reset()).catch(() => undefined);
+        // Older pulse-only actuators have no reset method.
+        const stop =
+            typeof actuator?.reset === "function"
+                ? actuator.reset()
+                : actuator?.pulse?.(0, 0);
+        Promise.resolve(stop).catch(() => undefined);
     } catch {
         // Gone with its pad.
     }
@@ -242,18 +251,22 @@ export function rumble(
     /** `player`: someone playing beside the visitor, by member id (players.ts). */
     options: { pad?: RawPad; player?: string } = {}
 ): Promise<void> {
-    if (!enabled || paused || hidden()) return Promise.resolve();
+    if (!hapticsActive()) return Promise.resolve();
     let pad: any;
     try {
         pad = options.pad ?? activePad(options.player);
     } catch {
         return Promise.resolve();
     }
-    if (!pad) return Promise.resolve();
+    if (!pad || pad.connected === false) return Promise.resolve();
     const clean = normalizeEffect(effect);
-    if (!actuatorCall(pad, clean)) return Promise.resolve();
+    const requested = actuatorCall(pad, clean);
+    if (!requested) return Promise.resolve();
     const key = motorKey(pad);
-    const actuator = pad.vibrationActuator ?? pad.hapticActuators?.[0];
+    const actuator =
+        requested.kind === "effect"
+            ? pad.vibrationActuator
+            : pad.hapticActuators[0];
     const motor: Motor = motors.get(key) ?? {
         state: MOTOR_STILL,
         actuator,
@@ -330,6 +343,7 @@ export function rumblePattern(
     steps: readonly RumbleStep[],
     options: { loop?: number; player?: string; maxMs?: number } = {}
 ): { stop(): void } {
+    if (!hapticsActive()) return { stop() {} };
     const { player } = options;
     const own = new Set<ReturnType<typeof setTimeout>>();
     let stopped = false;
@@ -425,10 +439,22 @@ export function stopRumble() {
     for (const { id } of padPlayers()) resetMotors(id);
 }
 
-// A page that is left or hidden stops its pad on the way out.
+// A running pattern must not follow the visitor to a different window
+// or switch to a second player's pad when the first one disconnects.
 if (typeof window !== "undefined" && typeof document !== "undefined")
     try {
         window.addEventListener("pagehide", () => stopRumble());
+        window.addEventListener("blur", () => {
+            blurred = true;
+            stopRumble();
+        });
+        window.addEventListener("focus", () => {
+            blurred = false;
+        });
+        window.addEventListener("gamepaddisconnected", (event) => {
+            stopRumble();
+            if (event.gamepad) motors.delete(motorKey(event.gamepad));
+        });
         document.addEventListener("visibilitychange", () => {
             if (hidden()) stopRumble();
         });
@@ -448,4 +474,5 @@ export function resetRumbleState() {
     motors.clear();
     enabled = true;
     paused = false;
+    blurred = false;
 }

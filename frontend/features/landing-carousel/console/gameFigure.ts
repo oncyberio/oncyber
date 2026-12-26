@@ -1,5 +1,8 @@
 import type { Object3D, PerspectiveCamera, Scene } from "three";
 
+/** Only an explicit Play may promote a deferred preview to a live one. */
+export const requestGameFigure = "console-request-figure";
+
 /** Home lends the already dressed model and its context to one trip.
  * The route can unmount before the game has staged its first frame. */
 export interface GameFigure {

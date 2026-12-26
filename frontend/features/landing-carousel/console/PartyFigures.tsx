@@ -228,7 +228,9 @@ export default function PartyFigures({
                     <Still model={figure.model} />
                 </div>
             ))}
-            {figures.length > 0 && <canvas ref={canvas} />}
+            {figures.length > 0 && (
+                <canvas data-party-figures="" ref={canvas} />
+            )}
         </Lineup>
     );
 }

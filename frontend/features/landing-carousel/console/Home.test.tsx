@@ -12,6 +12,12 @@ import { setHapticsEnabled } from "../../../../games/runtime/src/rumble";
 let mockLine: PartyLine | null = null;
 let mockActivity: GamesActivity | null = null;
 let mockStage: ComponentProps<typeof AvatarStage>;
+const mockReturn = jest.fn();
+const mockLand = jest.fn();
+jest.mock("@utils/consoleGameReturn", () => ({
+    claimConsoleReturn: () => mockReturn(),
+    loadReturnFigure: async () => ({ landReturnFigure: mockLand }),
+}));
 const mockWatch = jest.fn();
 const mockMeasure = jest.fn();
 const mockAround = jest.fn((_enabled: boolean) => 12);
@@ -188,6 +194,23 @@ afterEach(() => {
     jest.useRealTimers();
 });
 afterAll(() => view.remove());
+
+test("the last game stays selected after a single handoff and the controls wake up", async () => {
+    const finish = jest.fn(),
+        overlay = document.createElement("div");
+    mockReturn.mockReturnValueOnce({ game: "hotfoot", finish, overlay });
+    await act(async () => {
+        root.render(<Home {...props} />);
+    });
+    expect(mockLand).toHaveBeenCalledTimes(1);
+    expect(mockLand.mock.calls[0][0]).toBe(overlay);
+    expect(title()).toBe("Hotfoot");
+    expect(view.querySelector("[data-console-input]")).toBeNull();
+    act(() => mockLand.mock.calls[0][2]());
+    expect(finish).toHaveBeenCalledTimes(1);
+    expect(title()).toBe("Hotfoot");
+    expect(view.querySelector("[data-console-input]")).not.toBeNull();
+});
 
 test("activating a tab puts the keyboard on its remembered thumbnail", () => {
     render({
@@ -410,6 +433,35 @@ test("the leader takes everyone along, and hears when that failed", async () => 
     expect(title()).toBe("Luna");
     expect(words(main())).toBe("Play alone");
     expect(note().textContent).toBe("Single player, you are 2");
+});
+
+test("a party preview follows the leader on Games without playing or changing readiness", () => {
+    const line = partyLine({
+        view: partyOf([person("sam", { leader: true }), person("me")]),
+    });
+    const show = (id: string) => {
+        mockLine = {
+            ...line,
+            status: "connected",
+            view: { ...line.view, previewCardId: id },
+        };
+        render();
+    };
+    show("hotfoot");
+    expect(title()).toBe("Hotfoot");
+    show("private-id");
+    expect(title()).toBe("Hotfoot");
+    show("luna-luna-1987");
+    expect(title()).toBe("Luna");
+    key("ArrowRight");
+    const local = title();
+    show("luna-luna-1987");
+    expect(title()).toBe(local);
+    tab("Galleries");
+    show("hotfoot");
+    expect(title()).toBe("Loft");
+    expect(line.play).not.toHaveBeenCalled();
+    expect(line.setReady).not.toHaveBeenCalled();
 });
 
 test("a member gets ready, can still play alone, and follows the others", async () => {

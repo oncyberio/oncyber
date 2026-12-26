@@ -12,6 +12,7 @@ import OncyberMenu from "@features/oncyber-menu/OncyberMenu";
 import { useMenuPlace } from "@features/oncyber-menu/menuPlace";
 import { useGamePause } from "../contract/gamePause";
 import GameInputLayer from "./GameInputLayer";
+import { rumble, rumbleState } from "../../../../games/runtime/src/rumble";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -93,6 +94,20 @@ afterEach(() => {
     document.body.innerHTML = "";
     jest.restoreAllMocks();
     jest.useRealTimers();
+});
+
+test("replacing a game stops a page motor before the next game", () => {
+    const pad = {
+        axes: [],
+        buttons: [],
+        vibrationActuator: { playEffect: jest.fn(), reset: jest.fn() },
+    };
+    show();
+    void rumble("goal", { pad });
+    expect(rumbleState({ pad })).toBe("playing");
+    show({ game: "basketball" });
+    expect(pad.vibrationActuator.reset).toHaveBeenCalled();
+    expect(rumbleState({ pad })).toBe("still");
 });
 
 test.each([

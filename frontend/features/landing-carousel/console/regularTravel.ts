@@ -8,6 +8,7 @@ import {
     VectorKeyframeTrack,
 } from "three";
 import rigMap from "@3/three/factory/player/instanceavatarvrm/baker/rigmap";
+import type { CC0LocomotionPack } from "@features/lobby/cc0LocomotionPack";
 import {
     isTravelAnimation,
     loadTravelAnimationPack,
@@ -22,7 +23,8 @@ import manifest from "../../../public/lobby/travel/manifest.json";
 
 /** Apply after makeIdle on the same Regular, including during the turn. */
 export async function prepareRegularTravel(
-    model: Object3D
+    model: Object3D,
+    { waitForPack = true } = {}
 ): Promise<(elapsedMs: number, alignmentMs?: number) => void> {
     const hips = model.getObjectByName("hips") as Bone;
     const mesh = model.getObjectByProperty(
@@ -52,11 +54,13 @@ export async function prepareRegularTravel(
         .map((name) => model.getObjectByName(name) as Bone)
         .filter(Boolean)
         .map((bone) => ({ bone, y: bindPoint(bone).y }));
-    const { clips, metadata } = await loadTravelAnimationPack();
     const rotation = new Quaternion();
     const position = new Vector3();
 
-    function bind(name: TravelAnimationName) {
+    function bind(
+        name: TravelAnimationName,
+        { clips, metadata }: CC0LocomotionPack
+    ) {
         const clip = clips[name];
         const scale =
             rest.y / manifest.packs[0].clips[name].referenceHipsHeightCm;
@@ -102,11 +106,20 @@ export async function prepareRegularTravel(
         };
     }
 
-    const pose = {
-        TRAVEL_ATTACK: bind("TRAVEL_ATTACK"),
-        TRAVEL_CROUCH_DOWN: bind("TRAVEL_CROUCH_DOWN"),
-        TRAVEL_CROUCH_IDLE: bind("TRAVEL_CROUCH_IDLE"),
-    };
+    // A live trip can start as soon as the rig is bound. Give the optional
+    // clips until the first motion sample, then never join a jump in progress.
+    let started = false;
+    let pose: Partial<Record<TravelAnimationName, ReturnType<typeof bind>>>;
+    const ready = loadTravelAnimationPack().then((pack) => {
+        if (started) return;
+        pose = {
+            TRAVEL_ATTACK: bind("TRAVEL_ATTACK", pack),
+            TRAVEL_CROUCH_DOWN: bind("TRAVEL_CROUCH_DOWN", pack),
+            TRAVEL_CROUCH_IDLE: bind("TRAVEL_CROUCH_IDLE", pack),
+        };
+    });
+    if (waitForPack) await ready;
+    else void ready.catch(() => {});
     return (elapsedMs, alignmentMs = 0) => {
         const {
             name,
@@ -115,14 +128,15 @@ export async function prepareRegularTravel(
             blend = 1,
         } = sampleGameDeparture(elapsedMs);
         if (!isTravelAnimation(name)) return;
+        started = true;
         // The first blend starts from this frame's live idle. All others
         // sample both authored clips, even when a slow frame skips a cut.
         const settling = gameCrouchWeight(alignmentMs);
         if (settling < 1) {
             if (settling > 0) arrival.rememberIdle();
-            if (previous && isTravelAnimation(previous.name))
+            if (pose && previous && isTravelAnimation(previous.name))
                 pose[previous.name](previous.time, 1);
-            if (blend > 0) pose[name](time, blend);
+            if (pose && blend > 0) pose[name](time, blend);
         }
         if (name === "TRAVEL_ATTACK") return; // let the feet leave the ground
         if (settling > 0) arrival.apply(settling);
@@ -138,6 +152,7 @@ export async function prepareRegularTravel(
         }
         if (feet.length)
             hips.position.y -=
-                gap * (name === "TRAVEL_CROUCH_DOWN" ? blend : 1);
+                gap *
+                (pose ? (name === "TRAVEL_CROUCH_DOWN" ? blend : 1) : settling);
     };
 }

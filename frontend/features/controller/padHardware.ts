@@ -3,7 +3,10 @@ import {
     type PadEffects,
     type ShakeLease,
 } from "../../../games/runtime/src/padEffects";
-import { hapticsEnabled } from "../../../games/runtime/src/rumble";
+import {
+    hapticsActive,
+    hapticsEnabled,
+} from "../../../games/runtime/src/rumble";
 import { DUALSENSE_FILTERS, dualsenseReport } from "./dualsense";
 
 /**
@@ -74,6 +77,8 @@ function watch() {
     hid().addEventListener("disconnect", (event: any) => {
         if (event.device !== device) return;
         device = undefined;
+        lease = {};
+        watchShakes();
         changed();
     });
     hid().addEventListener("connect", () => void padHardware.reopen());
@@ -113,6 +118,11 @@ export const padHardware = {
     },
     play(effects: PadEffects) {
         if (!device || !Object.keys(effects).length) return Promise.resolve();
+        if (
+            !hapticsActive() &&
+            (effects.left?.kind === "shake" || effects.right?.kind === "shake")
+        )
+            return Promise.resolve();
         const leased = leaseTriggers(lease, effects, Date.now());
         lease = leased.lease;
         watchShakes();
@@ -151,6 +161,8 @@ function stopShakes() {
 // Leaving the page lets go of the triggers, hiding it ends their shakes.
 if (typeof window !== "undefined" && typeof document !== "undefined") {
     window.addEventListener("pagehide", () => void padHardware.reset());
+    window.addEventListener("blur", stopShakes);
+    window.addEventListener("gamepaddisconnected", stopShakes);
     document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "hidden") stopShakes();
     });

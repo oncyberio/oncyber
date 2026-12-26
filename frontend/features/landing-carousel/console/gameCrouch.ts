@@ -6,21 +6,29 @@ import {
 } from "@features/lobby/travelAnimationPack";
 import {
     TRAVEL_CLAP_MS,
+    TRAVEL_ISOLATE_MS,
     TRAVEL_DEPARTURE_MS,
 } from "@features/lobby/worldTravelTiming";
 import { crouchPose } from "../../../../games/kits/avatar/src/arrival";
 
 export const GAME_CROUCH_MS = TRAVEL_DEPARTURE_MS;
 
-// The lobby clip starts with a full squat and recovery. Home starts at
-// the upright arm sweep (frame 49) instead. Keep the crossfade from idle,
-// the authored hand impact and everything after impact on the same clock.
-const sweep = 49 / 30;
+// Enter at the bottom of the arm swing. Blend in as the hands rise from
+// waist level, giving the shoulders time to open before the clap. On the
+// Home clock the 570 ms blend takes ~350 ms of screen time.
+const sweep = 37 / 30;
+export const SWEEP_BLEND_MS = 570;
 const clap = (TRAVEL_CLAP_MS * TRAVEL_ANIMATION_SPEED.TRAVEL_ATTACK) / 1000;
 export function sampleGameDeparture(elapsed: number) {
     const pose = sampleTravelDeparture(elapsed);
-    if (pose.name === "TRAVEL_ATTACK" && pose.time < clap)
+    if (pose.name === "TRAVEL_ATTACK" && pose.time < clap) {
         pose.time = sweep + (clap - sweep) * (pose.time / clap);
+        const t = (elapsed - TRAVEL_ISOLATE_MS) / SWEEP_BLEND_MS;
+        if (t < 1) {
+            pose.previous = { name: "IDLE_CC0", time: elapsed / 1000 };
+            pose.blend = t * t * (3 - 2 * t);
+        }
+    }
     return pose;
 }
 

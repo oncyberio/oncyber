@@ -301,6 +301,8 @@ describe("the party on every page", () => {
                     expect(call.href).toBe(`${game.href}?join=${calls[0].id}`);
                 }
                 for (const page of all) {
+                    expect(page.store.callAt(calls[0].id)).toBe(0);
+                    expect(page.store.callAt("older")).toBeUndefined();
                     page.store.answerCall(calls[0].id);
                     await page.go(calls[0].id);
                 }

@@ -60,6 +60,7 @@ afterAll(() => {
 
 test.each([
     ["/models/pfp.vrm", "0"],
+    ["/models/regulars/haze.vrm", "0"],
     ["/models/MALE_GUARDIANv10.vrm", "1"],
 ])(
     "%s settles both hands into the game pose on its visible bones",
@@ -99,7 +100,7 @@ test.each([
             );
 
             let last: Vector3[] = [];
-            for (let ms = 1400; ms <= 2300; ms += 10) {
+            for (let ms = 1780; ms <= 2500; ms += 10) {
                 const step = stageTime(ms);
                 travel(step.time, step.alignmentMs);
                 const hands = [at("leftHand"), at("rightHand")];

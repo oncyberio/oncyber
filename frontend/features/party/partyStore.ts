@@ -125,6 +125,13 @@ export class PartyStore<C extends Client = Client> {
             ? play
             : null;
     };
+    /** Convert this play's server cue to the page's performance clock. */
+    callAt(id: string) {
+        const play = this.seen.group?.play;
+        const clock = this.heard?.groupClock;
+        if (play?.id !== id || !clock) return;
+        return clock.receivedAt + (play.at - clock.serverNow);
+    }
     answerCall(id: string) {
         if (this.call()?.id !== id) return false;
         this.party.answered = id;

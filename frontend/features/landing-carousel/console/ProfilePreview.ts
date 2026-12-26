@@ -116,10 +116,11 @@ export function createProfilePreview(
                 idle: (_, delta) =>
                     model.update(Math.min(0.06, delta / 1000), "IDLE"),
                 async prepare() {
-                    const [{ bindProfileTravel }] = await Promise.all([
-                        import("./profileTravel"),
-                        model.prepareTravel?.(),
-                    ]);
+                    // The idle and the kit's crouch are already on this rig.
+                    void model.prepareTravel?.().catch(() => {});
+                    const { bindProfileTravel } = await import(
+                        "./profileTravel"
+                    );
                     return bindProfileTravel(model);
                 },
             };

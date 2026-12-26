@@ -735,6 +735,7 @@ export default function GamePage({
             clearTimeout(regularTimer);
             disposed = true;
             entryLifetime.abort();
+            arrivalStaged?.();
             cancelAnimationFrame(focusFrame);
             post("dispose");
         };
@@ -755,7 +756,8 @@ export default function GamePage({
                     arrivalStaged = null;
                     // Felt as the game is revealed; the trip's own document
                     // has already gone quiet.
-                    if (view) playArrival();
+                    if (view && !disposed && !failed)
+                        playArrival(entryLifetime.signal);
                     resolve();
                 }
                 arrivalStaged = done;

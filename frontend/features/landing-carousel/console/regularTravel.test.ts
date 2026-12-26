@@ -23,7 +23,12 @@ import {
     TRAVEL_ISOLATE_MS,
 } from "@features/lobby/worldTravelTiming";
 import { crouchPose } from "../../../../games/kits/avatar/src/arrival";
-import { ALIGN_MS, sampleGameDeparture, gameIdle } from "./gameCrouch";
+import {
+    ALIGN_MS,
+    sampleGameDeparture,
+    gameIdle,
+    SWEEP_BLEND_MS,
+} from "./gameCrouch";
 import { entryView, gameEntryView, stageTime } from "./travelStage";
 import { makeIdle } from "./idle";
 import { prepareRegularTravel } from "./regularTravel";
@@ -223,11 +228,11 @@ test("the hands settle into the game pose continuously, including the first wait
     let last: Vector3[] = [];
     const hips = model.getObjectByName("hips");
     let lowest = Infinity;
-    for (let ms = 1400; ms <= 3250; ms += 10) {
+    for (let ms = 1770; ms <= 3350; ms += 10) {
         const step = stageTime(ms);
         idle(step.time / 1000, 0);
         travel(step.time, step.alignmentMs);
-        if (ms >= 1560) {
+        if (ms >= 1800) {
             lowest = Math.min(lowest, hips.position.y);
             expect(hips.position.y - lowest).toBeLessThan(0.01);
         }
@@ -270,7 +275,7 @@ test("the live idle blends into the attack, then its last frame blends into the 
         );
         return new Quaternion(-x, y, -z, w).normalize();
     };
-    const half = TRAVEL_POSE_BLEND_MS / 2;
+    const half = SWEEP_BLEND_MS / 2;
     travel(TRAVEL_ISOLATE_MS + half);
     expect(
         hand.quaternion.angleTo(
@@ -292,10 +297,11 @@ test("the live idle blends into the attack, then its last frame blends into the 
     travel(crouch);
     expect(hand.quaternion.angleTo(last)).toBeLessThan(0.001);
     idle(2, 0);
-    travel(crouch + half);
+    const crossing = TRAVEL_POSE_BLEND_MS / 2;
+    travel(crouch + crossing);
     expect(
         hand.quaternion.angleTo(
-            last.slerp(handAt("TRAVEL_CROUCH_DOWN", half), 0.5)
+            last.slerp(handAt("TRAVEL_CROUCH_DOWN", crossing), 0.5)
         )
     ).toBeLessThan(0.001);
 });

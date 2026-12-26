@@ -3,6 +3,8 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { UserContext } from "@components/context/UserContext";
 import { goToExperience, goToLobby } from "@utils/experienceNavigation";
+import { registerConsoleTravel } from "@utils/consoleGameTravel";
+import { pendingWorldTravel } from "@utils/nativeWorldTravel";
 import { returnDestination } from "./partyView";
 import { usePartyReturn, type PartyPlay } from "./partyLine";
 import PartyCompanion from "./PartyCompanion";
@@ -18,9 +20,10 @@ const mockRouter = {
 };
 const mockStore = {
     setPage: jest.fn(),
-    read: () => ({ view: { leader: false } }),
+    read: jest.fn(() => ({ view: { leader: false } })),
     subscribe: () => () => {},
     call: jest.fn<PartyPlay, []>(),
+    callAt: jest.fn<number, [string]>(),
     answerCall: jest.fn(() => true),
 };
 jest.mock("next/router", () => ({ useRouter: () => mockRouter }));
@@ -76,6 +79,9 @@ beforeEach(() => {
     jest.clearAllMocks();
     mockMic.mockReset();
     mockStore.call.mockReturnValue(null);
+    mockStore.read.mockReturnValue({ view: { leader: false } });
+    mockStore.callAt.mockReset();
+    mockRouter.pathname = "/games/[game]";
     root = createRoot(document.createElement("div"));
 });
 afterEach(() => {
@@ -145,4 +151,138 @@ test("a second game follows the normal animated route with the party room", () =
     expect(goToExperience).not.toHaveBeenCalled();
     act(() => jest.advanceTimersByTime(3000));
     expect(goToExperience).toHaveBeenCalledWith(href, expect.any(Function));
+});
+
+const room = "/games/hoop3000?join=room-987654321098";
+const advance = (ms: number) =>
+    act(async () => {
+        jest.advanceTimersByTime(ms);
+    });
+function homeTrip(leader: boolean) {
+    mockRouter.pathname = "/";
+    mockRouter.push.mockResolvedValue(false);
+    mockStore.read.mockReturnValue({ view: { leader } });
+    mockStore.callAt.mockReturnValue(0);
+    call({ href: room, title: "Hoop3000", id: "hoop3000" });
+    const started = jest.fn();
+    const dispose = jest.fn();
+    const restore = jest.fn();
+    const depart = jest.fn(
+        async (_href: string, signal: AbortSignal, cue?: Promise<number>) => {
+            await cue;
+            if (signal.aborted) return;
+            return {
+                view: {
+                    cameraOffset: { x: 0, y: 1, z: 4 },
+                    cameraTargetOffset: { x: 0, y: 1, z: 0 },
+                    fov: 50,
+                    avatarRotation: 0,
+                    avatarLift: 0,
+                },
+                mount: () => {
+                    started(performance.now());
+                    return { align: async () => {}, dispose };
+                },
+            };
+        }
+    );
+    const unregister = registerConsoleTravel({ depart, restore });
+    return { started, depart, restore, dispose, unregister };
+}
+
+test.each([true, false])(
+    "Home starts on the party's shared cue (leader %s)",
+    async (leader) => {
+        const stage = homeTrip(leader);
+        try {
+            const late = leader ? 20 : 180;
+            await advance(late);
+            host();
+            await advance(0);
+            expect(stage.depart).toHaveBeenCalledTimes(1);
+            await advance(499 - late);
+            expect(stage.started).not.toHaveBeenCalled();
+            await advance(1);
+            expect(stage.started).toHaveBeenCalledWith(500);
+            if (!leader) {
+                await advance(2500 + late - 1);
+                expect(mockRouter.push).not.toHaveBeenCalled();
+                expect(
+                    document.querySelector("[data-party-call]")
+                ).toBeTruthy();
+                await advance(1);
+            }
+            expect(mockStore.answerCall).toHaveBeenCalledTimes(1);
+            expect(mockRouter.push).toHaveBeenCalledWith(room);
+            expect(goToExperience).not.toHaveBeenCalled();
+            // The mock router declines the push, so the deferred portrait
+            // on a constrained connection must return to its still.
+            expect(stage.depart.mock.calls[0][1].aborted).toBe(true);
+        } finally {
+            stage.unregister();
+        }
+    }
+);
+
+test.each(["Stay here", "Escape"])(
+    "%s cancels a live follower trip",
+    async (action) => {
+        const stage = homeTrip(false);
+        try {
+            host();
+            await advance(500);
+            expect(
+                document.querySelector("[data-world-travel=live]")
+            ).toBeTruthy();
+            await act(async () => {
+                if (action === "Escape")
+                    window.dispatchEvent(
+                        new KeyboardEvent("keydown", { key: "Escape" })
+                    );
+                else
+                    document
+                        .querySelector<HTMLButtonElement>(
+                            "[data-party-call] button"
+                        )
+                        .click();
+            });
+            await advance(3000);
+            expect(mockStore.answerCall).toHaveBeenCalledTimes(1);
+            expect(mockRouter.push).not.toHaveBeenCalled();
+            expect(stage.dispose).toHaveBeenCalledTimes(1);
+            expect(stage.restore).toHaveBeenCalledTimes(1);
+            expect(pendingWorldTravel()).toBeUndefined();
+        } finally {
+            stage.unregister();
+        }
+    }
+);
+
+test("joining an older play still offers the normal notice first", async () => {
+    const stage = homeTrip(false);
+    try {
+        await advance(4000);
+        host();
+        await advance(2999);
+        expect(stage.depart).not.toHaveBeenCalled();
+        expect(goToExperience).not.toHaveBeenCalled();
+        await advance(1);
+        expect(goToExperience).toHaveBeenCalledWith(room, expect.any(Function));
+    } finally {
+        stage.unregister();
+    }
+});
+
+test("following to a different room of the same game still changes the query", () => {
+    const previous = window.location.pathname;
+    window.history.replaceState(null, "", "/games/hoop3000");
+    try {
+        call({ href: room, title: "Hoop3000", id: "hoop3000" });
+        host();
+        act(() => jest.advanceTimersByTime(3000));
+        expect(mockRouter.push).toHaveBeenCalledWith(room);
+        expect(goToExperience).not.toHaveBeenCalled();
+    } finally {
+        window.history.replaceState(null, "", previous);
+    }
 });

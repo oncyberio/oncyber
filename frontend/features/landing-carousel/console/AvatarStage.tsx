@@ -43,6 +43,7 @@ import PartyFigures, {
 } from "./PartyFigures";
 import { livingFigures, partyStage } from "./partyStage";
 import { deviceTier } from "./homePerformance";
+import { requestGameFigure } from "./gameFigure";
 
 type Props = {
     camera?: BriefCamera;
@@ -219,9 +220,22 @@ export default function AvatarStage({
     const outfit = editing && draft ? draft : saved;
     const model = outfit === initialOutfit ? stageDefault : outfit.character;
     const mode = usePreviewMode();
+    const [playing, setPlaying] = useState(false);
+    useEffect(() => {
+        const target = canvas.current;
+        const request = (event: CustomEvent<AbortSignal>) => {
+            if (event.detail.aborted) return;
+            setPlaying(true);
+            event.detail.addEventListener("abort", () => setPlaying(false), {
+                once: true,
+            });
+        };
+        target.addEventListener(requestGameFigure, request);
+        return () => target.removeEventListener(requestGameFigure, request);
+    }, []);
     const still =
         !editing &&
-        (mode === "limited" ||
+        ((mode === "limited" && (!playing || !!renderer?.software)) ||
             mode === "still" ||
             (mode === "phone" && !!renderer?.software));
     // A saved shirt needs the actual material, even for a single still pose.
@@ -268,7 +282,7 @@ export default function AvatarStage({
 
     useEffect(() => {
         if (enabled || !showModel || paused) return;
-        if (editing || turning || camera) {
+        if (editing || turning || camera || playing) {
             setEnabled(true);
             return;
         }
@@ -291,7 +305,7 @@ export default function AvatarStage({
             window.clearTimeout(fallback);
             if (idle !== undefined) window.cancelIdleCallback?.(idle);
         };
-    }, [enabled, showModel, editing, turning, paused, camera]);
+    }, [enabled, showModel, editing, turning, paused, camera, playing]);
 
     useEffect(() => {
         if (!enabled) return;

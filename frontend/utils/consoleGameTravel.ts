@@ -10,13 +10,34 @@ interface Launch {
     character?: LobbyAvatarSource;
     depart(
         href: string,
-        signal: AbortSignal
+        signal: AbortSignal,
+        cue?: Promise<number>
     ): Promise<LiveDeparture | LobbyTravelView | undefined>;
     restore(): void;
 }
 let source: Launch | undefined;
 export const consoleTravelReady = () => !!source;
 let pending: Promise<boolean> | undefined;
+
+interface PartyCue {
+    startAt: number;
+    stayUntil: number;
+    signal: AbortSignal;
+}
+
+async function waitForCue(at: number, signal: AbortSignal) {
+    const delay = at - performance.now();
+    if (signal.aborted || delay <= 0) return at;
+    return new Promise<number>((resolve) => {
+        const timer = window.setTimeout(done, delay);
+        function done() {
+            window.clearTimeout(timer);
+            signal.removeEventListener("abort", done);
+            resolve(at);
+        }
+        signal.addEventListener("abort", done, { once: true });
+    });
+}
 
 /** A party call and the Play link both leave through the visible Home stage. */
 export function registerConsoleTravel(stage: Launch) {
@@ -27,11 +48,13 @@ export function registerConsoleTravel(stage: Launch) {
 }
 export function launchConsoleGame(
     href: string,
-    navigate: (href: string) => Promise<boolean>
+    navigate: (href: string) => Promise<boolean>,
+    party?: PartyCue
 ) {
     const stage = source;
     const game = /^\/games\/([a-z0-9_-]+)\/?(?:[?#]|$)/i.exec(href)?.[1];
     if (!stage || !game) return;
+    if (party?.signal.aborted) return Promise.resolve(false);
     if (pending) return pending;
     const run = async () => {
         const controller = new AbortController();
@@ -48,9 +71,11 @@ export function launchConsoleGame(
         };
         window.addEventListener("popstate", stop);
         window.addEventListener("keydown", escape, true);
+        party?.signal.addEventListener("abort", stop, { once: true });
         let view: LobbyTravelView | undefined;
         try {
-            const departure = await stage.depart(href, signal);
+            const cue = party && waitForCue(party.startAt, signal);
+            const departure = await stage.depart(href, signal, cue);
             if (signal.aborted || source !== stage) {
                 stop();
                 return false;
@@ -70,6 +95,10 @@ export function launchConsoleGame(
         } catch {
             /* A lost renderer can still open the game. */
         } finally {
+            // Even a still or reduced-motion trip keeps the follower's
+            // entire decision window. Escape and Stay release it immediately.
+            if (party) await waitForCue(party.stayUntil, signal);
+            party?.signal.removeEventListener("abort", stop);
             window.removeEventListener("popstate", stop);
             window.removeEventListener("keydown", escape, true);
         }
@@ -102,6 +131,8 @@ export function launchConsoleGame(
             return completed;
         } finally {
             if (!completed) {
+                // A rejected route also releases a preview promoted on Play.
+                controller.abort();
                 if (cover) finishWorldTravel(cover);
                 if (source === stage) stage.restore();
             }

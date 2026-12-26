@@ -453,7 +453,9 @@ export function createAvatarRenderer(
                     const { prepareRegularTravel } = await import(
                         "./regularTravel"
                     );
-                    const sample = await prepareRegularTravel(model);
+                    const sample = await prepareRegularTravel(model, {
+                        waitForPack: false,
+                    });
                     return (elapsed, alignmentMs) => {
                         current.animate(elapsed / 1000, 0);
                         sample(elapsed, alignmentMs);

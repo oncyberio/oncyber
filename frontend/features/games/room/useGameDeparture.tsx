@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useContext, useEffect, useRef, useState, type RefObject } from "react";
+import { UserContext } from "@components/context/UserContext";
 import { fromFrame } from "../../frame/frameOrigin";
 import {
     returnWithParty,
@@ -7,6 +8,11 @@ import {
 } from "@features/party/partyLine";
 import { useRouter } from "next/router";
 import { requestLobbyDestinationBack } from "@utils/lobbyDestinationBridge";
+import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
+import {
+    loadReturnFigure,
+    prepareConsoleReturn,
+} from "@utils/consoleGameReturn";
 import { createGameDeparture, type DepartureReason } from "./gameDeparture";
 import {
     announcePartyLeave,
@@ -44,9 +50,39 @@ export function useGameDeparture(options: {
     name: string;
 }) {
     const router = useRouter();
-    const latest = useRef(options);
-    latest.current = options;
+    const user = useContext(UserContext);
+    const latest = useRef({ ...options, user });
+    latest.current = { ...options, user };
+    const cover = useRef<ReturnType<typeof prepareConsoleReturn>>();
     const [leaving, setLeaving] = useState(false);
+    // Let the game draw and the visitor stand up before warming the chunk.
+    // Loading the module doesn't create a renderer or request an avatar.
+    useEffect(() => {
+        if (!options.ready || leaving) return;
+        const warm = () => {
+            if (
+                !document.hidden &&
+                connectionAllowsPrefetch((navigator as any).connection) &&
+                !window.matchMedia?.("(prefers-reduced-motion: reduce)")
+                    ?.matches
+            )
+                void loadReturnFigure()
+                    .then(async (module) => {
+                        await module?.warmReturnPreview(latest.current.user);
+                    })
+                    .catch(() => {});
+        };
+        let idle: number | undefined;
+        const timer = window.setTimeout(() => {
+            if (window.requestIdleCallback)
+                idle = window.requestIdleCallback(warm);
+            else warm();
+        }, 1500);
+        return () => {
+            clearTimeout(timer);
+            if (idle !== undefined) window.cancelIdleCallback?.(idle);
+        };
+    }, [options.ready, leaving]);
     const [offer, setOffer] = useState<PartyLeaveOffer | null>(null);
     const reason = useRef<DepartureReason>("self");
     const navigation = useRef(0);
@@ -56,6 +92,7 @@ export function useGameDeparture(options: {
     const stay = useRef(() => {
         navigation.current++;
         clearTimeout(force.current);
+        cover.current?.finish();
         setLeaving(false);
         latest.current.frame.current?.focus();
     });
@@ -78,6 +115,7 @@ export function useGameDeparture(options: {
             navigation.current++;
             window.removeEventListener("message", receive);
             clearTimeout(force.current);
+            cover.current?.cancelPreparation();
             departure.current.cancel();
         };
     }, []);
@@ -111,6 +149,16 @@ export function useGameDeparture(options: {
             if (requestLobbyDestinationBack()) return;
             const href = target === "lobby" ? "/?lobby=1" : "/";
             void router.prefetch?.(href)?.catch(() => {});
+            const figure =
+                target === "home" && latest.current.ready
+                    ? loadReturnFigure()
+                    : undefined;
+            if (figure)
+                void figure
+                    .then(async (module) => {
+                        await module?.warmReturnPreview(latest.current.user);
+                    })
+                    .catch(() => {});
             const trip = departure.current;
             const attempt = ++navigation.current;
             const cancelled = () => {
@@ -121,18 +169,30 @@ export function useGameDeparture(options: {
                     stay.current();
                 }, 0);
             };
-            void trip.stage(why).then(async () => {
+            void trip.stage(why).then(async (view) => {
                 // Back also works during loading, before there is a frame to stage.
                 if (attempt !== navigation.current) return;
+                const { game, user } = latest.current;
+                const shot =
+                    view && figure
+                        ? prepareConsoleReturn(game, view, user, figure)
+                        : undefined;
+                if (shot) {
+                    cover.current = shot;
+                    await shot.ready;
+                    if (attempt !== navigation.current || !shot.route()) return;
+                }
                 force.current = setTimeout(
                     () => window.location.replace(href),
                     LEAVE_FORCE_MS
                 );
                 try {
-                    if ((await router.replace(href)) === false) cancelled();
+                    if ((await router.replace(href)) !== false) return;
                 } catch {
-                    cancelled();
+                    // A cancelled Next route may reject or resolve with false.
                 }
+                shot?.finish();
+                cancelled();
             });
         }
     );

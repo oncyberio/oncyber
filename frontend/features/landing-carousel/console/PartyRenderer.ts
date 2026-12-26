@@ -12,6 +12,8 @@ import {
 } from "@features/lobby/webgpu/avatarAdapter";
 import { lobbyPortraitUrl } from "@features/lobby/lobbyIdentity";
 import { feetAt, standAt } from "./partyStage";
+import { partyPreviews } from "./partyTravel";
+import { bindProfileTravel } from "./profileTravel";
 
 type Figure = {
     id: string;
@@ -77,6 +79,7 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
     const seats = new Map<string, Seat>();
     let members: readonly Figure[] = [];
     let limit = 0;
+    let travelling = false;
     let paused = false,
         disposed = false,
         ready = false,
@@ -136,6 +139,7 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
     function draw(now: number) {
         if (
             disposed ||
+            travelling ||
             !ready ||
             paused ||
             document.hidden ||
@@ -168,7 +172,7 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
 
     function layout() {
         cancelAnimationFrame(frame);
-        if (disposed || !ready) return;
+        if (disposed || !ready || travelling) return;
         // An empty canvas is hidden while the first model loads. Unhide it
         // before measuring or the browser will always report zero by zero.
         canvas.hidden = !scene.children.length;
@@ -196,7 +200,7 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
 
     /** One model at a time, from the nearest person on. */
     async function load() {
-        if (loading || disposed || paused) return;
+        if (loading || disposed || paused || travelling) return;
         const next = [...seats.values()].find(
             ({ actor, request }) => !actor && !request.signal.aborted
         );
@@ -211,7 +215,9 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
             if (signal.aborted) actor.dispose();
             else {
                 next.actor = actor;
+                void actor.prepareTravel?.().catch(() => {});
                 if (next.away) dim(actor, true);
+                actor.root.visible = !travelling;
                 scene.add(actor.root);
                 layout();
             }
@@ -228,6 +234,10 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
         covered: boolean,
         most = Infinity
     ) {
+        if (travelling) {
+            pending = { next, covered, most };
+            return;
+        }
         const same =
             paused === covered &&
             limit === most &&
@@ -288,6 +298,51 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
         void load();
     }
 
+    let pending: { next: readonly Figure[]; covered: boolean; most: number };
+    partyPreviews.set(canvas, () => {
+        if (disposed || travelling || !ready || paused) return;
+        const members = [...seats.values()].flatMap(({ actor, node, away }) => {
+            if (!actor || !node || away || !node.getBoundingClientRect().height)
+                return [];
+            return [{ actor, node, pose: bindProfileTravel(actor) }];
+        });
+        if (!members.length) return;
+        travelling = true;
+        cancelAnimationFrame(frame);
+        for (const seat of seats.values())
+            if (seat.actor) seat.actor.root.visible = !seat.away;
+        let w = 0,
+            h = 0;
+        return {
+            members,
+            render(lens, width, height) {
+                if (disposed) return;
+                if (width !== w || height !== h) {
+                    w = width;
+                    h = height;
+                    const ratio = Math.min(1, Math.sqrt(960000 / (w * h)));
+                    renderer.setSize(
+                        Math.ceil(w * ratio),
+                        Math.ceil(h * ratio),
+                        false
+                    );
+                }
+                renderer.render(scene, lens);
+            },
+            restore() {
+                if (disposed || !travelling) return;
+                travelling = false;
+                for (const seat of seats.values())
+                    if (seat.actor) seat.actor.root.visible = true;
+                if (pending) {
+                    update(pending.next, pending.covered, pending.most);
+                    pending = undefined;
+                }
+                layout();
+                void load();
+            },
+        };
+    });
     const observer = new ResizeObserver(layout);
     observer.observe(canvas);
     document.addEventListener("visibilitychange", layout);
@@ -305,6 +360,7 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
         update,
         dispose() {
             disposed = true;
+            partyPreviews.delete(canvas);
             hide();
             observer.disconnect();
             document.removeEventListener("visibilitychange", layout);

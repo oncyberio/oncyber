@@ -56,7 +56,10 @@ test.each([
                 .project(avatar.camera);
             const after = point
                 .clone()
-                .applyAxisAngle(new Vector3(0, 1, 0), Math.PI)
+                .applyAxisAngle(
+                    new Vector3(0, 1, 0),
+                    entryView(w / h).avatarRotation
+                )
                 .project(camera);
             expect((after.x + 1) / 2).toBeCloseTo(
                 x + (before.x * height * 0.58 * h) / w / 2,
@@ -86,7 +89,7 @@ test("the settled camera matches what the game receives in avatar units", () => 
 });
 test("the same clap cues the dissolve and orbit, then the pose locks while the halo keeps moving", () => {
     const before = stageTime(800),
-        during = stageTime(1100),
+        during = stageTime(1450),
         after = stageTime(3200);
     expect(before.time).toBeLessThan(TRAVEL_DISSOLVE_AT_MS);
     expect(before.halo).toBeLessThan(0);
@@ -100,10 +103,47 @@ test("the same clap cues the dissolve and orbit, then the pose locks while the h
     expect(stageTime(4200).halo - after.halo).toBeCloseTo(1000);
     expect(stageTime(400).isolate).toBeLessThan(1);
     expect(stageTime(400).time).toBeGreaterThan(600);
-    expect(stageTime(1600).alignmentMs).toBeGreaterThan(0);
-    expect(stageTime(1600).alignmentMs).toBeLessThan(ALIGN_MS);
+    expect(stageTime(2040).alignmentMs).toBeGreaterThan(0);
+    expect(stageTime(2040).alignmentMs).toBeLessThan(ALIGN_MS);
     expect(after.alignmentMs).toBe(ALIGN_MS);
 });
+
+test.each([390 / 844, 16 / 9])(
+    "the zoom leads into the clap, then the orbit carries through the bend at aspect %s",
+    (aspect) => {
+        const avatar = rig();
+        const camera = new PerspectiveCamera();
+        const sample = (ms: number) => {
+            const step = stageTime(ms);
+            frameStage(
+                camera,
+                avatar,
+                { x: 0.75, y: 0.54, height: 0.52 },
+                aspect,
+                step.camera
+            );
+            camera.updateMatrixWorld();
+            const top = new Vector3(0, avatar.height, 0).project(camera);
+            const bottom = new Vector3().project(camera);
+            return {
+                height: (top.y - bottom.y) / 2,
+                angle: Math.atan2(camera.position.x, camera.position.z),
+                step,
+            };
+        };
+        const arms = sample(520),
+            clap = sample(1235),
+            bend = sample(1840),
+            landing = sample(2450);
+        expect(arms.step.time).toBeGreaterThan(600);
+        expect(clap.height).toBeGreaterThan(arms.height);
+        expect(clap.angle).toBeGreaterThan(bend.angle);
+        expect(bend.angle).toBeGreaterThan(0.08);
+        expect(landing.angle).toBeCloseTo(0);
+        expect(landing.step.settled).toBe(true);
+        expect(camera.fov).toBeCloseTo(entryView(aspect).fov);
+    }
+);
 
 beforeEach(() => {
     jest.useFakeTimers();
@@ -119,7 +159,7 @@ afterEach(() => {
     jest.restoreAllMocks();
     jest.useRealTimers();
 });
-function setup() {
+function setup(startAt?: number) {
     const canvas = document.createElement("canvas"),
         rigged = rig(),
         frame = document.createElement("div"),
@@ -143,9 +183,13 @@ function setup() {
         resume,
         destroy
     );
-    const stage = liveStage(frame, canvas, rigged, Promise.resolve(pose)).mount(
-        overlay
-    );
+    const stage = liveStage(
+        frame,
+        canvas,
+        rigged,
+        Promise.resolve(pose),
+        startAt
+    ).mount(overlay);
     return {
         canvas,
         rigged,
@@ -209,12 +253,57 @@ test("bounded drawing buffer, full-speed movement and no cover texture left duri
     }
 });
 
+test.each([200, 400, 900])(
+    "a party rig mounted %dms late recovers smoothly through the full sweep",
+    async (delay) => {
+        const { stage, owner, pose } = setup(performance.now() - delay);
+        try {
+            await Promise.resolve();
+            jest.advanceTimersByTime(1008);
+            const samples = pose.mock.calls.map(([time]) => time);
+            expect(samples[0]).toBeLessThan(650);
+            for (let i = 1; i < samples.length; i++) {
+                expect(samples[i] - samples[i - 1]).toBeGreaterThan(0);
+                expect(samples[i] - samples[i - 1]).toBeLessThan(50);
+            }
+            expect(samples.at(-1)).toBeCloseTo(
+                stageTime(1008 + Math.min(delay, 400)).time
+            );
+        } finally {
+            stage.dispose();
+            owner.dispose();
+        }
+    }
+);
+
+test("a party recovers from a stalled frame without cutting straight to the clap", async () => {
+    let draw: FrameRequestCallback;
+    jest.mocked(window.requestAnimationFrame).mockImplementation((fn) => {
+        draw = fn;
+        return 0;
+    });
+    const start = performance.now();
+    const { stage, owner, pose } = setup(start);
+    try {
+        await Promise.resolve();
+        const paint = (t: number) => draw(start + t);
+        for (let t = 16; t <= 512; t += 16) paint(t);
+        paint(768);
+        expect(pose.mock.calls.at(-1)[0]).toBeLessThan(stageTime(600).time);
+        for (let t = 784; t <= 1728; t += 16) paint(t);
+        expect(pose.mock.calls.at(-1)[0]).toBeCloseTo(stageTime(1728).time);
+    } finally {
+        stage.dispose();
+        owner.dispose();
+    }
+});
+
 test("a suspended tab cannot keep either side waiting for a frame", async () => {
     jest.mocked(window.requestAnimationFrame).mockReturnValue(0);
     const { stage, owner } = setup();
     const ready = jest.fn();
     const waiting = stage.align().then(ready);
-    jest.advanceTimersByTime(3000);
+    jest.advanceTimersByTime(3300);
     await waiting;
     expect(ready).toHaveBeenCalledTimes(1);
     await stage.align();
@@ -230,10 +319,10 @@ test("an interrupted animation cannot skip the bend or replay it on resize", asy
     });
     const { stage, owner, pose } = setup();
     await Promise.resolve();
-    for (let now = 16; now <= 1440; now += 16) callback(now);
-    callback(1900);
+    for (let now = 16; now <= 1808; now += 16) callback(now);
+    callback(2260);
     expect(pose.mock.calls.at(-1)[1]).toBeLessThan(ALIGN_MS / 3);
-    for (let now = 1916; now <= 2500; now += 16) callback(now);
+    for (let now = 2276; now <= 2900; now += 16) callback(now);
     await stage.align();
     window.dispatchEvent(new Event("resize"));
     expect(pose.mock.calls.at(-1)).toEqual([TRAVEL_DEPARTURE_MS, ALIGN_MS]);
@@ -291,7 +380,7 @@ test.each([true, false])(
             expect(destroy).not.toHaveBeenCalled();
             const ready = jest.fn();
             const aligned = stage.align().then(ready);
-            jest.advanceTimersByTime(1650);
+            jest.advanceTimersByTime(2050);
             await Promise.resolve();
             expect(ready).not.toHaveBeenCalled();
             expect(pose.mock.calls.at(-1)[1]).toBeGreaterThan(0);

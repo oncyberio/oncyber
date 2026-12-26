@@ -4,6 +4,16 @@ import { createRoot, type Root } from "react-dom/client";
 import { LEAVE_FORCE_MS, useGameDeparture } from "./useGameDeparture";
 import { followPartyReturn } from "@features/party/partyLine";
 import { partyLeavePacket } from "./gamePartyLeave";
+import * as consoleReturn from "@utils/consoleGameReturn";
+const { claimConsoleReturn } = consoleReturn;
+
+jest.mock("@components/context/UserContext", () => ({
+    UserContext: require("react").createContext({ user: { id: "player" } }),
+}));
+const mockFigure = jest.fn();
+jest.mock("@features/landing-carousel/console/returnFigure", () => ({
+    prepareReturnFigure: (...args) => mockFigure(...args),
+}));
 
 const mockReplace = jest.fn();
 jest.mock("next/router", () => ({
@@ -92,13 +102,38 @@ function mount(inParty = true, ready = true) {
 
 beforeEach(() => {
     jest.useFakeTimers();
+    mockFigure.mockReset().mockResolvedValue(undefined);
     replace.mockClear();
     back.mockReset().mockReturnValue(false);
 });
 afterEach(() => {
     act(() => root?.unmount());
+    claimConsoleReturn()?.finish();
     container?.remove();
     jest.useRealTimers();
+});
+
+test("warm only the return module after entry has settled and the browser is idle", () => {
+    const load = jest
+        .spyOn(consoleReturn, "loadReturnFigure")
+        .mockResolvedValue(null);
+    const original = window.requestIdleCallback;
+    const idle = jest.fn((_callback: IdleRequestCallback) => 5);
+    try {
+        window.requestIdleCallback = idle;
+        mount(false);
+        jest.advanceTimersByTime(1499);
+        expect(idle).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(1);
+        expect(load).not.toHaveBeenCalled();
+        const [callback] = idle.mock.calls[0];
+        callback({} as IdleDeadline);
+        expect(load).toHaveBeenCalledTimes(1);
+        expect(mockFigure).not.toHaveBeenCalled();
+    } finally {
+        window.requestIdleCallback = original;
+        load.mockRestore();
+    }
 });
 
 test("leaving tells the party, asks the game for its last frame, then returns to console home", async () => {
@@ -112,6 +147,16 @@ test("leaving tells the party, asks the game for its last frame, then returns to
     fromGame("departure-ready", { view });
     await act(async () => {});
     expect(replace).toHaveBeenCalledWith("/");
+    const shot = claimConsoleReturn();
+    expect(shot.game).toBe("ace");
+    expect(shot.view).toMatchObject({ ...view, avatarTravelPose: "idle" });
+    expect(mockFigure).toHaveBeenCalledWith(
+        shot.view,
+        shot.overlay,
+        expect.any(AbortSignal),
+        { user: { id: "player" } }
+    );
+    shot.finish();
     // Leaving twice changes nothing.
     act(() => api().leave());
     expect(posted).toHaveLength(1);
@@ -157,6 +202,39 @@ test("a member leaving offers the others to follow", async () => {
     fromGame("departure-ready", { view });
     await act(async () => {});
     expect(replace).toHaveBeenCalledWith("/");
+});
+
+test.each(["resume", "unmount"])(
+    "a %s while preparing stops the render and route",
+    async (reason) => {
+        mockFigure.mockReturnValue(new Promise(() => {}));
+        const { api, fromGame } = mount(false);
+        act(() => api().leave());
+        fromGame("departure-ready", { view });
+        await act(async () => {});
+        const [, layer, signal] = mockFigure.mock.calls[0];
+        expect(layer.isConnected).toBe(true);
+        expect(layer.style.opacity).toBe("0");
+        if (reason === "resume") fromGame("departure-resumed");
+        else {
+            act(() => root.unmount());
+            root = undefined;
+        }
+        await act(async () => void jest.advanceTimersByTime(5000));
+        expect(signal.aborted).toBe(true);
+        expect(layer.isConnected).toBe(false);
+        expect(replace).not.toHaveBeenCalled();
+    }
+);
+
+test("a game without a matching shot goes straight Home", async () => {
+    const { api, fromGame } = mount(false);
+    act(() => api().leave());
+    fromGame("departure-ready", { view: { ...view, fov: NaN } });
+    await act(async () => {});
+    expect(replace).toHaveBeenCalledWith("/");
+    expect(mockFigure).not.toHaveBeenCalled();
+    expect(claimConsoleReturn()).toBeUndefined();
 });
 
 test("staying dismisses the offer, and it lapses by itself", () => {
@@ -289,6 +367,8 @@ describe("a trip that does not happen", () => {
             "ace:departure",
             "ace:departure-cancelled",
         ]);
+        expect(claimConsoleReturn()).toBeUndefined();
+        expect(document.querySelector("[data-console-return]")).toBeNull();
         expect(screen.queryByText("leaving")).toBeNull();
         act(() => void jest.advanceTimersByTime(LEAVE_FORCE_MS * 2));
         expect(hardReplace).not.toHaveBeenCalled();
@@ -321,5 +401,6 @@ test.each(["lobby", "home"] as const)(
         expect(replace).toHaveBeenCalledWith(
             target === "home" ? "/" : "/?lobby=1"
         );
+        expect(mockFigure).toHaveBeenCalledTimes(target === "home" ? 1 : 0);
     }
 );

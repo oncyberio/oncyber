@@ -2,6 +2,7 @@
 import { Group, Mesh, MeshBasicMaterial, PerspectiveCamera } from "three";
 import { WebGPURenderer } from "three/webgpu";
 import { createPartyRenderer } from "./PartyRenderer";
+import { takeParty } from "./partyTravel";
 import { createAvatar } from "@features/lobby/webgpu/avatarAdapter";
 import { characters } from "./AvatarLooks";
 
@@ -186,6 +187,35 @@ test("draws everyone over their own element, nearer ones in front", async () => 
     expect(actors[0].root.position.z).toBeGreaterThan(
         actors[1].root.position.z
     );
+});
+
+test("borrows real companions for the same clap and gives the canvas back on cancellation", async () => {
+    const seat = person("sam", 900, 600, 400);
+    const say = jest.fn(() => true);
+    const peer = { ...avatar(), height: 1.8, sampleTravelPose: say };
+    load.mockResolvedValueOnce(peer);
+    made.update([{ id: "sam", model: characters[1] }], false);
+    await settle();
+    const first = peer.root.position.clone();
+    const overlay = document.createElement("div");
+    canvas.dataset.partyFigures = "";
+    const party = takeParty(stage, overlay, box(1000, 220, 230, 400), 1.8);
+    expect(party?.count).toBe(1);
+    expect(canvas.parentNode).toBe(overlay);
+    const camera = new PerspectiveCamera();
+    camera.position.set(0, 1, 3);
+    party.draw(camera, Math.PI, 1420, 0, 1, 0, 16, 1440, 900);
+    expect(say).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "TRAVEL_ATTACK" })
+    );
+    expect(peer.root.position.y).toEqual(0);
+    expect(peer.root.position.x).toBeLessThan(-1);
+    expect(mockRender.mock.lastCall[1]).toBe(camera);
+    party.restore();
+    party.restore();
+    expect(canvas.parentNode).toBe(stage);
+    expect(peer.root.position).toEqual(first);
+    expect(seat.node.dataset.partyLive).toBe("true");
 });
 
 test("follows an element that moves in every frame, then slows down", async () => {

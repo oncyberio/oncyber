@@ -60,6 +60,9 @@ export function partyView(
         name: group.name,
         joinCode: group.joinCode,
         leader: group.ownerId === self,
+        ...(group.ownerId !== self && group.previewCardId
+            ? { previewCardId: group.previewCardId }
+            : {}),
         members: group.members.map((member) => ({
             id: member.id,
             name: member.name,

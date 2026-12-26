@@ -49,6 +49,8 @@ export interface PartyView {
     /** In the order they joined, the visitor included. */
     members: PartyPerson[];
     play: PartyPlay | null;
+    /** Ephemeral shelf selection, sent by the leader to the rest of Home. */
+    previewCardId?: string;
 }
 export interface PartyInvite {
     id: string;

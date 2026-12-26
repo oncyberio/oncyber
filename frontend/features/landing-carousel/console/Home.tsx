@@ -32,6 +32,7 @@ import { coverSources, fallbackCover, screenCover } from "../coverSources";
 import type { FeedCategory, LandingCard } from "../types";
 import type { TemplateGridData } from "../components/TemplateCatalog";
 import type { LobbyMic } from "@features/lobby/useLobbyMic";
+import { claimConsoleReturn, loadReturnFigure } from "@utils/consoleGameReturn";
 import { useGameEntrance, useWarmGame } from "./useGameEntrance";
 import AvatarStage from "./AvatarStage";
 import { createBriefCamera } from "./briefCamera";
@@ -213,6 +214,7 @@ export default function Home({
     }, [mic?.error]);
     const [editing, setEditing] = useState(false);
     const [editProfile, setEditProfile] = useState(false);
+    const [arrival, setArrival] = useState<string>();
     const [departing, setDeparting] = useState(false);
     const [gameFocus, setGameFocus] = useState(false);
     const [portrait, setPortrait] = useState("/models/regulars/orange.webp");
@@ -280,6 +282,73 @@ export default function Home({
         shelf: initial,
         previous: initial,
     });
+    useEffect(() => {
+        if (paused || jump) return;
+        let cancelled = false;
+        let trip: ReturnType<typeof claimConsoleReturn>;
+        // Allow Strict Mode's discarded mount to go away before taking ownership.
+        void Promise.resolve().then(() => {
+            if (cancelled) return;
+            trip = claimConsoleReturn();
+            if (!trip) return;
+            setArrival(trip.game);
+            const done = () => {
+                trip.finish();
+                if (!cancelled) setArrival(undefined);
+            };
+            void loadReturnFigure()
+                .then((module) => {
+                    if (!module || cancelled || !root.current) return done();
+                    module.landReturnFigure(trip.overlay, root.current, done);
+                })
+                .catch(done);
+        });
+        return () => {
+            cancelled = true;
+            if (trip) {
+                trip.finish();
+                setArrival(undefined);
+            }
+        };
+    }, [paused, jump]);
+    useEffect(() => {
+        if (!arrival || !gamesPreviewEnabled()) return;
+        const game = curated.find((card) => card.href === "/games/" + arrival);
+        if (!game) return;
+        setSelected((old) =>
+            old.Games === game.id ? old : { ...old, Games: game.id }
+        );
+        if (shelf !== "Games") dispatch("Games");
+    }, [arrival, curated, shelf]);
+    // Follow changes to the leader's public game, never a link or a
+    // launch request. A local browse is left alone until the next change.
+    const sharedGame =
+        party?.status === "connected" && !party.view?.leader
+            ? party.view?.previewCardId
+            : undefined;
+    const watching =
+        !!sharedGame &&
+        !paused &&
+        !jump &&
+        !departing &&
+        !editing &&
+        !panel &&
+        !arrival &&
+        view === "home" &&
+        shelf === "Games";
+    const suggested =
+        watching &&
+        curated.find(
+            (card) =>
+                card.id === sharedGame && !card.spaceId && !card.templateStatus
+        );
+    const sharedId = suggested?.id;
+    useEffect(() => {
+        if (sharedId)
+            setSelected((old) =>
+                old.Games === sharedId ? old : { ...old, Games: sharedId }
+            );
+    }, [sharedId, party?.view?.id]);
     const expanded = view === "grid" && shelf === "Galleries";
     const browsing = view === "home" || expanded;
     const activity = useGameActivity(
@@ -587,6 +656,7 @@ export default function Home({
     const inputPaused = !!(
         paused ||
         returning ||
+        arrival ||
         departing ||
         jump ||
         settingsOpen ||

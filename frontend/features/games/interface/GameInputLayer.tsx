@@ -14,7 +14,11 @@ import { readGameMessage } from "../contract/gameContract";
 import { soundStore } from "../contract/gameAudio";
 import { toggleSound } from "@features/sound/soundKey";
 import { lookInverted } from "../../../../games/runtime/src/pad";
-import { hapticsEnabled, rumble } from "../../../../games/runtime/src/rumble";
+import {
+    hapticsEnabled,
+    rumble,
+    stopRumble,
+} from "../../../../games/runtime/src/rumble";
 import { readPadEffects } from "../../../../games/runtime/src/padEffects";
 import type { PadMotion } from "../../../../games/runtime/src/padMotion";
 import {
@@ -289,7 +293,9 @@ export default function GameInputLayer({
             stopLayout();
             clearGameButtons();
             stopMotion?.();
-            // A game's trigger feel and light never outlive the game.
+            // The page and the game have separate runtime instances. Stop
+            // ordinary motors here as well as WebHID triggers and lights.
+            stopRumble();
             void padHardware.reset();
             stops.forEach((stop) => stop());
         };

@@ -140,11 +140,12 @@ export function createCuePlayer(
 }
 
 /** For an arrival with no clock of its own (a game drawing itself). */
-export function playArrival() {
+export function playArrival(signal?: AbortSignal) {
     const player = createCuePlayer(ARRIVAL_CUES);
     const startedAt = performance.now();
     const last = ARRIVAL_CUES[ARRIVAL_CUES.length - 1].at;
     const tick = () => {
+        if (signal?.aborted) return;
         const elapsed = performance.now() - startedAt;
         player(elapsed);
         if (elapsed <= last) requestAnimationFrame(tick);

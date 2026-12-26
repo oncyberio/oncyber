@@ -25,11 +25,12 @@ import type { LiveDeparture } from "@utils/nativeWorldTravel";
 import { gameFigure, type GameFigure } from "./gameFigure";
 import { createTravelWall } from "./travelWall";
 import { holdHalo } from "./holdHalo";
+import { takeParty } from "./partyTravel";
 
 // Start the arm sweep during the zoom. The final leg bend lands directly
 // in the game's pose, independent of when its first frame becomes ready.
-const pace = 2.08;
-const bendPace = 1.2;
+const pace = 1.62;
+const bendPace = 1.1;
 const bend = TRAVEL_DEPARTURE_MS - ALIGN_MS;
 const bendAt = bend / pace;
 const readyAt = bendAt + ALIGN_MS / bendPace;
@@ -46,7 +47,8 @@ export function stageTime(ms: number) {
     return {
         time,
         alignmentMs: settled ? ALIGN_MS : Math.max(0, time - bend),
-        isolate: ease(ms / 620),
+        isolate: ease(ms / 980),
+        camera: clamp(ms / readyAt),
         dissolve: clamp((time - TRAVEL_DISSOLVE_AT_MS) / WORLD_DISSOLVE_MS),
         halo: ms - TRAVEL_DISSOLVE_AT_MS / pace,
         settled,
@@ -57,23 +59,27 @@ export function stageTime(ms: number) {
 // hips, while Home plants the shoes on the visible floor. Shift both
 // camera points by that root difference to keep the same projection.
 // Measure against the Regular bind ratio (hips at 48% of model height).
-export function gameEntryView() {
-    const view = entryView();
+export function gameEntryView(aspect?: number) {
+    const view = entryView(aspect);
     const drop = view.avatarHeight * 0.48 * (1 - 92.57321 / 97.297);
     view.cameraOffset.y -= drop;
     view.cameraTargetOffset.y -= drop;
     return view;
 }
 
-export function entryView() {
+export function entryView(aspect = 16 / 9) {
+    // Leave space for both hands and the complete floor light on portrait
+    // screens. Give the game the same three-quarter view as the landing.
+    const distance = 3.38;
+    const span = Math.max(1.38, Math.min(2.7, 0.86 / aspect));
     return {
-        cameraOffset: { x: 0, y: 1.86, z: 3.94 },
-        cameraTargetOffset: { x: 0, y: 1.01, z: 0 },
+        cameraOffset: { x: 0, y: 1.54, z: distance },
+        cameraTargetOffset: { x: 0, y: 0.91, z: 0 },
         avatarHeight: 1.8,
         avatarLift: 0,
-        avatarRotation: Math.PI,
+        avatarRotation: Math.PI + 0.7,
         cameraMode: "third-person" as const,
-        fov: 50,
+        fov: (Math.atan(span / distance) * 360) / Math.PI,
     };
 }
 
@@ -179,33 +185,57 @@ export function frameStage(
     source: GameFigure,
     portrait: { x: number; y: number; height: number },
     aspect: number,
-    t: number
+    t: number,
+    company = 0,
+    groupWeight = 0
 ) {
-    const view = entryView();
+    const view = entryView(aspect);
     const from = source.camera;
     const scale = source.height / view.avatarHeight;
-    const mix = (a: number, b: number) => a + (b - a) * t;
-    const fov =
-        (Math.atan(Math.tan((from.fov * Math.PI) / 360) / portrait.height) *
-            360) /
-        Math.PI;
-    camera.fov = mix(fov, view.fov);
-    // Move around the planted feet. Fold the portrait yaw into the camera
-    // orbit, leaving the model at its real in-game heading throughout.
-    const azimuth = (Math.PI - source.model.rotation.y) * (1 - t);
-    const distance = mix(from.position.z, view.cameraOffset.z * scale);
+    const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
+    // Reframe from the shelf first. The camera keeps pushing in during
+    // the arm sweep, passes the front on impact and arcs around the knees
+    // through the landing. The model and its contact shadow stay together.
+    const pan = ease(t / 0.42);
+    const orbit = ease(t);
+    const push = ease(t / 0.63);
+    const release = ease((t - 0.56) / 0.44);
+    const angle = view.avatarRotation - source.model.rotation.y;
+    const azimuth = Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - orbit);
+    const home = from.position.z;
+    const near = 3.1 * scale;
+    const end = view.cameraOffset.z * scale;
+    const distance = lerp(lerp(home, near, push), end, release);
+    // Interpolate the visible height, not the field of view alone. This
+    // avoids a momentary shrink when a narrow portrait becomes fullscreen.
+    const start =
+        (home * Math.tan((from.fov * Math.PI) / 360)) / portrait.height;
+    const peak = Math.max(1.16, Math.min(2.5, 0.78 / aspect)) * scale;
+    const finish = Math.tan((view.fov * Math.PI) / 360) * end;
+    // Keep room for the nearest teammates' full arm span on phones, then
+    // finish on the exact single-player field of view sent to the game.
+    const halfLine =
+        source.height * (0.35 + Math.max(0, Math.min(2, company - 1)) * 0.315);
+    const solo = lerp(lerp(start, peak, push), finish, release);
+    const span = lerp(
+        solo,
+        Math.max(solo, (halfLine + 0.39 * source.height) / aspect, peak * 1.09),
+        groupWeight
+    );
+    camera.fov = (Math.atan(span / distance) * 360) / Math.PI;
     camera.position.set(
         Math.sin(azimuth) * distance,
-        mix(from.position.y, view.cameraOffset.y * scale),
+        lerp(from.position.y, view.cameraOffset.y * scale, orbit),
         Math.cos(azimuth) * distance
     );
-    const focus = from.position.y + from.position.z * Math.tan(from.rotation.x);
-    camera.lookAt(0, mix(focus, view.cameraTargetOffset.y * scale), 0);
+    const focus = from.position.y + home * Math.tan(from.rotation.x);
+    camera.lookAt(0, lerp(focus, view.cameraTargetOffset.y * scale, orbit), 0);
     camera.setViewOffset(
         aspect,
         1,
-        (0.5 - portrait.x) * aspect * (1 - t),
-        (0.5 - portrait.y) * (1 - t),
+        (0.5 - portrait.x) * aspect * (1 - pan) -
+            (groupWeight * halfLine) / (2 * span),
+        (0.5 - portrait.y) * (1 - pan),
         aspect,
         1
     );
@@ -215,10 +245,12 @@ export function liveStage(
     root: HTMLElement,
     canvas: HTMLCanvasElement,
     source: GameFigure,
-    prepared: ReturnType<GameFigure["prepare"]>
+    prepared: ReturnType<GameFigure["prepare"]>,
+    startAt?: number
 ): LiveDeparture {
+    const view = gameEntryView(innerWidth / Math.max(1, innerHeight));
     return {
-        view: gameEntryView(),
+        view,
         mount(overlay) {
             const figure = canvas.closest<HTMLElement>("[data-console-figure]");
             const rect = figure?.getBoundingClientRect();
@@ -251,6 +283,21 @@ export function liveStage(
                 lens.removeFromParent();
                 return;
             }
+            let party: ReturnType<typeof takeParty>;
+            try {
+                party = takeParty(root, overlay, rect, source.height);
+            } catch {
+                /* The local rig can always travel alone. */
+            }
+            // Share the light texture, geometry and materials. Each companion
+            // needs contact under their own shoes right through the bend.
+            const lights =
+                party?.feet.map(() => {
+                    const ring = halo.ring.clone();
+                    scene.add(ring);
+                    return ring;
+                }) ?? [];
+            const duration = readyAt + (party ? 300 : 0);
             let resolve: () => void;
             const posed = new Promise<void>((done) => {
                 resolve = done;
@@ -258,8 +305,9 @@ export function liveStage(
             let pose: Awaited<ReturnType<GameFigure["prepare"]>>;
             let stopHalo: (() => void) | undefined;
             // Never hold navigation hostage to a suspended tab or renderer.
-            const deadline = setTimeout(resolve, readyAt + 750);
+            const deadline = setTimeout(resolve, duration + 750);
             let frame = 0,
+                local = 0,
                 elapsed = 0,
                 settled = false,
                 width = 0,
@@ -270,6 +318,12 @@ export function liveStage(
                 "(prefers-reduced-motion: reduce)"
             );
             const started = performance.now();
+            // A slower party member can recover a late mount through the
+            // first second of motion without jumping into an arm sweep.
+            const lag = Math.min(
+                400,
+                Math.max(0, started - (startAt ?? started))
+            );
             let last = started,
                 firstHold = 0;
             void prepared
@@ -300,6 +354,8 @@ export function liveStage(
                 cancelAnimationFrame(frame);
                 clearTimeout(deadline);
                 stopHalo?.();
+                party?.restore();
+                for (const light of lights) light.removeFromParent();
                 resolve();
                 try {
                     wall?.dispose();
@@ -333,15 +389,30 @@ export function liveStage(
             function draw(now: number) {
                 // A sporadic slow frame must not skip the entire knee bend.
                 // Bound catch-up without slowing a 24 or 30 Hz display.
-                if (motion?.matches || now - started >= readyAt + 700)
-                    elapsed = readyAt;
-                else if (!settled)
-                    elapsed += Math.min(50, Math.max(0, now - last));
+                if (motion?.matches || now - started >= duration + 700)
+                    elapsed = duration;
+                else if (!settled) {
+                    // A slow frame must not leave one screen behind for
+                    // the whole trip. On a shared clock catch up over
+                    // subsequent frames, capped at a quarter faster.
+                    const dt = Math.min(50, Math.max(0, now - last));
+                    const debt =
+                        startAt === undefined
+                            ? 0
+                            : Math.max(0, now - started - local - dt);
+                    local += dt + Math.min(dt * 0.25, debt);
+                    elapsed = local + lag * ease(local / 1000);
+                }
                 const step = stageTime(elapsed);
+                const spread = ease(elapsed / 900);
+                const fade = party ? ease((elapsed - readyAt + 50) / 350) : 0;
+                const group = party ? spread * (1 - fade) : 0;
+                const complete = elapsed >= duration;
                 if (innerWidth !== width || innerHeight !== height) {
                     isolated = false;
                     width = Math.max(1, innerWidth);
                     height = Math.max(1, innerHeight);
+                    view.fov = entryView(width / height).fov;
                     // Share GPU memory with the game. Keep one stable size
                     // throughout the move, even on square high-DPI screens.
                     const ratio = Math.min(
@@ -362,10 +433,12 @@ export function liveStage(
                         source,
                         portrait,
                         width / height,
-                        step.isolate
+                        step.camera,
+                        party?.count,
+                        group
                     );
-                    model.rotation.y = Math.PI;
-                    isolated = step.isolate === 1;
+                    model.rotation.y = view.avatarRotation;
+                    isolated = complete;
                 }
                 if (wall && step.dissolve === 1) {
                     // Free the cover and its backing canvas before the
@@ -373,23 +446,61 @@ export function liveStage(
                     wall.dispose();
                     wall = undefined;
                 } else wall?.update(step.dissolve, step.isolate);
-                if (step.settled && !motion?.matches) {
+                if (complete && !motion?.matches) {
                     if (!settled) firstHold = now;
                     stopHalo?.();
                     stopHalo = holdHalo(
                         overlay,
                         step.halo + Math.max(0, now - firstHold),
                         source.height,
-                        entryView()
+                        entryView(width / height)
                     );
                 }
                 halo.tick(step.halo, !stopHalo);
                 if (pose && step.time >= TRAVEL_ISOLATE_MS)
                     pose(step.time, step.alignmentMs);
                 else source.idle(now, now - last);
+                if (party) {
+                    try {
+                        party.draw(
+                            lens,
+                            view.avatarRotation,
+                            step.time,
+                            step.alignmentMs,
+                            spread,
+                            fade,
+                            now - last,
+                            width,
+                            height
+                        );
+                    } catch {
+                        party.restore();
+                        party = undefined;
+                    }
+                }
+                if (lights.length) {
+                    const size = (source.height / 1.8) * (1 - 0.34 * group);
+                    halo.ring.scale.setScalar(size);
+                    lights.forEach((light, i) => {
+                        const feet = party?.feet[i];
+                        light.visible = !!feet && fade < 1;
+                        if (!light.visible) return;
+                        light.position.set(
+                            feet.x,
+                            feet.y + halo.ring.position.y,
+                            feet.z
+                        );
+                        light.children[1].visible =
+                            halo.ring.children[1].visible;
+                        light.children[1].rotation.copy(
+                            halo.ring.children[1].rotation
+                        );
+                        light.scale.setScalar(size * (1 - fade));
+                    });
+                }
                 source.render(lens);
                 last = now;
-                settled = step.settled;
+                settled = complete;
             }
             function resize() {
                 if (!closed && settled) {
