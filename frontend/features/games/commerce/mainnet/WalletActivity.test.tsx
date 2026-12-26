@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { lobbyTokens } from "@styles/tokens";
+import { actionTokens } from "@styles/tokens";
 import { walletActivity } from "./WalletActivity";
 import type { State } from "./visit";
 
@@ -34,15 +34,6 @@ test("the inline dollar limit opens Manage independently of the verified receipt
         );
         return host.querySelector<HTMLButtonElement>("[data-limit]");
     };
-    const expectFloatingActivity = () => {
-        const status = host.querySelector('[role="status"]');
-        expect(getComputedStyle(status).textShadow.split(/,\s*/)).toEqual(
-            lobbyTokens.header.textShadow.split(/,\s*/)
-        );
-        const style = getComputedStyle(status.firstElementChild);
-        expect(style.backgroundColor).toBe("transparent");
-        expect(style.backgroundImage).not.toContain("gradient");
-    };
     try {
         const button = draw();
         expect(button.textContent).toBe("6.98$ left");
@@ -56,19 +47,27 @@ test("the inline dollar limit opens Manage independently of the verified receipt
         expect(manage).toHaveBeenCalledTimes(1);
         expect(draw({ paused: true }).textContent).toBe("Paused");
         draw({ notice: "Updated" });
-        expectFloatingActivity();
-        expect(host.querySelector('[role="status"]').textContent).toBe(
-            "Updated"
+        const pill = host.querySelector('[role="status"]');
+        expect(pill.textContent).toBe("Updated");
+        expect(pill.getAttribute("aria-atomic")).toBe("true");
+        expect(getComputedStyle(pill).borderRadius).toBe(
+            `${actionTokens.radius.pill}px`
         );
+        expect(pill.querySelector(".progress-rim")).toBeNull();
         draw({ busy: "Verifying…" });
-        expectFloatingActivity();
-        expect(host.querySelector('[role="status"]').textContent).toBe(
-            "Verifying…"
-        );
+        expect(host.querySelector('[role="status"]')).toBe(pill);
+        expect(pill.textContent).toBe("Verifying…");
+        expect(
+            pill.querySelector(".progress-rim")?.getAttribute("aria-hidden")
+        ).toBe("true");
+        expect(pill.querySelector("button")).toBeNull();
+        expect(getComputedStyle(pill).pointerEvents).toBe("none");
         expect(draw({ purchase: { automatic: true, fee: 1000n } })).toBe(
             button
         );
         const receipt = host.querySelector("[data-receipt] button");
+        expect(receipt.parentElement).toBe(pill);
+        expect(pill.querySelector(".progress-rim")).toBeNull();
         expect(receipt.querySelector(".copy > span").textContent).toBe(
             "Lemonade"
         );
@@ -101,15 +100,17 @@ test("the inline dollar limit opens Manage independently of the verified receipt
         // A bird's receipt has the bird in it, and the price of its button.
         const bird = { name: "Ziggy", price: "$1.93", image: "/ziggy.webp" };
         draw({ purchase: { automatic: true, bird }, birdStatus: "Later" });
-        const pill = status().querySelector("button");
+        const birdPill = status().querySelector("button");
         expect(status().hasAttribute("data-receipt")).toBe(true);
-        expect(pill.querySelector(".copy > span").textContent).toBe("Ziggy");
-        expect(pill.querySelector("small").textContent).toBe("6.98$ left");
-        expect(pill.querySelector(".charge").textContent).toBe("−$1.93");
+        expect(birdPill.querySelector(".copy > span").textContent).toBe(
+            "Ziggy"
+        );
+        expect(birdPill.querySelector("small").textContent).toBe("6.98$ left");
+        expect(birdPill.querySelector(".charge").textContent).toBe("−$1.93");
         expect(
-            pill.querySelector("[data-portrait] img").getAttribute("src")
+            birdPill.querySelector("[data-portrait] img").getAttribute("src")
         ).toBe("/ziggy.webp");
-        expect(pill.getAttribute("aria-label")).toBe(
+        expect(birdPill.getAttribute("aria-label")).toBe(
             "Ziggy collected · $1.93. Auto-pay, 6.98$ left. Manage wallet"
         );
         // One followed since a reload has no price, and a new one no picture.

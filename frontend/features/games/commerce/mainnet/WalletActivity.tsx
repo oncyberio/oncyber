@@ -4,7 +4,7 @@ import Icon from "@features/landing-carousel/components/Icon";
 import {
     actionTokens as action,
     baseTokens as base,
-    gameTokens as game,
+    landingTokens as landing,
     lobbyTokens as lobby,
 } from "@styles/tokens";
 import { CENTS } from "./terms";
@@ -73,12 +73,7 @@ export function walletActivity(
             automatic: purchase.automatic,
             fee,
             row: (
-                <Activity
-                    key={receipt.name}
-                    data-receipt=""
-                    role="status"
-                    aria-atomic="true"
-                >
+                <Activity data-receipt="" role="status" aria-atomic="true">
                     <button
                         type="button"
                         onClick={manage}
@@ -123,9 +118,19 @@ export function walletActivity(
     return {
         limit,
         row: (
-            <Activity role="status">
+            <Activity
+                role="status"
+                aria-atomic="true"
+                data-pending={!!busy || undefined}
+            >
                 {busy ? (
-                    <span className="working">{busy}</span>
+                    <span className="working">
+                        <span className="copy">{busy}</span>
+                        <span className="wallet-icon">
+                            <Icon name="wallet" size={17} />
+                        </span>
+                        <span className="progress-rim" aria-hidden="true" />
+                    </span>
                 ) : (
                     <button
                         type="button"
@@ -184,120 +189,127 @@ const tip = keyframes`
     60% { transform: scale(1.06) rotate(4deg); }
     100% { transform: none; }
 `;
+const orbit = keyframes`
+    from { transform: rotate(-90deg); }
+    to { transform: rotate(270deg); }
+`;
+
 const Activity = styled.div`
     position: absolute;
-    top: calc(100% + ${base.radius.control}px);
+    top: calc(100% + ${base.radius.inset}px);
     right: 0;
-    width: 100%;
-    min-width: calc(var(--portrait) + var(--profile-gap) + 116px);
-    max-width: calc(100vw - 48px);
+    width: max-content;
+    min-width: min(188px, 100vw - 48px);
+    max-width: min(310px, 100vw - 48px);
     pointer-events: none;
+    color: ${base.color.white};
+    font: ${base.font.weight.medium} ${base.font.size.body}px / 1.2
+        var(--oc-font);
     font-variant-numeric: tabular-nums;
-    color: ${lobby.color.ink};
-    text-shadow: ${lobby.header.textShadow};
-    isolation: isolate;
-
-    /* Pending and informational messages float directly over the world. */
-    &:not([data-receipt])::before {
-        content: "";
-        position: absolute;
-        z-index: -1;
-        inset: -24px -64px -40px;
-        max-width: 320px;
-        margin-left: auto;
-        background: radial-gradient(
-            ellipse closest-side,
-            ${lobby.glass.profileWash} 25%,
-            ${lobby.glass.profileFade} 70%,
-            transparent
-        );
+    letter-spacing: -0.015em;
+    text-shadow: none;
+    border-radius: ${action.radius.pill}px;
+    background: ${lobby.chat.tint};
+    box-shadow: inset 0 0 0 1px ${base.color.line.strong}, ${lobby.glass.shadow};
+    -webkit-backdrop-filter: blur(${lobby.glass.blur}px);
+    backdrop-filter: blur(${lobby.glass.blur}px);
+    @media (prefers-reduced-transparency: reduce) {
+        background: ${base.color.frame};
     }
 
     > button,
     .working {
-        pointer-events: auto;
         display: flex;
         align-items: center;
-        justify-content: flex-end;
-        gap: var(--profile-gap);
+        gap: ${base.radius.inset}px;
         width: 100%;
         box-sizing: border-box;
-        min-height: var(--portrait);
-        padding: 0;
+        min-height: 44px;
+        padding: 4px 4px 4px ${base.radius.card}px;
         border: 0;
+        border-radius: inherit;
         background: transparent;
-        font: inherit;
         color: inherit;
-        text-shadow: inherit;
+        font: inherit;
+        letter-spacing: inherit;
+        text-align: left;
+    }
+    > button {
+        pointer-events: auto;
         cursor: pointer;
-        text-align: right;
+        &:hover {
+            background: ${base.color.line.subtle};
+        }
+        &:focus-visible {
+            outline: 2px solid var(--oc-ink);
+            outline-offset: 3px;
+        }
     }
-    .working {
+
+    /* A thin moving reflection follows the perimeter. The mask keeps
+       the text and artwork completely still, even when the label wraps. */
+    .progress-rim {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        border-radius: inherit;
+        padding: 1.5px;
+        box-sizing: border-box;
         pointer-events: none;
-        font-size: ${base.font.size.md}px;
-    }
-    &:not([data-receipt]) button:hover .copy {
-        color: ${base.color.selectionEnd};
-    }
-    button:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 5px;
-        border-radius: var(--oc-radius-control);
+        box-shadow: inset 0 0 0 1px ${landing.console.active};
+        @supports (mask-composite: exclude) {
+            box-shadow: none;
+            mask: linear-gradient(white 0 0) content-box,
+                linear-gradient(white 0 0);
+            mask-composite: exclude;
+            &::before {
+                content: "";
+                position: absolute;
+                width: 120%;
+                aspect-ratio: 1;
+                top: 50%;
+                left: 50%;
+                translate: -50% -50%;
+                background: conic-gradient(
+                    from 80deg,
+                    transparent 54%,
+                    ${landing.console.active} 88%,
+                    ${base.color.white} 95%,
+                    transparent 100%
+                );
+            }
+        }
     }
     .copy {
         display: grid;
-        justify-items: end;
-        line-height: 1.2;
-        font-size: ${base.font.size.md}px;
-        font-weight: ${base.font.weight.medium};
-        gap: 2px;
-    }
-    /* Keep the price and artwork on the balance and avatar columns. */
-    &[data-receipt] {
-        top: calc(100% + ${base.radius.inset}px);
-        width: max-content;
+        flex: 1;
         min-width: 0;
-        border-radius: ${action.radius.pill}px;
-        -webkit-backdrop-filter: blur(${lobby.glass.blur}px);
-        backdrop-filter: blur(${lobby.glass.blur}px);
-        text-shadow: ${lobby.glass.textShadow};
-        > button {
-            padding-left: ${base.radius.card}px;
-            border-radius: inherit;
-            white-space: nowrap;
-            background: ${lobby.glass.sheen}, ${game.glass.tint};
-            box-shadow: inset 0 0 0 1px ${base.color.line.default},
-                ${lobby.glass.shadow};
-        }
-        > button:hover {
-            background-color: ${lobby.glass.profileWash};
-        }
-        .copy {
-            min-width: 0;
-            max-width: 20ch;
-            margin-right: ${base.radius.inset}px;
-        }
-        .copy > span {
-            max-width: 100%;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .copy > small {
-            font: ${base.font.size.xs}px / 1.1 var(--oc-mono);
-            color: ${base.color.selectionEnd};
-        }
-        .charge {
-            font: ${base.font.size.sm}px / 1.35 var(--oc-mono);
-        }
+        gap: 2px;
+        overflow-wrap: anywhere;
+    }
+    .copy > span {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .copy > small {
+        font-size: ${base.font.size.xs}px;
+        font-weight: ${base.font.weight.regular};
+        color: ${base.color.secondary};
+    }
+    .charge {
+        color: ${landing.console.active};
+        white-space: nowrap;
     }
     .product,
     .wallet-icon {
-        width: var(--portrait);
-        height: var(--portrait);
+        width: 36px;
+        height: 36px;
         flex: none;
         display: grid;
         place-items: center;
-        filter: drop-shadow(${lobby.glass.textShadow});
+        border-radius: 50%;
+        background: ${base.color.line.subtle};
     }
     img {
         display: block;
@@ -319,17 +331,19 @@ const Activity = styled.div`
         }
     }
     @media (prefers-reduced-motion: no-preference) {
+        .progress-rim::before {
+            animation: ${orbit} 1.85s cubic-bezier(0.42, 0.28, 0.58, 0.72)
+                infinite;
+        }
         transform-origin: top right;
         animation: ${appear} calc(2 * var(--oc-standard)) var(--oc-ease) both;
         &[data-receipt] {
-            animation: ${appear} calc(2 * var(--oc-standard)) var(--oc-ease)
-                    both,
-                ${tuck} var(--oc-standard) var(--oc-ease)
-                    calc(
-                        var(--receipt-time, ${commerce.receiptMs}ms) -
-                            var(--oc-standard)
-                    )
-                    forwards;
+            animation: ${tuck} var(--oc-standard) var(--oc-ease)
+                calc(
+                    var(--receipt-time, ${commerce.receiptMs}ms) -
+                        var(--oc-standard)
+                )
+                forwards;
         }
         img {
             animation: ${tip} calc(2 * var(--oc-enter)) var(--oc-ease) both;
