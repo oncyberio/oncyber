@@ -42,6 +42,16 @@ export interface EmbeddedTempo {
         allow?: () => boolean,
         hold?: () => Promise<void>
     ): Promise<Sent>;
+    /**
+     * Pays for one photo, once. Its order is all that can be said here. The
+     * price and who is paid are fixed where the payment is made.
+     */
+    photo?(
+        order: string,
+        signal: AbortSignal,
+        beforeBroadcast: (payment: Payment) => void,
+        allow: () => boolean
+    ): Promise<Sent>;
     sendCashout(quote: CashoutQuote, signal: AbortSignal): Promise<Payment>;
     swap?(
         quote: PrivyFunding,

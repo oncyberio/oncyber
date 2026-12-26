@@ -145,6 +145,35 @@ under the name the page knows them by, not the game's own label. In a party the 
 sends the summary through the party's room, so every member's page shows
 it; that packet goes page to page and is never handed to a game.
 
+## What the card offers next
+
+Under the visitor's own result the card has up to three buttons
+(`results/useAfterMatch.tsx`):
+
+-   **Rematch**, after a match at a matchmaking table: everyone who presses
+    it plays again together ([matchmaking.md](matchmaking.md#play-again)).
+    The card says who wants one, and who has gone.
+-   **Stay together**, when they are not one party already: the page starts
+    the visitor's party, or uses the one they have, and offers it to the
+    people from that match. Each of them sees "Ada wants to stay together"
+    and joins only by pressing Join. The offer goes from page to page, to
+    that match's players and nobody else; a game never sees or sends one.
+-   **Next game**: the best fit among the published games
+    ([discovery.md](discovery.md)). In a party the leader picks and takes
+    everyone along.
+
+With someone to play again or stay with, the card stays twenty seconds in
+place of nine, for as long as the keyboard or a controller is on it, and
+while the visitor waits for an answer. It goes the moment the next match
+starts. It never takes the focus by itself: Tab and d-pad down reach it, and
+the same actions are in the Oncyber menu (Start, O or its button) and in More.
+On a controller the card shows d-pad down while the game hands it over, and
+the button that presses once the focus is there.
+
+A game that reports no result gets no card. Its own round-over screen stays
+in front; keep the bottom centre above the dock free of buttons that must be
+pressed ([safe-area.md](safe-area.md)).
+
 ## The check
 
 `pnpm games:check <id>` records every `result` the game posts and fails

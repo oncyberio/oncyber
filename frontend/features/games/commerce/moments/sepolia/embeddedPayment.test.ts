@@ -13,7 +13,7 @@ import {
     embeddedTerms,
     sendEmbedded,
 } from "./embeddedPayment";
-import { OUSD, PRICE, RECIPIENT } from "../../mainnet/terms";
+import { OUSD, PHOTO_PRICE, PRICE, RECIPIENT } from "../../mainnet/terms";
 const owner = "0x" + "33".repeat(20);
 const memo = "0x" + "44".repeat(32);
 const to = "0x" + "55".repeat(20);
@@ -51,6 +51,24 @@ test("no caller-specified fields on lemonade, no mutable or invalid cashout", ()
             embeddedTerms(owner, Object.freeze({ ...quote, ...changes }))
         ).toThrow();
     }
+});
+
+test("a photo is paid for by its order, at its own fixed price", () => {
+    const photo = { photo: memo, units: 1n, to: owner, fee: 1_000_000n };
+    const terms = embeddedTerms(owner, photo);
+    expect(terms).toEqual({
+        owner,
+        to: RECIPIENT,
+        memo,
+        units: PHOTO_PRICE,
+        fee: 5000n,
+        expires: terms.expires,
+    });
+    expect(terms.expires - now()).toBeLessThanOrEqual(30);
+    for (const order of [undefined, "", owner, memo.slice(0, -1), [memo]])
+        expect(() => embeddedTerms(owner, { photo: order as string })).toThrow(
+            "invalid"
+        );
 });
 
 test("only the exact type 118 envelope can be submitted", async () => {

@@ -1,10 +1,11 @@
 /**
  * Do the bodies in a game move like bodies? What can be told from where
- * their joints are, picture by picture: the two things a player sees first
+ * their joints are, picture by picture: the things a player sees first
  * and can't name. A joint that is somewhere else from one picture to the
  * next, because a clip was cut into another or a pose was set instead of
  * reached. And a body that goes over the ground while neither foot stands
- * on it. No renderer here, so a test can ask the same of poses it makes up.
+ * on it. A running body that folds at the waist. No renderer here, so a
+ * test can ask the same of poses it makes up.
  *
  * The kit's own avatars are watched by themselves while `oncyber check`
  * plays the game; bodies a game draws in its own way are shown to
@@ -55,6 +56,16 @@ export interface BodyReport {
     /** On the move without a foot that stands, the longest first: for how
      * long (s) and how fast (m/s). */
     glides: { doing: string; seconds: number; speed: number }[];
+    /** Repeated or sustained folds during ground travel. Optional so a new
+     * check can still read a report from an older game. */
+    folds?: {
+        doing: string;
+        times: number;
+        degrees: number;
+        swing: number;
+        seconds: number;
+        at: number;
+    }[];
     /** All the time they were on the move on their own feet (s). */
     moving: number;
 }
@@ -79,7 +90,7 @@ export interface BodyWatch {
 const TALL = 1.75;
 /** Pictures closer together than this are one, further apart nobody can
  * tell a leap from a quick move (s). */
-const SOON = 0.0105,
+const SOON = 0.0065,
     LATE = 0.021;
 /** Further than this in one picture they were put there (m). */
 const PUT = 1;
@@ -129,6 +140,9 @@ interface Body {
     /** Seconds since it was first seen, and when it last leapt. */
     clock: number;
     leapt: number;
+    /** Inclination is independent of heading, including during a turn. */
+    bends: { at: number; degrees: number }[];
+    folded: number;
     /** The last second on the move: how still the stiller foot was. */
     steps: { still: number; speed: number; took: number }[];
 }
@@ -188,9 +202,63 @@ function leap([a, b, c, d]: Picture[], name: string) {
     );
 }
 
+// Only judge upright travel on the ground. A slide, a dive, a landing
+// or a player leaning down to reach the ground is a different movement.
+const RUN = 1.5,
+    LEAN = 58,
+    SWING = 45,
+    WINDOW = 0.25;
+type Fold = NonNullable<BodyReport["folds"]>[number];
+
+function posture(body: Body, size: number, folds: Map<string, Fold>) {
+    const [before, now] = body.past.slice(-2);
+    const { hips, neck, upperChest, chest, head } = now.joints;
+    const top = neck ?? upperChest ?? chest ?? head;
+    const feet = FEET.flatMap((name) => now.joints[name]?.y ?? []);
+    if (
+        !before.joints.hips ||
+        !hips ||
+        !top ||
+        !feet.length ||
+        hips.y - Math.min(...feet) < 0.3 * TALL * size ||
+        far(hips, before.joints.hips) < RUN * now.took * size ||
+        Math.hypot(top.x - hips.x, top.y - hips.y, top.z - hips.z) < 0.08 * size
+    ) {
+        body.bends.length = 0;
+        return;
+    }
+    const degrees =
+        (Math.atan2(far(top, hips), top.y - hips.y) * 180) / Math.PI;
+    const { bends, clock } = body;
+    while (bends.length && clock - bends[0].at > WINDOW + 1e-9) bends.shift();
+    // Compare with the least bent recent frame. Recovering from a lean
+    // must not extend an incident for another quarter second.
+    let swing = 0;
+    for (const prior of bends) swing = Math.max(swing, degrees - prior.degrees);
+    bends.push({ at: clock, degrees });
+    if (degrees <= LEAN && swing <= SWING) return;
+    const doing = now.doing;
+    const hit = folds.get(doing) ?? {
+        doing,
+        times: 0,
+        degrees: 0,
+        swing: 0,
+        seconds: 0,
+        at: clock,
+    };
+    if (clock - body.folded > AGAIN) hit.times++;
+    body.folded = clock;
+    if (degrees > hit.degrees) hit.at = clock;
+    hit.degrees = Math.max(hit.degrees, degrees);
+    hit.swing = Math.max(hit.swing, swing);
+    hit.seconds += now.took;
+    folds.set(doing, hit);
+}
+
 export function createBodyWatch(): BodyWatch {
     const bodies = new Map<string | number, Body>();
     const leaps = new Map<string, BodyReport["leaps"][number]>();
+    const folds = new Map<string, Fold>();
     const glides = new Map<string, { seconds: number; way: number }>();
     let judged = 0,
         moving = 0;
@@ -271,7 +339,15 @@ export function createBodyWatch(): BodyWatch {
             if (!(seconds > 0)) return;
             let body = bodies.get(who);
             if (!body) {
-                body = { past: [], waited: 0, clock: 0, leapt: -1, steps: [] };
+                body = {
+                    past: [],
+                    waited: 0,
+                    clock: 0,
+                    leapt: -1,
+                    steps: [],
+                    bends: [],
+                    folded: -1,
+                };
                 bodies.set(who, body);
             }
             body.waited += seconds;
@@ -298,12 +374,21 @@ export function createBodyWatch(): BodyWatch {
                 judged += took;
                 leapt(body, size);
             }
-            if (carried || body.past.length < 2) body.steps.length = 0;
-            else stepped(body, size);
+            if (carried || body.past.length < 2) {
+                body.steps.length = body.bends.length = 0;
+                body.folded = -1;
+            } else {
+                posture(body, size, folds);
+                stepped(body, size);
+            }
         },
         cut(who) {
             const body = bodies.get(who);
-            if (body) body.past.length = body.steps.length = 0;
+            if (body) {
+                body.past.length = body.steps.length = body.bends.length = 0;
+                body.folded = -1;
+                body.waited = 0;
+            }
         },
         report() {
             const round = (value: number) => Math.round(value * 10) / 10;
@@ -324,6 +409,15 @@ export function createBodyWatch(): BodyWatch {
                         speed: round(way / seconds),
                     }))
                     .sort((a, b) => b.seconds - a.seconds),
+                folds: [...folds.values()]
+                    .sort((a, b) => b.degrees - a.degrees)
+                    .map((hit) => ({
+                        ...hit,
+                        degrees: Math.round(hit.degrees),
+                        swing: Math.round(hit.swing),
+                        seconds: Math.round(hit.seconds * 1000) / 1000,
+                        at: round(hit.at),
+                    })),
                 moving: round(moving),
             };
         },
@@ -376,6 +470,24 @@ export function bodyFindings(report: BodyReport | null | undefined) {
             } s: ${list(said)}. ${advice
                 .filter(Boolean)
                 .join(" ")} See docs/games/bodies.md`,
+        });
+    }
+    const folds = report.folds ?? [];
+    if (
+        sum(folds.map((f) => f.times)) >= FEW ||
+        sum(folds.map((f) => f.seconds)) >= 0.12
+    ) {
+        const said = folds.map(
+            ({ doing, degrees, swing, at }) =>
+                `${named(
+                    doing
+                )}${degrees}° from upright at ${at} s (swing up to ${swing}° in 0.25 s)`
+        );
+        findings.push({
+            code: "BODY_FOLDS",
+            message: `a running body folds at the waist: ${list(
+                said
+            )}. Draw velocity and direction between steps along with position. See docs/games/bodies.md`,
         });
     }
     const slid = sum(report.glides.map(({ seconds }) => seconds));

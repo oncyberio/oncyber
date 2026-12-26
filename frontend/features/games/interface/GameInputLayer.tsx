@@ -18,21 +18,21 @@ import { hapticsEnabled, rumble } from "../../../../games/runtime/src/rumble";
 import { readPadEffects } from "../../../../games/runtime/src/padEffects";
 import type { PadMotion } from "../../../../games/runtime/src/padMotion";
 import {
+    askForMenu,
     focusDock,
-    byStartNow,
     focusedDock,
-    pressStart,
 } from "@features/controller/pagePad";
 import {
     clearGameButtons,
     controllerGameButtons,
-    controllerPanelOpen,
+    controllerPanelShown,
     controllerRemapOpen,
     offerGameButtons,
     setControllerRemapOpen,
     setGameButtons,
     subscribeControllerSettings,
 } from "@features/controller/controllerStore";
+import { useOncyberMenuOpen } from "@features/oncyber-menu/menuPlace";
 import { joyConLink } from "@features/controller/joyConLink";
 import { padHardware } from "@features/controller/padHardware";
 import { gamePauseHeld, holdGamePause } from "../contract/gamePause";
@@ -48,10 +48,13 @@ export default function GameInputLayer({
     choosingAvatar,
     tabToChat,
     panelOpen,
-    startPauses,
+    menuPauses,
+    onHands,
 }: {
-    /** Start's menu pauses the game too; never in a place others share. */
-    startPauses?: boolean;
+    /** The Oncyber menu pauses the game too; never in a place others share. */
+    menuPauses?: boolean;
+    /** Which shortcuts of the page's this game hands over (`gameInput.ts`). */
+    onHands?: (shortcuts: readonly string[]) => void;
     choosingAvatar?: boolean;
     tabToChat?: boolean;
     panelOpen?: boolean;
@@ -68,6 +71,8 @@ export default function GameInputLayer({
     mic.current = muteMicrophone;
     const sendRef = useRef(send);
     sendRef.current = send;
+    const hands = useRef(onHands);
+    hands.current = onHands;
     const allowTab = useRef(false);
     allowTab.current = !!tabToChat && !choosingAvatar && !panelOpen;
     const host = useMemo(
@@ -86,6 +91,7 @@ export default function GameInputLayer({
                         frame.current?.focus();
                 },
                 intent: (next) => intent.current(next),
+                hands: (shortcuts) => hands.current?.(shortcuts),
             }),
         [game]
     );
@@ -95,15 +101,17 @@ export default function GameInputLayer({
         return () => host.release("avatar");
     }, [host, choosingAvatar]);
 
+    const oncyberMenu = useOncyberMenuOpen();
+    const menuUp = oncyberMenu || !!panelOpen;
     useEffect(() => {
-        if (!panelOpen) return;
+        if (!menuUp) return;
         host.hold("menu");
         return () => host.release("menu");
-    }, [host, panelOpen]);
+    }, [host, menuUp]);
 
     const padPanel = useSyncExternalStore(
         subscribeControllerSettings,
-        () => controllerPanelOpen() || controllerRemapOpen(),
+        () => controllerPanelShown() || controllerRemapOpen(),
         () => false
     );
     useEffect(() => {
@@ -112,23 +120,24 @@ export default function GameInputLayer({
         return () => host.release("controller");
     }, [host, padPanel]);
 
-    // Start is the pause button (docs/games/controllers.md): the game pauses
-    // under the menu it opened, until every panel is closed. The dock's
-    // panels opened any other way leave the world running.
+    // The Oncyber menu is the pause button (docs/games/controllers.md): the
+    // game pauses under it, however it was opened, and stays paused under
+    // whatever it leads to, until every panel is closed. The dock's panels
+    // opened any other way leave the world running.
     const resume = useRef<(() => void) | null>(null);
-    const menuOpen = padPanel || !!panelOpen;
+    const anyPanel = padPanel || menuUp;
     useEffect(() => {
-        if (menuOpen) {
-            if (startPauses && byStartNow()) resume.current ??= holdGamePause();
+        if (anyPanel) {
+            if (menuPauses && oncyberMenu) resume.current ??= holdGamePause();
             return;
         }
-        // One panel leads to the next: More closes as Controller opens.
+        // One panel leads to the next: the menu closes as More opens.
         const timer = setTimeout(() => {
             resume.current?.();
             resume.current = null;
         }, 120);
         return () => clearTimeout(timer);
-    }, [menuOpen, startPauses]);
+    }, [anyPanel, oncyberMenu, menuPauses]);
     useEffect(
         () => () => {
             resume.current?.();
@@ -141,9 +150,15 @@ export default function GameInputLayer({
         if (next === "mute") {
             toggleSound();
         } else if (next === "menu") {
-            pressStart();
+            askForMenu();
         } else if (next === "dock") {
-            if (panelOpen || choosingAvatar || !focusDock()) return;
+            if (panelOpen || choosingAvatar) return;
+            // What to do after a match, while it is up; the dock otherwise.
+            const after = document.querySelector<HTMLElement>(
+                "[data-page-actions] button:not([disabled])"
+            );
+            if (after) after.focus();
+            else if (!focusDock()) return;
             void rumble("tap");
             // The game's buttons wait while the panel has them.
             host.hold("dock");
@@ -151,9 +166,12 @@ export default function GameInputLayer({
                 setTimeout(() => {
                     if (focusedDock()) return;
                     document.removeEventListener("focusout", left);
+                    clearInterval(gone);
                     host.release("dock");
                 });
             document.addEventListener("focusout", left);
+            // A button that goes while focused may leave without a word.
+            const gone = setInterval(left, 500);
         } else if (
             !choosingAvatar &&
             !panelOpen &&
@@ -248,6 +266,8 @@ export default function GameInputLayer({
                 tellHaptics();
                 // Its offer came before this page was listening.
                 if (!controllerGameButtons()) tellLayout(true);
+                // None, until this build says so. An older one never will.
+                hands.current?.([]);
                 host.sync();
             }
         };
@@ -262,6 +282,8 @@ export default function GameInputLayer({
         }
         return () => {
             window.removeEventListener("message", receive);
+            // The next game hasn't said yet.
+            hands.current?.([]);
             unsubscribe();
             stopHaptics();
             stopLayout();

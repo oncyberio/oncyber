@@ -100,6 +100,8 @@ function pageKinds(file: string, source: string) {
         "stage",
         "stage-failed",
         "load-failed",
+        // What a visit used, as the page records it (usageSummary.ts).
+        "downloads",
         // Ledger inventory classes and authenticated private room proofs.
         // None of these are game-frame messages.
         "consumable",
@@ -125,7 +127,24 @@ function pageKinds(file: string, source: string) {
 
 test.each([
     ["health/gameHealthSummary.ts", "multiplayer", 'post("multiplayer")'],
-    ["health/gameHealthSummary.ts", "multiplayer", 'message.kind === "multiplayer"'],
+    [
+        "health/gameHealthSummary.ts",
+        "multiplayer",
+        'message.kind === "multiplayer"',
+    ],
+    ["health/gameHealthSummary.ts", "transport", 'post("transport")'],
+    [
+        "health/gameHealthSummary.ts",
+        "transport",
+        'message.kind === "transport"',
+    ],
+    ["health/transportHealth.ts", "transport", 'message.kind === "transport"'],
+    ["health/transportHealth.ts", "candidate-pair", 'post("candidate-pair")'],
+    [
+        "health/transportHealth.ts",
+        "inbound-rtp",
+        'message.type === "inbound-rtp"',
+    ],
     [identity, "wallet", 'messages.some((l) => l.type === "wallet")'],
     [identity, "wallet", 'verified.filter((l) => l.type === "wallet")'],
     [identity, "wallet", 'message.type === "wallet"'],
@@ -141,14 +160,26 @@ test.each([
     expect(pageKinds(file, source + "\n" + probe)).toContain(kind);
 });
 
-// Stored field-health rows are not frame messages. Exempt only the
-// two complete guards in the reader, once each, never the kind globally.
+// Stored field-health rows and browser RTCStats report types are not
+// frame messages. Only exempt each exact, uniquely occurring guard in its
+// own file; never exempt a message kind across the codebase.
 function storedRows(file: string, text: string) {
-    if (file !== "health/gameHealthSummary.ts") return text;
-    for (const line of [
-        '    if (value.kind === "multiplayer") {',
-        '            } else if (event.kind === "multiplayer") {',
-    ]) {
+    const guards: Record<string, string[]> = {
+        "health/gameHealthSummary.ts": [
+            '    if (value.kind === "multiplayer") {',
+            '            } else if (event.kind === "multiplayer") {',
+            '    if (value.kind === "transport") {',
+            '        if (event.kind === "transport") continue;',
+            '            } else if (event.kind === "transport") {',
+        ],
+        "health/transportHealth.ts": [
+            '                    r.type === "transport" &&',
+            '                r.type === "candidate-pair" &&',
+            '            r.type !== "candidate-pair" ||',
+            '                r.type === "inbound-rtp" &&',
+        ],
+    };
+    for (const line of guards[file] ?? []) {
         const guard = "\n" + line + "\n";
         if (text.indexOf(guard) === text.lastIndexOf(guard))
             text = text.replace(guard, "\n");
@@ -160,6 +191,16 @@ test("stored multiplayer rows leave message checks intact", () => {
     const file = "health/gameHealthSummary.ts";
     const text = readFileSync(join(here, file), "utf8").replace(/\r\n/g, "\n");
     const handler = 'if (message.kind === "multiplayer") post("multiplayer");';
+    expect(storedRows(file, text + handler)).toContain(handler);
+    expect(storedRows(file, text + text)).toBe(text + text);
+    expect(storedRows("other.ts", text)).toBe(text);
+});
+
+test("RTCStats guards leave frame-message checks intact", () => {
+    const file = "health/transportHealth.ts";
+    const text = readFileSync(join(here, file), "utf8").replace(/\r\n/g, "\n");
+    const handler =
+        'if (message.type === "candidate-pair") post("candidate-pair");';
     expect(storedRows(file, text + handler)).toContain(handler);
     expect(storedRows(file, text + text)).toBe(text + text);
     expect(storedRows("other.ts", text)).toBe(text);

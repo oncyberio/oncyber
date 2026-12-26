@@ -1,4 +1,12 @@
-import React, { useContext, useEffect, useRef, useState } from "react";
+import React, {
+    useContext,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type CSSProperties,
+    type RefObject,
+} from "react";
 import { UPDATE_USER_DATA, UserContext } from "@components/context/UserContext";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
@@ -18,15 +26,31 @@ import {
     wearOutfit,
     type Outfit,
 } from "./AvatarLooks";
+import type { BriefCamera } from "./briefCamera";
 import type { createAvatarRenderer } from "./AvatarRenderer";
 import { Stage, Figure, Trigger, Editor } from "./AvatarStyles";
 import { phoneHome } from "./display";
 import type { Player } from "@features/local-players/LocalPlayers";
-import PartyFigures, { type PartyMember } from "./PartyFigures";
+import type { PartyPerson } from "@features/party/partyLine";
+import PartyFigures, {
+    PartyPlaces,
+    stageFigures,
+    type StageInvite,
+    type StageSize,
+} from "./PartyFigures";
+import { livingFigures, partyStage } from "./partyStage";
+import { deviceTier } from "./homePerformance";
 
 type Props = {
-    partyMembers?: readonly PartyMember[];
+    camera?: BriefCamera;
+    /** Everyone in the visitor's party, themself included. */
+    party?: readonly PartyPerson[];
     localPlayers?: readonly Player[];
+    /** The + on the floor. Without it no one can be invited from here. */
+    invite?: StageInvite;
+    onPerson?(id: string): void;
+    /** The shelf shows as a grid and leaves the party less room. */
+    expanded?: boolean;
     editing: boolean;
     gameFocus?: boolean;
     hidden?: boolean;
@@ -81,9 +105,41 @@ function usePreviewMode() {
     return mode;
 }
 
+const nobody: readonly PartyPerson[] = [];
+const noPlayers: readonly Player[] = [];
+
+/** The size of the stage itself, which a sidebar or an address bar changes. */
+function useStageSize(stage: RefObject<HTMLElement>) {
+    const [size, setSize] = useState<StageSize>();
+    useEffect(() => {
+        const read = () => {
+            const width = stage.current.clientWidth || window.innerWidth;
+            const height = stage.current.clientHeight || window.innerHeight;
+            setSize((old) =>
+                old?.width === width && old.height === height
+                    ? old
+                    : { width, height }
+            );
+        };
+        read();
+        const observer = window.ResizeObserver && new ResizeObserver(read);
+        observer?.observe(stage.current);
+        window.addEventListener("resize", read);
+        return () => {
+            observer?.disconnect();
+            window.removeEventListener("resize", read);
+        };
+    }, []);
+    return size;
+}
+
 export default function AvatarStage({
-    partyMembers = [],
-    localPlayers = [],
+    camera,
+    party = nobody,
+    localPlayers = noPlayers,
+    invite,
+    onPerson,
+    expanded = false,
     editing,
     hidden = false,
     gameFocus = false,
@@ -101,6 +157,15 @@ export default function AvatarStage({
     const canvas = useRef<HTMLCanvasElement>(null);
     const trigger = useRef<HTMLButtonElement>(null);
     const [renderer, setRenderer] = useState<Renderer>();
+    const [inWorld, setInWorld] = useState(false);
+    useEffect(() => {
+        if (!camera) return;
+        camera.setInWorld = setInWorld;
+        return () => {
+            camera.setInWorld = undefined;
+            setInWorld(false);
+        };
+    }, [camera]);
     const [enabled, setEnabled] = useState(false);
     const [renderedId, setRenderedId] = useState<string>(null);
     const [saved, setSaved] = useState(() =>
@@ -173,7 +238,7 @@ export default function AvatarStage({
 
     useEffect(() => {
         if (enabled || !showModel || paused) return;
-        if (editing || turning) {
+        if (editing || turning || camera) {
             setEnabled(true);
             return;
         }
@@ -196,7 +261,7 @@ export default function AvatarStage({
             window.clearTimeout(fallback);
             if (idle !== undefined) window.cancelIdleCallback?.(idle);
         };
-    }, [enabled, showModel, editing, turning, paused]);
+    }, [enabled, showModel, editing, turning, paused, camera]);
 
     useEffect(() => {
         if (!enabled) return;
@@ -238,8 +303,10 @@ export default function AvatarStage({
     }, [enabled]);
 
     useEffect(() => {
-        renderer?.setCovered(still || hidden || paused || wearingProfile);
-    }, [renderer, still, hidden, paused, wearingProfile]);
+        renderer?.setCovered(
+            still || hidden || paused || wearingProfile || inWorld
+        );
+    }, [renderer, still, hidden, paused, wearingProfile, inWorld]);
 
     useEffect(() => {
         renderer?.gameFocus(pose);
@@ -252,6 +319,12 @@ export default function AvatarStage({
     useEffect(() => {
         renderer?.paint(shirts[outfit.shirt].paint);
     }, [renderer, outfit.shirt]);
+
+    useEffect(() => {
+        if (!camera || wearingProfile) return;
+        renderer?.setBrief(camera);
+        return () => renderer?.setBrief(undefined);
+    }, [renderer, camera, wearingProfile]);
 
     const departure = useRef<number>();
     useEffect(() => {
@@ -306,71 +379,169 @@ export default function AvatarStage({
         onEditingChange(false);
     }
 
-    const companions = partyMembers.length + localPlayers.length;
+    const frame = useRef<HTMLDivElement>(null);
+    const size = useStageSize(frame);
+    const self = party.find((person) => person.self);
+    const figures = useMemo(
+        () =>
+            stageFigures(
+                party.filter((person) => !person.self),
+                localPlayers,
+                saved.character
+            ),
+        [party, localPlayers, saved.character]
+    );
+    const layout = useMemo(
+        () =>
+            size &&
+            partyStage({
+                ...size,
+                people: figures.length + 1,
+                marker: !!invite,
+                expanded,
+            }),
+        [size, figures.length, !!invite, expanded]
+    );
+    const [visitor, ...others] = layout?.people ?? [];
+    // Alone, the stylesheet has the pose, from the first painted frame on.
+    const together =
+        visitor && figures.length > 0 && !editing && !turning
+            ? ({
+                  "--center": (visitor.x / size.width) * 100 + "%",
+                  "--feet": (visitor.feet / size.height) * 100 + "%",
+                  "--body": (visitor.body / size.height) * 100 + "%",
+                  "--reach":
+                      (visitor.hit.width / visitor.body / 0.58) * 50 + "%",
+              } as CSSProperties)
+            : undefined;
+    // Friends move where the visitor's own figure does, as many of them as
+    // the device can carry.
+    const living =
+        mode === "limited" || mode === "still" || renderer?.software
+            ? 0
+            : livingFigures(
+                  mode === "phone",
+                  deviceTier(
+                      navigator.hardwareConcurrency,
+                      (navigator as { deviceMemory?: number }).deviceMemory
+                  ) === "low"
+              );
     return (
         <Stage
-            data-party-count={companions}
+            ref={frame}
+            style={together}
+            data-brief-stage={!!camera || undefined}
+            data-in-world={(!!camera && inWorld) || undefined}
+            data-party-count={figures.length}
             hidden={hidden}
             data-editing={editing}
             data-turning={turning || undefined}
             data-game-pose={(pose && (ready || wearingProfile)) || undefined}
         >
-            {companions > 0 && (
+            {layout && (
                 <PartyFigures
-                    members={partyMembers}
-                    local={localPlayers}
-                    host={saved.character}
-                    still={still}
+                    figures={figures}
+                    places={others}
+                    size={size}
+                    marker={layout.marker}
+                    live={living}
                     paused={paused || hidden || editing || turning}
                 />
             )}
-            <Figure data-console-figure={ready ? "live" : "still"}>
-                <div className="shadow" />
-                <canvas
-                    aria-hidden="true"
-                    ref={canvas}
-                    style={{ opacity: ready ? 1 : 0 }}
-                />
-                {profile && (
-                    <ProfileFigure
-                        key={owner + ":" + profile}
-                        identity={userData}
-                        hidden={!wearingProfile}
-                        covered={!wearingProfile || paused || hidden}
-                        turning={turning}
-                        gameFocus={pose}
+            <div className="camera">
+                <Figure
+                    ref={camera?.figure}
+                    data-console-figure={ready ? "live" : "still"}
+                >
+                    <div className="shadow" />
+                    <canvas
+                        aria-hidden="true"
+                        ref={canvas}
+                        style={{ opacity: ready ? 1 : 0 }}
                     />
-                )}
-                {!ready && !wearingProfile && (
-                    <img
-                        src={avatarStill(outfit.character, turning)}
-                        alt=""
-                        loading="eager"
-                    />
-                )}
-                {!editing && !turning && (
-                    <Trigger
-                        type="button"
-                        data-console-avatar
-                        aria-label={t("Customize avatar")}
-                        ref={trigger}
-                        aria-haspopup="dialog"
-                        onPointerEnter={() => renderer?.aim(true)}
-                        onPointerLeave={() => renderer?.aim(false)}
-                        onFocus={() => renderer?.aim(true)}
-                        onBlur={() => renderer?.aim(false)}
-                        onClick={() => {
-                            onSound?.("select");
-                            onEditingChange(true);
-                        }}
-                    >
-                        <span>
-                            <Icon name="edit" />
+                    {profile && (
+                        <ProfileFigure
+                            key={owner + ":" + profile}
+                            identity={userData}
+                            hidden={!wearingProfile}
+                            covered={
+                                !wearingProfile || paused || hidden || inWorld
+                            }
+                            turning={turning}
+                            camera={camera}
+                            gameFocus={pose}
+                        />
+                    )}
+                    {!ready && !wearingProfile && (
+                        <img
+                            src={avatarStill(outfit.character, turning)}
+                            alt=""
+                            loading="eager"
+                        />
+                    )}
+                    {!editing && !turning && !camera && (
+                        <Trigger
+                            type="button"
+                            data-console-avatar
+                            data-stage-spot=""
+                            aria-label={t("Customize avatar")}
+                            ref={trigger}
+                            aria-haspopup="dialog"
+                            onPointerEnter={() => renderer?.aim(true)}
+                            onPointerLeave={() => renderer?.aim(false)}
+                            onFocus={() => renderer?.aim(true)}
+                            onBlur={() => renderer?.aim(false)}
+                            onClick={() => {
+                                onSound?.("select");
+                                onEditingChange(true);
+                            }}
+                        >
+                            <span>
+                                <Icon name="edit" />
+                            </span>
+                            <span>{t("Customize avatar")}</span>
+                        </Trigger>
+                    )}
+                    {self?.ready && !editing && !turning && !camera && (
+                        <span className="ready">
+                            <Icon name="check" />
+                            {t("Ready")}
                         </span>
-                        <span>{t("Customize avatar")}</span>
-                    </Trigger>
+                    )}
+                </Figure>
+                {camera && (
+                    <div
+                        className="brief-glass"
+                        ref={camera.glass}
+                        aria-hidden="true"
+                    >
+                        <div ref={camera.screen} />
+                        <Figure className="closeup" ref={camera.closeup}>
+                            <div className="shadow" />
+                            <canvas
+                                ref={camera.lens}
+                                hidden={!ready && !wearingProfile}
+                            />
+                            {!ready && !wearingProfile && (
+                                <img
+                                    src={avatarStill(outfit.character)}
+                                    alt=""
+                                />
+                            )}
+                        </Figure>
+                    </div>
                 )}
-            </Figure>
+            </div>
+            {layout && !editing && !turning && (
+                <PartyPlaces
+                    figures={figures}
+                    places={others}
+                    size={size}
+                    marker={layout.marker}
+                    invite={invite}
+                    select={onPerson}
+                />
+            )}
             {editing && (
                 <Wardrobe
                     outfit={outfit}
@@ -390,12 +561,14 @@ export default function AvatarStage({
 }
 
 function ProfileFigure({
+    camera,
     identity,
     hidden,
     covered,
     turning,
     gameFocus,
 }: {
+    camera?: BriefCamera;
     identity: LobbyAvatarIdentity & { avatar?: string };
     hidden: boolean;
     covered: boolean;
@@ -407,8 +580,8 @@ function ProfileFigure({
         useRef<
             ReturnType<typeof import("./ProfilePreview").createProfilePreview>
         >();
-    const state = useRef({ covered, turning, gameFocus });
-    state.current = { covered, turning, gameFocus };
+    const state = useRef({ covered, turning, gameFocus, camera });
+    state.current = { covered, turning, gameFocus, camera };
     const photo = useProfilePhoto(identity);
     const [ready, setReady] = useState(false);
     useEffect(() => {
@@ -453,7 +626,7 @@ function ProfileFigure({
     ]);
     useEffect(
         () => preview.current?.present(state.current),
-        [covered, turning, gameFocus]
+        [covered, turning, gameFocus, camera]
     );
     return (
         <>

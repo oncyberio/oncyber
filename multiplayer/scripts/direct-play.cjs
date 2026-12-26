@@ -17,6 +17,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 process.env.MAX_PLAYERS = "20";
 process.env.GAME_DIRECT = "1";
+process.env.GAME_DIRECT_STRANGERS = "direct";
 require("ts-node/register/transpile-only");
 const { CyberRoom } = require("../src/rooms/cyber");
 require("../src/identity/worldAccess").setWorldAccessLookup(async () => ({ exists: false }));

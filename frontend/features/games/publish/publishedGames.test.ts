@@ -387,6 +387,22 @@ describe("what begin takes", () => {
         ).toBe(true);
     });
 
+    test("whether strangers can find a match is kept, and never guessed", () => {
+        const kept = (matchmaking: unknown) =>
+            publishBeginSchema.parse({
+                ...input,
+                entry: { ...entry, matchmaking },
+            }).entry;
+        expect(kept(true).matchmaking).toBe(true);
+        // An older command sends nothing, and its record says nothing.
+        for (const other of [undefined, false, "yes"])
+            expect("matchmaking" in kept(other)).toBe(false);
+        expect(
+            registeredGameEntry(record({ entry: kept(true) })).matchmaking
+        ).toBe(true);
+        expect("matchmaking" in registeredGameEntry(record())).toBe(false);
+    });
+
     test("the listing is tidied", () => {
         const parsed = publishBeginSchema.parse({
             ...input,

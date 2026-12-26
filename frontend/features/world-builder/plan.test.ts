@@ -10,7 +10,43 @@ import {
     validatePlan,
 } from "./plan";
 import { quickEdits } from "./commands";
-const base = starter();
+const base = starter("carnival");
+
+test("the default grid stays bare until edited and keeps additions beside the visitor", () => {
+    const grid = starter();
+    expect(grid).toEqual(starter("empty"));
+    expect(grid.items).toEqual([]);
+    expect(cost(grid)).toBe(0);
+    const first = applyEdits(grid, quickEdits(grid, "Add a tree"));
+    expect(first.items).toMatchObject([
+        { id: "tree-1", kind: "tree", x: -3, z: 0 },
+    ]);
+    const next = applyEdits(
+        first,
+        quickEdits(first, "Add a lamp on the right")
+    );
+    expect(next.theme).toBe("empty");
+    expect(next.items[0]).toEqual(first.items[0]);
+    expect(next.items[1].x).toBe(4);
+    expect(canWalk(next, 0, 0)).toBe(true);
+    const crowded = applyEdits(next, [
+        { op: "add", kind: "tree", x: 0, z: 0, count: 5 },
+    ]);
+    expect(canWalk(crowded, 0, 0)).toBe(true);
+    expect(validatePlan(JSON.parse(JSON.stringify(next)))).toEqual(next);
+    expect(applyEdits(next, quickEdits(next, "Start an empty space"))).toEqual(
+        grid
+    );
+    expect(applyEdits(grid, quickEdits(grid, "Build a village"))).toEqual(
+        starter("village")
+    );
+    expect(
+        applyEdits(grid, [{ op: "start", theme: "garden", empty: true }])
+    ).toMatchObject({
+        theme: "garden",
+        items: [],
+    });
+});
 
 test.each([...themes])(
     "starter %s has a clear arrival and room to grow",

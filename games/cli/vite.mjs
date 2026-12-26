@@ -150,6 +150,28 @@ export function keepMaps() {
 }
 
 /**
+ * three.js renames things between versions. These packages look for the new
+ * name and the old one and take what is there, so one of the two is always
+ * missing, and the bundler says so on every build although nothing is wrong.
+ */
+const RENAMED = new Set([
+    "packNormalToRGB", // games/kits/look, or directionToColor
+    "unpackRGBToNormal", // games/kits/look, or colorToDirection
+    "RenderPipeline", // games/kits/look, or PostProcessing
+    "tslFn", // @pixiv/three-vrm, or Fn
+]);
+const LOOKS_FOR_BOTH = /\/games\/kits\/look\/|\/@pixiv\/three-vrm/;
+
+/** The bundler's warnings, without those. A game's own still show. */
+function warnings(warning, show) {
+    const known =
+        warning.code === "MISSING_EXPORT" &&
+        RENAMED.has(warning.binding) &&
+        LOOKS_FOR_BOTH.test(warning.id ?? "");
+    if (!known) show(warning);
+}
+
+/**
  * A game's Vite config. `extra` is added to it. `models: false` keeps the
  * build's .glb and .gltf files as they are instead of making them light
  * (lib/models.mjs, docs/games/models.md).
@@ -206,6 +228,7 @@ export function oncyberGame({ models = true, textures = true, ...extra } = {}) {
                 // For the check, which names an error's file and line
                 // from it; kept out of the build (keepMaps).
                 sourcemap: "hidden",
+                rollupOptions: { onwarn: warnings },
             },
             plugins: [
                 keepMaps(),

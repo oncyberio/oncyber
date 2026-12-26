@@ -1,31 +1,91 @@
-# Direct match transport (experimental)
+# How matches travel
 
-Keep using the SDK match channel. Use `state()` for replaceable samples
-and `event()` for actions that must arrive. Pump every frame. State and
-events can cross one another, so include a round identifier and tick.
-See [prediction and rollback](rollback.md) for a small deterministic game.
-Games never create sockets, negotiate sessions, see ICE addresses or hold
-room credentials. Turn this off for games that assume cross-channel order.
+Players of a match send each other packets straight from computer to
+computer where that is allowed, through a TURN relay where it is not, and
+through the room's server when neither works. It is on by default. A game
+does nothing for it: it uses the SDK's match channel (`state()` for
+replaceable samples, `event()` for actions that must arrive, `pump()` every
+frame) and never sees a socket, a session, an address or a credential.
 
-## Operator setup
+## What the channel promises
 
--   Run the multiplayer service with `GAME_DIRECT=1` and use a trusted HTTPS
-    and WSS deployment. The old service never advertises this capability.
--   Name the games in `NEXT_PUBLIC_GAME_DIRECT_GAMES`, by id and separated
-    by commas. Try a game with it before adding it: its state and events can
-    then cross. Every other game keeps the room.
--   Build the page with `NEXT_PUBLIC_GAME_DIRECT=direct` for links straight
-    from one player to another, with no relay. Players who cannot reach each
-    other so play through the room. **Other players in the match can learn
-    your IP address**, as in voice chat, which tries the direct way first too.
-    Say so in the privacy page.
--   Or build it with `NEXT_PUBLIC_GAME_DIRECT=relay` to restrict the channels
-    to TURN, which hides addresses from other players. Configure the existing
-    `/turnCredentials` provider. Missing credentials leave gameplay on the
-    room. Neither covers voice.
--   Leave any of the three unset for the original transport. Reload
-    clients and recycle rooms to end established channels. No storage schema
-    changes. No signing secrets to distribute to clients.
+State and events may take different ways, so on the wire they can overtake
+one another and a state can be lost. The party link and the matchmaker put
+that right (`games/runtime/src/match.ts`). From any one sender:
+
+-   Every event arrives once, in order.
+-   An event is handed over before any state sent after it. A state that
+    arrives first waits for it, up to a second and a half. The page sends an
+    event nobody confirmed again by the room, usually within half a second.
+-   A state is never handed over after a newer one, nor after an event sent
+    later than it. A late one is dropped.
+-   The last state arrives. When a sender has said nothing for a quarter of a
+    second, its last state goes once more, by the room. Whoever has it is not
+    told twice. `flush()`, `leave()` and `end()` send the last state by the
+    room at once.
+
+Between two senders there is no order, as before: include a round
+identifier and tick. An event can still be lost when a connection ends or a
+limit is passed, so always repeat the result in state.
+
+A game that numbers its own samples and wants each the moment it lands says
+so: `channel.state(value, to, { loose: true })`. That state waits for
+nothing, is dropped only for a newer state, and goes once. `createRollback`
+does this. See [prediction and rollback](rollback.md).
+
+## Which games
+
+The runtime says in `hello` that it keeps these promises (`match: 2`). The
+page uses links only for such a build. A build from before it (the portable
+SDK 0.3.0 among them) stays on the room, where order comes for free, and
+needs no change to keep working. Rebuild it on the current runtime to move
+it over. A broadcast takes links only
+when every other player has one, so one player on an older build keeps the
+broadcasts of their match on the room.
+
+An older build that was tried on links can be named in
+`NEXT_PUBLIC_GAME_DIRECT_GAMES`; none is named in the code. HOTFOOT was, by
+the trials in [direct-results.md](direct-results.md) and
+`multiplayer/HOTFOOT-WAN.md`.
+
+## Who learns what
+
+With a direct link **the other player can learn your IP address**, as in
+voice chat. So the route follows who chose whom:
+
+| Where                          | Route                                                        |
+| ------------------------------ | ------------------------------------------------------------ |
+| A party's room and its tables  | Direct, then TURN, then the room                             |
+| Tables in a public room        | TURN only, then the room: nobody learns a stranger's address |
+| Either, when no way is offered | The room                                                     |
+
+The server decides and sends the route with the roster or table (`rtc: 1,
+route: "direct" | "relay"`). A page may choose less than it is told, never
+more, and an unknown route reads as `relay`. So does a missing one at a
+table (a server from before routes), unless the site is built with
+`NEXT_PUBLIC_GAME_DIRECT=direct` and names the game. For
+strangers the server also removes every candidate that is not a relay's, and
+the address behind it, from what one page sends another. An older or altered
+page therefore gets no link instead of a leak. Without TURN credentials on
+the server, tables in public rooms are not offered links at all.
+
+## Settings, and the way back
+
+All optional. Each of the first three alone is enough to go back.
+
+| Setting                                                                               | Where          | What it does                                                                                                                                  |
+| ------------------------------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GAME_DIRECT=0`                                                                       | Arena          | Everybody plays by the room, with no new page build. Unset or `1`: on. `relay`: TURN only, parties too. A value it does not know turns it off |
+| `NEXT_PUBLIC_GAME_DIRECT=off`                                                         | Site, at build | The same for this site. `relay`: TURN only. `direct`: no TURN in a party                                                                      |
+| `NEXT_PUBLIC_GAME_DIRECT_EXCEPT=ace,padel`                                            | Site, at build | These games keep to the room                                                                                                                  |
+| `GAME_DIRECT_STRANGERS`                                                               | Arena          | For tables in public rooms. Unset or `relay`: TURN only. `direct`: as in a party. `off`: the room                                             |
+| `NEXT_PUBLIC_GAME_DIRECT_GAMES=ace`                                                   | Site, at build | More older builds that were tried on links                                                                                                    |
+| `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_API_TOKEN` (or `TURN_SECRET`, `TURN_HOST`) | Arena          | The relay, the same as for voice                                                                                                              |
+
+A room reads the arena's settings when it opens. `fly secrets set` and a
+deploy restart the server, so every room reads them again. The page and the
+server can be deployed in either order. Watch what it does in
+[telemetry.md](../telemetry.md).
 
 ## Routing and trust
 
@@ -36,7 +96,7 @@ A visitor can watch many activities and be seated at one. A spectator or
 an unavailable link keeps broadcasts on the existing room fanout. Targeted
 packets can still travel directly. Public poses, displays, voice, payments,
 chat, table lifecycle events and server physics retain their existing routes.
-Keep critical table events on the room while connected so end() cannot
+Table events stay on the room while connected so end() cannot
 overtake the last move. Use the existing authoritative physics service for
 server-stepped scenes.
 
@@ -58,6 +118,8 @@ for independent replay when adding a trusted adjudicator.
 The page sends bounded binary arrays with compact small integers. Replaceable
 state uses unordered delivery with no retransmission. Party events use
 ordered reliable delivery with acknowledgments and bounded deduplication.
+An event unconfirmed after 300 ms plus two round trips (a second at most) goes
+again by the room.
 No exactly-once guarantee spans a reconnect. Use idempotent actions.
 Reconnections replace the link, even when the seat is unchanged. A complete
 healthy mesh can continue for up to 20 seconds during a simultaneous room
@@ -83,7 +145,7 @@ every ten. The answer was written between the question and its arrival, so
 half the round trip bounds the error. `roomClock.ts` keeps what all answers
 agree on, widens it for drift, and starts again when they contradict each
 other. The computer's own date is never used. A game that never calls
-`time()` sends nothing. Without `GAME_DIRECT=1` it stays null.
+`time()` sends nothing. With `GAME_DIRECT=0` it stays null.
 
 Use it only as a range, never as a fact. A modified client can still
 claim any time it likes, so it must not decide prizes.
@@ -125,6 +187,11 @@ Use `link.channel.state(buttons, refereeId)` for a replaceable input
 addressed to the referee. Verify the current referee on every send so a
 handoff follows the roster. The state slot coalesces across recipients.
 
+`node scripts/direct-check.cjs`, from `multiplayer/`, plays two players
+through the real room server, page and runtime over a stand-in for WebRTC
+that loses and delays packets. `npm test` runs it. The labs in
+[direct-results.md](direct-results.md) use real WebRTC.
+
 On development pages for the corresponding house games, use
 `?prediction=1` for HOTFOOT, `?predictServe=1` for ACE or
 `?parallelRaces=1` for Luna Luna. The page forwards these only to eligible
@@ -134,6 +201,11 @@ The game build must include the corresponding game changes.
 Read the [measurements and reproduction steps](direct-results.md),
 [traffic model](direct-cost.md) and [Tumble replay tests](tumble-bench.md)
 before choosing a route or tick rate.
+
+## Field health
+
+See [transport field health](transport-health.md) for the versioned PostHog
+measurements, provider cost reconciliation and release comparison workflow.
 
 ## Reading
 

@@ -1,7 +1,8 @@
 // v1 frames use small integer and array tags for sports input and snapshot
 // arrays. Preserve the JSON semantics and size limit of the fallback path.
 // Never allocate from an untrusted length or expand compressed input unboundedly.
-export type Packet = { data: unknown[]; to?: string };
+/** `sure`: a state that nothing follows, so it must not be lost. */
+export type Packet = { data: unknown[]; to?: string; sure?: boolean };
 const LIMIT = 1200;
 const ARRAY = 240,
     TEXT = 241,
@@ -12,10 +13,16 @@ const MAX_FRAME = 4096;
 const MAX_NODES = 601;
 const MAX_DEPTH = 16;
 
-export function validPacket(data: unknown): data is [number, 0 | 1, unknown] {
+/** `[seq, kind, value]`, and for a state what it follows (the runtime's). */
+export function validPacket(
+    data: unknown
+): data is [number, 0 | 1, unknown, unknown?] {
     return (
         Array.isArray(data) &&
-        data.length === 3 &&
+        (data.length === 3 ||
+            (data.length === 4 &&
+                data[1] === 0 &&
+                (data[3] === 0 || Array.isArray(data[3])))) &&
         Number.isSafeInteger(data[0]) &&
         data[0] > 0 &&
         (data[1] === 0 || data[1] === 1)

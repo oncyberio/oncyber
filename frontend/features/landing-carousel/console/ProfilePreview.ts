@@ -6,6 +6,8 @@ import {
     type LobbyAvatar,
 } from "@features/lobby/webgpu/avatarAdapter";
 import { avatarTurnCurve } from "./AvatarLooks";
+import { copyToGlass, crossing, type BriefCamera } from "./briefCamera";
+
 import { orbitMs } from "./useJump";
 import { bindGamePose, createLeap } from "./gamePose";
 
@@ -32,6 +34,7 @@ export function createProfilePreview(
     const leap = createLeap();
     let pose: ReturnType<typeof bindGamePose>;
     let gameFocus = false;
+    let brief: BriefCamera;
     let frame = 0,
         last = 0,
         departure = 0;
@@ -53,9 +56,17 @@ export function createProfilePreview(
             still,
             model.root
         );
+        const step = crossing(brief, now, still);
+        const front = Math.PI - 0.39;
         model.root.rotation.y =
-            Math.PI - 0.39 + (Math.PI + 0.39) * t - weight * 0.3;
-        model.update(Math.min((now - last) / 1000, 0.06), "IDLE");
+            front +
+            (Math.PI / 2 - front) * (step?.turn || 0) +
+            (Math.PI + 0.39) * t -
+            weight * 0.3;
+        model.update(
+            Math.min((now - last) / 1000, 0.06),
+            step?.walk ? "WALK" : "IDLE"
+        );
         if (pose && weight) {
             // Copy the normalized pose to the actual VRM bones. Restore
             // the mixer's inputs so partial blends never accumulate.
@@ -64,6 +75,7 @@ export function createProfilePreview(
             pose.restore();
         }
         renderer.render(scene, camera);
+        if (brief) copyToGlass(brief, canvas);
         if (!ready) {
             ready = true;
             onReady();
@@ -107,7 +119,9 @@ export function createProfilePreview(
             covered: boolean;
             turning: boolean;
             gameFocus: boolean;
+            camera?: BriefCamera;
         }) {
+            brief = next.camera;
             gameFocus = next.gameFocus;
             covered = next.covered;
             if (!turning && next.turning) departure = performance.now();

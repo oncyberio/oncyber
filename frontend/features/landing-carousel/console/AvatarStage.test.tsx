@@ -14,9 +14,12 @@ import {
     shirts,
     stageDefault,
 } from "./AvatarLooks";
+import type { PartyPerson } from "@features/party/partyLine";
 import { createAvatarRenderer } from "./AvatarRenderer";
 import AvatarStage from "./AvatarStage";
 import { phoneHome } from "./display";
+import { createPartyRenderer } from "./PartyRenderer";
+import { partyStage } from "./partyStage";
 
 jest.mock("@components/context/UserContext", () => ({
     UserContext: require("react").createContext({}),
@@ -24,6 +27,12 @@ jest.mock("@components/context/UserContext", () => ({
 }));
 jest.mock("@utils/saveToDb", () => ({ updateUser: jest.fn() }));
 jest.mock("./AvatarRenderer", () => ({ createAvatarRenderer: jest.fn() }));
+jest.mock("./PartyRenderer", () => ({
+    createPartyRenderer: jest.fn(() => ({
+        update: jest.fn(),
+        dispose: jest.fn(),
+    })),
+}));
 
 const mockProfile = {
     load: jest.fn(),
@@ -37,6 +46,7 @@ jest.mock("./ProfilePreview", () => ({
 const preview = {
     builder: jest.fn(),
     gameFocus: jest.fn(),
+    setBrief: jest.fn(),
     setCovered: jest.fn(),
     software: false,
     aim: jest.fn(),
@@ -405,7 +415,7 @@ test("storage denied still allows a temporary outfit", async () => {
     }
 });
 
-test("Jump In gets the saved Regular and dye, never an unsaved draft", async () => {
+test("the lobby gets the saved Regular and dye, never an unsaved draft", async () => {
     await mount();
     expect(onOutfitChange).toHaveBeenLastCalledWith({
         character: characters[0],
@@ -507,4 +517,154 @@ test("a profile picture stays visible if the native renderer fails to initialize
     expect(host.querySelector("[data-profile-preview]")).toBeTruthy();
     expect(button("Customize avatar")).toBeTruthy();
     expect(onOutfitChange).toHaveBeenLastCalledWith(undefined);
+});
+
+describe("with a party", () => {
+    const person = (id: string, more: Partial<PartyPerson> = {}) => ({
+        id,
+        name: id,
+        avatar: "",
+        vrmUrl: "",
+        scale: 1,
+        self: false,
+        leader: false,
+        ready: false,
+        away: false,
+        playing: false,
+        ...more,
+    });
+    const me = person("me", { self: true, leader: true });
+    const invite = { count: 3, open: jest.fn() };
+    const onPerson = jest.fn();
+    async function party(
+        people: PartyPerson[],
+        props: Partial<React.ComponentProps<typeof AvatarStage>> = {}
+    ) {
+        await act(async () =>
+            root.render(
+                <UserContext.Provider
+                    value={account as unknown as UserContextState}
+                >
+                    <AvatarStage
+                        party={people}
+                        invite={invite}
+                        onPerson={onPerson}
+                        editing={false}
+                        onEditingChange={jest.fn()}
+                        {...props}
+                    />
+                </UserContext.Provider>
+            )
+        );
+        return host.querySelector<HTMLElement>("[data-party-count]");
+    }
+    // The window that jsdom has.
+    const size = { width: 1024, height: 768 };
+
+    test("the view moves out for each friend, and in again without them", async () => {
+        const stage = await party([me]);
+        // Alone, the stylesheet's pose stands, as it was painted at first.
+        expect(stage.getAttribute("style")).toBeFalsy();
+        expect(host.querySelector("[data-console-invite]")).toBeTruthy();
+        const bodies: number[] = [];
+        for (const friends of [1, 3, 7]) {
+            await party([
+                me,
+                ...Array.from({ length: friends }, (_, i) =>
+                    person("friend-" + i)
+                ),
+            ]);
+            const [visitor] = partyStage({
+                ...size,
+                people: friends + 1,
+                marker: true,
+            }).people;
+            const body = parseFloat(stage.style.getPropertyValue("--body"));
+            expect(body).toBeCloseTo((visitor.body / size.height) * 100, 3);
+            expect(
+                parseFloat(stage.style.getPropertyValue("--center"))
+            ).toBeCloseTo((visitor.x / size.width) * 100, 3);
+            bodies.push(body);
+        }
+        expect(bodies).toEqual([...bodies].sort((a, b) => b - a));
+        await party([me]);
+        expect(stage.getAttribute("style")).toBeFalsy();
+        expect(host.querySelector("[data-console-person]")).toBeNull();
+    });
+
+    test("each friend and the visitor answer to their own press", async () => {
+        await party([me, person("alex"), person("sam")]);
+        act(() =>
+            host
+                .querySelector<HTMLElement>(
+                    '[data-console-person="online-sam"]'
+                )
+                .click()
+        );
+        expect(onPerson).toHaveBeenCalledWith("online-sam");
+        act(() =>
+            host.querySelector<HTMLElement>("[data-console-invite]").click()
+        );
+        expect(invite.open).toHaveBeenCalledTimes(1);
+        // The visitor's own press doesn't reach over the friend beside them.
+        const reach = host
+            .querySelector<HTMLElement>("[data-party-count]")
+            .style.getPropertyValue("--reach");
+        const [visitor] = partyStage({
+            ...size,
+            people: 3,
+            marker: true,
+        }).people;
+        expect((parseFloat(reach) / 100) * 0.58 * visitor.body).toBeCloseTo(
+            visitor.hit.width / 2,
+            3
+        );
+        expect(button("Customize avatar")).toBeTruthy();
+    });
+
+    test("the wardrobe has the stage for itself", async () => {
+        const stage = await party([me, person("alex")]);
+        expect(stage.style.getPropertyValue("--body")).toBeTruthy();
+        await party([me, person("alex")], { editing: true });
+        expect(stage.style.getPropertyValue("--body")).toBe("");
+        expect(host.querySelector("[data-stage-spot]")).toBeNull();
+    });
+
+    test("the visitor sees that they are ready", async () => {
+        await party([me, person("alex")]);
+        expect(host.textContent).not.toContain("Ready");
+        await party([{ ...me, ready: true }, person("alex")]);
+        expect(
+            host.querySelector("[data-console-figure] .ready").textContent
+        ).toBe("Ready");
+    });
+
+    test("less motion and Save-Data keep friends as stills", async () => {
+        const previous = window.matchMedia;
+        window.matchMedia = jest.fn(
+            (query: string) =>
+                ({
+                    matches: query.includes("reduced-motion"),
+                } as MediaQueryList)
+        );
+        try {
+            await party([me, person("alex")]);
+            expect(createPartyRenderer).not.toHaveBeenCalled();
+            expect(host.querySelectorAll("[data-party-id] img")).toHaveLength(
+                2
+            );
+        } finally {
+            window.matchMedia = previous;
+        }
+    });
+
+    test("a device without a graphics chip keeps friends as stills", async () => {
+        jest.mocked(createAvatarRenderer).mockImplementation((_, visible) => {
+            preview.change.mockImplementation(({ id }) => visible(id));
+            return { ...preview, software: true };
+        });
+        await party([me]);
+        await party([me, person("alex")]);
+        expect(createPartyRenderer).not.toHaveBeenCalled();
+    });
 });

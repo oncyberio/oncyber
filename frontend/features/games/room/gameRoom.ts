@@ -1,5 +1,7 @@
+import type { TransportMonitor } from "../health/transportHealth";
 import type { Room } from "colyseus.js";
 import { requestSeat, takeSeat } from "@utils/arena/join";
+import { browserKey } from "../discovery/browserKey";
 import { RoomVoice, type VoiceState } from "../../frame/roomVoice";
 import {
     planPan,
@@ -180,6 +182,8 @@ export class GameRoom implements SocialRoom {
     /** Told each time the room connects (and null when it is lost). */
     onRoom: ((room: Room | null, reconnecting?: boolean) => void) | null = null;
     onPatch: (() => void) | null = null;
+    /** A packet another page sent to this one alone; true when it was read. */
+    onDirect: ((from: string, data: unknown) => boolean) | null = null;
     // A seat is available before the game has placed its visitor.
     private pose: GamePose | null = null;
     private arrivals: GamePeer[] = [];
@@ -210,7 +214,8 @@ export class GameRoom implements SocialRoom {
         private onChange: (state: GameRoomState) => void,
         private label: string,
         /** Others sent to the game at most, nearest first. */
-        private peerLimit = PAGE_PEERS
+        private peerLimit = PAGE_PEERS,
+        private telemetry?: TransportMonitor
     ) {}
 
     private update(next: Partial<GameRoomState>) {
@@ -220,6 +225,7 @@ export class GameRoom implements SocialRoom {
 
     private voiceIn(room: Room) {
         const voice: RoomVoice = new RoomVoice(room, {
+            transportObserver: this.telemetry,
             // Where the game placed this player, else their room pose.
             volume: (id) => {
                 const plan = voice.plan;
@@ -319,6 +325,7 @@ export class GameRoom implements SocialRoom {
                         ? { proof: this.identity.proof }
                         : {}),
                     matchKey: this.identity.matchKey,
+                    browserKey: browserKey(),
                     position: {
                         x: String(this.pose?.x ?? 0),
                         y: String(this.pose?.y ?? 0),
@@ -357,8 +364,10 @@ export class GameRoom implements SocialRoom {
                     this.relayHandler &&
                     typeof message?.from === "string" &&
                     message.from !== room.sessionId
-                )
+                ) {
+                    this.telemetry?.room("legacy", "Received", message);
                     this.relayHandler(message.from, message.data);
+                }
             });
             room.onMessage("chat-peer", (message: any) => {
                 if (room !== this.room) return;
@@ -368,6 +377,11 @@ export class GameRoom implements SocialRoom {
                         this.command(message?.from, command);
                     return;
                 }
+                if (
+                    message?.to === room.sessionId &&
+                    this.onDirect?.(message?.from, message?.data)
+                )
+                    return;
                 this.social?.receiveDirect(
                     message?.from,
                     message?.to,
@@ -577,6 +591,7 @@ export class GameRoom implements SocialRoom {
         this.relayAt = now;
         try {
             this.room.send("chat-channel", data);
+            this.telemetry?.room("legacy", "Sent", data);
             return true;
         } catch {
             return false;
@@ -792,6 +807,13 @@ export class GameRoom implements SocialRoom {
     goLive = async () => {
         if (this.state.voiceState !== "live") await this.toggleVoice();
     };
+    /** For the visit's voice minutes (health/gameUsage.ts). */
+    voiceUse() {
+        return {
+            heard: this.voice?.heard ?? 0,
+            mic: this.state.voiceState === "live",
+        };
+    }
     voiceLevels() {
         return this.voice?.levels.levels() ?? [];
     }

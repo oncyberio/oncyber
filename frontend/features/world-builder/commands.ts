@@ -121,6 +121,7 @@ export function quickEdits(
             },
         ];
     const edits: unknown[] = [];
+    let grid = plan.theme === "empty";
     for (const phrase of text.split(/\s*(?:,|\band\b)\s*/)) {
         const time = times.find((t) =>
             new RegExp(
@@ -135,10 +136,13 @@ export function quickEdits(
         }
         const theme = themes.find((t) =>
             new RegExp(
-                "^(?:start|build|create|make)(?: with)? (?:a )?" + t + "$"
+                "^(?:start|build|create|make)(?: with)? (?:an? )?" +
+                    (t === "empty" ? "empty(?: space| grid| world)?" : t) +
+                    "$"
             ).test(phrase)
         );
         if (theme && !edits.length) {
+            grid = theme === "empty";
             edits.push({ op: "start", theme });
             continue;
         }
@@ -172,21 +176,22 @@ export function quickEdits(
                     .slice(-count)
                     .map((i) => ({ op: "remove", id: i.id }))
             );
-        } else
+        } else {
             edits.push({
                 op: "add",
                 kind,
                 count,
                 ...(side === "left"
-                    ? { x: -12 }
+                    ? { x: grid ? -4 : -12 }
                     : side === "right"
-                    ? { x: 12 }
+                    ? { x: grid ? 4 : 12 }
                     : side === "back"
-                    ? { z: -18 }
+                    ? { z: grid ? -4 : -18 }
                     : side === "front"
-                    ? { z: 16 }
+                    ? { z: grid ? 4 : 16 }
                     : {}),
             });
+        }
     }
     return edits;
 }

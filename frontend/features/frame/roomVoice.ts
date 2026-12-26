@@ -40,6 +40,7 @@ export class RoomVoice {
         private options: {
             /** How loud a room member is heard, 0 to 1. */
             volume(id: string): number;
+            transportObserver?: WebRTCClient["transportObserver"];
             onChange(state: VoiceState, error: string): void;
             /** A room member's microphone came on, or went off. */
             onPublished?(id: string, published: boolean): void;
@@ -49,6 +50,11 @@ export class RoomVoice {
             onPlan?(plan: VoicePlan): void;
         }
     ) {}
+
+    /** How many voices this browser receives now. */
+    get heard() {
+        return this.audio.size;
+    }
 
     /** The room's voice plan; null in a room without one. */
     plan: VoicePlan | null = null;
@@ -118,6 +124,8 @@ export class RoomVoice {
         const { WebRTCClient } = await import("@utils/voiceChat/WebRTCClient");
         if (this.closed) return;
         const voice = new WebRTCClient();
+        if (this.options.transportObserver)
+            voice.transportObserver = this.options.transportObserver;
         this.voice = voice;
         voice.on("user-published", (user, stream, channel) => {
             if (this.closed || channel !== "mic") return;

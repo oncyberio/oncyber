@@ -3,8 +3,8 @@
 // `pnpm games:check` adds this to every frame of its browser before the
 // game loads (Playwright's init script). It wraps the drawing calls of
 // WebGL and WebGPU, so it counts any game, whatever library drew it, and
-// the game does nothing for it. It only counts: every call goes through
-// unchanged, and a failure in here is swallowed.
+// the game does nothing for it. Every call goes through unchanged. Only
+// the phone check explicitly asks to lose the device, after measuring.
 //
 // Read back with `window.__oncyberScene.read()`:
 //
@@ -288,6 +288,29 @@ export function installSceneProbe(win) {
     const targets = new WeakMap();
     const devices = new WeakMap();
     const lost = new WeakSet();
+    const simulated = new WeakSet();
+    // A renderer can ignore intentional teardown ("destroyed"). Subscribe
+    // before it does so only the device the phone check drops reports the
+    // unexpected loss ("unknown") a visitor would actually encounter.
+    wrapResult(
+        win.GPUAdapter?.prototype,
+        "requestDevice",
+        (_, args, request) => {
+            request
+                .then((device) =>
+                    device.lost.then((info) => {
+                        if (
+                            simulated.has(device) &&
+                            info.reason === "destroyed"
+                        )
+                            Object.defineProperty(info, "reason", {
+                                value: "unknown",
+                            });
+                    })
+                )
+                .catch(() => {});
+        }
+    );
     // Samples written to memory: which texture a view shows, the textures
     // that something looks at, and what was kept and not looked at yet.
     const shows = new WeakMap();
@@ -516,7 +539,55 @@ export function installSceneProbe(win) {
             peak: sorted[sorted.length - 1],
         };
     };
+    const visibleOutput = (surface) =>
+        surface.clientWidth > 0 &&
+        surface.clientHeight > 0 &&
+        surface.isConnected !== false &&
+        (surface.checkVisibility?.({
+            opacityProperty: true,
+            visibilityProperty: true,
+        }) ??
+            true);
+    let dropped = null;
     win.__oncyberScene = {
+        // Exercise the device that actually presented the game. Keep this
+        // reference in the frame so a reload cannot count as recovery.
+        lose() {
+            const canvas = [...outputs.keys()]
+                .filter(visibleOutput)
+                .sort(
+                    (a, b) =>
+                        b.clientWidth * b.clientHeight -
+                        a.clientWidth * a.clientHeight
+                )[0];
+            if (!canvas) return null;
+            const api = outputs.get(canvas);
+            if (api === "webgpu") {
+                const device = devices.get(canvas);
+                if (!device) return null;
+                simulated.add(device);
+                device.destroy();
+            } else {
+                const ext = canvas
+                    .getContext("webgl2")
+                    ?.getExtension("WEBGL_lose_context");
+                if (!ext) return null;
+                ext.loseContext();
+            }
+            dropped = canvas;
+            return api;
+        },
+        recovered() {
+            if (!dropped || dropped.isConnected) return false;
+            return [...outputs].some(
+                ([canvas, api]) =>
+                    canvas !== dropped &&
+                    canvas.id === dropped.id &&
+                    api === "webgl" &&
+                    visibleOutput(canvas) &&
+                    canvas.getContext("webgl2")?.isContextLost() === false
+            );
+        },
         read() {
             let bytes = 0,
                 largest = null;
@@ -552,16 +623,7 @@ export function installSceneProbe(win) {
             }
             const visible = new Set();
             for (const [surface, api] of outputs) {
-                if (
-                    surface.clientWidth > 0 &&
-                    surface.clientHeight > 0 &&
-                    surface.isConnected !== false &&
-                    (surface.checkVisibility?.({
-                        opacityProperty: true,
-                        visibilityProperty: true,
-                    }) ??
-                        true)
-                )
+                if (visibleOutput(surface))
                     visible.add(
                         lost.has(devices.get(surface)) ? "device lost" : api
                     );

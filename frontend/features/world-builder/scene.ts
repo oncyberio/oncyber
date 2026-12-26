@@ -1,6 +1,7 @@
 // tokens-ok-file: surface pigments, skies and light in the three.js world.
 // This module is also copied into the creator's standalone SDK project.
 import * as THREE from "three";
+import SimplexNoise from "simplex-noise";
 import type { Plan } from "./plan";
 
 type Item = Plan["items"][number];
@@ -1015,6 +1016,75 @@ const skies = {
     },
 };
 
+/** The original Studio empty room. Match the seed, falloff and UV grid in
+ * the Cyber terrain component's floor.worker.js and grid material. */
+function gridFloor(root: THREE.Group, time: Plan["time"]) {
+    const geometry = new THREE.PlaneGeometry(1, 1, 100, 100);
+    geometry.rotateX(-PI / 2);
+    const vertices = geometry.getAttribute("position");
+    const noise = new SimplexNoise("4321");
+    const radius = Math.SQRT2 / 2;
+    const start = radius * 0.5 - 0.1;
+    const end = radius + 0.1;
+    for (let i = 0; i < vertices.count; ++i) {
+        const x = vertices.getX(i);
+        const z = vertices.getZ(i);
+        // The original worker's Smoothstep is a clamped linear ramp.
+        const rise = THREE.MathUtils.clamp(
+            (Math.hypot(x, z) - start) / (end - start),
+            0,
+            1
+        );
+        const y = (noise.noise3D(x * 5, 0, z * 5) + 1) * rise * 150;
+        vertices.setXYZ(i, x * 1000, y, z * 1000);
+    }
+    geometry.computeVertexNormals();
+
+    const material = new THREE.ShaderMaterial({
+        side: THREE.DoubleSide,
+        uniforms: {
+            divisions: { value: 180 },
+            ink: { value: new THREE.Color(0xbbbbbb) },
+        },
+        vertexShader: `
+            uniform float divisions;
+            varying vec2 cell;
+            void main() {
+                cell = (uv - 0.5) * divisions;
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+        `,
+        fragmentShader: `
+            uniform vec3 ink;
+            varying vec2 cell;
+            void main() {
+                // Differentiate before wrapping. Suppress each axis separately
+                // as its lines crowd together along the distant slopes.
+                vec2 pixel = max(fwidth(cell), vec2(0.00001));
+                vec2 distanceToLine = abs(fract(cell + 0.5) - 0.5);
+                vec2 line = 1.0 - smoothstep(vec2(0.0), vec2(1.1), distanceToLine / pixel);
+                line = mix(line, vec2(0.08), smoothstep(vec2(0.18), vec2(0.65), pixel));
+                gl_FragColor = vec4(ink * max(line.x, line.y), 1.0);
+                #include <colorspace_fragment>
+            }
+        `,
+    });
+    const floor = new THREE.Mesh(geometry, material);
+    // Light the visitor and any subsequent additions independently of
+    // the grid so its greys hold under a change of time.
+    const sky = new THREE.HemisphereLight(0xffffff, 0x9a9aa0, 1.2);
+    const sun = new THREE.DirectionalLight(
+        time === "day" ? 0xffffff : skies[time].sun,
+        2.6
+    );
+    sun.position.set(6, 12, 8);
+    root.add(floor, sky, sun, sun.target);
+    return () => {
+        floor.geometry.dispose();
+        material.dispose();
+    };
+}
+
 function landscape(p: Painter, root: THREE.Group, plan: Plan) {
     const { anchor, place } = p;
     const r = random(plan.seed);
@@ -1180,8 +1250,11 @@ export function buildScene(scene: THREE.Scene, plan: Plan) {
     const root = new THREE.Group();
     const ticks: Tick[] = [];
     const previous = scene.fog;
-    scene.fog = new THREE.Fog(skies[plan.time].haze, 26, 97);
-    const clear = landscape(p, root, plan);
+    const background = scene.background;
+    const grid = plan.theme === "empty";
+    if (grid) scene.background = new THREE.Color(0x000000);
+    scene.fog = grid ? null : new THREE.Fog(skies[plan.time].haze, 26, 97);
+    const clear = grid ? gridFloor(root, plan.time) : landscape(p, root, plan);
     if (plan.theme === "carnival") bunting(p, plan);
     for (const item of plan.items) {
         const { x, z, turn, color, kind } = item;
@@ -1222,8 +1295,16 @@ export function buildScene(scene: THREE.Scene, plan: Plan) {
     }
     ticks.forEach((tick) => tick(0));
     p.finish(root);
+    // Measure only placed objects. The floor extends beyond the camera.
+    const objects = grid && plan.items.length ? new THREE.Box3() : undefined;
+    if (objects) {
+        for (const child of root.children)
+            if (child instanceof THREE.InstancedMesh)
+                objects.expandByObject(child);
+    }
     scene.add(root);
     return {
+        objects,
         update(seconds: number) {
             for (const tick of ticks) tick(seconds);
             p.update();
@@ -1235,6 +1316,7 @@ export function buildScene(scene: THREE.Scene, plan: Plan) {
         dispose() {
             scene.remove(root);
             scene.fog = previous;
+            if (grid) scene.background = background;
             p.dispose();
             clear();
         },

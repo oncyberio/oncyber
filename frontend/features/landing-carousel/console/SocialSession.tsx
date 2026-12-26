@@ -2,13 +2,15 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { UserContext } from "@components/context/UserContext";
 import { useProfilePhoto } from "@features/lobby/profilePhoto";
 import useLobbySocial from "@features/lobby/useLobbySocial";
+import { usePartyLine } from "@features/party/partyLine";
 import HomeChat, { type HomeChatState } from "./HomeChat";
-import Social, { type PartyTools } from "./Social";
-import type { PartyMember } from "./PartyFigures";
+import { InviteCards, JoinLinkCard } from "./PartyCards";
+import PartySidebar from "./PartySidebar";
 import { useCyberTranslation } from "@components/context/I18nContext";
-import { TripNotice } from "./SocialStyles";
+import { FloatingNotices, TripNotice } from "./SocialStyles";
 import Icon from "../components/Icon";
-import { threadFor } from "./SocialThreads";
+import { contacts, threadFor } from "./SocialThreads";
+import { useJoinLink } from "./useJoinLink";
 import { useGroupPreview } from "@features/lobby/useGroupPreview";
 import { builtinAvatarUrl, stageDefault } from "./AvatarLooks";
 import { pfpAvatarId } from "@utils/defaultAvatar";
@@ -21,14 +23,21 @@ export type SocialConnection = ReturnType<typeof useLobbySocial>;
 export interface SocialAlerts {
     chat: boolean;
     messages: number;
-    invites: number;
+    /** Trips through the lobby that ask for an answer. */
+    trips: number;
 }
 
-/** Loaded on Chat, Party or lobby entry. Stay on the same
- * socket through Jump In so guest IDs, invites and the private chat survive. */
+/**
+ * The one connection to the lobby, and what Home shows of it: the chat, the
+ * Party page and whoever is asking for something. It is loaded when one of
+ * those is wanted, with a friend's link and by a visitor who has a party. It
+ * stays the same socket on the way into the lobby, so that guest IDs,
+ * invitations and private messages survive.
+ */
 export default function SocialSession({
     controls,
     mode,
+    person,
     chat,
     closeChat,
     chatDock,
@@ -38,27 +47,41 @@ export default function SocialSession({
     reviewTrip,
     close,
     lobby,
+    leaving,
+    link,
+    onLinkDone,
     onUnread,
     onJoined,
-    onPartyMembers,
+    onInvitable,
     stageModel,
-}: PartyTools & {
+}: {
+    controls?: () => void;
     mode?: "party";
+    /** Whom the Party page shows first: someone picked on the stage. */
+    person?: string;
     chat?: HomeChatState;
     closeChat: () => void;
     chatDock?: HTMLElement | null;
-    openSocial: (mode: SocialMode, thread?: string) => void;
+    openSocial: (mode: SocialMode, on?: string) => void;
     previewCardId?: string;
     onHosting?: (id?: string, games?: boolean) => void;
     reviewTrip?: () => void;
     close: () => void;
     lobby?: (connection: SocialConnection) => ReactNode;
+    /** On the way from Home into the lobby: nothing asks for an answer. */
+    leaving?: boolean;
+    /** The code of a friend's link in the page's address. */
+    link?: string;
+    onLinkDone?: () => void;
     onUnread: (alerts: SocialAlerts) => void;
     onJoined: (joined: boolean) => void;
-    onPartyMembers?: (members: readonly PartyMember[]) => void;
+    /** How many people here could be invited. Undefined while unknown. */
+    onInvitable?: (count?: number) => void;
     stageModel?: string;
 }) {
     const { t } = useCyberTranslation();
+    const line = usePartyLine();
+    const friendLink = useJoinLink(link, line, onLinkDone);
     const { user, userData, token, authenticated, isAnonymous } =
         useContext(UserContext);
     const avatar = useProfilePhoto(userData);
@@ -73,13 +96,7 @@ export default function SocialSession({
             token: token || undefined,
         },
     });
-    const {
-        setLobbyPresence,
-        sessionId,
-        invitations,
-        messages,
-        groupMessages,
-    } = social;
+    const { setLobbyPresence, sessionId, messages, groupMessages } = social;
     const inside = !!lobby;
     // Someone can join a party and stay in Home. Show the same pending
     // invitation there, but leave consent and travel to the 3D lobby.
@@ -90,9 +107,9 @@ export default function SocialSession({
     );
     const offerCount = offers.length;
     const hasParty = social.groups.length > 0;
-    const invitation =
+    const trip =
         !inside && reviewTrip && offerCount > 0 ? (
-            <TripNotice role="status" data-floating={!mode || undefined}>
+            <TripNotice role="status">
                 <button type="button" onClick={reviewTrip}>
                     <Icon name="people" size={18} />
                     <bdi>
@@ -105,10 +122,18 @@ export default function SocialSession({
             </TripNotice>
         ) : null;
     useGroupPreview(social, previewCardId, onHosting, inside);
-    // One conversation at a time is being read: Party's, or the one on Home.
-    const [active, setActive] = useState("");
+    const invitable =
+        social.status === "connected"
+            ? [...contacts(social).values()].filter(
+                  ({ id, online }) =>
+                      online &&
+                      !line?.view?.members.some((member) => member.id === id)
+              ).length
+            : undefined;
+    useEffect(() => onInvitable?.(invitable), [invitable, onInvitable]);
+    useEffect(() => () => onInvitable?.(undefined), [onInvitable]);
+    // The conversation on Home that is being read.
     const [reading, setReading] = useState<string>();
-    const [partyId, setPartyId] = useState<string>();
     const [unread, setUnread] = useState<Record<string, number>>({});
     const joined = useRef(Date.now());
     const seen = useRef(new Map<string, number>());
@@ -153,7 +178,6 @@ export default function SocialSession({
     useEffect(() => {
         // Reading one conversation must not clear notifications for another.
         const counts: Record<string, number> = {};
-        const onShow = mode ? active : reading;
         let total = 0;
         let direct = false;
         for (const message of [...messages, ...groupMessages]) {
@@ -165,7 +189,7 @@ export default function SocialSession({
                 message.sentAt <= (seen.current.get(id) ?? joined.current)
             )
                 continue;
-            if (inside || id === onShow) seen.current.set(id, message.sentAt);
+            if (inside || id === reading) seen.current.set(id, message.sentAt);
             else {
                 counts[id] = (counts[id] || 0) + 1;
                 // The lobby's talk is there to read, not to call them over.
@@ -176,25 +200,33 @@ export default function SocialSession({
         onUnread({
             chat: direct || hasParty,
             messages: total,
-            invites: inside ? 0 : invitations.length + offerCount,
+            // Invitations are counted on the Party button, from the line.
+            trips: inside ? 0 : offerCount,
         });
     }, [
         sessionId,
-        mode,
-        active,
         reading,
         messages,
         groupMessages,
         hasParty,
-        invitations,
         offerCount,
         inside,
         onUnread,
     ]);
+    const linked = (floating?: boolean) =>
+        !inside && <JoinLinkCard {...friendLink} floating={floating} />;
     return (
         <>
             {lobby?.(social)}
-            {!mode && invitation}
+            {/* The same questions wait wherever the visitor is: over Home, or
+                on top of the Party page. */}
+            {!inside && !leaving && !mode && (
+                <FloatingNotices>
+                    {linked(true)}
+                    {trip}
+                    <InviteCards line={line} floating />
+                </FloatingNotices>
+            )}
             {!inside && chatDock && (
                 <HomeChat
                     // Someone else's account starts with an empty chat.
@@ -206,22 +238,29 @@ export default function SocialSession({
                     openSocial={openSocial}
                     closeChat={closeChat}
                     onReading={setReading}
-                    onParty={setPartyId}
                 />
             )}
-            <Social
-                controls={controls}
-                partyId={partyId}
-                openSocial={openSocial}
-                tripNotice={invitation}
-                key={JSON.stringify([account, sessionId])}
-                social={social}
-                mode={inside ? undefined : mode}
-                unread={unread}
-                onView={setActive}
-                onPartyMembers={onPartyMembers}
-                close={close}
-            />
+            {!inside && mode === "party" && (
+                <PartySidebar
+                    // Keep the dialog in place as the lobby assigns its first
+                    // session ID. Only a different account reopens it.
+                    key={String(account)}
+                    line={line}
+                    social={social}
+                    unread={unread}
+                    person={person}
+                    onPerson={(id) => openSocial("party", id)}
+                    controls={controls}
+                    chat={(thread) => openSocial("chat", thread)}
+                    notice={
+                        <>
+                            {linked()}
+                            {trip}
+                        </>
+                    }
+                    close={close}
+                />
+            )}
         </>
     );
 }

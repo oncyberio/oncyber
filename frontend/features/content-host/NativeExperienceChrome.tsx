@@ -1,4 +1,6 @@
 import { claimPad } from "@features/controller/pagePad";
+import { useWorldButton } from "@features/controller/useWorldButton";
+import { useOncyberMenuOpen } from "@features/oncyber-menu/menuPlace";
 import { passwordRefusalMessage } from "@components/_3DExhibit-v2/utils/gating";
 import { goToExperience } from "@utils/experienceNavigation";
 import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
@@ -68,6 +70,7 @@ import {
     useWorldScripts,
     WORLD_SCRIPTS_ENABLED,
 } from "@features/world-scripts/store";
+import { spacePeople } from "./spacePeople";
 import ExperienceShell, {
     ExperienceIcon,
     ExperienceShellAction,
@@ -207,6 +210,12 @@ export default function NativeExperienceChrome({
         if (!phoneChatOpen) return;
         dispatchSpacePanel({ type: "close" });
     }, [phoneChatOpen]);
+    const menuOpen = useOncyberMenuOpen();
+    useEffect(() => {
+        if (menuOpen) dispatchSpacePanel({ type: "close" });
+    }, [menuOpen]);
+    const emotesPad = useWorldButton("button-y");
+    const searchPad = useWorldButton("button-select");
     // The AI sidebar takes the side a panel would: opened here, from the
     // studio, or by the page around a framed world.
     useEffect(() => {
@@ -528,6 +537,7 @@ export default function NativeExperienceChrome({
                       id: "chat",
                       label: phoneChatOpen ? "Close chat" : "Open chat",
                       icon: phoneChatOpen ? "x" : "message-circle",
+                      keys: phoneChatOpen ? undefined : { keyboard: "Enter" },
                       expanded: !!phoneChatOpen,
                       controls: "native-room-chat",
                       disabled: chat.active === false,
@@ -567,6 +577,7 @@ export default function NativeExperienceChrome({
             active: emotesOpen,
             expanded: emotesOpen,
             controls: "native-emotes",
+            keys: { pad: emotesPad },
             buttonRef: emoteButton,
             onClick: () => {
                 closePhoneChat();
@@ -602,6 +613,7 @@ export default function NativeExperienceChrome({
             active: searchOpen,
             expanded: searchOpen,
             controls: "lobby-explore",
+            keys: { pad: searchPad },
             buttonRef: searchButton,
             onClick: () => (searchOpen ? closeSearch() : openSearch()),
         },
@@ -669,6 +681,25 @@ export default function NativeExperienceChrome({
                     dispatchSpacePanel({ type: "close" });
                 }}
                 onExit={() => void router.push("/")}
+                menu={{
+                    settingsRows: [
+                        {
+                            id: "space-settings",
+                            label: "Space settings",
+                            run: () => toggleTab("settings"),
+                        },
+                    ],
+                    ...(multiplayer
+                        ? {
+                              people: spacePeople(
+                                  chat.admins,
+                                  chat.users,
+                                  room.sessionId
+                              ).filter((person) => !person.isLocal),
+                              openPeople: () => setPeopleOpen(true),
+                          }
+                        : {}),
+                }}
                 connection={presence}
                 connectionState={connection}
                 onConnected={onConnect}

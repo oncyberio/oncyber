@@ -1,4 +1,5 @@
 import {
+    useCallback,
     useEffect,
     useMemo,
     useReducer,
@@ -16,20 +17,29 @@ import {
     withLocalChunkRetry,
 } from "@utils/browser/chunkReload";
 import { useCyberTranslation } from "@components/context/I18nContext";
+import { useGameActivity } from "@features/games/discovery/useGameActivity";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
-import { useLocalPlayers } from "@features/local-players/LocalPlayers";
+import {
+    useLocalPlayers,
+    type Player,
+} from "@features/local-players/LocalPlayers";
+import { useLobbyPopulation } from "@features/lobby/useLobbyPopulation";
+import { usePartyLine, type PartyPerson } from "@features/party/partyLine";
 import Header from "../components/Header";
 import { coverSources, fallbackCover, screenCover } from "../coverSources";
 import type { FeedCategory, LandingCard } from "../types";
 import type { TemplateGridData } from "../components/TemplateCatalog";
 import AvatarStage from "./AvatarStage";
-import type { PartyMember } from "./PartyFigures";
+import { createBriefCamera } from "./briefCamera";
 import type { Outfit } from "./AvatarLooks";
 import Screen from "./Screen";
 import type { Panel } from "./Panels";
 import PanelBoundary from "./PanelBoundary";
 import { Footer, Tabs, Tools } from "./Chrome";
 import { gameScreen, gameShelf, isGame, templateShelves } from "./catalog";
+import Hint, { HintProvider } from "./Hint";
+import { homeAction, playersHere } from "./homeAction";
+import { useHomePerformance } from "./homePerformance";
 import {
     Destination,
     isTemplateShelf,
@@ -41,10 +51,12 @@ import {
 import useController from "./useController";
 import useFeedback from "./useFeedback";
 import CardShelf from "./Shelf";
+import { useShelfOrder } from "./shelfOrder";
 import { Shell } from "./styles";
 import type { HomeChatState } from "./HomeChat";
 import type { SocialAlerts, SocialMode } from "./SocialSession";
 import type { JumpPhase } from "./useJump";
+import { usePartyActions } from "./usePartyActions";
 
 interface Props {
     panel?: Panel;
@@ -66,8 +78,10 @@ interface Props {
     closeChat: () => void;
     chatDock?: (element: HTMLDivElement | null) => void;
     social?: "party";
-    partyMembers?: readonly PartyMember[];
-    openSocial: (mode: SocialMode) => void;
+    /** How many people in the lobby could be invited, once it says so. */
+    invitable?: number;
+    /** The chat, on one conversation, or the Party page, on one person. */
+    openSocial: (mode: SocialMode, on?: string) => void;
     closeSocial: () => void;
     alerts?: SocialAlerts;
     loading: boolean;
@@ -78,6 +92,11 @@ interface Props {
 }
 
 const savedKey = "oncyber:console-saved";
+const nobody: readonly PartyPerson[] = [];
+const noPlayers: readonly Player[] = [];
+/** The party's pages leave by themselves (partyLine.ts). When this one is
+ * still here after a while, its button can be pressed again. */
+const LEAVING_MS = 8000;
 
 function PendingView({
     error,
@@ -146,7 +165,7 @@ export default function Home({
     paused,
     returning,
     onOutfitChange,
-    partyMembers = [],
+    invitable,
     social,
     chat,
     closeChat,
@@ -167,6 +186,14 @@ export default function Home({
     const [departing, setDeparting] = useState(false);
     const [gameFocus, setGameFocus] = useState(false);
     const [portrait, setPortrait] = useState("/models/regulars/orange.webp");
+    const [outfit, setOutfit] = useState<Outfit>();
+    const rememberOutfit = useCallback(
+        (next: Outfit | undefined) => {
+            setOutfit(next);
+            onOutfitChange?.(next);
+        },
+        [onOutfitChange]
+    );
     const [preview, setPreview] = useState<string>();
     const [templates, setTemplates] = useState<TemplateGridData>();
     const [saved, setSaved] = useState<string[]>([]);
@@ -174,17 +201,52 @@ export default function Home({
         {}
     );
     const [found, setFound] = useState<LandingCard[]>([]);
-    const shelves = useMemo(
-        () => ({
-            Games: gameShelf(cards, games),
-            Galleries: cards.filter(
+    const local = useLocalPlayers();
+    const localPlayers = local?.session.players ?? noPlayers;
+    const line = usePartyLine();
+    // A lobby without parties shows none, and offers its public link instead.
+    const party = line?.supported ? line : null;
+    const members = party?.view?.members ?? nobody;
+    const friends = members.filter((person) => !person.self).length;
+    const { ask, waiting, failure, forget } = usePartyActions(party);
+    const curated = useMemo(() => gameShelf(cards, games), [cards, games]);
+    const galleries = useMemo(
+        () =>
+            cards.filter(
                 (card) =>
                     !isGame(card) &&
                     (galleryCategory !== "staff" || card.section !== "popular")
             ),
+        [cards, galleryCategory]
+    );
+    const initial: Navigation["previous"] =
+        gamesPreviewEnabled() && (curated.length || !galleries.length)
+            ? "Games"
+            : "Galleries";
+    const [{ view, shelf }, dispatch] = useReducer(navigate, {
+        view: "home",
+        shelf: initial,
+        previous: initial,
+    });
+    const expanded = view === "grid" && shelf === "Galleries";
+    const browsing = view === "home" || expanded;
+    const activity = useGameActivity(
+        browsing && shelf === "Games" && !paused && !jump
+    );
+    const [held, setHeld] = useState(false);
+    const ranked = useShelfOrder(curated, {
+        partySize: playersHere(party, localPlayers.length),
+        activity,
+        held,
+        touched: !!selected.Games,
+    });
+    const shelves = useMemo(
+        () => ({
+            Games: ranked,
+            Galleries: galleries,
             ...templateShelves(templates?.cards ?? []),
         }),
-        [games, cards, galleryCategory, templates]
+        [ranked, galleries, templates]
     );
     const catalogue = [
         ...shelves.Games,
@@ -198,27 +260,21 @@ export default function Home({
                 .map((card) => [card.id, card])
         ).values(),
     ];
-    const initial: Navigation["previous"] =
-        gamesPreviewEnabled() &&
-        (shelves.Games.length || !shelves.Galleries.length)
-            ? "Games"
-            : "Galleries";
-    const [{ view, shelf }, dispatch] = useReducer(navigate, {
-        view: "home",
-        shelf: initial,
-        previous: initial,
-    });
     const list = shelves[shelf];
+    // The game that is on the page stays there when others move past it.
+    const onPage = useRef<string>();
     // A search hit can preview without inserting it into a curated shelf.
     const current =
         list.find((card) => card.id === selected[shelf]) ??
         found.find((card) => card.id === selected[shelf]) ??
-        list[0];
-    const expanded = view === "grid" && shelf === "Galleries";
-    const browsing = view === "home" || expanded;
-    const local = useLocalPlayers();
-    const localPlayers = local?.session.players ?? [];
-    const companions = browsing ? localPlayers.length + partyMembers.length : 0;
+        ((shelf === "Games" &&
+            list.find((card) => card.id === onPage.current)) ||
+            list[0]);
+    useEffect(() => {
+        if (shelf === "Games") onPage.current = current?.id;
+    });
+    // What failed for one game says nothing about the next.
+    useEffect(() => forget(), [current?.id]);
     const inTemplates = isTemplateShelf(shelf);
     const showTemplates = inTemplates || view === "saved" || panel === "search";
     const creating =
@@ -226,10 +282,13 @@ export default function Home({
         view === "game" ||
         view === "brief" ||
         view === "cloud";
-    const choosing =
-        view === "cloud" ||
-        view === "create" ||
-        (view === "game" && !!process.env.NEXT_PUBLIC_GAME_MAKER_HREF);
+    const briefing =
+        view === "brief" ||
+        (view === "game" && !process.env.NEXT_PUBLIC_GAME_MAKER_HREF);
+    const camera = useMemo(
+        () => (briefing ? createBriefCamera() : undefined),
+        [briefing]
+    );
     const tab = creating || inTemplates ? "create" : shelf;
     const tabs: Navigation["previous"][] = gamesPreviewEnabled()
         ? ["Games", "Galleries"]
@@ -260,7 +319,7 @@ export default function Home({
     const last = useRef<{ src: string; pixelated: boolean }>();
     if (cover) last.current = { src: cover, pixelated };
     const shown =
-        choosing && preview
+        creating && preview
             ? { src: preview }
             : cover || loading
             ? last.current
@@ -278,24 +337,16 @@ export default function Home({
     const ready = inTemplates
         ? !!templates && !templates.loading
         : shelf === "Games" || !loading;
-    const action = current?.opening
-        ? t("Opening Studio…")
-        : inTemplates
-        ? t(current?.buildStatus || "Use template")
-        : t(shelf === "Games" ? "Play" : "Visit");
     // Search hits, saved items and Studio projects never leave this client.
-    const previewId =
+    const shared =
         browsing &&
         !inTemplates &&
-        !paused &&
-        !jump &&
-        !departing &&
-        !editing &&
-        !panel &&
         current &&
         (games.includes(current) || cards.includes(current)) &&
         !current.spaceId &&
-        !current.templateStatus
+        !current.templateStatus;
+    const previewId =
+        shared && !paused && !jump && !departing && !editing && !panel
             ? current.id
             : undefined;
     useEffect(() => {
@@ -303,12 +354,29 @@ export default function Home({
     }, [previewId, onPreviewCard]);
     const canInvite =
         hosting &&
-        previewId &&
+        shared &&
         (hosting.games || !isGame(current)) &&
         /^\/(?:spaces\/|mints\/|games\/)?[a-z0-9@_-]{1,128}\/?$/i.test(
             current.href
         ) &&
         /^[a-z0-9@_-]{1,128}$/i.test(current.id);
+    const plan =
+        current && !inTemplates
+            ? homeAction(current, {
+                  party,
+                  local: localPlayers.length,
+                  trip: !!canInvite,
+              })
+            : undefined;
+    const [leaving, setLeaving] = useState(false);
+    const starting = leaving || waiting("play");
+    const action = current?.opening
+        ? t("Opening Studio…")
+        : !plan
+        ? t(current?.buildStatus || "Use template")
+        : starting
+        ? t("Starting…")
+        : t(plan.label, { title: plan.title });
     const more =
         shelf === "Galleries" && hasMore && !loading ? loadMore : undefined;
 
@@ -324,6 +392,27 @@ export default function Home({
             return;
         if (!current || list.indexOf(current) >= list.length - 3) more();
     }, [paused, shelf, browsing, list, current, error, more]);
+
+    useEffect(() => {
+        if (!leaving) return;
+        const timer = setTimeout(() => setLeaving(false), LEAVING_MS);
+        return () => clearTimeout(timer);
+    }, [leaving]);
+    useHomePerformance(root, !paused);
+
+    async function bring() {
+        const { destination } = plan;
+        const going = await ask(
+            "play",
+            (line) => line.play(destination),
+            t("Couldn’t take your party there. Try again.")
+        );
+        setLeaving(going);
+    }
+    function trip() {
+        warmLobby();
+        enterLobby(current, hosting.id);
+    }
 
     function go(next: Destination) {
         setPanel(undefined);
@@ -415,7 +504,7 @@ export default function Home({
         settingsOpen ||
         local?.prompting
     );
-    const { connected, family, hints, setHints, keyboardHints } = useController(
+    const { connected, family, hints, keyboard, setHints } = useController(
         root,
         {
             paused: inputPaused,
@@ -425,6 +514,7 @@ export default function Home({
             launch,
             search,
             chat: toggleChat,
+            party: () => openSocial("party"),
             details,
             move,
             back: chatOpen ? closeChat : back,
@@ -437,15 +527,32 @@ export default function Home({
             sound: () => sound("move"),
         }
     );
-    return (
+    // The + on the floor, while there is a place left to fill.
+    // Where the lobby has no parties the + still brings people: its panel then
+    // has the lobby's own link.
+    const open = browsing && !!line && members.length < line.limit && !paused;
+    const around = useLobbyPopulation(open && invitable === undefined && !jump);
+    const invite = open
+        ? {
+              count: invitable ?? around ?? undefined,
+              hint: <Hint name="party" />,
+              open: () => openSocial("party"),
+          }
+        : undefined;
+    const controller = connected && hints ? family : undefined;
+    const device = useMemo(
+        () => ({ controller, keyboard }),
+        [controller, keyboard]
+    );
+    const page = (
         <Shell
             ref={root}
             data-machine="home-console"
             data-console-input={!inputPaused || undefined}
             data-state={expanded ? "home" : view}
+            data-brief={briefing || undefined}
             data-chat={chatOpen ? "open" : undefined}
             data-beside={social || local?.active ? "" : undefined}
-            data-companions={Math.min(companions, 4) || undefined}
             data-jump={departing ? "departing" : jump}
             data-editing={editing || undefined}
             data-pad={(connected && hints) || undefined}
@@ -471,7 +578,7 @@ export default function Home({
                     />
                 </PanelBoundary>
             )}
-            {(browsing || choosing || !!jump) && (
+            {(browsing || creating || !!jump) && (
                 <>
                     <Screen
                         {...shown}
@@ -479,17 +586,21 @@ export default function Home({
                         placeholder={fallbackCover(current?.id || "oncyber")}
                         ahead={ahead}
                         focus={
-                            choosing
+                            creating
                                 ? undefined
                                 : gameScreen(current?.href)?.focus
                         }
                     />
                     <AvatarStage
-                        partyMembers={browsing ? partyMembers : undefined}
+                        camera={camera}
+                        party={browsing ? members : undefined}
                         localPlayers={browsing ? localPlayers : undefined}
+                        expanded={expanded}
+                        invite={invite}
+                        onPerson={(id) => openSocial("party", id)}
                         hidden={view === "cloud" && !jump}
                         paused={paused}
-                        onOutfitChange={onOutfitChange}
+                        onOutfitChange={rememberOutfit}
                         gameFocus={
                             view === "create" &&
                             gameFocus &&
@@ -514,27 +625,8 @@ export default function Home({
                 <Header
                     consolePortrait={portrait}
                     onHome={() => go(initial)}
-                    menu={
-                        <Tabs
-                            hints={hints}
-                            family={family}
-                            tabs={tabs}
-                            active={tab}
-                            select={switchTo}
-                        />
-                    }
-                    search={
-                        <Tools
-                            search={search}
-                            warm={warmLobby}
-                            enter={() => {
-                                if (jump) return;
-                                if (!browsing) go(shelf);
-                                warmLobby();
-                                enterLobby(inTemplates ? undefined : current);
-                            }}
-                        />
-                    }
+                    menu={<Tabs tabs={tabs} active={tab} select={switchTo} />}
+                    search={<Tools search={search} />}
                 />
                 <main
                     id="worlds"
@@ -544,6 +636,9 @@ export default function Home({
                 >
                     {creating ? (
                         <Create
+                            outfit={outfit}
+                            camera={camera}
+                            portrait={portrait}
                             step={view}
                             onStep={go}
                             initialCover={preview}
@@ -588,6 +683,8 @@ export default function Home({
                             launch={launch}
                             more={more}
                             back={back}
+                            activity={activity}
+                            onHold={setHeld}
                         />
                     ) : (
                         <div className="hero empty">
@@ -630,27 +727,22 @@ export default function Home({
                     {...{
                         muted,
                         toggle,
-                        hints,
-                        family,
                         details,
                         launch,
                         back,
                         action,
+                        plan,
+                        starting,
+                        bring,
+                        trip,
+                        failure,
                     }}
                     setDeparting={setDeparting}
-                    inviteParty={
-                        canInvite
-                            ? () => {
-                                  warmLobby();
-                                  enterLobby(current, hosting.id);
-                              }
-                            : undefined
+                    setReady={(ready) =>
+                        void ask("ready", (line) => line.setReady(ready))
                     }
-                    keyboardHints={
-                        keyboardHints && !panel && !social && !chatOpen
-                    }
+                    readying={waiting("ready")}
                     current={browsing ? current : null}
-                    online={partyMembers.length}
                     showBack={creating}
                     chatDock={chatDock}
                     chat={
@@ -665,7 +757,10 @@ export default function Home({
                     }
                     party={() => switchTo("party")}
                     partyOpen={!!social}
-                    invites={alerts?.invites}
+                    friends={friends}
+                    invites={
+                        (party?.invites.length ?? 0) + (alerts?.trips ?? 0)
+                    }
                 />
             </div>
             {panel && (
@@ -690,6 +785,7 @@ export default function Home({
                             save,
                             select,
                             catalogue,
+                            activity,
                         }}
                         staffPicks={staffPicks}
                         saved={saved.includes(current?.id)}
@@ -710,4 +806,5 @@ export default function Home({
             )}
         </Shell>
     );
+    return <HintProvider value={device}>{page}</HintProvider>;
 }

@@ -5,6 +5,8 @@ import { baseTokens } from "@styles/tokens";
 import { UPDATE_USER_DATA, UserContext } from "@components/context/UserContext";
 import { relayedRoute, savedSettings } from "./accountRelay";
 import ExperienceShell from "@features/content-host/ExperienceShell";
+import { claimPad } from "@features/controller/pagePad";
+import { useTellWorldPad } from "@features/oncyber-menu/worldMenu";
 import type { SoundHintState } from "@features/sound/soundHint";
 import {
     publicPageHref,
@@ -210,6 +212,9 @@ export default function FramedWorld({
         }
         carried.mic = voice.state === "live";
     }, [voice]);
+    // The world's sticks and buttons, as over a world the page draws.
+    useEffect(() => claimPad(), []);
+    useTellWorldPad(world);
     // World scripts: the script runs in the world, the sidebar is here.
     const scriptRuntime = useRef<RemoteRuntime | null>(null);
     const worldScripts = useWorldScripts();
@@ -492,6 +497,14 @@ export default function FramedWorld({
                     title={elsewhere ? elsewhere.title : title}
                     spaceId={elsewhere ? elsewhere.spaceId : spaceId}
                     onExit={() => void router.push("/")}
+                    menu={{
+                        // The world plays its own sound: its M, not ours.
+                        sound: false,
+                        resume: () => world.current?.focus(),
+                        openPeople: dock.some(({ id }) => id === "people")
+                            ? () => world.current?.press("people")
+                            : undefined,
+                    }}
                     actions={docked}
                     framedSound={soundHint}
                     connection={

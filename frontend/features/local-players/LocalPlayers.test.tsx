@@ -8,6 +8,7 @@ import {
 } from "@features/controller/localPlayers";
 import PlayersButton from "./PlayersButton";
 import { Footer, PartyButton } from "@features/landing-carousel/console/Chrome";
+import { HintProvider } from "@features/landing-carousel/console/Hint";
 import useController from "@features/landing-carousel/console/useController";
 
 jest.mock("@components/context/UserContext", () => ({
@@ -122,6 +123,7 @@ test("a second pad opens its own page without launching, and a held A never conf
             move: noop,
             cycle: noop,
             chat: noop,
+            party: noop,
             back: noop,
             details: noop,
             sound: noop,
@@ -193,6 +195,7 @@ test("keyboard arrows browse the selected shelf from its tab without taking Tab 
             move,
             cycle: noop,
             chat: noop,
+            party: noop,
             back: noop,
             details: noop,
             sound: noop,
@@ -241,7 +244,7 @@ test("the landing hints follow the host PS5 pad, not the second Xbox pad", async
     const noop = jest.fn();
     function Home() {
         const ref = useRef<HTMLDivElement>(null);
-        const { hints, family, keyboardHints } = useController(ref, {
+        const { hints, family } = useController(ref, {
             booting: false,
             editing: false,
             browsing: true,
@@ -250,29 +253,37 @@ test("the landing hints follow the host PS5 pad, not the second Xbox pad", async
             move: noop,
             cycle: noop,
             chat: noop,
+            party: noop,
             back: noop,
             details: noop,
             sound: noop,
         });
         return (
-            <div ref={ref}>
-                <Footer
-                    hints={hints}
-                    family={family}
-                    keyboardHints={keyboardHints}
-                    current={
-                        { title: "Hotfoot", href: "/games/hotfoot" } as any
-                    }
-                    muted
-                    toggle={noop}
-                    details={noop}
-                    action="Play"
-                    launch={launch}
-                    back={noop}
-                    partyOpen={false}
-                    party={noop}
-                />
-            </div>
+            <HintProvider value={{ controller: hints ? family : undefined }}>
+                <div ref={ref}>
+                    <Footer
+                        current={
+                            { title: "Hotfoot", href: "/games/hotfoot" } as any
+                        }
+                        plan={{
+                            kind: "go",
+                            label: "Play",
+                            href: "/games/hotfoot",
+                        }}
+                        muted
+                        toggle={noop}
+                        details={noop}
+                        action="Play"
+                        launch={launch}
+                        bring={noop}
+                        trip={noop}
+                        setReady={noop}
+                        back={noop}
+                        partyOpen={false}
+                        party={noop}
+                    />
+                </div>
+            </HintProvider>
         );
     }
     const pad = (index: number, id: string) => ({
@@ -566,13 +577,14 @@ test("keys show hints only for navigation, never capture chat typing or history 
         noop = jest.fn();
     function Home() {
         const ref = useRef<HTMLDivElement>(null);
-        const { keyboardHints } = useController(ref, {
+        const { keyboard } = useController(ref, {
             booting: false,
             editing: false,
             browsing: true,
             search: noop,
             cycle: noop,
             chat,
+            party: noop,
             back: noop,
             launch: noop,
             details: noop,
@@ -580,9 +592,9 @@ test("keys show hints only for navigation, never capture chat typing or history 
             sound: noop,
         });
         return (
-            <div ref={ref} data-hints={keyboardHints}>
+            <div ref={ref} data-hints={keyboard}>
                 <button data-tile="">Test</button>
-                <dialog data-console-dialog="party">
+                <dialog data-console-dialog="chat">
                     <input />
                     <div tabIndex={0} role="log" />
                 </dialog>
@@ -617,6 +629,7 @@ test("keys show hints only for navigation, never capture chat typing or history 
         "ArrowDown",
         "ArrowUp",
         "t",
+        "p",
         "i",
         "e",
         "/",

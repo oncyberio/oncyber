@@ -351,6 +351,68 @@ export function phoneFrameScale(viewport, frame) {
         : 1;
 }
 
+/**
+ * Last on the phone, after the scenario, measurements and screenshots.
+ * Older portable-v1 games can ship without LiveSession. Keep this advice
+ * separate from the initial WebGPU qualification on desktop.
+ */
+export async function graphicsRecovery(frame) {
+    const started = Date.now();
+    let api;
+    try {
+        const before = await frame.evaluate(() => {
+            const facts = window.__oncyberGame?.inspect?.();
+            const count = facts?.hostGraphicsRecoveries;
+            if (!Number.isInteger(count)) return null;
+            return {
+                count,
+                frames: facts.hostFrames,
+                api: window.__oncyberScene?.lose(),
+            };
+        });
+        if (!before)
+            return {
+                status: "skipped",
+                message:
+                    "Use LiveSession with graphics.deviceLost to recover from a lost device.",
+            };
+        api = before.api;
+        if (!api)
+            return {
+                status: "skipped",
+                message:
+                    "The browser could not simulate losing the game's graphics device.",
+            };
+        await frame.waitForFunction(
+            ({ count, frames }) => {
+                if (!window.__oncyberScene?.recovered()) return false;
+                // The new renderer can draw before the game has entered.
+                try {
+                    const facts = window.__oncyberGame.inspect();
+                    return (
+                        facts.hostGraphicsRecoveries > count &&
+                        facts.hostPhase === "entered" &&
+                        facts.hostFrames !== frames &&
+                        facts.hostFrames >= 2
+                    );
+                } catch {
+                    return false;
+                }
+            },
+            before,
+            { polling: 200, timeout: 30000 }
+        );
+        return { status: "passed", api, ms: Date.now() - started };
+    } catch {
+        return {
+            status: "failed",
+            api,
+            message:
+                "The game did not resume on a new WebGL 2 canvas. Connect renderer.onDeviceLost to graphics.deviceLost and honor graphics.webgl.",
+        };
+    }
+}
+
 async function runProfile({
     browser,
     playwright,
@@ -481,7 +543,8 @@ async function runProfile({
         gameError = null,
         readyAt = null,
         controls = null,
-        drawn = null;
+        drawn = null,
+        recovery = null;
     const started = Date.now();
     try {
         // The check page of games.mjs, staging the scenario's visit for ?check=<profile>.
@@ -561,6 +624,14 @@ async function runProfile({
         if (phone) drawn = await readScene(page);
         if (phone && controls?.built && !gameError)
             advice.push(...(await sideways().catch(() => [])));
+        if (phone && lifecycle && !gameError && report?.status === "passed") {
+            recovery = await graphicsRecovery(gameFrame());
+            if (recovery.message)
+                advice.push({
+                    code: "GRAPHICS_RECOVERY",
+                    message: recovery.message,
+                });
+        }
     } finally {
         await context.close();
     }
@@ -718,6 +789,7 @@ async function runProfile({
         consoleErrors: [...pageErrors, ...errors].slice(0, 10),
         run: report,
         ...(drawn ? { drawn } : {}),
+        ...(recovery ? { recovery } : {}),
     };
 }
 
@@ -863,6 +935,9 @@ export function deviceResults(described, profiles, codeNotes = []) {
             `  ${name.padEnd(8)} ${p.status}${
                 p.claimed ? "" : " (not claimed in game.json)"
             } · ${p.input}${p.viewport ? ` · ${p.viewport}` : ""}` +
+            (p.recovery?.status === "passed"
+                ? ` · recovered from ${p.recovery.api} loss in ${p.recovery.ms} ms`
+                : "") +
             (name !== "desktop" && p.findings?.length
                 ? `\n${p.findings
                       .map((f) => `    ${f.code}: ${f.message}`)

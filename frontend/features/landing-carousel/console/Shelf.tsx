@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useCyberTranslation } from "@components/context/I18nContext";
+import GameActivity from "@features/games/discovery/GameActivityView";
+import type { GamesActivity } from "@features/games/discovery/gameActivity";
+import { gameIdOf, playOf } from "@features/games/discovery/rankGames";
 import { CoverImage } from "../components/ExperienceCard";
 import { creatorLabel, FEED_CATEGORIES } from "../data";
 import Icon from "../components/Icon";
@@ -17,7 +20,6 @@ export function Meta({ card }: { card: LandingCard }) {
         : card.templateStatus === "owned"
         ? t("Owned template")
         : t(card.templateStatus ? "Studio template" : "Gallery");
-    const players = card.players;
     return (
         <div className="metadata">
             {name && (
@@ -44,18 +46,6 @@ export function Meta({ card }: { card: LandingCard }) {
                 </>
             )}
             <bdi>{genre}</bdi>
-            {players && (
-                <>
-                    <i />
-                    <span>
-                        <Icon name="people" />
-                        {players.min === players.max
-                            ? players.min
-                            : [players.min, players.max].join("–")}{" "}
-                        {t(players.max === 1 ? "player" : "players")}
-                    </span>
-                </>
-            )}
             {card.visits > 0 && (
                 <>
                     <i />
@@ -66,6 +56,24 @@ export function Meta({ card }: { card: LandingCard }) {
                 </>
             )}
         </div>
+    );
+}
+
+/** Who is in a game now, and apart from that how many it takes. */
+export function Players({
+    card,
+    activity,
+}: {
+    card: LandingCard;
+    activity?: GamesActivity | null;
+}) {
+    if (!isGame(card)) return null;
+    return (
+        <GameActivity
+            className="players"
+            activity={activity?.[gameIdOf(card)]}
+            play={playOf(card)}
+        />
     );
 }
 
@@ -84,6 +92,9 @@ interface Props {
     move: (delta: number) => void;
     back: () => void;
     more?: () => void;
+    activity?: GamesActivity | null;
+    /** The pointer came over the tiles, or left them. */
+    onHold?: (held: boolean) => void;
 }
 
 export default function CardShelf({
@@ -101,6 +112,8 @@ export default function CardShelf({
     move,
     back,
     more,
+    activity,
+    onHold,
 }: Props) {
     const { t } = useCyberTranslation();
     const track = useRef<HTMLDivElement>(null);
@@ -146,6 +159,7 @@ export default function CardShelf({
         });
         return () => observer.disconnect();
     }, [list, expanded]);
+    useEffect(() => () => onHold?.(false), [onHold]);
     function edges() {
         const el = track.current;
         if (!el) return;
@@ -235,6 +249,7 @@ export default function CardShelf({
                         <bdi>{current.title}</bdi>
                     </h1>
                     <Meta card={current} />
+                    <Players card={current} activity={activity} />
                 </div>
             )}
             {shelf === "Galleries" && (
@@ -287,7 +302,13 @@ export default function CardShelf({
                     )}
                 </div>
             )}
-            <div className="shelf">
+            <div
+                className="shelf"
+                onPointerEnter={({ pointerType }) =>
+                    onHold?.(pointerType === "mouse")
+                }
+                onPointerLeave={() => onHold?.(false)}
+            >
                 <div
                     className="track"
                     id={shelf === "Galleries" ? "gallery-tiles" : undefined}

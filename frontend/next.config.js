@@ -521,7 +521,10 @@ const nextConfig = {
         // public static files with no credentials.
         headers.push({
             source: `${GAME_BUILDS_PATH}/:id/:path*`,
-            headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
+            headers: [
+                { key: "Access-Control-Allow-Origin", value: "*" },
+                { key: "Timing-Allow-Origin", value: "*" },
+            ],
         });
         // A game reaches its own files and the hosts it declared, nothing
         // else (features/games/publish/networkPolicy.js, docs/games/trust.md).

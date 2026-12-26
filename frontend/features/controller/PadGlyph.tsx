@@ -6,28 +6,14 @@ import {
 } from "react";
 import styled from "styled-components";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
-import {
-    currentFamily,
-    lastDevice,
-    onDeviceChange,
-    type PadFamily,
-} from "../../../games/runtime/src/pad";
+import type { PadFamily } from "../../../games/runtime/src/pad";
 import { padGlyph } from "../../../games/runtime/src/padGlyphs";
-
-const inHand = () => lastDevice() === "gamepad";
-const never = () => false;
+import { useShortcutDevice } from "./shortcutDevice";
 
 /** The controller in the visitor's hands, or null while they use anything else. */
 export function usePadInHand(): PadFamily | null {
-    const held = useSyncExternalStore(onDeviceChange, inHand, never);
-    const [family, setFamily] = useState<PadFamily>("generic");
-    useEffect(() => {
-        const read = () => setFamily(currentFamily());
-        if (held) read();
-        window.addEventListener("gamepadconnected", read);
-        return () => window.removeEventListener("gamepadconnected", read);
-    }, [held]);
-    return held ? family : null;
+    const device = useShortcutDevice();
+    return device === "keyboard" ? null : device;
 }
 
 /** A button's own picture: Cross on a PlayStation pad, A on an Xbox one. */

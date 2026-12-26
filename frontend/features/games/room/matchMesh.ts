@@ -1,9 +1,14 @@
+import type {
+    FallbackReason,
+    TransportMonitor,
+} from "../health/transportHealth";
 import type { MatchRoom } from "./gameMatch";
 import { MatchPeer, type RoomLeg } from "./matchPeer";
 import { encodePacket, type Packet, validPacket } from "./matchWire";
+import type { IceConfig, MatchRoute } from "./matchRoute";
 import { verifySignal, type MatchSeat } from "./matchSignal";
 
-export type IceConfig = () => Promise<RTCConfiguration | null>;
+export type { IceConfig };
 type Pending = { packet: Packet; missing: Map<string, string>; at: number };
 type Seat = MatchSeat & { seat?: string; state: string };
 
@@ -14,6 +19,7 @@ export class MatchMesh {
     private self: MatchSeat | null = null;
     private room: MatchRoom | null = null;
     private scope = "";
+    private route: MatchRoute = "relay";
     private watchers = false;
     private timer?: ReturnType<typeof setInterval>;
     private pending = new Map<number, Pending>();
@@ -31,7 +37,8 @@ export class MatchMesh {
         private party: boolean,
         private config: IceConfig,
         private deliver: (from: string, data: unknown[]) => void,
-        private lost: () => void
+        private lost: () => void,
+        private telemetry?: TransportMonitor
     ) {
         this.signal = party ? "game-match-rtc" : "game-table-rtc";
         this.relay = party ? "game-match" : "game-table-data";
@@ -50,6 +57,7 @@ export class MatchMesh {
                     last = at - this.ping,
                     { rtt } = this.leg;
                 this.leg = { rtt: rtt ? (rtt * 3 + last) / 4 : last, last, at };
+                this.telemetry?.roomProbe(last);
                 this.ping = 0;
                 return;
             }
@@ -78,7 +86,8 @@ export class MatchMesh {
         });
     }
 
-    roster(scope: string, id: string, members: Seat[]) {
+    /** `route` is the room's: links are never more open than it says. */
+    roster(scope: string, id: string, members: Seat[], route: MatchRoute) {
         const active = members.filter((m) => m.state === "here" && m.session);
         const players = active.filter((m) => m.seat !== "spectator");
         const self = players.find((m) => m.id === id);
@@ -89,9 +98,14 @@ export class MatchMesh {
             players.length > 8
         )
             return this.clear();
-        if (scope !== this.scope || self.session !== this.self?.session)
+        if (
+            scope !== this.scope ||
+            route !== this.route ||
+            self.session !== this.self?.session
+        )
             this.clear();
         this.scope = scope;
+        this.route = route;
         this.self = self;
         this.watchers = active.length > players.length;
         for (const [key, peer] of this.peers) {
@@ -108,7 +122,8 @@ export class MatchMesh {
         for (const seat of players) {
             if (seat.id === id || this.peers.has(seat.id)) continue;
             const peer = new MatchPeer(seat, self.session < seat.session, {
-                config: this.config,
+                config: () => this.config(route),
+                telemetry: this.telemetry,
                 signal: (msg) =>
                     this.control({ ...msg, to: seat.session, scope }),
                 receive: (data) => this.receive(seat.id, data, true),
@@ -153,7 +168,14 @@ export class MatchMesh {
         if (ask) this.nextPing = Math.min(this.nextPing, this.pinged + 1000);
         if (!this.room && !this.canContinue()) return this.lost();
         for (const pending of this.pending.values()) {
-            if (now - pending.at >= 1000) {
+            // States sent after it wait for it at the other end (match.ts in
+            // the runtime), so do not leave a lost one to WebRTC for long.
+            const slowest = Math.max(
+                ...[...pending.missing.keys()].map(
+                    (id) => this.peers.get(id)?.stats().rtt ?? 0
+                )
+            );
+            if (now - pending.at >= Math.min(1000, 300 + 2 * slowest)) {
                 this.retry();
                 break;
             }
@@ -163,13 +185,26 @@ export class MatchMesh {
     // A broadcast follows one route. Sending N individual fallback messages
     // would exhaust the shared 32 pps relay allowance and omit spectators.
     send(packet: Packet) {
-        if (!this.self || !validPacket(packet.data)) return false;
+        if (!this.self) {
+            this.telemetry?.fallback("noPeer");
+            return false;
+        }
+        if (!validPacket(packet.data)) {
+            this.telemetry?.fallback("encoding");
+            return false;
+        }
         const event = packet.data[1] === 1;
-        if (event && !this.party && this.room) return false;
+        // Table events keep the room's order. A `sure` state is the last of
+        // its kind for now: nothing would replace a lost one.
+        if (event ? !this.party && this.room : packet.sure && this.room) {
+            this.telemetry?.fallback("reliableOrder");
+            return false;
+        }
         const targets = packet.to
             ? [this.peers.get(packet.to)]
             : [...this.peers.values()];
-        const fallback = () => {
+        const fallback = (reason: FallbackReason) => {
+            this.telemetry?.fallback(reason);
             if (event && this.room) {
                 this.retry();
                 for (const p of targets)
@@ -192,11 +227,19 @@ export class MatchMesh {
                       )
                     : this.pending.size >= 16))
         )
-            return fallback();
+            return fallback(
+                !packet.to && this.watchers
+                    ? "spectator"
+                    : !targets.length
+                    ? "noPeer"
+                    : !targets.every((p) => p?.ready(!this.room))
+                    ? "notReady"
+                    : "reliableOrder"
+            );
         const bytes = encodePacket(packet.data);
-        if (!bytes) return fallback();
+        if (!bytes) return fallback("encoding");
         for (const peer of targets)
-            if (!peer.send(bytes, event)) return fallback();
+            if (!peer.send(bytes, event)) return fallback("sendFailed");
         if (event)
             this.pending.set(packet.data[0], {
                 packet,
@@ -271,6 +314,7 @@ export class MatchMesh {
             const packet = this.relayQueue.shift();
             try {
                 this.room.send(this.relay, packet);
+                this.telemetry?.room("match", "Sent", packet);
             } catch {
                 /* the socket closed during handoff */
             }

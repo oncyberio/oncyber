@@ -21,14 +21,14 @@ export type Item = {
     turn: number;
     color: string;
 };
+export const themes = ["empty", "carnival", "village", "garden"] as const;
 export type Plan = {
     title: string;
-    theme: "carnival" | "village" | "garden";
+    theme: (typeof themes)[number];
     time: "day" | "sunset" | "night";
     seed: number;
     items: Item[];
 };
-export const themes = ["carnival", "village", "garden"] as const;
 export const times = ["day", "sunset", "night"] as const;
 export const radius: Record<Kind, number> = {
     wheel: 6,
@@ -89,11 +89,12 @@ function fields(value: Record<string, unknown>, keys: string[]) {
         "Unknown field. Use only the documented edit fields."
     );
 }
-function fits(item: Item, others: Item[]): boolean {
+function fits(item: Item, others: Item[], theme: Plan["theme"]): boolean {
     const r = radius[item.kind];
     if (
         Math.max(Math.abs(item.x), Math.abs(item.z)) + r > 31 ||
-        distance(item, spawn) < r + 3
+        distance(item, spawn) < r + 3 ||
+        (theme === "empty" && Math.hypot(item.x, item.z) < r + 0.45)
     )
         return false;
     // Keep a straight two-metre approach from spawn. For a gate it is
@@ -240,7 +241,7 @@ export function validatePlan(raw: unknown): Plan {
         );
         const copy = { ...item } as Item;
         check(
-            fits(copy, items),
+            fits(copy, items, raw.theme),
             `Move ${item.id} clear of other objects, the entrance and the edge.`
         );
         items.push(copy);
@@ -279,7 +280,7 @@ function add(
         turn,
         color: color ?? paint[(n - 1) % paint.length],
     };
-    if (auto && !fits(item, plan.items)) {
+    if (auto && !fits(item, plan.items, plan.theme)) {
         // Deterministically choose the closest free site around the requested point.
         let found = false;
         for (let d = 2; d <= 84 && !found; d += 2) {
@@ -287,7 +288,7 @@ function add(
                 const angle = (i * 2 * Math.PI) / (d * 3);
                 item.x = Math.round(x + d * Math.cos(angle));
                 item.z = Math.round(z + d * Math.sin(angle));
-                if (fits(item, plan.items)) {
+                if (fits(item, plan.items, plan.theme)) {
                     found = true;
                     break;
                 }
@@ -297,9 +298,10 @@ function add(
     }
     plan.items.push(item);
 }
-export function starter(theme: Plan["theme"] = "carnival"): Plan {
+export function starter(theme: Plan["theme"] = "empty"): Plan {
     const plan: Plan = {
         title: {
+            empty: "Empty Space",
             carnival: "Wonder Pier",
             village: "Honeybell Village",
             garden: "Willow Gardens",
@@ -309,6 +311,7 @@ export function starter(theme: Plan["theme"] = "carnival"): Plan {
         seed: 42,
         items: [],
     };
+    if (theme === "empty") return validatePlan(plan);
     if (theme === "carnival") {
         add(plan, "wheel", -9, -17);
         add(plan, "carousel", 9, -14, 0, paint[1]);
@@ -360,13 +363,13 @@ export function starter(theme: Plan["theme"] = "carnival"): Plan {
     return validatePlan(plan);
 }
 export const editGuide = `An edit list is a JSON array of 1-24 actions. Preserve unmentioned objects. Each action is one of:
-{"op":"start","theme":"carnival"|"village"|"garden","empty":false} resets the world using a starter or empty plot. Only on explicit request to replace it, first action only.
+{"op":"start","theme":"empty"|"carnival"|"village"|"garden","empty":false} resets the world. The empty theme starts on the Oncyber grid. The optional empty flag clears objects while keeping the chosen landscape. Only on explicit request to replace it, first action only.
 {"op":"paint","kind":"booth","colors":["#34a9ad","#ef9c32"]} recolors every object of that kind with 1-6 alternating colors.
 {"op":"arrange","kind":"lamp","pattern":"avenue"|"ring"|"row","count":8,"x":0,"z":0} places a group with automatic spacing and collision avoidance. An avenue lines the entrance with pairs. Other patterns center on optional x,z. Optional color. Count 2-12.
 {"op":"set","time":"day"|"sunset"|"night","title":"optional, 1-48 plain characters"} either or both fields.
 {"op":"add","kind":"${kinds.join(
     "|"
-)}","x":8,"z":-5,"count":1,"turn":0,"color":"#ee8866"} Only kind required; count 1-12. Nearby open sites selected automatically. x positive right, z positive toward arrival, -30..30 metres. Camera faces -Z from (0,23); primary walk x=0, cross walks z=8 and -8. Keep entrance clear. turn in degrees +/-360, front faces +Z by default. Hex RGB colors.
+)}","x":8,"z":-5,"count":1,"turn":0,"color":"#ee8866"} Only kind required. Count 1-12. Nearby open sites selected automatically. Coordinates -30..30 metres. On the empty grid leave the visitor at (0,0) clear and add nearby, omitting coordinates unless specified. Other themes face -Z from (0,23) with primary walk x=0 and cross walks z=8 and -8. Keep entrance clear. turn in degrees +/-360, front faces +Z by default. Hex RGB colors.
 {"op":"change","id":"existing-id","x":4,"z":-6,"turn":0,"color":"#ee8866"} any subset of x,z,turn,color. Exact placement must fit. {"op":"remove","id":"existing-id"}.
 Budget ${budget} points, 80 objects; weights ${JSON.stringify(
     weights
@@ -530,11 +533,21 @@ export function applyEdits(plan: Plan, raw: unknown): Plan {
                 );
                 for (let i = 0; i < count; i++) {
                     const n = next.items.length;
+                    // On the blank grid the first edits belong beside the
+                    // visitor at the origin. Fill the two sides in pairs.
+                    const grid = next.theme === "empty";
+                    const side = n % 2 ? 1 : -1;
+                    const x = grid
+                        ? Math.ceil(radius[edit.kind as Kind]) + 1
+                        : 5 + (n % 12);
+                    const z = grid
+                        ? [0, -4, 4][Math.floor(n / 2) % 3]
+                        : ((n * 13) % 34) - 16;
                     add(
                         next,
                         edit.kind,
-                        edit.x ?? (n % 2 ? 1 : -1) * (5 + (n % 12)),
-                        edit.z ?? ((n * 13) % 34) - 16,
+                        edit.x ?? side * x,
+                        edit.z ?? z,
                         edit.turn,
                         edit.color,
                         true

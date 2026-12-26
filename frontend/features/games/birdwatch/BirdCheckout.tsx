@@ -31,6 +31,7 @@ import {
     isPreviewIssue,
     previewIssues,
 } from "../commerce/mainnet/previewIssues";
+import { walletIssues } from "../commerce/mainnet/walletIssues";
 import type { EmbeddedTempo } from "../commerce/mainnet/embedded";
 import type { BirdVisit } from "../commerce/mainnet/visit";
 import { balanceChanged, useAccountWallet } from "../commerce/accountWallet";
@@ -69,28 +70,15 @@ type Props = {
 const eth = (v: bigint) => formatEther(v) + " ETH";
 const now = () => Math.floor(Date.now() / 1000);
 const issues = {
-    "preview-login": "Confirm it’s you to continue.",
-    "preview-jwt-network": "Check your connection and try again.",
-    "preview-jwt-storage": "Allow browser storage and try again.",
-    "preview-jwt-rate": "Wait a minute before signing in again.",
-    "preview-jwt-access": "Contact Oncyber to verify your wallet access.",
-    "preview-sync": "Your wallet is still syncing. Try again in a moment.",
-    "preview-migration": "Your wallet is updating. Try again in a moment.",
-    "wallet-link":
-        "Oncyber couldn’t confirm your existing wallet. Check your account before funding.",
-    "wallet-setup": "Finish setting up your wallet in Luna Luna.",
-    account: "Your wallet changed. Close this view and reconnect.",
+    ...walletIssues,
     collected:
         "This browser already verified that bird and sanctuary. Try another pair.",
     expired: "The bird or price may have changed. Check the sanctuary again.",
     fee: "The quote exceeded the fee limit. Try again later.",
     funds: "Add funds to your balance to observe this bird.",
     funding: "Check your balance before trying to add funds again.",
-    "funding-activation": "Select Add funds again to open your wallet.",
-    "funding-unavailable": "Adding funds is unavailable right now.",
     limit: "The total with fees exceeds your spending limit.",
     screen: "The spending limit couldn’t be verified. Try again later.",
-    pending: "An earlier payment still needs checking.",
     inactive: "Keep this window in focus and review again.",
     storage: "Enable local storage to save the payment receipt.",
     "swap-busy": "Wait a minute before checking the price again.",
@@ -100,8 +88,6 @@ const issues = {
     "swap-unavailable": "We couldn’t get a price. Try again in a moment.",
     "swap-gas": "We couldn’t verify the fees. No payment was requested.",
     route: "We couldn’t confirm the total. Please try again.",
-    busy: "Finish the other wallet action first.",
-    unavailable: "We couldn’t reach your wallet. Try again in a moment.",
 };
 
 type Notice = { summary: string; detail?: string; confirm?: boolean };

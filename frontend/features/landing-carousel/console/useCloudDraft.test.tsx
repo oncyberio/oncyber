@@ -24,7 +24,19 @@ afterEach(() => {
     localStorage.clear();
 });
 
+test("a fresh draft is an empty grid without overwriting storage", () => {
+    expect(draft.plan).toMatchObject({ theme: "empty", items: [] });
+    expect(draft.canUndo).toBe(false);
+    expect(localStorage.getItem(key)).toBeNull();
+    act(() => draft.submit("Add a tree"));
+    expect(draft.plan.items).toHaveLength(1);
+    expect(draft.plan.theme).toBe("empty");
+    act(draft.undo);
+    expect(draft.plan).toMatchObject({ theme: "empty", items: [] });
+});
+
 test("edits a selected object, clears selection and saves undo separately from the editor", () => {
+    act(() => draft.submit("Start a carnival"));
     const original = draft.plan;
     const guest = "oncyber.worldBuilder.guest.1";
     localStorage.setItem(guest, "existing project");

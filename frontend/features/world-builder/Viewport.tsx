@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { canWalk, type Plan, radius, spawn } from "./plan";
 import { buildScene } from "./scene";
+import { fitGridCamera, gridDistance, gridView } from "./gridCamera";
+import type { LobbyAvatar } from "@features/lobby/webgpu/avatarAdapter";
 
 export type View = "orbit" | "walk" | { ride: string };
 export type Capture = (plan: Plan) => Promise<Blob | null>;
 type Props = {
     capture: { current: Capture | null };
     plan: Plan;
+    avatar?: LobbyAvatar;
     view: View;
     selected: string;
     select: (id: string) => void;
@@ -25,7 +28,8 @@ function mount(canvas: HTMLCanvasElement, current: { current: Props }) {
         antialias: true,
         alpha: false,
     });
-    const camera = new THREE.PerspectiveCamera(52, 1, 0.05, 320);
+    const camera = new THREE.PerspectiveCamera(52, 1, 0.05, gridView.far);
+    let player: LobbyAvatar;
     const scene = new THREE.Scene();
     const ring = new THREE.Mesh(
         new THREE.RingGeometry(0.96, 1, 80),
@@ -180,10 +184,14 @@ function mount(canvas: HTMLCanvasElement, current: { current: Props }) {
         }
         current.current.select(id);
     };
+    function zoomBy(factor: number) {
+        const grid = current.current.plan.theme === "empty";
+        distance = clamp(distance * factor, grid ? 2.75 : 7, 83);
+    }
     const zoom = (event: WheelEvent) => {
         if (current.current.view !== "orbit") return;
         event.preventDefault();
-        distance = clamp(distance * Math.exp(event.deltaY * 0.001), 7, 83);
+        zoomBy(Math.exp(event.deltaY * 0.001));
     };
     canvas.addEventListener("pointerdown", down);
     canvas.addEventListener("pointermove", move);
@@ -202,8 +210,16 @@ function mount(canvas: HTMLCanvasElement, current: { current: Props }) {
         previousFocus = current.current.focus;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     function draw(now: number) {
-        const { plan, view, selected } = current.current;
+        const { plan, view, selected, avatar } = current.current;
         const orbit = view === "orbit";
+        const grid = plan.theme === "empty";
+        const overview = orbit && grid;
+        const changeProjection = grid !== (shown?.theme === "empty");
+        const fov = overview ? gridView.fov : 52;
+        if (camera.fov !== fov) {
+            camera.fov = fov;
+            camera.updateProjectionMatrix();
+        }
         const dt = Math.min(0.05, (now - last) / 1000);
         last = now;
         if (document.hidden) return;
@@ -215,15 +231,36 @@ function mount(canvas: HTMLCanvasElement, current: { current: Props }) {
             if (!canWalk(plan, visitor.x, visitor.z))
                 Object.assign(visitor, spawn);
         }
-        if (priorView !== view || reset !== current.current.reset) {
+        if (player !== avatar) {
+            player?.root.removeFromParent();
+            player = avatar;
+            if (player) scene.add(player.root);
+        }
+        if (player) {
+            player.root.visible = overview;
+            if (overview && !reduced.matches) player.update(dt, "IDLE");
+        }
+        if (
+            priorView !== view ||
+            reset !== current.current.reset ||
+            changeProjection
+        ) {
             priorView = view;
             reset = current.current.reset;
-            yaw = 0;
-            pitch = orbit ? 0.32 : typeof view === "object" ? -0.17 : 0;
-            distance = 38;
+            yaw = overview ? gridView.yaw : 0;
+            pitch = overview
+                ? gridView.pitch
+                : orbit
+                ? 0.32
+                : typeof view === "object"
+                ? -0.17
+                : 0;
+            distance = overview ? gridView.height : 38;
+            previousZoom = current.current.zoom;
             pan.x = 0;
             pan.z = 0;
-            Object.assign(visitor, spawn);
+            if (grid && canWalk(plan, 0, 0)) visitor.x = visitor.z = 0;
+            else Object.assign(visitor, spawn);
             clear();
             stick = null;
             if (!orbit) canvas.focus({ preventScroll: true });
@@ -237,11 +274,7 @@ function mount(canvas: HTMLCanvasElement, current: { current: Props }) {
             pitch = 0.48;
         }
         if (current.current.zoom !== previousZoom) {
-            distance = clamp(
-                distance * Math.pow(0.78, current.current.zoom - previousZoom),
-                7,
-                83
-            );
+            zoomBy(Math.pow(0.78, current.current.zoom - previousZoom));
             previousZoom = current.current.zoom;
         }
         ring.visible = orbit && !!item;
@@ -273,14 +306,17 @@ function mount(canvas: HTMLCanvasElement, current: { current: Props }) {
         if (orbit) {
             pan.x = clamp(pan.x + dx, -30, 30);
             pan.z = clamp(pan.z + dz, -30, 30);
-            const span = distance * clamp(1.22 / camera.aspect, 1, 1.56);
+            const span = overview
+                ? gridDistance(camera.aspect, distance)
+                : distance * clamp(1.22 / camera.aspect, 1, 1.56);
+            const target = overview ? gridView.target : 2;
             const flat = span * Math.cos(pitch);
             camera.position.set(
                 pan.x + s * flat,
-                2 + Math.sin(pitch) * span,
+                target + Math.sin(pitch) * span,
                 pan.z + c * flat
             );
-            camera.lookAt(pan.x, 2, pan.z);
+            camera.lookAt(pan.x, target, pan.z);
         } else {
             if (seat) camera.position.set(seat.x, seat.y, seat.z);
             else {
@@ -305,8 +341,12 @@ function mount(canvas: HTMLCanvasElement, current: { current: Props }) {
         const ctx = photo.getContext("2d");
         if (!ctx) return null;
         const overview = new THREE.PerspectiveCamera(48, 16 / 9, 0.05, 320);
-        overview.position.set(0, 14, 37);
-        overview.lookAt(0, 2, 0);
+        if (plan.theme === "empty")
+            fitGridCamera(overview, 16 / 9, model.objects);
+        else {
+            overview.position.set(0, 14, 37);
+            overview.lookAt(0, 2, 0);
+        }
         const selected = ring.visible;
         try {
             ring.visible = false;
@@ -325,6 +365,7 @@ function mount(canvas: HTMLCanvasElement, current: { current: Props }) {
         capture.current = null;
         renderer.setAnimationLoop(null);
         observer.disconnect();
+        player?.root.removeFromParent();
         model?.dispose();
         ring.geometry.dispose();
         ring.material.dispose();

@@ -700,6 +700,21 @@ export const Sheet = styled.dialog`
             overflow-wrap: anywhere;
         }
     }
+    /* A photo is what they are buying, so it gets all the room there is.
+       The card has its own paper edge. */
+    &[data-photo] {
+        --scene: clamp(120px, 100svh - 468px, 308px);
+        .content {
+            margin-block-start: max(0px, 24svh - 210px);
+        }
+        .hero > img {
+            width: var(--scene);
+            max-width: 100%;
+            height: auto;
+            aspect-ratio: 1;
+            border-radius: 3px;
+        }
+    }
     @media (max-height: 785px) {
         &[data-product],
         &[data-funding] {
@@ -723,7 +738,7 @@ export const Sheet = styled.dialog`
         }
     }
     @media (max-height: 744px) {
-        &[data-product] {
+        &[data-product]:not([data-photo]) {
             --scene: 54px;
             .hero {
                 grid-template-columns: auto minmax(0, 1fr);

@@ -11,6 +11,7 @@ import {
     MIN_CAP,
     CAP_STEP,
     CHAIN,
+    PHOTO_PRICE,
     PRICE,
     OUSD,
     RECIPIENT,
@@ -289,6 +290,25 @@ test("only the pinned park can borrow a connected drink wallet, with one checkou
     review.release();
     await visit.manage();
     expect(view().open).toBe(true);
+});
+
+test("whoever borrows the wallet for a photo can look for its payment, at the photo's price", async () => {
+    const { visit, api, ask } = await embeddedVisit("player", true, true);
+    await visit.confirm(false);
+    api.verify.mockClear();
+    const review = visit.openBirdReview();
+    const signal = new AbortController().signal;
+    const { photoPaid } = await review.connect(signal);
+    const order = "0x" + "ce".repeat(32);
+    const receipt = { status: "success" };
+    expect(await photoPaid(payment, order, signal, receipt)).toBe(true);
+    expect(api.verify.mock.calls).toEqual([
+        [payment, order, signal, undefined, receipt, PHOTO_PRICE],
+    ]);
+    // Drinks wait until the photo's sheet is closed.
+    next();
+    expect(ask()).toHaveBeenCalledWith({ ok: false, reason: "unavailable" });
+    review.release();
 });
 
 async function birdDeposit(persistent = true) {

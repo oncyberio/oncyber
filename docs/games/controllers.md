@@ -464,7 +464,8 @@ move among a menu's buttons, A press one and B close it. Pass
 ## What the page keeps
 
 **D-pad down** steps onto Oncyber's bottom panel in every game (message
-`pad`, `{ button: "dpad-down" }`), and up or B goes back to the game. Walking
+`pad`, `{ button: "dpad-down" }`), and up or B goes back to the game. After a
+match it steps onto the page's result card first (Rematch, Next game). Walking
 belongs on the left stick: an action bound to both a stick and the d-pad
 answers to the stick alone. The other three directions are free for actions
 of their own (next item, emotes). A game with an action that has only d-pad
@@ -475,13 +476,17 @@ it is that player's alone, except Start, which opens the menu for anyone. The
 page tells the game whose is whose (message `pad-players`), and the runtime
 keeps them apart.
 
-**Start** opens Oncyber's menu in every game (message `pad`,
+**Start** opens the Oncyber menu in every game (message `pad`,
 `{ button: "button-start" }`) and pauses it: the page sends `pause` and, when
-the last panel closes, `resume`. Your game's own actions go in that menu
-([contract.md](contract.md#game-actions-in-more)). A match with someone on
-another computer goes on under it, and so does a place visitors share; the
-rule is in [controls-sheet.md](controls-sheet.md#the-same-in-every-game). So
-leave Start free and give no other button a pause. A game that already binds
+the last panel closes, `resume`. The menu has Resume, Back to Home, Party,
+Friends and Settings, then More, where your game's own actions stand
+([contract.md](contract.md#game-actions-in-more)). Its Settings hold the
+game's own settings and lead to the Controller panel. In it A presses, B goes
+back and Start closes it; Party, Friends and Settings also open with View (as
+the party does on Home), X and Y. A match with someone on another computer
+goes on under it, and so does a place visitors share; the rule is in
+[controls-sheet.md](controls-sheet.md#the-same-in-every-game). So leave Start
+free and give no other button a pause. A game that already binds
 `button-start` keeps it, and the check suggests moving it
 (`CONTROLLER_START`). While a page menu is open the controller works in the
 menu and the game gets nothing.
@@ -530,3 +535,4 @@ controller visit ([devices.md](devices.md)).
 | `games/runtime/src/controlTemplates.ts` | The sheet as data, and the suggestions        |
 | `games/cli/lib/controller.mjs`          | `oncyber controller`                          |
 | `frontend/features/controller/`         | The site's own controller support and WebHID  |
+| `frontend/features/oncyber-menu/`       | The menu that Start opens                     |

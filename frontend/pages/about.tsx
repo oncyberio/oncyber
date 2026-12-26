@@ -147,9 +147,6 @@ export default function About({ lead, faq }: Props) {
                         <Link href="/" className="action">
                             Explore worlds
                         </Link>
-                        <Link href="/?lobby=1" className="action">
-                            Jump In
-                        </Link>
                     </div>
                     <p className="sources">
                         <a

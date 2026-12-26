@@ -131,6 +131,12 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    the views and run `npx oncyber check --only renderer`. Publishing requires
    a full check with WebGPU drawing to the visible canvas. A fallback on
    older devices is fine. If the check loses the GPU, try `PW_CHANNEL=chrome`.
+   **Device loss.** Use `LiveSession`, set `renderer.onDeviceLost` to
+   `graphics.deviceLost` and pass `forceWebGL: graphics.webgl === true`.
+   Recover on the new canvas without reloading the frame. Save the whole
+   round in `suspend()` or keep the simulation running with the optional
+   `rebuildGraphics()` hook. See `docs/games/contract.md` and run
+   `npx oncyber check --only devices`.
    **Controller.** Every game plays on a controller as well as a keyboard.
    Run `npx oncyber controller`: it suggests the buttons players expect in
    this kind of game. Show the developer the layout, ask which button they
@@ -139,9 +145,11 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    same before republishing an older game that has no controller. See
    `docs/games/controllers.md` and `docs/games/controls-sheet.md`.
    Some buttons mean the same in every game, and the page answers them:
-   Start opens the menu and pauses (a match with people elsewhere goes on
-   under it: `pauseMode`), A confirms, B goes back, B held a second leaves.
-   Bind nothing to Start, and put no pause of your own on another button.
+   Start opens the Oncyber menu and pauses (a match with people elsewhere
+   goes on under it: `pauseMode`), A confirms, B goes back, B held a second
+   leaves. Bind nothing to Start, and put no pause of your own on another
+   button. On a keyboard O opens the same menu, unless your game binds
+   `KeyO`. See `docs/games/keys-focus.md`.
 2. **Check.** `npx oncyber check` takes 1 to 3 minutes (more with no
    GPU: set `GAMES_CHECK_TIMEOUT_S=600`), so give it a long timeout or
    run it in the background and read `.oncyber/check.json`. Each finding
@@ -193,7 +201,15 @@ building shared play. Keep
 shares nearby poses. A party adds a roster and match channel. To let
 whoever is in the room start a match together (the game, or one part of
 it such as a race), use `createMatchmaker` (`docs/games/matchmaking.md`):
-it gathers players, counts down and gives the table its own channel. Pick one
+it gathers players, counts down and gives the table its own channel. For a
+match against strangers pass `wait: true`, keep the visitor in a practice or
+social state while `state.looking` is true, and start the match only in
+`start`: never put a waiting screen over the world. Set
+`"matchmaking": true` in `party` so the site offers "Find match", which the
+matchmaker answers by itself (`docs/games/discovery.md` says how the site
+picks and orders games for a party). The page's result card offers a rematch, the
+way to stay together and the next game: reset the round in `start`, because a
+rematch arrives there too. Pick one
 authority for seats and scores, send complete snapshots for rejoin, and
 use `followPartyPhysics` for bodies stepped by the party room. Start a
 physics scene once per round. A host change continues it. Verify turns,
@@ -201,8 +217,12 @@ stops, a late join and a disconnect with two independent clients. Report
 simulated party checks separately from real network tests. Check installed
 exports first, since earlier SDK builds may lack these helpers.
 
-The page automatically routes match packets when permitted and falls back
-to the room channel (`docs/games/direct.md`). For small deterministic
+The page connects players directly where it may, through a relay between
+strangers, and falls back to the room (`docs/games/direct.md`). Do nothing
+for it. The party link and the matchmaker keep each sender's events and
+states in the order they were sent, and repeat a quiet sender's last state.
+Netcode that numbers its own samples opts a state out with
+`channel.state(value, to, { loose: true })`. For small deterministic
 matches use `createTableRollback` or `createRollback` to predict local
 input and replay corrections. Tune a game’s input delivery locally with
 `npx oncyber netbench football` (`docs/games/netbench.md`).
@@ -212,6 +232,9 @@ restore the original ordered seat IDs for that table and seed in
 `rules.players`. Send controls to just the referee with
 `link.channel.state(controls, refereeId)`. One pending state is shared
 across all recipients. A newer state replaces it before the next pump.
+For field transport quality, route usage and release comparisons, see
+`docs/games/transport-health.md`.
+
 For measured limits, see `docs/games/direct-results.md` for game and
 network trials, `docs/games/direct-cost.md` for room and relay traffic,
 and `docs/games/tumble-bench.md` for the 60 and 120 Hz replay comparison.
@@ -314,6 +337,8 @@ experience:
     handed to your game when it starts and shared by every game;
 -   their party (1 to 8 people who travelled together) and its room;
 -   the dock: voice, chat, sound, full screen, the way back to the lobby;
+-   the Oncyber menu over every game (Start, O or its button): Resume, Back
+    to Home, the party, friends and settings;
 -   on phones, the lobby thumbpad and buttons for the actions you declare;
 -   saved data per visitor, and credits.
 
@@ -357,11 +382,11 @@ everyone's avatar: read its source before those pages.
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------- |
 | Arriving and leaving       | Land standing in the world from the lobby's last view; leave through one matched exit                                                                                                                                                                                              | `@oncyber/game-runtime/departure`                                     | `docs/games/departure.md`                                |
 | Avatars and animations     | Each visitor's own Oncyber avatar, name tags, idle, walk, run, jump, emotes                                                                                                                                                                                                        | `@oncyber/avatar-kit`                                                 | `docs/games/avatar-kit.md`                               |
-| Poses of your own          | A swing or a kick carried into the next without a jump (`createCarry`), and what the check says of bodies that leap or slide                                                                                                                                                       | `@oncyber/avatar-kit`, `@oncyber/avatar-kit/bodies`                   | `docs/games/bodies.md`                                   |
+| Poses of your own          | A swing or a kick carried into the next without a jump (`createCarry`), fixed steps at any screen rate (`createSteps`, `between`), and checks for leaps, gliding and folding                                                                                                       | `@oncyber/avatar-kit`, `@oncyber/avatar-kit/bodies`                   | `docs/games/bodies.md`                                   |
 | Procedural avatars         | Style and pose an NPC from a reusable base model                                                                                                                                                                                                                                   | `@oncyber/figure/actors`                                              | `docs/games/procedural-avatars.md`                       |
 | Animated crowds            | Batch NPCs with shared poses, per-character timing and levels of detail. Player name tags batch separately.                                                                                                                                                                        | `@oncyber/figure/actors`                                              | `docs/games/animated-crowds.md`                          |
 | Commerce (sandbox)         | Buy, gift, collect and read inventory. Call `prepare(id)` when a player reaches the counter and start serving in `buy(id, { onPaying })`, so a purchase feels instant. Test with `npx oncyber dev --commerce --players 4`. Oncyber confirms payments.                              | `@oncyber/game-runtime/commerce`                                      | `docs/games/social-sdk.md`, `docs/games/commerce.md`     |
-| Postcards (park pilot)     | Offer a gallery print only when the host advertises support. The host may offer a simulation or a Sepolia testnet mint. Check the displayed mode before confirming.                                                                                                                | `@oncyber/game-runtime/moments`                                       | `docs/games/moments.md`, `docs/games/moments-sepolia.md` |
+| Photos (park pilot)        | Offer the player's photo as an NFT, only while `available`. Show `price` on the button when there is one; the page sells it and answers `"collected"`. Without a price it is a trial.                                                                                              | `@oncyber/game-runtime/moments`                                       | `docs/games/moments.md`, `docs/games/moments-sepolia.md` |
 | First-use keys             | `page.movementHint("walk", playerWalked)` or `"flight"` for altitude controls                                                                                                                                                                                                      | `@oncyber/game-runtime/page`                                          | `docs/games/keys-focus.md`                               |
 | Controllers and rumble     | Rumble presets and patterns that always stop, menus by d-pad, button names for the controller in hand                                                                                                                                                                              | `@oncyber/game-runtime/rumble`, `@oncyber/game-runtime/pad`           | `docs/games/controllers.md`                              |
 | Buttons on screen          | The buttons that work now, drawn for the pad in hand, hidden for a keyboard; set them on entering each mini game                                                                                                                                                                   | `@oncyber/game-runtime/pad-hints`, `@oncyber/game-runtime/pad-glyphs` | `docs/games/controllers.md`                              |
@@ -377,7 +402,7 @@ everyone's avatar: read its source before those pages.
 | Parties and matches        | Who came together, a match between them, messages inside a party                                                                                                                                                                                                                   | `@oncyber/game-runtime/partyLink`                                     | `docs/games/party.md`                                    |
 | Input delivery experiments | Local trials, independent replay and optional input schedules                                                                                                                                                                                                                      | `npx oncyber netbench`                                                | `docs/games/netbench.md`                                 |
 | Deterministic matches      | Fixed steps, local prediction, late inputs and host checkpoints                                                                                                                                                                                                                    | `@oncyber/game-runtime/rollback`                                      | `docs/games/rollback.md`                                 |
-| Matchmaking                | Gather whoever is in the room for the game or one part of it, count down, start together                                                                                                                                                                                           | `@oncyber/game-runtime/matchmaking`                                   | `docs/games/matchmaking.md`                              |
+| Matchmaking                | Gather whoever is in the room for the game or one part of it, wait while they practise, start together, rematch                                                                                                                                                                    | `@oncyber/game-runtime/matchmaking`                                   | `docs/games/matchmaking.md`                              |
 | Physics                    | Things that fall, roll and stack, the same in every browser; never an engine of your own                                                                                                                                                                                           | `@oncyber/kit-physics`                                                | `docs/games/physics.md`                                  |
 | Talking to a character     | Declare a cast in game.json, offer nearby characters and animate the acting cues                                                                                                                                                                                                   | `@oncyber/game-runtime/townsfolk`                                     | `docs/games/voice-chat.md`                               |
 | Voice and chat             | They already work with no code; optionally place voices, mark voice areas (`setAreas`), join a group (`joinGroup`), show who talks                                                                                                                                                 | `@oncyber/game-runtime/voice`                                         | `docs/games/voice-chat.md`                               |

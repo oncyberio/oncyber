@@ -35,34 +35,40 @@ jest.mock("next/router", () => ({
 }));
 // The page's chrome is its own component with its own tests; here it shows
 // what it was given.
+let mockMenu: any;
 jest.mock("@features/content-host/ExperienceShell", () => ({
     __esModule: true,
-    default: ({ title, spaceId, notice, actions = [] }: any) => (
-        <div data-shell data-space={spaceId ?? ""}>
-            {actions.map((action: any) => (
-                <button
-                    key={action.id}
-                    data-action={action.id}
-                    aria-pressed={!!action.active}
-                    disabled={action.disabled}
-                    onClick={action.onClick}
-                >
-                    {action.label}
-                </button>
-            ))}
-            {notice && !notice.onRetry && <p data-notice>{notice.message}</p>}
-            <span data-title>{title}</span>
-            {notice?.onRetry && (
-                <button
-                    data-retry
-                    data-label={notice.actionLabel ?? "Retry"}
-                    onClick={notice.onRetry}
-                >
-                    {notice.message}
-                </button>
-            )}
-        </div>
-    ),
+    default: ({ title, spaceId, notice, actions = [], menu }: any) => {
+        mockMenu = menu;
+        return (
+            <div data-shell data-space={spaceId ?? ""}>
+                {actions.map((action: any) => (
+                    <button
+                        key={action.id}
+                        data-action={action.id}
+                        aria-pressed={!!action.active}
+                        disabled={action.disabled}
+                        onClick={action.onClick}
+                    >
+                        {action.label}
+                    </button>
+                ))}
+                {notice && !notice.onRetry && (
+                    <p data-notice>{notice.message}</p>
+                )}
+                <span data-title>{title}</span>
+                {notice?.onRetry && (
+                    <button
+                        data-retry
+                        data-label={notice.actionLabel ?? "Retry"}
+                        onClick={notice.onRetry}
+                    >
+                        {notice.message}
+                    </button>
+                )}
+            </div>
+        );
+    },
 }));
 
 // The account as the page holds it; a test signs in by changing it.
@@ -144,6 +150,10 @@ jest.mock("@api/social/_api", () => ({
 }));
 
 import { UserContext } from "@components/context/UserContext";
+import {
+    closeOncyberMenu,
+    oncyberMenuOpen,
+} from "@features/controller/controllerStore";
 import FramedWorld, { WORLD_LOAD_TIMEOUT_MS } from "./FramedWorld";
 import { LATE_VISITOR_MS } from "./WorldFrameView";
 import { SignInSheetContext } from "@ui/components/ConnectWallet/SignInSheetHost";
@@ -254,6 +264,34 @@ test("frames the same address on the world host, with no way out of the frame", 
     expect(sandbox).not.toMatch(/popups|top-navigation|forms/);
     expect(element().getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(element().title).toBe("Starry Night");
+});
+
+test("the menu's key, pressed in the world, opens the page's menu over it", () => {
+    hello();
+    fromWorld({ type: "oncyber:game:menu" }, "https://elsewhere.example");
+    expect(oncyberMenuOpen()).toBe(false);
+    fromWorld({ type: "oncyber:game:menu" });
+    expect(oncyberMenuOpen()).toBe(true);
+    // Asked again, it stays: a world never closes it.
+    act(() => jest.advanceTimersByTime(1000));
+    fromWorld({ type: "oncyber:game:menu" });
+    expect(oncyberMenuOpen()).toBe(true);
+    act(() => closeOncyberMenu());
+    // Closed, the world has the keyboard again.
+    element().blur();
+    act(() => mockMenu.resume());
+    expect(document.activeElement).toBe(element());
+    // Its people are its own panel, opened from the page.
+    expect(mockMenu.openPeople).toBeUndefined();
+    fromWorld({
+        type: "oncyber:game:dock",
+        actions: [{ id: "people", label: "People" }],
+    });
+    act(() => mockMenu.openPeople());
+    expect(sent.at(-1).message).toMatchObject({
+        type: "oncyber:game:dock-press",
+        id: "people",
+    });
 });
 
 test("answers the world's hello with a guest, to the world's origin", () => {

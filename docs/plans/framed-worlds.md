@@ -486,6 +486,11 @@ The studio stays unframed until editing has its own plan.
 -   The dock's shortcuts need Cmd or Ctrl. On a Mac the tooltip shows
     Control, because Cmd with some letters is the system's (Cmd+M puts
     the window away).
+-   The Oncyber menu is the page's (`features/oncyber-menu/worldMenu.ts`).
+    The world hands over O (`menu`), and the page says when its own panels
+    or dock have the controller (`pad`), so the world's sticks and jump
+    rest. The world plays its own sound, so the menu shows no sound switch
+    over it.
 -   A browser slows a frame from another origin to about two frames a
     second while something opaque covers it, or while it is unseen. The
     engine paces loading by frames, so a covered world loaded in 134 s

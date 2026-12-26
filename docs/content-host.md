@@ -137,24 +137,24 @@ preview deployment or a local server.
         const { address, chain } =
             await window.oncyberContent.requestWalletAddress();
     }
-    // From the game's own pause key: pause, then show Oncyber's world menu.
+    // From the game's own pause key: pause, then show the Oncyber menu.
     function pause() {
         game.pause();
         window.oncyberContent?.openMenu().catch(console.error);
     }
-    // The visitor chose Resume in that menu. Oncyber has closed it and
+    // The visitor came back from that menu. Oncyber has closed it and
     // focused the game; pointer lock still needs a click inside the game.
     const stopListening = window.oncyberContent?.onResume(() => game.resume());
 </script>
 ```
 
-| Call                     | What it does                                                                                 |
-| ------------------------ | -------------------------------------------------------------------------------------------- |
-| `loading()`              | Says the world is preparing and will call `ready()`. Oncyber keeps its stars up until then.  |
-| `ready()`                | Says the world has drawn its first frame. Resolves once Oncyber has noted it.                |
-| `openMenu()`             | Shows Oncyber's world menu: Resume, Content permissions, Back to exploring. Pause first.     |
-| `requestWalletAddress()` | Asks the visitor to share a public address. Resolves `{ address, chain }`, or rejects.       |
-| `onResume(listener)`     | Calls `listener` each time the visitor closes the world menu with Resume. Returns a remover. |
+| Call                     | What it does                                                                                       |
+| ------------------------ | -------------------------------------------------------------------------------------------------- |
+| `loading()`              | Says the world is preparing and will call `ready()`. Oncyber keeps its stars up until then.        |
+| `ready()`                | Says the world has drawn its first frame. Resolves once Oncyber has noted it.                      |
+| `openMenu()`             | Shows the Oncyber menu over the world. Pause first.                                                |
+| `requestWalletAddress()` | Asks the visitor to share a public address. Resolves `{ address, chain }`, or rejects.             |
+| `onResume(listener)`     | Calls `listener` each time the visitor comes back from a menu the world opened. Returns a remover. |
 
 **Do not make a loading experience of your own.** Oncyber shows one loading
 screen for every world, its stars, from the moment the frame is asked for
@@ -163,6 +163,15 @@ real frame is drawn, and draw no loading screen, splash, spinner or progress
 bar inside the world, unless the person you are building for asked for one
 in so many words. A world that never calls either is shown when its
 document has loaded (a published player world, 4 seconds after that).
+
+The Oncyber menu is the one every game and space has: Resume, Back to Home,
+Party, Friends and Settings ([games/keys-focus.md](games/keys-focus.md)). Over
+an embedded world Settings also leads to **Content permissions**. A button
+beside the way back opens it too, and so does Start on a controller, the one
+button of a controller the page keeps. The world isn't told of either: it never
+paused, so `onResume` is called only after an `openMenu()` of its own. The
+world has every key, so the menu's own (O) works only while the page has the
+focus, and is drawn nowhere.
 
 `onResume` is new: a world that never calls it behaves as before, and a copy of
 the script from before it existed keeps working with Oncyber unchanged. The

@@ -1,3 +1,5 @@
+import type { GamePlay } from "@features/games/discovery/gamePlay";
+
 export type FeedCategory = "most-visited" | "latest" | "staff" | "oncyberlabs";
 
 /** A labelled part of the landing grid (see LandingCard.section). */
@@ -22,6 +24,8 @@ export interface LandingCard {
     room: string;
     /** Published game metadata from the public registry. */
     players?: { min: number; max: number };
+    /** A game's: who it is for, alone, with friends or against strangers. */
+    play?: GamePlay;
     house?: boolean;
     visits: number;
     chains: string[];

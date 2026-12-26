@@ -40,6 +40,12 @@ export interface PartyDeclaration {
      * it every controller drives the one visitor. See docs/games/controllers.md.
      */
     local?: number;
+    /**
+     * The game seats strangers together (`createMatchmaker` for the game
+     * itself), so a visitor on their own can find a match here. The site
+     * then offers "Find match". See docs/games/matchmaking.md.
+     */
+    matchmaking?: boolean;
 }
 /** The whole of game.json. */
 export interface GameJson {
@@ -106,6 +112,13 @@ export function validateParty(value: unknown): string[] {
     )
         errors.push(
             `party.local must be how many can play on one computer, 2 to ${LOCAL_MAX}, and at most the largest party`
+        );
+    if (
+        value.matchmaking !== undefined &&
+        typeof value.matchmaking !== "boolean"
+    )
+        errors.push(
+            "party.matchmaking must be true or false: whether the game seats strangers together"
         );
     if (
         !Array.isArray(value.formats) ||

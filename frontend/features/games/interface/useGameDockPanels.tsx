@@ -36,6 +36,7 @@ import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
 import type { GameRoomState } from "../room/gameRoom";
 import type { GameMenuItem } from "../contract/gameMenu";
 import type { GameSetting, GameSettingValue } from "../contract/gameSettings";
+import { useOncyberMenuOpen } from "@features/oncyber-menu/menuPlace";
 import GameSettingsList from "./GameSettingsList";
 import { gamePickId } from "./staffPickCards";
 
@@ -122,6 +123,10 @@ export function useGameDockPanels({
         if (!hasSettings)
             setPanel((open) => (open === "settings" ? null : open));
     }, [hasSettings]);
+    const menuOpen = useOncyberMenuOpen();
+    useEffect(() => {
+        if (menuOpen) setPanel(null);
+    }, [menuOpen]);
     // Search, opened by a moderator to choose where everyone goes.
     const [forEveryone, setForEveryone] = useState(false);
     const moderation = users?.moderation || null;
@@ -560,7 +565,13 @@ export function useGameDockPanels({
         </>
     );
 
-    return { panel, actions, node };
+    return {
+        panel,
+        actions,
+        node,
+        /** From the Oncyber menu, straight to who is here. */
+        openPeople: users ? () => setPanel("people") : undefined,
+    };
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { LandingCard } from "@features/landing-carousel/types";
+import { gamePlay, readGamePlay, type GamePlay } from "../discovery/gamePlay";
 
 /** What the landing needs of a staff-picked game (pages/api/exhibit.ts). */
 export interface StaffPickGame {
@@ -8,6 +9,8 @@ export interface StaffPickGame {
     description: string;
     thumbnail: string;
     players: { min: number; max: number };
+    /** Who it is for (discovery/gamePlay.ts); absent from an older feed. */
+    play?: GamePlay;
     tags: string[];
     house?: boolean;
 }
@@ -43,6 +46,9 @@ export function staffPickGameCard(game: StaffPickGame): LandingCard {
         game.players.max >= game.players.min
             ? game.players
             : undefined;
+    const play =
+        readGamePlay(game.play) ??
+        (range ? gamePlay({ players: range }) : undefined);
     return {
         id: `game-${game.id}`,
         title: game.title,
@@ -54,6 +60,7 @@ export function staffPickGameCard(game: StaffPickGame): LandingCard {
         owner: "",
         room: "game",
         ...(range ? { players: range } : {}),
+        ...(play ? { play } : {}),
         ...(game.house === true ? { house: true } : {}),
         visits: 0,
         chains: [],
