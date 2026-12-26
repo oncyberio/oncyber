@@ -462,6 +462,94 @@ export const Shell = styled.div`
         gap: clamp(12px, 2.05dvh, 26px);
         animation: ${appear} var(--oc-enter) var(--oc-ease);
     }
+    .hero:has(.hero-rating) {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+        justify-items: start;
+        column-gap: 0.7em;
+        h1,
+        [data-play-seats],
+        [data-play-seats-full] {
+            grid-column: 1 / -1;
+        }
+        .metadata::before {
+            content: "";
+            width: 3px;
+            height: 3px;
+            border-radius: 50%;
+            background: ${ui.secondary};
+        }
+    }
+    .hero-rating {
+        display: inline-flex;
+        color: ${white};
+        filter: drop-shadow(0 1px 3px ${ui.shade});
+        [role="img"] {
+            gap: 0.08em;
+        }
+        svg {
+            width: 1em;
+            height: 1em;
+        }
+    }
+    @media ${portraitStage}, (max-height: 510px) and (min-width: 540px) {
+        .hero:has(.hero-rating):has(.says) {
+            --stars: clamp(64px, 17vw, 74px);
+            --mode-inset: calc(var(--stars) + 10px);
+            align-items: start;
+            .hero-rating {
+                grid-area: 2 / 1;
+                position: relative;
+                z-index: 1;
+                pointer-events: auto;
+                width: var(--stars);
+                height: 1.2em;
+                align-items: center;
+                font-size: clamp(13px, 3.5vw, 15px);
+            }
+            .hero-rating [role="img"] {
+                width: 100%;
+            }
+            .hero-rating svg {
+                width: 100%;
+                min-width: 0;
+            }
+            [data-play-seats],
+            [data-play-seats-full] {
+                grid-area: 2 / 1 / 3 / -1;
+            }
+            .says {
+                margin-inline-start: var(--mode-inset);
+                max-width: calc(100% - var(--mode-inset));
+                column-gap: 0.56em;
+                .players {
+                    min-width: 0;
+                    font-size: 0.88em;
+                }
+                [data-live] {
+                    display: block;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                    &::before {
+                        display: inline-block;
+                        margin-inline-end: 6px;
+                        vertical-align: 0.12em;
+                    }
+                }
+            }
+        }
+    }
+    @media (max-width: 790px) and (min-height: 511px) and (max-height: 660px) {
+        /* Keep the end of a game title clear of the avatar's shoes. */
+        .hero:has(.hero-rating) h1 {
+            font-size: min(9.7vw, 6.25dvh);
+        }
+        .hero:has(.hero-rating) h1[data-long] {
+            font-size: min(6.4vw, 3.6dvh);
+        }
+    }
     .hero h1 {
         position: relative;
         /* Leave ink beyond the last advance and below Aeonik's baseline
@@ -589,10 +677,12 @@ export const Shell = styled.div`
         inset: auto auto 7% 4%;
         display: flex;
         align-items: center;
-        gap: 0.4em;
-        padding: 0.32em 0.72em 0.32em 0.56em;
+        gap: 0.34em;
+        padding: 0.27em 0.72em 0.27em 0.5em;
         border-radius: 99px;
-        background: color-mix(in srgb, ${stage.dark} 74%, transparent);
+        background: color-mix(in srgb, ${stage.dark} 70%, transparent);
+        box-shadow: inset 0 0 0 1px ${line.subtle};
+        backdrop-filter: blur(8px);
         color: ${white};
         font-size: clamp(12px, 0.94vw, 18px);
         font-weight: ${base.font.weight.medium};
@@ -600,9 +690,14 @@ export const Shell = styled.div`
         font-variant-numeric: tabular-nums;
         pointer-events: none;
         svg {
-            width: 1.25em;
-            height: 1.25em;
-            stroke-width: 1.9;
+            width: 1.35em;
+            height: 1.35em;
+            flex: none;
+        }
+        @media (max-height: 510px) {
+            font-size: ${base.font.size.micro}px;
+            gap: 0.28em;
+            padding: 0.18em 0.58em 0.18em 0.4em;
         }
     }
     .tile:hover {

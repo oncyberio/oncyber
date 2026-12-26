@@ -126,13 +126,13 @@ it("says on every game's tile for how many it is", () => {
                 .textContent
     );
     expect(heard).toEqual([
-        "Solo. 1 player. Starts at 5 out of 5 stars",
-        "Solo or with friends. 1 to 8 players. Starts at 5 out of 5 stars",
-        "With friends. 2 players. Starts at 5 out of 5 stars",
+        "Solo. 1 player",
+        "Solo or with friends. 1 to 8 players",
+        "With friends. 2 players",
     ]);
 });
 
-it("shows the real average by game slug and starts other games at five stars", () => {
+it("keeps one rating under the selected title and leaves every tile clear", () => {
     // Covers without player metadata can still be rated.
     const list = ["park", "ball", "race"].map((slug) => ({
         ...cards[0],
@@ -144,25 +144,24 @@ it("shows the real average by game slug and starts other games at five stars", (
     const games = { list, current: list[1], shelf: "Games" as const };
     render(games);
     const tiles = [...view.querySelectorAll<HTMLButtonElement>("[data-tile]")];
-    const descriptions = () =>
-        tiles.map(
-            (tile) =>
-                document.getElementById(tile.getAttribute("aria-describedby"))
-                    .textContent
-        );
+    const score = () =>
+        view.querySelector(".hero h1 + .hero-rating [role=img]");
+    const ratings = {
+        park: { count: 0, average: 0, distribution: [0, 0, 0, 0, 0] },
+        ball: { count: 2, average: 3.5, distribution: [0, 0, 1, 1, 0] },
+    };
     const start = "Starts at 5 out of 5 stars";
-    expect(descriptions()).toEqual([start, start, start]);
-    render({
-        ...games,
-        ratings: {
-            park: { count: 0, average: 0, distribution: [0, 0, 0, 0, 0] },
-            ball: { count: 2, average: 3.5, distribution: [0, 0, 1, 1, 0] },
-        },
-    });
-    expect(descriptions()).toEqual([start, "Rated 3.5 out of 5 stars", start]);
-    expect(tiles[0].querySelectorAll('path[opacity="1"]')).toHaveLength(5);
-    expect(tiles[1].querySelectorAll('path[opacity="1"]')).toHaveLength(3);
-    expect(tiles[2].querySelectorAll('path[opacity="1"]')).toHaveLength(5);
+    expect(score().getAttribute("aria-label")).toBe(start);
+    expect(view.querySelectorAll(".hero-rating")).toHaveLength(1);
+    expect(view.querySelectorAll('[data-tile] [role="img"]')).toHaveLength(0);
+    render({ ...games, ratings });
+    expect(score().getAttribute("aria-label")).toBe("Rated 3.5 out of 5 stars");
+    expect(score().querySelectorAll('path[opacity="1"]')).toHaveLength(3);
+    expect(score().querySelector("path[clip-path]")).not.toBeNull();
+    render({ ...games, current: list[0], ratings });
+    expect(score().getAttribute("aria-label")).toBe(start);
+    expect(score().querySelectorAll('path[opacity="1"]')).toHaveLength(5);
+    render({ ...games, ratings });
     expect(tiles[1].getAttribute("aria-pressed")).toBe("true");
     tiles[0].click();
     expect(props.select).toHaveBeenCalledWith(list[0]);
@@ -170,8 +169,9 @@ it("shows the real average by game slug and starts other games at five stars", (
     expect(props.launch).toHaveBeenCalledTimes(1);
 });
 
-it("has no players to speak of in a gallery", () => {
+it("leaves galleries free of player counts and ratings", () => {
     render();
+    expect(view.querySelector(".hero-rating")).toBeNull();
     expect(view.querySelector(".for-how-many")).toBeNull();
     expect(view.querySelector(".seat")).toBeNull();
     expect(

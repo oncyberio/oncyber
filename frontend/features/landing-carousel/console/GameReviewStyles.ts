@@ -56,7 +56,7 @@ export const Reviews = styled.section`
             opacity: ${actionTokens.state.disabledOpacity};
         }
     }
-    /* Real scores use warm stars. The interactive preview is confined to the form. */
+    /* The interactive preview stays inside the form. */
     [role="img"],
     && .review-picker .plain {
         color: ${star};

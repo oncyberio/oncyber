@@ -1,12 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
-import styled from "styled-components";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import GameActivity from "@features/games/discovery/GameActivityView";
 import type { GamesActivity } from "@features/games/discovery/gameActivity";
 import { playWith } from "@features/games/discovery/playWith";
 import { gameIdOf, playOf } from "@features/games/discovery/rankGames";
 import type { RatingSummary } from "@features/games/reviews/types";
-import { baseTokens, landingTokens } from "@styles/tokens";
 import { CoverImage } from "../components/ExperienceCard";
 import { creatorLabel, FEED_CATEGORIES } from "../data";
 import Icon from "../components/Icon";
@@ -83,67 +81,36 @@ export function Players({
     );
 }
 
-const Badge = styled.span`
-    &&& {
-        /* A narrow cover can put the stars below the player count. */
-        max-width: 92%;
-        flex-wrap: wrap;
-        justify-content: center;
-        row-gap: 0.1em;
-        border-radius: 1em;
-        @media (max-width: 374px), (max-height: 660px) {
-            font-size: ${baseTokens.font.size.micro}px;
-        }
-    }
-    .player-count {
-        display: flex;
-        align-items: center;
-        gap: 0.35em;
-    }
-    && [role="img"] {
-        max-width: 100%;
-        color: ${landingTokens.console.star};
-        svg {
-            width: 1em;
-            height: 1em;
-            min-width: 0;
-        }
-    }
-    /* On a phone held sideways a second line would cover most of the art. */
-    @media (max-height: 440px) {
-        &&& {
-            padding: 0.2em 0.4em;
-            column-gap: 0.25em;
-        }
-        && .player-count {
-            gap: 0.2em;
-            svg {
-                width: 1em;
-            }
-        }
-        && [role="img"] {
-            flex: 1 1 3.4em;
-            min-width: 0;
-        }
-    }
-`;
+/** For how many a game is, on its tile: one person, or several and a number. */
+function PlayersBadge({ card, id }: { card: LandingCard; id: string }) {
+    const { t } = useCyberTranslation();
+    const play = isGame(card) && playOf(card);
+    if (!play) return null;
+    const { how, many, short } = playWith(play);
+    const says = [how, many].map(({ text, values }) => t(text, values));
+    return (
+        <>
+            <span className="for-how-many" aria-hidden="true">
+                {/* The sprout and shades of the regular avatar, drawn for 16px. */}
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+                    <path d="M12 6C11 2 6 1 3 2c.9 3.4 4.5 4.5 9 4Zm0 0c1.2-4.6 5-6 9-5.5C20.2 4 17.2 6 12 6Z" />
+                    <path
+                        fillRule="evenodd"
+                        d="M12 6.7C5.7 6.7 2 10 2 15S6 23.5 12 23.5 22 20 22 15 18.3 6.7 12 6.7Zm-7 5.5q-1.1 0-.9 1.2l.5 2.6q.3 1.6 2.1 1.6H9q1.5 0 2-1.7l.4-1.4h1.2l.4 1.4q.5 1.7 2 1.7h2.3q1.8 0 2.1-1.6l.5-2.6q.2-1.2-.9-1.2Z"
+                    />
+                </svg>
+                {t(short.text, short.values)}
+            </span>
+            <span hidden id={id}>
+                {says.join(". ")}
+            </span>
+        </>
+    );
+}
 
-/** A game starts at five stars until players give it a score. */
-function GameBadge({
-    card,
-    id,
-    summary,
-}: {
-    card: LandingCard;
-    id: string;
-    summary?: RatingSummary;
-}) {
+/** A single score follows the game on stage. */
+function HeroRating({ summary }: { summary?: RatingSummary }) {
     const { t, i18n } = useCyberTranslation();
-    const play = playOf(card);
-    const players = play && playWith(play);
-    const says = players
-        ? [players.how, players.many].map(({ text, values }) => t(text, values))
-        : [];
     const rated = summary?.count > 0;
     const value = rated ? summary.average : 5;
     const label = rated
@@ -152,20 +119,9 @@ function GameBadge({
           })
         : t("Starts at 5 out of 5 stars");
     return (
-        <>
-            <Badge className="for-how-many" aria-hidden="true">
-                {players && (
-                    <span className="player-count">
-                        <Icon name={play.max > 1 ? "people" : "user"} />
-                        {t(players.short.text, players.short.values)}
-                    </span>
-                )}
-                <StarRating value={value} label={label} />
-            </Badge>
-            <span hidden id={id}>
-                {[...says, label].join(". ")}
-            </span>
-        </>
+        <span className="hero-rating">
+            <StarRating value={value} label={label} />
+        </span>
     );
 }
 
@@ -350,6 +306,9 @@ export default function CardShelf({
                     >
                         <bdi>{current.title}</bdi>
                     </h1>
+                    {isGame(current) && (
+                        <HeroRating summary={ratings?.[gameIdOf(current)]} />
+                    )}
                     <Meta card={current} />
                     {play && (
                         <PlayerSeats
@@ -438,7 +397,9 @@ export default function CardShelf({
                             aria-pressed={card === current}
                             aria-label={card.title}
                             aria-describedby={
-                                isGame(card) ? badges + card.id : undefined
+                                isGame(card) && playOf(card)
+                                    ? badges + card.id
+                                    : undefined
                             }
                             title={card.title}
                             tabIndex={
@@ -477,13 +438,7 @@ export default function CardShelf({
                                 loaded.has(card.id)) && (
                                 <CoverImage card={card} onStage />
                             )}
-                            {isGame(card) && (
-                                <GameBadge
-                                    card={card}
-                                    id={badges + card.id}
-                                    summary={ratings?.[gameIdOf(card)]}
-                                />
-                            )}
+                            <PlayersBadge card={card} id={badges + card.id} />
                         </button>
                     ))}
                     {(more || retry) && (
