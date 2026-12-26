@@ -362,7 +362,12 @@ async function check() {
             // Field health (docs/games/field-health.md), on the live game: an error thrown after ready reaches the page; a disabled game stays paused.
             if (!thrown) health = await stage("health", () => checkHealth(page, { id, manifest, files, ready: Boolean(report || readyAt), prefix: greeted?.prefix }), (result) => ({ status: result.findings.length ? "failed" : "passed", detail: firstOf(result.findings) }));
             // The trip back to the lobby (docs/games/departure.md), on the page the scenario played in: it ends that visit.
-            if (report && !thrown && manifest.departure === "matched") report.stages.push(await stage("departure", () => checkDeparture({ page, browser, id, prefix: greeted?.prefix, title: manifest.name ?? id, shots: join(source, ".check"), lobbyUrl }), (result) => ({ status: result.status, detail: result.error ? String(result.error).slice(0, 140) : "" })));
+            if (report && !thrown && manifest.departure === "matched") {
+                const departure = await stage("departure", () => checkDeparture({ page, browser, id, prefix: greeted?.prefix, title: manifest.name ?? id, shots: join(source, ".check"), lobbyUrl }), (result) => ({ status: result.status, detail: result.error ? String(result.error).slice(0, 140) : "" }));
+                report.stages.push(departure);
+                if (departure.status === "passed" && !departure.departure?.calledOff)
+                    (report.warnings ??= []).push({ code: "DEPARTURE_RESUME", message: "Supply resume to createDeparture so play can continue if a trip is cancelled." });
+            }
             // Results the scenario's visit posted, its departure included.
             posted = report ? await page.evaluate(() => window.__results ?? []) : [];
             page.removeAllListeners();

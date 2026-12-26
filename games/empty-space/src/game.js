@@ -428,6 +428,7 @@ export default function createGame(context) {
         // The page has shown the game: the visitor stands up.
         entered: () => kit?.arrival.enter(),
         stageDeparture,
+        resumeDeparture: leaving.resume,
         redraw() {
             if (!booted) return;
             resize();

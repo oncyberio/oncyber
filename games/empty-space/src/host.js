@@ -161,6 +161,11 @@ const departure = createDeparture({
         document.body.classList.add("leaving");
         return bridge.stageDeparture(reason);
     },
+    resume() {
+        departing = false;
+        document.body.classList.remove("leaving");
+        bridge.resumeDeparture?.();
+    },
 });
 let pausing = null;
 let departing = false;
@@ -170,6 +175,7 @@ page.on("departure", (reason) => {
     for (const held of PAUSE_REASONS) pausing?.release(held);
     departure.receive("departure", { reason });
 });
+page.on("departure-cancelled", () => departure.receive("departure-cancelled"));
 const loading = createLoading({ post: (kind, data) => page.post(kind, data) });
 // One result per finished round, for a game with rounds
 // (docs/games/results.md).
@@ -552,6 +558,7 @@ async function start() {
         stopPausing();
         stopRedraw();
         stopHud();
+        departure.stop();
         safeArea.dispose();
         menu.dispose();
         keys.dispose();

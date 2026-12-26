@@ -4,7 +4,12 @@
  * third-person view; on the way out it asks the game for its own
  * (`departure`), waits for the answer (`departure-ready`, 1.5 s at most; a
  * game that doesn't acknowledge within 0.6 s is not waited for) and
- * gives that view to the lobby, which draws its first frame from it. See
+ * gives that view to the lobby, which draws its first frame from it.
+ *
+ * The game's last frame is the avatar alone on black, so a trip that then
+ * does not happen must not leave the visitor there: the page calls it off
+ * (`departure-cancelled`), and a game that has held its last frame too long
+ * takes it back by itself and says so (`departure-resumed`). See
  * docs/games/departure.md.
  */
 import {
@@ -50,10 +55,22 @@ export function createGameDeparture(options: {
     ready(): boolean;
     waitMs?: number;
     ackMs?: number;
+    /**
+     * The game took its last frame back by itself: the visitor is playing
+     * again, so the page's own controls belong on screen again.
+     */
+    resumed?(): void;
 }) {
     let staging: Promise<LobbyTravelView | undefined> | null = null;
     let settle: ((view?: LobbyTravelView) => void) | null = null;
     let acknowledged = false;
+    /** The trip is off: nobody waits any more, and a later exit starts afresh. */
+    const reset = () => {
+        const waiting = settle;
+        staging = null;
+        acknowledged = false;
+        waiting?.();
+    };
     return {
         get started() {
             return !!staging;
@@ -92,9 +109,25 @@ export function createGameDeparture(options: {
             data: { view?: unknown; problem?: unknown } | undefined
         ) {
             if (kind === "departure-staging") return (acknowledged = true);
+            if (kind === "departure-resumed") {
+                if (staging) {
+                    reset();
+                    options.resumed?.();
+                }
+                return true;
+            }
             if (kind !== "departure-ready") return false;
             settle?.(lobbyReturnView(data?.view));
             return true;
+        },
+        /**
+         * The trip did not happen and the page is still here: the game
+         * takes its last frame back and the visitor plays on.
+         */
+        callOff() {
+            if (!staging) return;
+            options.post("departure-cancelled");
+            reset();
         },
         /** The page is going away: stop waiting. */
         cancel() {

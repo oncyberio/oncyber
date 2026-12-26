@@ -56,6 +56,10 @@ type Events = {
     revealed: void;
     /** The page asks for the last frame: see departure.ts. */
     departure: "self" | "party";
+    /** The page called the trip off: the visitor stays (departure.ts). */
+    "departure-cancelled": void;
+    /** The page's back arrow, pressed inside a scene (scene.ts). */
+    "scene-exit": void;
     dispose: void;
 };
 
@@ -184,6 +188,10 @@ export function connectPage(options: PageOptions = {}) {
             fire("revealed", undefined);
         } else if (kind === "departure") {
             fire("departure", data.reason === "party" ? "party" : "self");
+        } else if (kind === "departure-cancelled") {
+            fire("departure-cancelled", undefined);
+        } else if (kind === "scene-exit") {
+            fire("scene-exit", undefined);
         } else if (kind === "dispose") fire("dispose", undefined);
     };
     win.addEventListener("message", receive);

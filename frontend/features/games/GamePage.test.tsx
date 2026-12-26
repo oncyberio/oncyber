@@ -95,11 +95,15 @@ jest.mock("@features/content-host/ExperienceShell", () => ({
         chat,
         notice,
         menu,
+        onBack,
+        exitLabel,
     }: {
         menu: typeof mockMenu;
         dockAway?: boolean;
         checkoutOpen?: boolean;
         chat?: { notices?: React.ReactNode };
+        onBack?: () => void;
+        exitLabel?: string;
         notice?: { message: string; actionLabel?: string; onRetry?(): void };
     }) => {
         mockMenu = menu;
@@ -110,6 +114,7 @@ jest.mock("@features/content-host/ExperienceShell", () => ({
                 data-chat={chat ? "open" : undefined}
                 data-dock-away={dockAway ? "" : undefined}
             >
+                <button data-back="" data-label={exitLabel} onClick={onBack} />
                 {chat?.notices}
                 {notice && (
                     <div role="alert">
@@ -2317,4 +2322,77 @@ describe("find a match, and after it", () => {
         expect(last("oncyber:game:input").paused).toBe(false);
         expect(document.activeElement).toBe(host.querySelector("iframe"));
     });
+});
+
+test("inside a scene the back arrow leaves the scene, and the game only from the game", async () => {
+    await mount();
+    await fromGame({
+        type: "oncyber:game:hello",
+        contract: 3,
+        arrival: { walkable: true },
+    });
+    await wait();
+    await fromGame({ type: "oncyber:game:ready" });
+    await wait();
+    const back = () => host.querySelector<HTMLElement>("[data-back]");
+    expect(back().dataset.label).toBeUndefined();
+    // The game says the visitor stepped into its film.
+    await fromGame({
+        type: "oncyber:game:scene",
+        inside: true,
+        label: "Flower Dial",
+    });
+    expect(back().dataset.label).toBe("Leave Flower Dial");
+    sent.length = 0;
+    await act(async () => back().click());
+    // The press goes to the scene. The visitor is still in the park.
+    expect(types()).toEqual(["oncyber:game:scene-exit"]);
+    expect(back()).not.toBeNull();
+    // The film ends and the game says so: the arrow leaves the game again.
+    await fromGame({ type: "oncyber:game:scene", inside: false });
+    expect(back().dataset.label).toBeUndefined();
+    sent.length = 0;
+    await act(async () => back().click());
+    expect(types()).toEqual(["oncyber:game:departure"]);
+    // Leaving: the page's own controls stand aside for the last frame.
+    expect(back()).toBeNull();
+});
+
+test("a game that starts over, or another window, puts nobody in a scene", async () => {
+    await mount();
+    const back = () => host.querySelector<HTMLElement>("[data-back]");
+    // Before the game has greeted the page, a scene is nobody's.
+    await fromGame({ type: "oncyber:game:scene", inside: true, label: "X" });
+    expect(back().dataset.label).toBeUndefined();
+    await fromGame({
+        type: "oncyber:game:hello",
+        contract: 3,
+        arrival: { walkable: true },
+    });
+    await wait();
+    await act(async () => {
+        window.dispatchEvent(
+            new MessageEvent("message", {
+                data: { type: "oncyber:game:scene", inside: true, label: "X" },
+                origin: "http://evil.example",
+            })
+        );
+    });
+    expect(back().dataset.label).toBeUndefined();
+    await fromGame({
+        type: "oncyber:game:scene",
+        inside: true,
+        label: "Flower Dial",
+    });
+    expect(back().dataset.label).toBe("Leave Flower Dial");
+    // The frame reloads itself and greets again: the film is gone with it.
+    await fromGame({
+        type: "oncyber:game:hello",
+        contract: 3,
+        arrival: { walkable: true },
+    });
+    expect(back().dataset.label).toBeUndefined();
+    sent.length = 0;
+    await act(async () => back().click());
+    expect(types()).not.toContain("oncyber:game:scene-exit");
 });

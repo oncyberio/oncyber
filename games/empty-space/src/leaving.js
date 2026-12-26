@@ -115,6 +115,14 @@ export function createLeaving({
             seconds += elapsed;
             render();
         },
+        /** A cancelled trip releases this frame and resets the next fade. */
+        resume() {
+            if (!active) return;
+            active = false;
+            seconds = 0;
+            finish = null;
+            renderer.render(scene, camera);
+        },
         dispose() {
             veil.geometry.dispose();
             veil.material.dispose();

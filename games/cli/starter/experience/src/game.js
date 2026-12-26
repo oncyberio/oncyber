@@ -399,6 +399,7 @@ export default function createGame(context) {
     bridge.menuReady = updateMenu;
     bridge.entered = () => kit?.arrival.enter();
     bridge.stageDeparture = stageDeparture;
+    bridge.resumeDeparture = leaving.resume;
     bridge.redraw = () => {
         if (!booted) return;
         resize();
@@ -503,6 +504,7 @@ export default function createGame(context) {
             "wear",
             "entered",
             "stageDeparture",
+            "resumeDeparture",
             "redraw",
             "versus",
             "soloMatch",
