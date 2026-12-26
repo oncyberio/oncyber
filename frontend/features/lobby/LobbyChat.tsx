@@ -148,6 +148,7 @@ export default function LobbyChat({
     notices,
     directRequest,
     onDirectChange,
+    directActions,
     onReading,
 }: {
     social: ConversationSocial;
@@ -158,6 +159,8 @@ export default function LobbyChat({
     directRequest?: { id: string | null; nonce: number };
     /** A local character can pay attention while its own DM is open. */
     onDirectChange?: (id?: string) => void;
+    /** Optional controls provided by the host for a present person. */
+    directActions?: (id: string) => React.ReactNode;
     /** The conversation on show, by the ids above ("global" for the room). */
     onReading?: (id?: string) => void;
     groupConversations?: GroupConversations;
@@ -1183,6 +1186,9 @@ export default function LobbyChat({
                             <small>
                                 {unavailable ? "Away" : "Direct message"}
                             </small>
+                            {!unavailable &&
+                                !recipient.localOnly &&
+                                directActions?.(recipient.id)}
                             {backToRoom}
                         </div>
                     )}

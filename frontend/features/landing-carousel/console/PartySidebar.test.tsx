@@ -7,6 +7,7 @@ import {
     resetLocalPlayers,
 } from "@features/controller/localPlayers";
 import type { PartyLine } from "@features/party/partyLine";
+import { PartyInvitations } from "./PartyInvitations";
 import PartySidebar from "./PartySidebar";
 import { partyLine, partyOf, person } from "./party.fixture";
 
@@ -59,14 +60,19 @@ function show(line: PartyLine | null, patch: Partial<Props> = {}, social = {}) {
     act(() =>
         root.render(
             <LocalPlayersProvider enabled>
-                <PartySidebar
+                <PartyInvitations
                     line={line}
                     social={{ ...lobby, ...social } as any}
-                    chat={chat}
-                    onPerson={onPerson}
-                    close={close}
-                    {...patch}
-                />
+                >
+                    <PartySidebar
+                        line={line}
+                        social={{ ...lobby, ...social } as any}
+                        chat={chat}
+                        onPerson={onPerson}
+                        close={close}
+                        {...patch}
+                    />
+                </PartyInvitations>
             </LocalPlayersProvider>
         )
     );

@@ -5,6 +5,7 @@ import useLobbySocial from "@features/lobby/useLobbySocial";
 import { usePartyLine } from "@features/party/partyLine";
 import HomeChat, { type HomeChatState } from "./HomeChat";
 import { InviteCards, JoinLinkCard } from "./PartyCards";
+import { PartyInvitations } from "./PartyInvitations";
 import PartySidebar from "./PartySidebar";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { FloatingNotices, TripNotice } from "./SocialStyles";
@@ -223,43 +224,45 @@ export default function SocialSession({
                     <InviteCards line={line} floating />
                 </FloatingNotices>
             )}
-            {!inside && chatDock && (
-                <HomeChat
-                    // Someone else's account starts with an empty chat. The
-                    // Party page beside it needs a key of its own: with the
-                    // same one React leaves a copy behind on every render.
-                    key={`chat-${account}`}
-                    social={social}
-                    dock={chatDock}
-                    chat={chat}
-                    unread={unread}
-                    openSocial={openSocial}
-                    closeChat={closeChat}
-                    onReading={setReading}
-                />
-            )}
-            {!inside && mode === "party" && (
-                <PartySidebar
-                    // Keep the dialog in place as the lobby assigns its first
-                    // session ID. Only a different account reopens it.
-                    key={`party-${account}`}
-                    line={line}
-                    social={social}
-                    face={faceOf({ id: "me", avatar, vrmUrl })}
-                    unread={unread}
-                    person={person}
-                    onPerson={(id) => openSocial("party", id)}
-                    controls={controls}
-                    chat={(thread) => openSocial("chat", thread)}
-                    notice={
-                        <>
-                            {linked()}
-                            {trip}
-                        </>
-                    }
-                    close={close}
-                />
-            )}
+            <PartyInvitations key={account} line={line} social={social}>
+                {!inside && chatDock && (
+                    <HomeChat
+                        // Someone else's account starts with an empty chat. The
+                        // Party page beside it needs a key of its own: with the
+                        // same one React leaves a copy behind on every render.
+                        key={`chat-${account}`}
+                        social={social}
+                        dock={chatDock}
+                        chat={chat}
+                        unread={unread}
+                        openSocial={openSocial}
+                        closeChat={closeChat}
+                        onReading={setReading}
+                    />
+                )}
+                {!inside && mode === "party" && (
+                    <PartySidebar
+                        // Keep the dialog in place as the lobby assigns its first
+                        // session ID. Only a different account reopens it.
+                        key={`party-${account}`}
+                        line={line}
+                        social={social}
+                        face={faceOf({ id: "me", avatar, vrmUrl })}
+                        unread={unread}
+                        person={person}
+                        onPerson={(id) => openSocial("party", id)}
+                        controls={controls}
+                        chat={(thread) => openSocial("chat", thread)}
+                        notice={
+                            <>
+                                {linked()}
+                                {trip}
+                            </>
+                        }
+                        close={close}
+                    />
+                )}
+            </PartyInvitations>
         </>
     );
 }

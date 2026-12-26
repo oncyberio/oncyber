@@ -3,6 +3,8 @@ import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { Simulate } from "react-dom/test-utils";
 import HomeChat, { type HomeChatState } from "./HomeChat";
+import { PartyInvitations } from "./PartyInvitations";
+import { partyLine, partyOf, person } from "./party.fixture";
 import useController from "./useController";
 
 type Social = ComponentProps<typeof HomeChat>["social"];
@@ -39,6 +41,7 @@ const party = (id: string, name: string, text?: string, sentAt = 20) => {
 };
 const friday = party("friday", "Friday", "Party only");
 let social: any;
+let invites: ReturnType<typeof partyLine>;
 let chat: HomeChatState | undefined;
 let unread: Record<string, number>;
 
@@ -48,17 +51,19 @@ function render(patch: any = {}, next = chat) {
     chat = next;
     act(() =>
         root.render(
-            <HomeChat
-                {...{
-                    social: social as Social,
-                    dock,
-                    chat,
-                    unread,
-                    openSocial,
-                    closeChat,
-                    onReading,
-                }}
-            />
+            <PartyInvitations line={invites} social={social}>
+                <HomeChat
+                    {...{
+                        social: social as Social,
+                        dock,
+                        chat,
+                        unread,
+                        openSocial,
+                        closeChat,
+                        onReading,
+                    }}
+                />
+            </PartyInvitations>
         )
     );
 }
@@ -79,6 +84,7 @@ beforeEach(() => {
         {},
     ] as any);
     root = createRoot(view);
+    invites = partyLine();
     chat = undefined;
     unread = {};
     social = {
@@ -313,4 +319,50 @@ test("a controller sends, scrolls and leaves from inside the chat", async () => 
         else Reflect.deleteProperty(navigator, "getGamepads");
         jest.useRealTimers();
     }
+});
+
+test("Invite starts a party inside a DM, keeping the draft and recipient", async () => {
+    const invite = () =>
+        dock.querySelector<HTMLButtonElement>("[data-invite-person]");
+    open("global");
+    expect(invite()).toBeNull();
+    open("direct:sam");
+    expect(invite().getAttribute("aria-label")).toBe("Invite Sam");
+    act(() => {
+        input().value = "Hi Sam";
+        Simulate.change(input());
+    });
+    await act(async () => {
+        invite().click();
+        invite().click();
+    });
+    expect(invites.create).toHaveBeenCalledTimes(1);
+    invites = { ...invites, view: partyOf([person("me", { leader: true })]) };
+    await act(async () => render({ groups: [friday] }));
+    expect(invites.invite).toHaveBeenCalledWith("sam");
+    expect(invite().textContent).toBe("Invited");
+    expect(input().value).toBe("Hi Sam");
+    expect(input().getAttribute("aria-label")).toBe("Message Sam");
+});
+
+test("only eligible online peers can be invited by DM", () => {
+    open("direct:sam");
+    const noInvite = () =>
+        expect(dock.querySelector("[data-invite-person]")).toBeNull();
+    const leader = person("me", { leader: true });
+    for (const line of [
+        partyLine({ supported: false }),
+        partyLine({
+            view: partyOf([person("me"), person("fox", { leader: true })]),
+        }),
+        partyLine({ view: partyOf([leader, person("sam")]) }),
+        partyLine({ limit: 2, view: partyOf([leader, person("fox")]) }),
+    ]) {
+        invites = line;
+        render();
+        noInvite();
+    }
+    invites = partyLine();
+    render({ players: [me] });
+    noInvite();
 });

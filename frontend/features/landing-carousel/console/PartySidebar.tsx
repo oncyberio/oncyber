@@ -26,13 +26,12 @@ import Sidebar from "@ui/components/Sidebar";
 import Icon from "../components/Icon";
 import { faceOf } from "./AvatarLooks";
 import { readyCount } from "./homeAction";
+import { InvitePerson, InviteFailure } from "./PartyInvitations";
 import { InviteCards } from "./PartyCards";
 import type { SocialConnection } from "./SocialSession";
 import { contacts, directKey, groupKey, type Contact } from "./SocialThreads";
 import { usePartyActions, type PartyActions } from "./usePartyActions";
 
-/** An invitation lapses after this long. It can then be sent again. */
-const INVITE_MS = 120_000;
 /** A name is found by eye among this many. Past them there is a search. */
 const FEW = 6;
 /** "Link copied" stays this long. */
@@ -317,9 +316,7 @@ function Party({
                 will appear. The invitation and local controls stay put. */}
             <Connection social={social} />
             {status === "connected" && (
-                <LobbyPeople
-                    {...{ party, people, unread, actions, full, chat }}
-                />
+                <LobbyPeople {...{ party, people, unread, full, chat }} />
             )}
             {view && (
                 <section>
@@ -746,24 +743,18 @@ function LobbyPeople({
     party,
     people,
     unread,
-    actions: { ask, party: start, waiting, failure },
     full,
     chat,
 }: {
     party: PartyLine | null;
     people: ReadonlyMap<string, Contact>;
     unread: Record<string, number>;
-    actions: PartyActions;
     full: boolean;
     chat: Props["chat"];
 }) {
     const { t } = useCyberTranslation();
     const [query, setQuery] = useState("");
-    /** Until when each invitation is open. */
-    const [invited, setInvited] = useState<Record<string, number>>({});
     const view = party?.view;
-    // Only the leader adds people by name. Everyone can pass on the link.
-    const invites = !!party && !full && (!view || view.leader);
     const count = (id: string) => unread[directKey(id)] || 0;
     const others = [...people.values()]
         .filter(({ id }) => !view?.members.some((member) => member.id === id))
@@ -771,28 +762,6 @@ function LobbyPeople({
     const found = others.filter(({ name }) =>
         name.toLowerCase().includes(query.trim().toLowerCase())
     );
-    useEffect(() => {
-        const next = Math.min(...Object.values(invited));
-        if (!Number.isFinite(next)) return;
-        const timer = setTimeout(
-            () =>
-                setInvited((old) =>
-                    Object.fromEntries(
-                        Object.entries(old).filter(([, end]) => end > next)
-                    )
-                ),
-            next - Date.now()
-        );
-        return () => clearTimeout(timer);
-    }, [invited]);
-    async function invite({ id }: Contact) {
-        // The first invitation starts the party.
-        const sent = await ask(id, async (line) =>
-            (view ? line : await start()).invite(id)
-        );
-        if (sent)
-            setInvited((old) => ({ ...old, [id]: Date.now() + INVITE_MS }));
-    }
     return (
         <Section title={t("In the lobby")}>
             {(others.length > FEW || query) && (
@@ -821,7 +790,6 @@ function LobbyPeople({
             )}
             {found.map((peer) => {
                 const { id, name, online } = peer;
-                const asked = !!invited[id];
                 return (
                     <Fragment key={id}>
                         <div className="option still">
@@ -845,34 +813,10 @@ function LobbyPeople({
                                     <Icon name="chat" size={18} />
                                     {count(id) > 0 && <b>{count(id)}</b>}
                                 </button>
-                                {invites && online && (
-                                    <ActionButton
-                                        $shape="pill"
-                                        aria-disabled={
-                                            asked || waiting(id) || undefined
-                                        }
-                                        aria-label={t(
-                                            asked
-                                                ? "{name} is invited"
-                                                : "Invite {name}",
-                                            { name }
-                                        )}
-                                        onClick={() => {
-                                            if (!asked) void invite(peer);
-                                        }}
-                                    >
-                                        {t(asked ? "Invited" : "Invite")}
-                                    </ActionButton>
-                                )}
+                                <InvitePerson id={id} />
                             </span>
                         </div>
-                        {failure?.at === id && (
-                            <InlineError
-                                message={failure.message}
-                                onRetry={failure.retry}
-                                retryLabel={t("Retry")}
-                            />
-                        )}
+                        <InviteFailure id={id} />
                     </Fragment>
                 );
             })}

@@ -124,6 +124,10 @@ invites by name; everyone can pass on the link. With `lasting: false`, an
 older lobby server, nobody sees ready or leader, and Play together becomes a
 trip through the lobby as before (`trip` in `homeAction.ts`).
 
+A direct conversation with someone online also offers Invite. The first
+invitation starts a party without changing the recipient or draft. Both
+places use `PartyInvitations.tsx` for eligibility, retries and expiry.
+
 Invitations look the same in three places (`PartyCards.tsx`): on top of the
 Party page, above the conversation in the chat, and floating under the header
 when both are closed. Only one floats at a time. On a controller they are

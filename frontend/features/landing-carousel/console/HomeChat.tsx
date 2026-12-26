@@ -16,6 +16,7 @@ import { consoleCreate } from "@styles/tokens/consoleCreate";
 import { useKeyboardLift } from "@utils/browser/keyboardLift";
 import type { SocialConnection, SocialMode } from "./SocialSession";
 import { directKey, groupKey, latestMessage } from "./SocialThreads";
+import { InvitePerson, InviteFailure } from "./PartyInvitations";
 import { portraitStage } from "./display";
 
 /** `thread` is asked for once, each time this object is a new one. */
@@ -72,6 +73,7 @@ export default function HomeChat({
         id: string | null;
         nonce: number;
     }>();
+    const currentThread = useRef<string>();
     const answered = useRef<HomeChatState>();
     const [visited, setVisited] = useState<string[]>([]);
     const fresh = groups.filter(({ id }) => !visited.includes(id)).at(-1)?.id;
@@ -90,7 +92,10 @@ export default function HomeChat({
             (asked &&
                 (chat.thread ??
                     latestMessage(social, (id) => unread[id] > 0)?.thread)) ||
-            (fresh && groupKey(fresh));
+            // Starting a party from a DM must not take its draft into the group.
+            (fresh &&
+                !currentThread.current?.startsWith("direct:") &&
+                groupKey(fresh));
         if (fresh) setVisited(groups.map((group) => group.id));
         if (thread)
             setRequest((last) => ({
@@ -127,7 +132,10 @@ export default function HomeChat({
     }, [open, dock, back]);
 
     const read = useCallback(
-        (id?: string) => onReading(id && threadOf(id)),
+        (id?: string) => {
+            currentThread.current = id && threadOf(id);
+            onReading(currentThread.current);
+        },
         [onReading]
     );
     useEffect(() => () => onReading(undefined), [onReading]);
@@ -194,6 +202,12 @@ export default function HomeChat({
                     buttonRef={switcher}
                     returnFocusRef={back}
                     directRequest={request}
+                    directActions={(id) => (
+                        <>
+                            <InvitePerson id={id} />
+                            <InviteFailure id={id} />
+                        </>
+                    )}
                     onReading={read}
                     disabledReason={reason}
                     groupConversations={
@@ -329,6 +343,22 @@ const Bar = styled.div`
         font-size: ${base.font.size.md}px;
         small {
             font-size: ${base.font.size.xs}px;
+        }
+    }
+    .chat-thread-heading:has([data-invite-person]) {
+        flex-wrap: wrap;
+        .chat-thread-name {
+            flex: 1;
+        }
+        small {
+            display: none;
+        }
+        [data-invite-person] {
+            font-size: ${base.font.size.sm}px;
+            font-weight: ${base.font.weight.medium};
+        }
+        [role="alert"] {
+            flex-basis: 100%;
         }
     }
     /* Beside the round button's cross, a second one would say too little. The
