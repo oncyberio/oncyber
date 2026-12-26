@@ -103,6 +103,10 @@ it("uses the published Luna thumbnail for the poster, reflection and wall across
     ).toEqual([thumbnail, thumbnail]);
     expect(host.querySelector("source")).toBeNull();
     const poster = host.querySelector<HTMLImageElement>(".poster img");
+    // Around the same point as the wall that takes its place.
+    expect(poster.parentElement.style.getPropertyValue("--focus-y")).toBe(
+        "0.36"
+    );
     expect(poster.srcset).toContain(encodeURIComponent(thumbnail));
     expect(requests[0].srcset).toBe(poster.srcset);
     expect(requests[0].sizes).toBe(poster.sizes);
