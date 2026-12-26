@@ -31,9 +31,16 @@ const footer = {
     launch: jest.fn(),
     back: jest.fn(),
     partyOpen: false,
-    chat: jest.fn(),
-    unread: 0,
+    party: jest.fn(),
 };
+const described = (button: Element) =>
+    button
+        .getAttribute("aria-describedby")
+        .split(" ")
+        .map((id) => {
+            const label = document.getElementById(id);
+            return label.getAttribute("aria-label") || label.textContent;
+        });
 
 test("Party is the only player shortcut and the footer keeps sound and About", () => {
     const party = jest.fn();
@@ -53,7 +60,7 @@ test("Party is the only player shortcut and the footer keeps sound and About", (
                         enter={jest.fn()}
                     />
                 </header>
-                <Footer {...footer} chat={party} partyOpen />
+                <Footer {...footer} party={party} partyOpen />
             </>
         )
     );
@@ -69,7 +76,7 @@ test("Party is the only player shortcut and the footer keeps sound and About", (
         "Search",
         "Jump In",
     ]);
-    expect(labels("footer .utility > *")).toEqual([
+    expect(labels("footer .utility button, footer .utility a")).toEqual([
         "Party and chat",
         "Enable sound",
         "About Oncyber",
@@ -78,7 +85,7 @@ test("Party is the only player shortcut and the footer keeps sound and About", (
         "[data-console-party]"
     );
     expect(view.querySelector(".clock")).toBeNull();
-    expect(trigger).toBe(view.querySelector("[data-console-chat]"));
+    expect(view.querySelector("[data-console-chat]")).toBeNull();
     expect(trigger.title).toBe("Party and chat");
     expect(trigger.textContent).toBe("Party");
     expect(view.querySelector('[aria-label="Controls"]')).toBeNull();
@@ -89,17 +96,34 @@ test("Party is the only player shortcut and the footer keeps sound and About", (
     expect(party).toHaveBeenCalledTimes(1);
 });
 
-test("a compact badge describes the full unread count and clears at zero", () => {
-    act(() => root.render(<Footer {...footer} unread={127} />));
-    const chat = view.querySelector('[aria-label="Party and chat"]');
-    expect(chat.querySelector(".unread").textContent).toBe("99+");
-    expect(
-        document.getElementById(chat.getAttribute("aria-describedby"))
-            .textContent
-    ).toBe("127 unread");
-    act(() => root.render(<Footer {...footer} />));
-    expect(chat.querySelector(".unread")).toBeNull();
-    expect(chat.hasAttribute("aria-describedby")).toBe(false);
+test("a round button left of Party opens the chat, and is the way out of it", () => {
+    const toggle = jest.fn();
+    const chat = { open: false, unread: 127, toggle };
+    act(() => root.render(<Footer {...footer} chat={chat} />));
+    const [button, party] = view.querySelectorAll<HTMLButtonElement>(
+        ".utility .social button"
+    );
+    expect(button.getAttribute("aria-label")).toBe("Chat");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    // Party is only about people then.
+    expect(party.getAttribute("aria-label")).toBe("Party");
+    expect(button.querySelector(".unread").textContent).toBe("99+");
+    expect(described(button)).toEqual(["127 unread"]);
+    act(() => button.click());
+    expect(toggle).toHaveBeenCalledTimes(1);
+    act(() =>
+        root.render(<Footer {...footer} chat={{ ...chat, open: true }} />)
+    );
+    expect(view.querySelector("[data-console-chat]")).toBe(button);
+    expect(button.getAttribute("aria-label")).toBe("Close chat");
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    // The open chat says itself what is new, and where.
+    expect(button.querySelector(".unread")).toBeNull();
+    act(() =>
+        root.render(<Footer {...footer} chat={{ ...chat, unread: 0 }} />)
+    );
+    expect(button.querySelector(".unread")).toBeNull();
+    expect(button.hasAttribute("aria-describedby")).toBe(false);
 });
 
 test("hints only show the active device", () => {
@@ -120,26 +144,20 @@ test("hints only show the active device", () => {
     expect(render(true, false)).toBe("B");
 });
 
-test("Party announces both the player count and unread messages", () => {
+test("Party announces both the player count and waiting invites", () => {
     act(() =>
         root.render(
             <Footer
                 {...footer}
                 online={2}
-                unread={4}
+                invites={4}
                 current={{ title: "Joga3000", href: "/games/hotfoot" } as any}
             />
         )
     );
     const party = view.querySelector("[data-console-party]");
     expect(party.querySelector(".local-count").textContent).toBe("3");
-    const descriptions = party.getAttribute("aria-describedby").split(" ");
-    expect(
-        descriptions.map((id) => {
-            const label = document.getElementById(id);
-            return label.getAttribute("aria-label") || label.textContent;
-        })
-    ).toEqual(["3 in party", "4 unread"]);
+    expect(described(party)).toEqual(["3 in party", "4 invites waiting"]);
     expect(view.querySelector(".shortcuts .search")).toBeNull();
     expect(view.querySelector("[data-launch]").getAttribute("href")).toBe(
         "/games/hotfoot"

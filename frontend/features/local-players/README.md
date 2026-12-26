@@ -1,8 +1,8 @@
 # Local players
 
 The same `LocalPlayersProvider` surrounds Console Home and the 3D lobby in
-`features/landing-carousel/index.tsx`. On Home, open **Party and chat**
-in the bottom left and choose **Play locally**. In the lobby, open
+`features/landing-carousel/index.tsx`. On Home, open **Party** in the
+bottom left and choose **Play locally**. In the lobby, open
 **People → Add local player**. On Home a second controller can also
 press any button. With just one controller, choose
 **Use keyboard + controller** to let Player 1 keep the keyboard.

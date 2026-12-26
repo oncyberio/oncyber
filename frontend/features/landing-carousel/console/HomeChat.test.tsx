@@ -1,0 +1,319 @@
+/** @jest-environment jsdom */
+import { act, type ComponentProps } from "react";
+import { createRoot } from "react-dom/client";
+import { Simulate } from "react-dom/test-utils";
+import HomeChat, { type HomeChatState } from "./HomeChat";
+import useController from "./useController";
+
+type Social = ComponentProps<typeof HomeChat>["social"];
+
+const view = document.createElement("div");
+const footer = document.createElement("footer");
+const round = document.createElement("button");
+round.dataset.consoleChat = "";
+const dock = document.createElement("div");
+footer.append(round, dock);
+let root: ReturnType<typeof createRoot>;
+
+const openSocial = jest.fn(),
+    closeChat = jest.fn(),
+    onReading = jest.fn(),
+    onParty = jest.fn(),
+    retry = jest.fn(),
+    sendMessage = jest.fn(() => true),
+    groupAction = jest.fn(async () => ({}));
+const me = { id: "me", name: "Alex", isLocal: true };
+const sam = { id: "sam", name: "Sam" };
+const line = {
+    id: "1",
+    sessionId: "sam",
+    name: "Sam",
+    avatar: "",
+    text: "Hello all",
+    sentAt: 10,
+};
+const party = (id: string, name: string, text?: string, sentAt = 20) => {
+    const messages = text
+        ? [{ ...line, id: id + sentAt, groupId: id, text, sentAt }]
+        : [];
+    return { id, name, ownerId: "me", members: [me, sam], messages };
+};
+const friday = party("friday", "Friday", "Party only");
+let social: any;
+let chat: HomeChatState | undefined;
+let unread: Record<string, number>;
+
+function render(patch: any = {}, next = chat) {
+    social = { ...social, ...patch };
+    social.groupMessages = social.groups.flatMap((group) => group.messages);
+    chat = next;
+    act(() =>
+        root.render(
+            <HomeChat
+                {...{
+                    social: social as Social,
+                    dock,
+                    chat,
+                    unread,
+                    openSocial,
+                    closeChat,
+                    onReading,
+                    onParty,
+                }}
+            />
+        )
+    );
+}
+const preview = () =>
+    dock.querySelector<HTMLButtonElement>("[data-last-message]");
+const input = () => dock.querySelector<HTMLInputElement>("form input");
+const log = () => dock.querySelector(".chat-log")?.textContent;
+const open = (thread?: string) => render({}, { open: true, thread });
+
+beforeAll(() => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    document.body.append(view, footer);
+});
+beforeEach(() => {
+    jest.clearAllMocks();
+    // jsdom lays nothing out; only controls with a box take focus.
+    jest.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([
+        {},
+    ] as any);
+    root = createRoot(view);
+    chat = undefined;
+    unread = {};
+    social = {
+        status: "connected",
+        sessionId: "me",
+        groupsSupported: true,
+        players: [me, sam],
+        messages: [line],
+        groups: [],
+        retry,
+        sendMessage,
+        groupAction,
+    };
+});
+afterEach(() => {
+    act(() => root.unmount());
+    jest.restoreAllMocks();
+});
+afterAll(() => {
+    view.remove();
+    footer.remove();
+});
+
+test("shows the newest line, and opens on it without putting a private one on screen", () => {
+    render();
+    expect(preview().textContent).toContain("Hello all");
+    // What strangers say doesn't push the party's own line aside.
+    const later = { ...line, id: "2", text: "Anyone?", sentAt: 30 };
+    render({ groups: [friday], messages: [line, later] });
+    expect(preview().textContent).toContain("Party only");
+    const whisper = { ...line, id: "3", recipientId: "me", sentAt: 40 };
+    const secret = { ...whisper, text: "Private details" };
+    const others = { ...secret, id: "4", recipientId: "kim", sentAt: 50 };
+    render({ messages: [line, secret, others] });
+    expect(dock.querySelectorAll("[data-last-message]")).toHaveLength(1);
+    expect(preview().textContent).toContain("Direct message");
+    expect(preview().textContent).not.toContain("Private details");
+    act(() => preview().click());
+    expect(openSocial).toHaveBeenCalledWith("chat", "direct:sam");
+    render({ status: "offline" });
+    expect(preview()).toBeNull();
+});
+
+test("opens on what was asked for, else on what waits unread, else on a new party", () => {
+    render({ groups: [friday] });
+    expect(input().closest<HTMLElement>("section").dataset.open).toBe(
+        undefined
+    );
+    open();
+    expect(input().getAttribute("aria-label")).toBe("Message Friday");
+    expect(document.activeElement).toBe(input());
+    expect(onParty).toHaveBeenLastCalledWith("friday");
+    expect(onReading).toHaveBeenLastCalledWith("group:friday");
+    expect(preview().hidden).toBe(true);
+    open("global");
+    expect(onReading).toHaveBeenLastCalledWith("global");
+    expect(log()).toContain("Hello all");
+    expect(log()).not.toContain("Party only");
+    // Where it was, once nothing is new.
+    render({}, { open: false });
+    expect(onReading).toHaveBeenLastCalledWith(undefined);
+    open();
+    expect(onReading).toHaveBeenLastCalledWith("global");
+    render({}, { open: false });
+    unread = { "group:friday": 1 };
+    open();
+    expect(onReading).toHaveBeenLastCalledWith("group:friday");
+    // A party joined while it is open takes the screen at once.
+    const weekend = party("weekend", "Weekend");
+    render({ groups: [friday, weekend] });
+    expect(input().getAttribute("aria-label")).toBe("Message Weekend");
+    open("direct:sam");
+    expect(input().getAttribute("aria-label")).toBe("Message Sam");
+});
+
+test("sends to the conversation on show, and keeps a draft through closing", async () => {
+    render({ groups: [friday] });
+    open();
+    const type = (text: string) =>
+        act(() => {
+            input().value = text;
+            Simulate.change(input());
+        });
+    const send = () =>
+        act(async () => {
+            input().form.requestSubmit();
+        });
+    type("On my way");
+    render({}, { open: false });
+    open("group:friday");
+    expect(input().value).toBe("On my way");
+    await send();
+    expect(groupAction).toHaveBeenCalledWith({
+        action: "message",
+        groupId: "friday",
+        text: "On my way",
+    });
+    open("global");
+    type("Hi");
+    await send();
+    expect(sendMessage).toHaveBeenCalledWith("Hi");
+    expect(groupAction).toHaveBeenCalledTimes(1);
+});
+
+test("closes with Escape and gives focus back to where it was", () => {
+    const tile = document.createElement("button");
+    document.body.append(tile);
+    try {
+        render({ groups: [friday] });
+        tile.focus();
+        open();
+        expect(document.activeElement).toBe(input());
+        act(() => {
+            input().dispatchEvent(
+                new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+            );
+        });
+        expect(closeChat).toHaveBeenCalled();
+        render({}, { open: false });
+        expect(document.activeElement).toBe(tile);
+        // A phone leaves focus on the page when a button is tapped.
+        tile.blur();
+        open();
+        render({}, { open: false });
+        expect(document.activeElement).toBe(round);
+        // Someone who moved on keeps their place.
+        open();
+        tile.focus();
+        render({}, { open: false });
+        expect(document.activeElement).toBe(tile);
+    } finally {
+        tile.remove();
+    }
+});
+
+test("a person or a party is managed in Party", () => {
+    render({ groups: [friday] });
+    open();
+    act(() =>
+        dock
+            .querySelector<HTMLButtonElement>(
+                'button[aria-label="Manage Friday"]'
+            )
+            .click()
+    );
+    expect(onParty).toHaveBeenLastCalledWith("friday");
+    expect(openSocial).toHaveBeenLastCalledWith("party");
+});
+
+test("says why nothing can be sent while offline, and tries again", () => {
+    render({ groups: [friday] });
+    open();
+    expect(dock.querySelector('[role="alert"]')).toBeNull();
+    render({ status: "offline" });
+    expect(dock.querySelector('[role="alert"]').textContent).toBe(
+        "You’re offline."
+    );
+    act(() => dock.querySelector<HTMLButtonElement>(".notice-primary").click());
+    expect(retry).toHaveBeenCalledTimes(1);
+    // Their own removal is not a matter of trying again.
+    render({ stopped: "removed" });
+    expect(dock.querySelector(".notice-primary")).toBeNull();
+});
+
+test("a controller sends, scrolls and leaves from inside the chat", async () => {
+    jest.useFakeTimers();
+    jest.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(40);
+    const pads = Object.getOwnPropertyDescriptor(navigator, "getGamepads");
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false }));
+    const pad = { index: 0, id: "", mapping: "standard", buttons, axes: [] };
+    Object.defineProperty(navigator, "getGamepads", {
+        configurable: true,
+        value: () => [pad],
+    });
+    const home = jest.fn();
+    const page = { current: document.body };
+    function Pad() {
+        useController(page, {
+            booting: false,
+            editing: false,
+            browsing: true,
+            launch: home,
+            search: home,
+            move: home,
+            cycle: home,
+            chat: home,
+            back: home,
+            details: home,
+            sound: jest.fn(),
+        });
+        return null;
+    }
+    const press = async (index: number) => {
+        for (const pressed of [true, false]) {
+            buttons[index].pressed = pressed;
+            await act(async () => {
+                jest.advanceTimersByTime(64);
+            });
+        }
+    };
+    const hand = document.createElement("div");
+    const loop = createRoot(hand);
+    try {
+        render({ groups: [friday] });
+        open();
+        act(() => loop.render(<Pad />));
+        await act(async () => {
+            jest.advanceTimersByTime(64);
+        });
+        act(() => {
+            input().value = "Good game";
+            Simulate.change(input());
+        });
+        await press(0);
+        expect(groupAction).toHaveBeenCalledWith({
+            action: "message",
+            groupId: "friday",
+            text: "Good game",
+        });
+        // Up and down read the conversation, without leaving the field.
+        const lines = dock.querySelector<HTMLElement>('[role="log"]');
+        lines.scrollBy = jest.fn();
+        await press(12);
+        expect(lines.scrollBy).toHaveBeenCalledWith({ top: -56 });
+        expect(document.activeElement).toBe(input());
+        await press(1);
+        expect(closeChat).toHaveBeenCalledTimes(1);
+        // Nothing of it reached Home, behind the chat.
+        expect(home).not.toHaveBeenCalled();
+    } finally {
+        act(() => loop.unmount());
+        if (pads) Object.defineProperty(navigator, "getGamepads", pads);
+        else Reflect.deleteProperty(navigator, "getGamepads");
+        jest.useRealTimers();
+    }
+});

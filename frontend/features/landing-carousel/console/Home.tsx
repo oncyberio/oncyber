@@ -42,7 +42,8 @@ import useController from "./useController";
 import useFeedback from "./useFeedback";
 import CardShelf from "./Shelf";
 import { Shell } from "./styles";
-import type { SocialMode } from "./SocialSession";
+import type { HomeChatState } from "./HomeChat";
+import type { SocialAlerts, SocialMode } from "./SocialSession";
 import type { JumpPhase } from "./useJump";
 
 interface Props {
@@ -61,12 +62,14 @@ interface Props {
     paused?: boolean;
     returning?: boolean;
     onOutfitChange?: (outfit: Outfit | undefined) => void;
+    chat?: HomeChatState;
+    closeChat: () => void;
     chatDock?: (element: HTMLDivElement | null) => void;
-    social?: SocialMode;
+    social?: "party";
     partyMembers?: readonly PartyMember[];
     openSocial: (mode: SocialMode) => void;
     closeSocial: () => void;
-    unread: number;
+    alerts?: SocialAlerts;
     loading: boolean;
     error: boolean;
     retry: () => void;
@@ -145,10 +148,12 @@ export default function Home({
     onOutfitChange,
     partyMembers = [],
     social,
+    chat,
+    closeChat,
     chatDock,
     openSocial,
     closeSocial,
-    unread,
+    alerts,
     loading,
     error,
     retry,
@@ -238,6 +243,12 @@ export default function Home({
             go(target === "create" && view === "create" ? "back" : target);
         }
     }
+    const chatOpen = !!chat?.open;
+    const toggleChat = () => (chatOpen ? closeChat() : openSocial("chat"));
+    // The first thing to make stands where the lines would. Its button stays.
+    useEffect(() => {
+        if (creating) closeChat();
+    }, [creating, closeChat]);
     const wide = (card: LandingCard) =>
         screenCover(card) ?? coverSources(card)[0];
     const [cover, ...otherCovers] = current
@@ -413,10 +424,10 @@ export default function Home({
             browsing,
             launch,
             search,
-            chat: () => openSocial("chat"),
+            chat: toggleChat,
             details,
             move,
-            back,
+            back: chatOpen ? closeChat : back,
             cycle: (delta) =>
                 switchTo(
                     sections[
@@ -432,8 +443,8 @@ export default function Home({
             data-machine="home-console"
             data-console-input={!inputPaused || undefined}
             data-state={expanded ? "home" : view}
-            data-social={social}
-            data-beside={social === "party" || local?.active ? "" : undefined}
+            data-chat={chatOpen ? "open" : undefined}
+            data-beside={social || local?.active ? "" : undefined}
             data-companions={Math.min(companions, 4) || undefined}
             data-jump={departing ? "departing" : jump}
             data-editing={editing || undefined}
@@ -615,7 +626,6 @@ export default function Home({
                         <p role="alert">{templates.error}</p>
                     )}
                 </main>
-                {browsing && <div ref={chatDock} className="message-dock" />}
                 <Footer
                     {...{
                         muted,
@@ -636,13 +646,26 @@ export default function Home({
                               }
                             : undefined
                     }
-                    keyboardHints={keyboardHints && !panel && !social}
+                    keyboardHints={
+                        keyboardHints && !panel && !social && !chatOpen
+                    }
                     current={browsing ? current : null}
                     online={partyMembers.length}
                     showBack={creating}
-                    chat={() => switchTo("party")}
+                    chatDock={chatDock}
+                    chat={
+                        // Once a party is on, or there is someone to answer.
+                        chat || alerts?.chat
+                            ? {
+                                  open: chatOpen,
+                                  unread: alerts?.messages ?? 0,
+                                  toggle: toggleChat,
+                              }
+                            : undefined
+                    }
+                    party={() => switchTo("party")}
                     partyOpen={!!social}
-                    unread={unread}
+                    invites={alerts?.invites}
                 />
             </div>
             {panel && (

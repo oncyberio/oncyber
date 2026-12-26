@@ -10,7 +10,8 @@ let root: ReturnType<typeof createRoot>;
 let social: any;
 let hidden: boolean;
 let setOpen: (open: boolean) => void;
-let directRequest: { id: string; nonce: number } | undefined;
+let directRequest: { id: string | null; nonce: number } | undefined;
+const onReading = jest.fn();
 const inputRef = React.createRef<HTMLInputElement>();
 const buttonRef = React.createRef<HTMLButtonElement>();
 
@@ -26,6 +27,7 @@ function Chat() {
             buttonRef={buttonRef}
             hidden={hidden}
             directRequest={directRequest}
+            onReading={onReading}
         />
     );
 }
@@ -348,6 +350,45 @@ test("visible chat follows new messages without flagging them unread", () => {
     receive("public", "alice");
     expect(log.scrollTop).toBe(400);
     expect(container.querySelector(".chat-unread-dot")).toBeNull();
+});
+
+test("a log of another size stays at its newest line, unless older ones are read", () => {
+    const observed = new Map<Element, () => void>();
+    const original = window.ResizeObserver;
+    window.ResizeObserver = class {
+        targets: Element[] = [];
+        constructor(private resized: () => void) {}
+        observe(target: Element) {
+            this.targets.push(target);
+            observed.set(target, this.resized);
+        }
+        unobserve() {}
+        disconnect() {
+            this.targets.forEach((target) => observed.delete(target));
+        }
+    } as unknown as typeof ResizeObserver;
+    try {
+        render();
+        openConversation();
+        const log = container.querySelector<HTMLElement>('[role="log"]');
+        const wrap = (scrollHeight: number) =>
+            Object.defineProperties(log, {
+                scrollHeight: { configurable: true, value: scrollHeight },
+                clientHeight: { configurable: true, value: 200 },
+            });
+        wrap(400);
+        act(() => observed.get(log)());
+        expect(log.scrollTop).toBe(400);
+        act(() => {
+            log.scrollTop = 40;
+            log.dispatchEvent(new Event("scroll", { bubbles: true }));
+        });
+        wrap(500);
+        act(() => observed.get(log)?.());
+        expect(log.scrollTop).toBe(40);
+    } finally {
+        window.ResizeObserver = original;
+    }
 });
 
 test("reading older messages preserves position and unread until scrolling to the bottom", () => {
@@ -1429,6 +1470,35 @@ test("a direct request opens that person's conversation, once per nonce", () => 
     openConversation("Alice");
     render();
     expect(selector().getAttribute("aria-label")).toContain("Alice");
+});
+
+test("a request opens the room, and the messages of someone who has left", () => {
+    render();
+    receive("d1", "bob", "self", "On my way");
+    social.players = social.players.filter((player) => player.id !== "bob");
+    directRequest = { id: "bob", nonce: 1 };
+    render();
+    const log = container.querySelector(".chat-log");
+    expect(log.textContent).toContain("On my way");
+    expect(log.textContent).toContain("Bob is no longer nearby");
+    directRequest = { id: null, nonce: 2 };
+    render();
+    expect(selector().getAttribute("aria-label")).toContain("Global");
+    expect(input().getAttribute("aria-label")).toBe("Message the lobby");
+});
+
+test("tells which conversation is on show, and when none is", () => {
+    render();
+    expect(onReading).toHaveBeenLastCalledWith(undefined);
+    act(() => setOpen(true));
+    expect(onReading).toHaveBeenLastCalledWith("global");
+    openPicker();
+    expect(onReading).toHaveBeenLastCalledWith(undefined);
+    openConversation("Alice");
+    expect(onReading).toHaveBeenLastCalledWith("alice");
+    hidden = true;
+    render();
+    expect(onReading).toHaveBeenLastCalledWith(undefined);
 });
 
 test("with the log closed, a notice sits above the input, never below it", () => {

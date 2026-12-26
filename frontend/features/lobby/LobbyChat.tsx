@@ -144,12 +144,18 @@ export default function LobbyChat({
     notices,
     directRequest,
     onDirectChange,
+    onReading,
 }: {
     social: ConversationSocial;
-    /** Open a DM with this person (or character) when `nonce` changes. */
-    directRequest?: { id: string; nonce: number };
+    /**
+     * Open this conversation when `nonce` changes: a person (or character),
+     * a party as `group:<id>`, or the room itself with null.
+     */
+    directRequest?: { id: string | null; nonce: number };
     /** A local character can pay attention while its own DM is open. */
     onDirectChange?: (id?: string) => void;
+    /** The conversation on show, by the ids above ("global" for the room). */
+    onReading?: (id?: string) => void;
     groupConversations?: GroupConversations;
     notices?: React.ReactNode;
     /** The shared view's public conversation is scoped by its transport. */
@@ -206,6 +212,10 @@ export default function LobbyChat({
             open && !pickerOpen && !hidden ? recipient?.id : undefined
         );
     }, [onDirectChange, open, pickerOpen, hidden, recipient?.id]);
+    const reading = open && !pickerOpen && !hidden ? current : undefined;
+    useEffect(() => {
+        onReading?.(reading);
+    }, [onReading, reading]);
     const selectedGroup = groupConversations?.groups.find(
         (group) => group.id === recipient?.groupId
     );
@@ -397,6 +407,16 @@ export default function LobbyChat({
         if (logRef.current && atBottom)
             logRef.current.scrollTop = logRef.current.scrollHeight;
     }, [lastMessageId, atBottom, open, pickerOpen]);
+    // Lines that wrap anew, as over a phone's keyboard, move the end as well.
+    useEffect(() => {
+        const log = logRef.current;
+        if (!log || !atBottom || typeof ResizeObserver === "undefined") return;
+        const observer = new ResizeObserver(() => {
+            log.scrollTop = log.scrollHeight;
+        });
+        observer.observe(log);
+        return () => observer.disconnect();
+    }, [atBottom, open, pickerOpen]);
     // A send that didn't go through is said in the log, at its end.
     useEffect(() => {
         if (!sendError || !logRef.current) return;
@@ -585,8 +605,10 @@ export default function LobbyChat({
         }
     }, [pickerOpen, current, open, inputRef, switching, hidden]);
 
+    // Whether any lines were on show before this render.
+    const shown = useRef(false);
     const choose = (person: Contact | null) => {
-        switchView(() => {
+        const commit = () => {
             if (
                 person?.groupId &&
                 !liveGroups.current.some((group) => group.id === person.groupId)
@@ -599,7 +621,10 @@ export default function LobbyChat({
             setSendError("");
             setPickerOpen(false);
             onOpenChange(true);
-        });
+        };
+        // A chat that opens on a conversation has nothing to fade out first.
+        if (shown.current) switchView(commit);
+        else commit();
     };
     useEffect(() => {
         const request = groupConversations?.request;
@@ -636,13 +661,18 @@ export default function LobbyChat({
             hidden
         )
             return;
-        const person = social.players.find(
-            (item) => item.id === directRequest.id
-        );
-        if (!person) return;
+        const contact =
+            directRequest.id === null
+                ? null
+                : contacts.find((item) => item.id === directRequest.id);
+        if (contact === undefined) return;
         handledDirectRequest.current = directRequest.nonce;
-        choose({ id: person.id, name: person.name, avatar: person.avatar });
-    }, [directRequest?.nonce, social.players, switching, hidden]);
+        choose(contact);
+    }, [directRequest?.nonce, contacts, switching, hidden]);
+    useEffect(() => {
+        shown.current =
+            !hidden && (open || pickerOpen || feedMessages.length > 0);
+    });
     const showSearch = () => {
         if (switching) return;
         focusPicker.current = false;
@@ -1094,7 +1124,9 @@ export default function LobbyChat({
                             >
                                 <span>{selectedGroup.name}</span>
                                 <small>
-                                    {selectedGroup.members.length} people
+                                    {selectedGroup.members.length === 1
+                                        ? "1 person"
+                                        : `${selectedGroup.members.length} people`}
                                 </small>
                             </button>
                             {backToRoom}

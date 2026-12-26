@@ -95,6 +95,22 @@ function press(root: HTMLElement, opt: Options, key: string, pad: boolean) {
         return;
     const x = Number(key === "ArrowRight") - Number(key === "ArrowLeft");
     const y = Number(key === "ArrowDown") - Number(key === "ArrowUp");
+    const chat = !modal && active.closest("[data-home-chat]");
+    if (pad && chat && (x || y || key === "Enter" || key === "Escape")) {
+        // The chat answers what it answers on a keyboard. What it leaves
+        // alone sends, presses, scrolls, or moves on along the footer.
+        if (!sendKey()) return true;
+        if (key === "Enter") {
+            if (active instanceof HTMLInputElement)
+                active.form?.requestSubmit();
+            else active.click();
+            return true;
+        }
+        if (y) {
+            chat.querySelector('[role="log"]')?.scrollBy({ top: y * 56 });
+            return true;
+        }
+    }
     const find = (selector: string) =>
         root.querySelector<HTMLElement>(selector);
     const focus = (el: HTMLElement) => {

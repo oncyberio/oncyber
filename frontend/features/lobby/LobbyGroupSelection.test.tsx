@@ -25,7 +25,7 @@ let root: ReturnType<typeof createRoot>, container: HTMLDivElement;
 let props: any;
 const originalMedia = window.matchMedia;
 function Chat() {
-    const [open, onOpenChange] = useState(true);
+    const [open, onOpenChange] = useState(!props.closed);
     return (
         <LobbyChat
             social={{
@@ -47,6 +47,7 @@ function Chat() {
             open={open}
             onOpenChange={onOpenChange}
             hidden={props.hidden}
+            directRequest={props.directRequest}
             inputRef={useRef<HTMLInputElement>(null)}
             buttonRef={useRef<HTMLButtonElement>(null)}
         />
@@ -117,6 +118,18 @@ test("an external group request arriving during exit waits and then selects the 
     expect(props.onSelect).toHaveBeenCalledWith("g");
 });
 
+test("a closed chat opens straight on a party, with nothing to fade out", () => {
+    enableMotion();
+    render({ closed: true });
+    render({ directRequest: { id: "group:g", nonce: 1 } });
+    expect(container.querySelector("section").dataset.viewPhase).toBe("idle");
+    expect(input().getAttribute("aria-label")).toBe("Message Friends");
+    expect(container.querySelector(".chat-log").textContent).toContain(
+        "Private group history"
+    );
+    expect(props.onSelect).toHaveBeenCalledWith("g");
+});
+
 test("a request received while hidden waits until visible without stealing focus", () => {
     const outside = document.createElement("button");
     document.body.append(outside);
@@ -153,6 +166,7 @@ test("leaving clears selected group, private history, unread marker, and draft b
 
 test("membership loss cancels selection before the delayed group commit", () => {
     enableMotion();
+    render();
     render({ request: { id: "g", nonce: 1 } });
     advance(160);
     render({ groups: [] });

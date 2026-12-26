@@ -60,7 +60,7 @@ function render(session?: LocalSession, onOpen?: () => () => void) {
     act(() =>
         root.render(
             <LocalPlayersProvider enabled session={session} onOpen={onOpen}>
-                <PartyButton chat={jest.fn()} unread={0} partyOpen={false} />
+                <PartyButton party={jest.fn()} partyOpen={false} />
                 <PlayersButton />
             </LocalPlayersProvider>
         )
@@ -270,8 +270,7 @@ test("the landing hints follow the host PS5 pad, not the second Xbox pad", async
                     launch={launch}
                     back={noop}
                     partyOpen={false}
-                    chat={noop}
-                    unread={0}
+                    party={noop}
                 />
             </div>
         );

@@ -6,7 +6,7 @@ import type { LandingCard } from "../types";
 import { orbitMs } from "./useJump";
 import type { Navigation } from "./navigation";
 import { useLocalPlayers } from "@features/local-players/LocalPlayers";
-import { PadGlyph } from "@features/controller/PadGlyph";
+import { PadGlyph, PadOr } from "@features/controller/PadGlyph";
 import { buttonLabel, type PadFamily } from "../../../../games/runtime/src/pad";
 
 type Tab = Navigation["previous"] | "create";
@@ -93,39 +93,106 @@ export function Tools({
     );
 }
 
-interface SocialProps {
-    chat: () => void;
-    unread: number;
-    partyOpen: boolean;
-    online?: number;
+/** How many wait on a button, spelled out for a screen reader. */
+function Waiting({
+    id,
+    count,
+    label,
+}: {
+    id: string;
+    count: number;
+    label: string;
+}) {
+    return (
+        <>
+            <span hidden id={id}>
+                {label}
+            </span>
+            <span className="unread" aria-hidden="true">
+                {count > 99 ? "99+" : count}
+            </span>
+        </>
+    );
 }
 
-export function PartyButton({
-    chat,
-    unread,
-    partyOpen,
-    online = 0,
-}: SocialProps) {
+interface ChatProps {
+    open: boolean;
+    unread: number;
+    toggle: () => void;
+}
+
+/** Left of Party. The chat opens out of it, and it becomes the way out. */
+export function ChatButton({ open, unread, toggle }: ChatProps) {
     const { t } = useCyberTranslation();
-    const guests = useLocalPlayers()?.session.players.length ?? 0;
-    const companions = guests + online;
-    const countId = useId();
     const unreadId = useId();
-    const descriptions = [companions > 0 && countId, unread > 0 && unreadId]
-        .filter(Boolean)
-        .join(" ");
+    const label = t(open ? "Close chat" : "Chat");
+    // Open, the chat itself says which conversation has something new.
+    const waiting = !open && unread > 0;
     return (
         <button
             type="button"
             className="plain"
             data-console-chat=""
+            aria-expanded={open}
+            aria-label={label}
+            title={label}
+            aria-describedby={waiting ? unreadId : undefined}
+            onClick={toggle}
+        >
+            {open ? (
+                <PadOr name="menu-back">
+                    <Icon name="close" />
+                </PadOr>
+            ) : (
+                <Icon name="chat" strokeWidth="1.5" />
+            )}
+            {waiting && (
+                <Waiting
+                    id={unreadId}
+                    count={unread}
+                    label={t("{count} unread", { count: unread })}
+                />
+            )}
+        </button>
+    );
+}
+
+interface PartyProps {
+    party: () => void;
+    partyOpen: boolean;
+    invites?: number;
+    online?: number;
+    /** With the round button beside it, Party is only about people. */
+    chats?: boolean;
+}
+
+export function PartyButton({
+    party,
+    partyOpen,
+    invites = 0,
+    online = 0,
+    chats = true,
+}: PartyProps) {
+    const { t } = useCyberTranslation();
+    const guests = useLocalPlayers()?.session.players.length ?? 0;
+    const companions = guests + online;
+    const countId = useId();
+    const invitesId = useId();
+    const descriptions = [companions > 0 && countId, invites > 0 && invitesId]
+        .filter(Boolean)
+        .join(" ");
+    const label = t(chats ? "Party and chat" : "Party");
+    return (
+        <button
+            type="button"
+            className="plain"
             data-console-party=""
             aria-expanded={partyOpen}
-            aria-label={t("Party and chat")}
-            title={t("Party and chat")}
+            aria-label={label}
+            title={label}
             aria-describedby={descriptions || undefined}
             aria-haspopup="dialog"
-            onClick={chat}
+            onClick={party}
         >
             <svg
                 viewBox="0 0 24 24"
@@ -153,21 +220,26 @@ export function PartyButton({
                     {companions + 1}
                 </span>
             )}
-            {unread > 0 && (
-                <>
-                    <span hidden id={unreadId}>
-                        {t("{count} unread", { count: unread })}
-                    </span>
-                    <span className="unread" aria-hidden="true">
-                        {unread > 99 ? "99+" : unread}
-                    </span>
-                </>
+            {invites > 0 && (
+                <Waiting
+                    id={invitesId}
+                    count={invites}
+                    label={t(
+                        invites === 1
+                            ? "1 invite waiting"
+                            : "{count} invites waiting",
+                        { count: invites }
+                    )}
+                />
             )}
         </button>
     );
 }
 
-interface Props extends SocialProps {
+interface Props extends Omit<PartyProps, "chats"> {
+    chat?: ChatProps;
+    /** Where the chat opens, between its button and Party. */
+    chatDock?: (element: HTMLDivElement | null) => void;
     current: LandingCard;
     hints: boolean;
     family?: PadFamily;
@@ -184,9 +256,11 @@ interface Props extends SocialProps {
 }
 export function Footer({
     current,
+    party,
     partyOpen,
+    invites,
     chat,
-    unread,
+    chatDock,
     hints,
     family = "generic",
     keyboardHints,
@@ -222,12 +296,17 @@ export function Footer({
     return (
         <footer>
             <div className="utility">
-                <PartyButton
-                    chat={chat}
-                    unread={unread}
-                    partyOpen={partyOpen}
-                    online={online}
-                />
+                <div className="social">
+                    {chat && <ChatButton {...chat} />}
+                    <div className="chat-dock" ref={chatDock} />
+                    <PartyButton
+                        party={party}
+                        partyOpen={partyOpen}
+                        invites={invites}
+                        online={online}
+                        chats={!chat}
+                    />
+                </div>
                 <button
                     className="plain"
                     title={sound}

@@ -6,7 +6,6 @@ import {
     type MutableRefObject,
     type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { useIsoLayoutEffect } from "@components/hooks/useIsoLayoutEffect";
 import { useKeyboardLift } from "@utils/browser/keyboardLift";
@@ -32,7 +31,6 @@ import {
     groupKey,
     directKey,
     threadFor,
-    latestMessage,
     type Contact,
 } from "./SocialThreads";
 
@@ -41,9 +39,10 @@ export interface PartyTools {
     controls?: () => void;
 }
 interface Props extends PartyTools {
-    mode: Mode | undefined;
-    chatDock?: HTMLElement | null;
-    openSocial: (mode: Mode) => void;
+    mode: Exclude<Mode, "chat"> | undefined;
+    /** The party whose chat was last opened on Home. */
+    partyId?: string;
+    openSocial: (mode: Mode, thread?: string) => void;
     tripNotice?: ReactNode;
     social: Connection;
     close: () => void;
@@ -574,8 +573,8 @@ function People({
 export default function Social({
     controls,
     mode,
+    partyId,
     social,
-    chatDock,
     openSocial,
     tripNotice,
     close,
@@ -609,8 +608,7 @@ export default function Social({
     );
     const connected = social.status === "connected";
     const channel =
-        selected ??
-        (mode === "party" && groups[0] ? groupKey(groups[0].id) : "global");
+        selected ?? (mode && groups[0] ? groupKey(groups[0].id) : "global");
     const party = groups.find((group) => groupKey(group.id) === channel);
     usePartyRoster(social, party, onPartyMembers);
     const privateChat = channel.startsWith("direct:");
@@ -618,13 +616,17 @@ export default function Social({
         ? peers?.get(channel.slice("direct:".length))
         : undefined;
     const draft = drafts[channel] || "";
-    const floating = mode === "chat";
     const creating = view === "new";
     const recipient = direct || party;
 
+    // Party adds people to the party being talked to.
+    useIsoLayoutEffect(() => {
+        if (partyId) setChannel(groupKey(partyId));
+    }, [partyId]);
     // Pin the selected thread even if membership or presence changes.
     useIsoLayoutEffect(() => {
-        if (mode && connected && selected === undefined) setChannel(channel);
+        if (mode && connected && selected === undefined)
+            setChannel((now) => now ?? channel);
         onView?.(mode && connected && view === "chat" ? channel : "");
     }, [mode, connected, selected, channel, view, onView]);
     useIsoLayoutEffect(() => {
@@ -636,10 +638,9 @@ export default function Social({
         // Touch browsers can leave focus on the document when a button opens a dialog.
         const opener =
             document.activeElement === document.body
-                ? document.querySelector<HTMLElement>("[data-console-chat]")
+                ? document.querySelector<HTMLElement>("[data-console-party]")
                 : document.activeElement;
-        if (mode === "chat") el.show();
-        else el.showModal();
+        el.showModal();
         return () => {
             pendingCopy.current = "";
             el.close();
@@ -653,30 +654,9 @@ export default function Social({
             }
         };
     }, [mode]);
-    // The on-screen conversation has no backdrop. The same tap can close it
-    // and select a thumbnail.
-    useEffect(() => {
-        if (!floating) return;
-        function outside(event: Event) {
-            const target = event.target;
-            if (
-                !(target instanceof Node) ||
-                !dialog.current?.open ||
-                dialog.current.contains(target)
-            )
-                return;
-            close();
-        }
-        document.addEventListener("pointerdown", outside, true);
-        document.addEventListener("focusin", outside);
-        return () => {
-            document.removeEventListener("pointerdown", outside, true);
-            document.removeEventListener("focusin", outside);
-        };
-    }, [floating, close]);
     useIsoLayoutEffect(() => {
         const target =
-            mode === "chat" || privateChat || creating
+            privateChat || creating
                 ? "form input"
                 : ".quick-actions button:enabled";
         dialog.current?.querySelector<HTMLElement>(target)?.focus();
@@ -693,40 +673,7 @@ export default function Social({
             )?.focus({ preventScroll: true });
     });
 
-    const last = useMemo(
-        () => (chatDock && connected ? latestMessage(social) : undefined),
-        [chatDock, connected, groups, messages, sessionId]
-    );
-    const preview =
-        last &&
-        createPortal(
-            <button
-                className="plain last-message"
-                type="button"
-                data-last-message=""
-                hidden={!!mode}
-                onClick={() => {
-                    choose(last.thread);
-                    openSocial("chat");
-                }}
-            >
-                <Portrait url={last.message.avatar} />
-                <strong>
-                    <bdi>
-                        {last.message.sessionId === sessionId
-                            ? t("You")
-                            : last.message.name}
-                    </bdi>
-                </strong>
-                <span dir="auto">
-                    {last.thread.startsWith("direct:")
-                        ? t("Direct message")
-                        : last.message.text}
-                </span>
-            </button>,
-            chatDock
-        );
-    if (!mode) return preview ?? null;
+    if (!mode) return null;
     function choose(id: string, panel: typeof view = "chat") {
         pendingCopy.current = "";
         setChannel(id);
@@ -1043,37 +990,6 @@ export default function Social({
         </div>
     );
 
-    function quickChat() {
-        return (
-            <>
-                <button
-                    type="button"
-                    className="plain chat-thread"
-                    id="social-title"
-                    onClick={() => openSocial("party")}
-                    title={t("Open party and chat")}
-                >
-                    <Icon
-                        name={privateChat ? "user" : party ? "people" : "globe"}
-                        size={17}
-                    />
-                    <bdi>
-                        {recipient?.name ||
-                            t(
-                                channel === "global"
-                                    ? "Global"
-                                    : privateChat
-                                    ? "Direct message"
-                                    : "Conversation unavailable"
-                            )}
-                    </bdi>
-                    <Icon name="up" size={15} />
-                </button>
-                {connectionStatus() ?? conversation()}
-            </>
-        );
-    }
-
     function sidebar() {
         return (
             <>
@@ -1096,7 +1012,7 @@ export default function Social({
                             className="plain float-chat"
                             title={t("Chat on screen")}
                             aria-label={t("Chat on screen")}
-                            onClick={() => openSocial("chat")}
+                            onClick={() => openSocial("chat", channel)}
                         >
                             <svg
                                 aria-hidden="true"
@@ -1187,43 +1103,38 @@ export default function Social({
     }
 
     return (
-        <>
-            {preview}
-            <SocialDialog
-                data-console-dialog={mode}
-                ref={dialog}
-                aria-labelledby="social-title"
-                onCancel={(event) => {
-                    event.preventDefault();
+        <SocialDialog
+            data-console-dialog={mode}
+            ref={dialog}
+            aria-labelledby="social-title"
+            onCancel={(event) => {
+                event.preventDefault();
+                dismiss();
+            }}
+            onClick={(e) => {
+                if (e.target === e.currentTarget) dismiss();
+            }}
+            onKeyDown={(e) => {
+                if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
                     dismiss();
-                }}
-                onClick={(e) => {
-                    if (e.target === e.currentTarget) dismiss();
-                }}
-                onKeyDown={(e) => {
-                    if (e.key === "Escape" && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        dismiss();
-                    }
-                }}
-            >
-                <div className="body" data-view={view}>
-                    <div aria-hidden="true" className="grip" {...grip} />
-                    <button
-                        type="button"
-                        aria-label={t("Close")}
-                        className="plain dismiss"
-                        onClick={dismiss}
-                    >
-                        <Icon name="close" size={24} />
-                    </button>
-                    {floating ? quickChat() : sidebar()}
-                    {connected && error && <p role="alert">{error}</p>}
-                    {connected && !floating && notice && (
-                        <p role="status">{notice}</p>
-                    )}
-                </div>
-            </SocialDialog>
-        </>
+                }
+            }}
+        >
+            <div className="body" data-view={view}>
+                <div aria-hidden="true" className="grip" {...grip} />
+                <button
+                    type="button"
+                    aria-label={t("Close")}
+                    className="plain dismiss"
+                    onClick={dismiss}
+                >
+                    <Icon name="close" size={24} />
+                </button>
+                {sidebar()}
+                {connected && error && <p role="alert">{error}</p>}
+                {connected && notice && <p role="status">{notice}</p>}
+            </div>
+        </SocialDialog>
     );
 }

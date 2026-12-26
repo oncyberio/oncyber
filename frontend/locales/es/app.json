@@ -860,5 +860,15 @@
     "Hold the button next to USB-C until the four green lights start moving.": "Mantén el botón junto al USB-C hasta que las cuatro luces verdes empiecen a moverse.",
     "While the green lights move, select Pro Controller.": "Mientras las luces verdes se mueven, elige Pro Controller.",
     "Detach the Joy-Cons. Hold the small round button on one inner rail until the lights move.": "Separa los Joy-Con. Mantén el botón redondo pequeño del riel interior de uno hasta que las luces se muevan.",
-    "Select Joy-Con (L) or Joy-Con (R) while its lights move. Repeat for the other side.": "Elige Joy-Con (L) o Joy-Con (R) mientras sus luces se mueven. Repite con el otro lado."
+    "Select Joy-Con (L) or Joy-Con (R) while its lights move. Repeat for the other side.": "Elige Joy-Con (L) o Joy-Con (R) mientras sus luces se mueven. Repite con el otro lado.",
+    "Chat": "Chat",
+    "Close chat": "Cerrar chat",
+    "Party and chat": "Fiesta y chat",
+    "{count} unread": "{count} sin leer",
+    "1 invite waiting": "1 invitación pendiente",
+    "{count} invites waiting": "{count} invitaciones pendientes",
+    "{count} in party": "{count} en la fiesta",
+    "Direct message": "Mensaje directo",
+    "You’re offline.": "Estás sin conexión.",
+    "Retry": "Reintentar"
 }

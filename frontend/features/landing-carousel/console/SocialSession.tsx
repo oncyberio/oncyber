@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { UserContext } from "@components/context/UserContext";
 import { useProfilePhoto } from "@features/lobby/profilePhoto";
 import useLobbySocial from "@features/lobby/useLobbySocial";
+import HomeChat, { type HomeChatState } from "./HomeChat";
 import Social, { type PartyTools } from "./Social";
 import type { PartyMember } from "./PartyFigures";
 import { useCyberTranslation } from "@components/context/I18nContext";
@@ -16,12 +17,20 @@ import { lobbyAvatarScale } from "@utils/avatarSize";
 
 export type SocialMode = "chat" | "party";
 export type SocialConnection = ReturnType<typeof useLobbySocial>;
+/** What waits for the visitor, and whether they have someone to talk to. */
+export interface SocialAlerts {
+    chat: boolean;
+    messages: number;
+    invites: number;
+}
 
 /** Loaded on Chat, Party or lobby entry. Stay on the same
  * socket through Jump In so guest IDs, invites and the private chat survive. */
 export default function SocialSession({
     controls,
     mode,
+    chat,
+    closeChat,
     chatDock,
     openSocial,
     previewCardId,
@@ -34,15 +43,17 @@ export default function SocialSession({
     onPartyMembers,
     stageModel,
 }: PartyTools & {
-    mode?: SocialMode;
+    mode?: "party";
+    chat?: HomeChatState;
+    closeChat: () => void;
     chatDock?: HTMLElement | null;
-    openSocial: (mode: SocialMode) => void;
+    openSocial: (mode: SocialMode, thread?: string) => void;
     previewCardId?: string;
     onHosting?: (id?: string, games?: boolean) => void;
     reviewTrip?: () => void;
     close: () => void;
     lobby?: (connection: SocialConnection) => ReactNode;
-    onUnread: (count: number) => void;
+    onUnread: (alerts: SocialAlerts) => void;
     onJoined: (joined: boolean) => void;
     onPartyMembers?: (members: readonly PartyMember[]) => void;
     stageModel?: string;
@@ -52,6 +63,7 @@ export default function SocialSession({
         useContext(UserContext);
     const avatar = useProfilePhoto(userData);
     const member = authenticated && !isAnonymous;
+    const account = member && user?.id;
     const social = useLobbySocial({
         enabled: true,
         identity: {
@@ -77,6 +89,7 @@ export default function SocialSession({
             travel.responses[sessionId] === "pending"
     );
     const offerCount = offers.length;
+    const hasParty = social.groups.length > 0;
     const invitation =
         !inside && reviewTrip && offerCount > 0 ? (
             <TripNotice role="status" data-floating={!mode || undefined}>
@@ -92,7 +105,10 @@ export default function SocialSession({
             </TripNotice>
         ) : null;
     useGroupPreview(social, previewCardId, onHosting, inside);
+    // One conversation at a time is being read: Party's, or the one on Home.
     const [active, setActive] = useState("");
+    const [reading, setReading] = useState<string>();
+    const [partyId, setPartyId] = useState<string>();
     const [unread, setUnread] = useState<Record<string, number>>({});
     const joined = useRef(Date.now());
     const seen = useRef(new Map<string, number>());
@@ -137,30 +153,39 @@ export default function SocialSession({
     useEffect(() => {
         // Reading one conversation must not clear notifications for another.
         const counts: Record<string, number> = {};
+        const onShow = mode ? active : reading;
         let total = 0;
+        let direct = false;
         for (const message of [...messages, ...groupMessages]) {
-            if (message.sessionId === sessionId) continue;
             const id = threadFor(message, sessionId);
+            direct ||= !!id?.startsWith("direct:");
+            if (message.sessionId === sessionId) continue;
             if (
                 !id ||
                 message.sentAt <= (seen.current.get(id) ?? joined.current)
             )
                 continue;
-            if (inside || (mode && id === active))
-                seen.current.set(id, message.sentAt);
+            if (inside || id === onShow) seen.current.set(id, message.sentAt);
             else {
                 counts[id] = (counts[id] || 0) + 1;
-                total++;
+                // The lobby's talk is there to read, not to call them over.
+                if (id !== "global") total++;
             }
         }
         setUnread(counts);
-        onUnread(inside ? 0 : invitations.length + offerCount + total);
+        onUnread({
+            chat: direct || hasParty,
+            messages: total,
+            invites: inside ? 0 : invitations.length + offerCount,
+        });
     }, [
         sessionId,
         mode,
         active,
+        reading,
         messages,
         groupMessages,
+        hasParty,
         invitations,
         offerCount,
         inside,
@@ -170,12 +195,26 @@ export default function SocialSession({
         <>
             {lobby?.(social)}
             {!mode && invitation}
+            {!inside && chatDock && (
+                <HomeChat
+                    // Someone else's account starts with an empty chat.
+                    key={String(account)}
+                    social={social}
+                    dock={chatDock}
+                    chat={chat}
+                    unread={unread}
+                    openSocial={openSocial}
+                    closeChat={closeChat}
+                    onReading={setReading}
+                    onParty={setPartyId}
+                />
+            )}
             <Social
                 controls={controls}
-                chatDock={inside ? null : chatDock}
+                partyId={partyId}
                 openSocial={openSocial}
                 tripNotice={invitation}
-                key={JSON.stringify([member && user?.id, sessionId])}
+                key={JSON.stringify([account, sessionId])}
                 social={social}
                 mode={inside ? undefined : mode}
                 unread={unread}

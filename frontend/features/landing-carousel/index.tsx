@@ -24,7 +24,12 @@ import { useJump } from "./console/useJump";
 import type { Outfit } from "./console/AvatarLooks";
 import type { PartyMember } from "./console/PartyFigures";
 import type { Panel } from "./console/Panels";
-import type { SocialMode, SocialConnection } from "./console/SocialSession";
+import type { HomeChatState } from "./console/HomeChat";
+import type {
+    SocialAlerts,
+    SocialMode,
+    SocialConnection,
+} from "./console/SocialSession";
 import { setControllerPanelOpen } from "@features/controller/controllerStore";
 import ImmersiveViewportStyle from "@features/content-host/ImmersiveViewportStyle";
 import dynamic from "next/dynamic";
@@ -225,7 +230,9 @@ function LandingContent(props: LandingPageProps) {
         homeQuery(outsideLobby(router.query));
     const returning = consoleLobby && lobbyClosing && !!props.consoleGames;
     const [chatDock, setChatDock] = useState<HTMLDivElement | null>(null);
-    const [socialMode, setSocialMode] = useState<SocialMode>();
+    const [socialMode, setSocialMode] = useState<"party">();
+    // Set once they have opened it, and open or closed from then on.
+    const [chat, setChat] = useState<HomeChatState>();
     const [panel, setPanel] = useState<Panel>();
     const [partyMembers, setPartyMembers] = useState<readonly PartyMember[]>(
         []
@@ -236,15 +243,23 @@ function LandingContent(props: LandingPageProps) {
         setHosting(id ? { id, games } : undefined);
     }, []);
     const [joined, setJoined] = useState(false);
-    const [unread, setUnread] = useState(0);
-    const openSocial = useCallback((mode: SocialMode) => {
-        setSocialMode(mode);
+    const [alerts, setAlerts] = useState<SocialAlerts>();
+    // Party opens over the chat, which is still there once Party closes.
+    const openSocial = useCallback((mode: SocialMode, thread?: string) => {
         setJoined(true);
+        setSocialMode(mode === "party" ? mode : undefined);
+        if (mode === "chat") setChat({ open: true, thread });
     }, []);
     const closeSocial = useCallback(() => setSocialMode(undefined), []);
+    const closeChat = useCallback(
+        () => setChat((chat) => (chat?.open ? { open: false } : chat)),
+        []
+    );
     useEffect(() => {
-        if (inLobby) closeSocial();
-    }, [inLobby, closeSocial]);
+        if (!inLobby) return;
+        closeSocial();
+        closeChat();
+    }, [inLobby, closeSocial, closeChat]);
     const mainRef = useRef<HTMLElement>(null);
     useEffect(() => {
         mainRef.current?.toggleAttribute("inert", inLobby);
@@ -823,6 +838,7 @@ function LandingContent(props: LandingPageProps) {
     const blocked = inLobby || !!jump.phase;
     function enterLobby(card?: LandingCard, inviteGroupId?: string) {
         closeSocial();
+        closeChat();
         setArrival({ card, inviteGroupId, outfit, owner });
         jump.start();
         setLobby(true);
@@ -863,10 +879,12 @@ function LandingContent(props: LandingPageProps) {
                 onOutfitChange={setOutfit}
                 partyMembers={partyMembers}
                 social={socialMode}
+                chat={chat}
+                closeChat={closeChat}
                 chatDock={setChatDock}
                 openSocial={openSocial}
                 closeSocial={closeSocial}
-                unread={unread}
+                alerts={alerts}
                 onPreviewCard={setPreviewCardId}
                 hosting={joined ? hosting : undefined}
                 enterLobby={enterLobby}
@@ -1231,7 +1249,7 @@ function LandingContent(props: LandingPageProps) {
             shade={inLobby}
             onOpen={() => {
                 // One sidebar at a time. Back returns to Party.
-                if (socialMode !== "party") return;
+                if (!socialMode) return;
                 closeSocial();
                 return () => openSocial("party");
             }}
@@ -1255,6 +1273,8 @@ function LandingContent(props: LandingPageProps) {
                             closeSocial();
                             setPanel("controls");
                         }}
+                        chat={chat}
+                        closeChat={closeChat}
                         chatDock={home && !blocked ? chatDock : null}
                         openSocial={openSocial}
                         onJoined={setJoined}
@@ -1268,7 +1288,7 @@ function LandingContent(props: LandingPageProps) {
                         onHosting={onHosting}
                         close={closeSocial}
                         lobby={inLobby ? renderLobby : undefined}
-                        onUnread={setUnread}
+                        onUnread={setAlerts}
                     />
                 )}
             </LobbyPage>
