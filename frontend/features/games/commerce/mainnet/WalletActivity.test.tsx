@@ -69,14 +69,24 @@ test("the inline dollar limit opens Manage independently of the verified receipt
             button
         );
         const receipt = host.querySelector("[data-receipt] button");
-        expect(receipt.querySelector(".copy").textContent).toBe("Lemonade");
+        expect(receipt.querySelector(".copy > span").textContent).toBe(
+            "Lemonade"
+        );
         expect(receipt.querySelector(".charge").textContent).toBe("−2¢");
         expect(receipt.textContent).not.toContain("Paid");
-        expect(receipt.textContent).not.toContain("left");
+        expect(receipt.querySelector("small").textContent).toBe("6.98$ left");
+        expect(receipt.getAttribute("aria-label")).toContain(
+            "Auto-pay, 6.98$ left"
+        );
         expect(receipt.getAttribute("aria-label")).toContain("−0.1¢");
         expect(receipt.getAttribute("aria-label")).toContain("Lemonade paid");
         act(() => (receipt as HTMLButtonElement).click());
         expect(manage).toHaveBeenCalledTimes(2);
+        for (const props of [{ paused: true }, { grant: undefined }]) {
+            draw({ ...props, purchase: {} });
+            expect(receipt.querySelector("small")).toBeNull();
+            expect(receipt.getAttribute("aria-label")).not.toContain("left");
+        }
         expect(
             draw({ grant: { ...grant, remaining: 79_578n } }).textContent
         ).toBe("0.08$ left");
@@ -93,16 +103,17 @@ test("the inline dollar limit opens Manage independently of the verified receipt
         draw({ purchase: { automatic: true, bird }, birdStatus: "Later" });
         const pill = status().querySelector("button");
         expect(status().hasAttribute("data-receipt")).toBe(true);
-        expect(pill.querySelector(".copy").textContent).toBe("Ziggy");
+        expect(pill.querySelector(".copy > span").textContent).toBe("Ziggy");
+        expect(pill.querySelector("small").textContent).toBe("6.98$ left");
         expect(pill.querySelector(".charge").textContent).toBe("−$1.93");
         expect(
             pill.querySelector("[data-portrait] img").getAttribute("src")
         ).toBe("/ziggy.webp");
         expect(pill.getAttribute("aria-label")).toBe(
-            "Ziggy collected · $1.93. Manage wallet"
+            "Ziggy collected · $1.93. Auto-pay, 6.98$ left. Manage wallet"
         );
         // One followed since a reload has no price, and a new one no picture.
-        draw({ purchase: { bird: { name: "Pearl" } } });
+        draw({ paused: true, purchase: { bird: { name: "Pearl" } } });
         expect(status().querySelector(".charge").textContent).toBe("Collected");
         expect(status().querySelector("img")).toBeNull();
         expect(

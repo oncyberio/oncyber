@@ -49,6 +49,7 @@ export function walletActivity(
     );
     if (purchase) {
         const { bird } = purchase;
+        const remaining = !paused && left;
         const receipt = bird
             ? {
                   label: `${bird.name} collected${
@@ -82,9 +83,16 @@ export function walletActivity(
                         type="button"
                         onClick={manage}
                         title="Manage wallet"
-                        aria-label={receipt.label + ". Manage wallet"}
+                        aria-label={
+                            receipt.label +
+                            (remaining ? ". Auto-pay, " + remaining : "") +
+                            ". Manage wallet"
+                        }
                     >
-                        <span className="copy">{receipt.name}</span>
+                        <span className="copy">
+                            <span>{receipt.name}</span>
+                            {remaining && <small>{remaining}</small>}
+                        </span>
                         <span className="charge">{receipt.charge}</span>
                         <span
                             className="product"
@@ -265,11 +273,18 @@ const Activity = styled.div`
             background-color: ${lobby.glass.profileWash};
         }
         .copy {
-            display: block;
-            overflow: hidden;
+            min-width: 0;
             max-width: 20ch;
-            text-overflow: ellipsis;
             margin-right: ${base.radius.inset}px;
+        }
+        .copy > span {
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .copy > small {
+            font: ${base.font.size.xs}px / 1.1 var(--oc-mono);
+            color: ${base.color.selectionEnd};
         }
         .charge {
             font: ${base.font.size.sm}px / 1.35 var(--oc-mono);
