@@ -12,7 +12,7 @@ import Icon from "../components/Icon";
 import { contacts, threadFor } from "./SocialThreads";
 import { useJoinLink } from "./useJoinLink";
 import { useGroupPreview } from "@features/lobby/useGroupPreview";
-import { builtinAvatarUrl, stageDefault } from "./AvatarLooks";
+import { builtinAvatarUrl, faceOf, stageDefault } from "./AvatarLooks";
 import { pfpAvatarId } from "@utils/defaultAvatar";
 import { readTravelAvatar } from "@utils/travelAvatar";
 import { lobbyAvatarScale } from "@utils/avatarSize";
@@ -146,33 +146,29 @@ export default function SocialSession({
     useEffect(() => {
         if (social.groups.length) onJoined(true);
     }, [social.groups.length, onJoined]);
+    const selected = userData?.settings?.vrm;
+    /** The avatar that everyone sees this visitor with. */
+    const vrmUrl =
+        stageModel ||
+        readTravelAvatar(userData)?.url ||
+        builtinAvatarUrl(
+            member &&
+                (!selected || selected === "square" || selected === "check")
+                ? pfpAvatarId(userData)
+                : selected
+        ) ||
+        stageDefault.url;
     const { updateAvatar } = social;
     useEffect(() => {
         if (inside) return;
-        const selected = userData?.settings?.vrm;
-        const id =
-            member &&
-            (!selected || selected === "square" || selected === "check")
-                ? pfpAvatarId(userData)
-                : selected;
-        updateAvatar({
-            vrmUrl:
-                stageModel ||
-                readTravelAvatar(userData)?.url ||
-                builtinAvatarUrl(id) ||
-                stageDefault.url,
-            scale: lobbyAvatarScale(userData?.settings),
-        });
+        updateAvatar({ vrmUrl, scale: lobbyAvatarScale(userData?.settings) });
         setLobbyPresence(true);
     }, [
         inside,
-        member,
-        userData?.avatarContractAddress,
-        stageModel,
+        vrmUrl,
         setLobbyPresence,
         updateAvatar,
         userData?.settings,
-        userData?.walletId,
         sessionId,
     ]);
     useEffect(() => {
@@ -247,6 +243,7 @@ export default function SocialSession({
                     key={String(account)}
                     line={line}
                     social={social}
+                    face={faceOf({ id: "me", avatar, vrmUrl })}
                     unread={unread}
                     person={person}
                     onPerson={(id) => openSocial("party", id)}

@@ -577,6 +577,15 @@ UI additions subtle and use Liquid Glass sparingly." How it works is in
 -   The Party page is the shared dark sidebar, at the left and without a shade,
     so that the people it is about stay in view. The chat is no panel: its
     lines lie over the lower left corner, as in a game.
+-   How a game can be played is shown, not only said (an explicit user
+    direction: a sign that tells people directly that they can invite
+    friends). Under its title a game has a round seat for everyone it takes:
+    your own face in the first, your friends' in the next, and a + in every
+    free one. Only the next free seat is bright. The row is one button and
+    opens the Party page. Beside it, two short lines: "Solo or with friends",
+    "1 to 8 players". A game for one has one seat and nothing to press.
+-   Every game's tile has the same in small: a dark pill with one or two
+    people and the number.
 -   Who is playing now has a green dot. How many a game takes is said apart
     from it, in the quiet ink.
 

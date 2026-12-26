@@ -24,6 +24,7 @@ import EmptyState from "@ui/components/EmptyState";
 import InlineError from "@ui/components/InlineError";
 import Sidebar from "@ui/components/Sidebar";
 import Icon from "../components/Icon";
+import { faceOf } from "./AvatarLooks";
 import { readyCount } from "./homeAction";
 import { InviteCards } from "./PartyCards";
 import type { SocialConnection } from "./SocialSession";
@@ -40,6 +41,8 @@ const COPIED_MS = 2800;
 interface Props {
     line: PartyLine | null;
     social: SocialConnection;
+    /** The visitor's own picture, known before the lobby answers. */
+    face?: string;
     /** Unread messages by conversation (SocialThreads.ts). */
     unread?: Record<string, number>;
     /** Someone on the stage was picked: `online-<id>` or `local-<pad>`. */
@@ -60,6 +63,7 @@ interface Props {
 export default function PartySidebar({
     line,
     social,
+    face,
     unread = {},
     person,
     onPerson,
@@ -102,7 +106,7 @@ export default function PartySidebar({
         >
             <Party
                 key={session.revision}
-                {...{ party, social, unread, person, controls, chat }}
+                {...{ party, social, face, unread, person, controls, chat }}
                 notice={notice}
             />
         </Sidebar>
@@ -139,6 +143,7 @@ function useStagePresses(show?: (id: string) => void) {
 function Party({
     party,
     social,
+    face,
     unread,
     person,
     controls,
@@ -146,7 +151,7 @@ function Party({
     notice,
 }: Pick<
     Props,
-    "social" | "unread" | "person" | "controls" | "chat" | "notice"
+    "social" | "face" | "unread" | "person" | "controls" | "chat" | "notice"
 > & { party: PartyLine | null }) {
     const { t } = useCyberTranslation();
     const body = useRef<HTMLDivElement>(null);
@@ -162,6 +167,8 @@ function Party({
     const self = members.find((member) => member.self);
     const leader = members.find((member) => member.leader);
     const others = members.length > 1;
+    const faceFor = (member: PartyPerson) =>
+        member.self ? face : faceOf(member);
     const welcoming = !!party && !others;
     const full = !!view && members.length >= party.limit;
     const play = view?.play?.joined === false ? view.play : undefined;
@@ -227,8 +234,12 @@ function Party({
                 <Faces
                     people={
                         members.length
-                            ? members
-                            : players.filter(({ id }) => id === sessionId)
+                            ? members.map((member) => ({
+                                  id: member.id,
+                                  name: member.name,
+                                  face: faceFor(member),
+                              }))
+                            : [{ id: sessionId, name: t("You"), face }]
                     }
                     full={full}
                     welcoming={welcoming}
@@ -284,6 +295,7 @@ function Party({
                         <Member
                             key={member.id}
                             {...{ member, party, social, actions, chat }}
+                            face={faceFor(member)}
                             reachable={!!people.get(member.id)?.online}
                             unread={unread[directKey(member.id)]}
                             picked={person === "online-" + member.id}
@@ -333,7 +345,7 @@ function Faces({
     full,
     welcoming,
 }: {
-    people: readonly { id: string; name: string; avatar?: string }[];
+    people: readonly { id: string; name: string; face?: string }[];
     full: boolean;
     welcoming: boolean;
 }) {
@@ -343,16 +355,16 @@ function Faces({
         <span className="faces" aria-hidden="true">
             {welcoming ? (
                 <PersonPortrait
-                    name={shown[0]?.name ?? ""}
-                    avatar={shown[0]?.avatar}
+                    name={shown[0].name}
+                    avatar={shown[0].face}
                     size={64}
                 />
             ) : (
-                shown.map(({ id, name, avatar }) => (
+                shown.map(({ id, name, face }) => (
                     <PersonPortrait
                         key={id}
                         name={name}
-                        avatar={avatar}
+                        avatar={face}
                         size={44}
                     />
                 ))
@@ -543,6 +555,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 /** A friend in the party. A press opens what can be done with them. */
 function Member({
     member,
+    face,
     party: { lasting, view },
     social,
     actions: { ask, waiting, failure },
@@ -552,6 +565,7 @@ function Member({
     picked,
 }: {
     member: PartyPerson;
+    face?: string;
     party: PartyLine;
     social: SocialConnection;
     actions: PartyActions;
@@ -565,7 +579,7 @@ function Member({
     const row = useRef<HTMLButtonElement>(null);
     const [open, setOpen] = useState(picked);
     const controls = useId();
-    const { id, name, avatar, self, leader, ready, away, playing } = member;
+    const { id, name, self, leader, ready, away, playing } = member;
     useEffect(() => {
         if (!picked) return;
         setOpen(true);
@@ -590,7 +604,7 @@ function Member({
         .join(" · ");
     const who = (
         <>
-            <PersonPortrait name={name} avatar={avatar} size={32} />
+            <PersonPortrait name={name} avatar={face} size={32} />
             <span>
                 <bdi title={name}>{name}</bdi>
                 {place && !away && <small>{t(place)}</small>}
@@ -806,14 +820,14 @@ function LobbyPeople({
                 />
             )}
             {found.map((peer) => {
-                const { id, name, avatar, online } = peer;
+                const { id, name, online } = peer;
                 const asked = !!invited[id];
                 return (
                     <Fragment key={id}>
                         <div className="option still">
                             <PersonPortrait
                                 name={name}
-                                avatar={avatar}
+                                avatar={faceOf(peer)}
                                 size={32}
                             />
                             <span>

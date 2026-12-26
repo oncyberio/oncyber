@@ -42,6 +42,16 @@ and it is held steady: on after two answers in a row, off after three
 `partyFit(card, partySize)` says whether it suits them and, if not, why: "Up
 to 2 players", "For 2 or 4 players", "Needs 3 players", "Single player".
 
+## The sign
+
+`playWith(play, here)` words how a game can be played, for whoever would play
+it now: "Solo or with friends", "With friends", "Room for 3 more"; the
+numbers ("1 to 8 players", "2 or 4 players"); the short form for a tile
+("1–8", "Solo"); and how many seats to draw. Home draws a row of seats from it
+under the title, with a + in each free one
+([console-home.md](../console-home.md)). It says nothing about who is there
+now: that is the live line's.
+
 ## The button
 
 `primaryAction(card, { partySize })` is one of three, word for word:

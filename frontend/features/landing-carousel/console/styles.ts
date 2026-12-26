@@ -5,6 +5,7 @@ import {
     landingTokens,
     lobbyTokens as lobby,
 } from "@styles/tokens";
+import { consoleStage as stage } from "@styles/tokens/consoleStage";
 import { portraitStage } from "./display";
 import { shelfWidth, titleWidth } from "./partyStage";
 import { orbitMs, revealMs } from "./useJump";
@@ -556,6 +557,29 @@ export const Shell = styled.div`
         background: ${ui.bevel};
         box-shadow: ${ui.tileEdge};
     }
+    /* For how many a game is. It stays readable on any picture. */
+    .for-how-many {
+        position: absolute;
+        z-index: 1;
+        inset: auto auto 7% 4%;
+        display: flex;
+        align-items: center;
+        gap: 0.4em;
+        padding: 0.32em 0.72em 0.32em 0.56em;
+        border-radius: 99px;
+        background: color-mix(in srgb, ${stage.dark} 74%, transparent);
+        color: ${white};
+        font-size: clamp(12px, 0.94vw, 18px);
+        font-weight: ${base.font.weight.medium};
+        line-height: 1.25;
+        font-variant-numeric: tabular-nums;
+        pointer-events: none;
+        svg {
+            width: 1.25em;
+            height: 1.25em;
+            stroke-width: 1.9;
+        }
+    }
     .tile:hover {
         filter: none;
     }
@@ -1087,10 +1111,10 @@ export const Shell = styled.div`
         .hero .players {
             font-size: clamp(12px, 3.25vw, 17px);
         }
-        /* One line under the title: who is there, else what the game takes.
-           Details has the rest. */
-        .hero:has(.players) .metadata,
-        .players[data-game-activity="live"] > :not([data-live]) {
+        /* One line under the title: who can play, and who is there or how
+           many it takes. Details has the rest. */
+        .hero:has(.says) .metadata,
+        .says:has(.players) .many {
             display: none;
         }
         .crumb {
@@ -1322,6 +1346,11 @@ export const Shell = styled.div`
         }
         .hero h1[data-long] {
             -webkit-line-clamp: 1;
+        }
+        /* As on a phone held upright. */
+        .hero:has(.says) .metadata,
+        .says:has(.players) .many {
+            display: none;
         }
     }
     @media (max-width: 620px) and (max-height: 510px) {

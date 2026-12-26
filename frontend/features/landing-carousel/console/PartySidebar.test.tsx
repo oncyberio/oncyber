@@ -120,6 +120,39 @@ test("the first connection keeps the invitation above lobby progress and keyboar
     expect(line.create).not.toHaveBeenCalled();
 });
 
+test("everyone has the face of the avatar that stands on the floor", () => {
+    const regular = (name: string) => `/models/regulars/${name}`;
+    const faces = (el: Element) =>
+        Array.from(el.querySelectorAll("img"), (img) =>
+            img.getAttribute("src")
+        );
+    const me = regular("orange.webp");
+    const people = [
+        { id: "me", name: "Alex", isLocal: true },
+        // What the lobby gives to everyone without a picture.
+        {
+            ...sam,
+            avatar: regular("summer.webp"),
+            vrmUrl: regular("tide.vrm"),
+        },
+        { id: "kim", name: "Kim", avatar: "/kim.png", vrmUrl: "" },
+    ];
+    show(partyLine(), { face: me }, { status: "connecting", players: [] });
+    expect(faces(dialog().querySelector(".faces"))).toEqual([me]);
+    show(partyLine(), { face: me }, { players: people });
+    expect(faces(dialog().querySelector(".faces"))).toEqual([me]);
+    // A picture of their own goes before it.
+    expect(faces(section("In the lobby"))).toEqual([
+        regular("tide.webp"),
+        "/kim.png",
+    ]);
+    const tide = person("sam", { vrmUrl: regular("tide.vrm") });
+    show(partyLine({ view: leading(tide) }), { face: me });
+    const both = [me, regular("tide.webp")];
+    expect(faces(dialog().querySelector(".faces"))).toEqual(both);
+    expect(faces(section("In the party"))).toEqual(both);
+});
+
 test("a pending first invitation survives connecting, then clears on disconnect", async () => {
     const line = partyLine();
     show(line, {}, { status: "connecting", sessionId: "", players: [] });
