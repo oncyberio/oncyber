@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>Chat button versions</title>
+        <meta
+            name="claude:search"
+            content="Clickable versions of Oncyber's floating multiplayer chat button over the landing page, a gallery and a game"
+        />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1, viewport-fit=cover"
+        />
+        <style>
+            @font-face {
+                font-family: SG;
+                src: url(../../../frontend/public/fonts/SpaceGrotesk/SpaceGrotesk-Regular.woff2)
+                    format("woff2");
+                font-weight: 400;
+                font-display: swap;
+            }
+            @font-face {
+                font-family: SG;
+                src: url(../../../frontend/public/fonts/SpaceGrotesk/SpaceGrotesk-Medium.woff2)
+                    format("woff2");
+                font-weight: 500;
+                font-display: swap;
+            }
+            :root {
+                --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+                --spring: cubic-bezier(0.3, 1.4, 0.5, 1);
+                --live: #46e99a;
+                color-scheme: dark;
+            }
+            * {
+                box-sizing: border-box;
+            }
+            html,
+            body {
+                margin: 0;
+                height: 100%;
+                overflow: hidden;
+                background: #07080b;
+                color: #f3f3f1;
+                font: 400 14px/1.3 SG, "Helvetica Neue", Arial, sans-serif;
+            }
+            button,
+            input {
+                font: inherit;
+                color: inherit;
+            }
+            button {
+                border: 0;
+                background: none;
+                padding: 0;
+                cursor: pointer;
+            }
+            #stage {
+                position: absolute;
+                left: 0;
+                bottom: 0;
+                transform-origin: 0 100%;
+                overflow: hidden;
+            }
+            #stage img.bg {
+                position: absolute;
+                inset: 0;
+                width: 100%;
+                height: 100%;
+                object-fit: cover;
+                opacity: 0;
+                transition: opacity 0.26s var(--ease);
+            }
+            #stage img.bg.on {
+                opacity: 1;
+            }
+            /* The button and the bar are one piece of glass: the bar pours out of it. */
+            #dock {
+                position: absolute;
+                left: var(--x);
+                bottom: var(--b);
+                height: var(--s);
+                display: flex;
+                align-items: flex-end;
+            }
+            .glass {
+                position: relative;
+                border-radius: 999px;
+                background: linear-gradient(
+                        145deg,
+                        #ffffff2b,
+                        #ffffff08 42%,
+                        #ffffff14
+                    ),
+                    rgba(30, 30, 32, 0.22);
+                -webkit-backdrop-filter: blur(9px) saturate(1.6);
+                backdrop-filter: blur(9px) saturate(1.6);
+                box-shadow: 0 8px 24px #00000047, 0 1px 3px #00000038,
+                    inset 0 0 0 1px #ffffff1f,
+                    inset 0 1.5px 1px -0.5px #ffffffb8,
+                    inset 0 -1.5px 1.5px -0.5px #ffffff57,
+                    inset 0 -9px 14px -8px #ffffff30,
+                    inset 0 10px 14px -10px #ffffff40;
+            }
+            .lens .glass:not(.moving) {
+                -webkit-backdrop-filter: blur(1.2px) saturate(1.5)
+                    brightness(0.94);
+                backdrop-filter: var(--lens) blur(1.2px) saturate(1.5)
+                    brightness(0.94);
+            }
+            #orb {
+                height: var(--s);
+                width: var(--s);
+                display: flex;
+                align-items: center;
+                transition: width 0.36s var(--ease), transform 0.18s var(--ease);
+            }
+            #orb:not(.open):hover {
+                transform: scale(1.045);
+            }
+            #orb:not(.open):active {
+                transform: scale(0.95);
+            }
+            #toggle {
+                position: relative;
+                z-index: 2;
+                flex: none;
+                height: var(--s);
+                min-width: var(--s);
+                border-radius: 999px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+            #toggle:focus-visible,
+            #panel button:focus-visible {
+                outline: 2px solid #fff;
+                outline-offset: 3px;
+            }
+            .mark,
+            .x {
+                transition: opacity 0.16s, transform 0.26s var(--spring);
+                filter: drop-shadow(0 1px 2px #0006);
+            }
+            .mark {
+                width: 27px;
+                display: block;
+            }
+            .x {
+                position: absolute;
+                width: 18px;
+                left: calc(var(--s) / 2 - 9px);
+                opacity: 0;
+                transform: rotate(-45deg) scale(0.6);
+            }
+            .open .mark {
+                opacity: 0;
+                transform: scale(0.6);
+            }
+            .open .x {
+                opacity: 1;
+                transform: none;
+            }
+            #say {
+                flex: 1;
+                min-width: 0;
+                height: 100%;
+                display: flex;
+                align-items: center;
+                opacity: 0;
+                pointer-events: none;
+                transition: opacity 0.12s;
+                padding-right: 12px;
+            }
+            .open #say {
+                opacity: 1;
+                pointer-events: auto;
+                transition: opacity 0.22s 0.14s;
+            }
+            #say input {
+                flex: 1;
+                min-width: 0;
+                height: 100%;
+                border: 0;
+                outline: 0;
+                background: none;
+                color: #fff;
+                font-size: 14px;
+                text-shadow: 0 1px 2px #0005;
+            }
+            #say input::placeholder {
+                color: #e9eaeecc;
+            }
+            #say kbd {
+                font: 10px/14px SG;
+                border: 1px solid #ffffff45;
+                border-radius: 5px;
+                padding: 2px 5px;
+                color: #fffc;
+            }
+            /* How many people: a drop on the rim, faces, or lights. */
+            #drop {
+                position: absolute;
+                left: calc(var(--s) - 17px);
+                bottom: calc(var(--s) - 21px);
+                height: 24px;
+                padding: 0 8px 0 7px;
+                display: flex;
+                align-items: center;
+                gap: 5px;
+                font-size: 12px;
+                font-weight: 500;
+                font-variant-numeric: tabular-nums;
+                pointer-events: none;
+                transition: transform 0.34s var(--spring), opacity 0.2s;
+                transform-origin: 0 100%;
+                text-shadow: 0 1px 2px #0006;
+            }
+            i.dot {
+                width: 6px;
+                height: 6px;
+                border-radius: 50%;
+                background: var(--live);
+                box-shadow: 0 0 6px #46e99a99;
+            }
+            .alone #drop,
+            .isopen #drop,
+            .v2 #drop,
+            .v3 #drop {
+                transform: scale(0.2) translate(-14px, 14px);
+                opacity: 0;
+            }
+            #faces {
+                display: none;
+                align-items: center;
+                padding-right: 14px;
+                gap: 8px;
+                font-weight: 500;
+                font-size: 13px;
+                text-shadow: 0 1px 2px #0006;
+            }
+            #faces img {
+                width: 26px;
+                height: 26px;
+                border-radius: 50%;
+                margin-left: -8px;
+                background: #e9e7e0;
+                box-shadow: 0 0 0 1.5px #ffffff70;
+                animation: pop 0.3s var(--spring);
+            }
+            #faces span.p {
+                display: flex;
+                padding-left: 8px;
+            }
+            .v2:not(.isopen):not(.alone) #faces {
+                display: flex;
+            }
+            .v2:not(.isopen):not(.alone) #orb {
+                width: auto;
+            }
+            #halo {
+                position: absolute;
+                inset: -6px;
+                width: calc(var(--s) + 12px);
+                height: calc(var(--s) + 12px);
+                opacity: 0;
+                pointer-events: none;
+                transition: opacity 0.2s;
+                animation: turn 40s linear infinite;
+            }
+            .v3:not(.isopen) #halo {
+                opacity: 1;
+            }
+            #tip {
+                position: absolute;
+                left: calc(var(--s) + 12px);
+                bottom: calc(var(--s) / 2 - 13px);
+                white-space: nowrap;
+                padding: 5px 10px;
+                border-radius: 9px;
+                background: #201f1ee0;
+                font-size: 12px;
+                opacity: 0;
+                transform: translateX(-4px);
+                transition: 0.16s;
+                pointer-events: none;
+            }
+            #dock:not(.isopen):has(#toggle:hover) #tip,
+            #dock:not(.isopen):has(#toggle:focus-visible) #tip {
+                opacity: 1;
+                transform: none;
+            }
+            /* Messages keep today's look: portrait, name, text; now with a soft shadow. */
+            #log {
+                position: absolute;
+                left: 0;
+                bottom: calc(100% + 10px);
+                width: var(--w);
+                pointer-events: none;
+                isolation: isolate;
+            }
+            #log:before {
+                content: "";
+                position: absolute;
+                inset: -14px -20px -8px -26px;
+                z-index: -1;
+                background: radial-gradient(
+                    closest-side,
+                    #0000006b,
+                    #00000038 58%,
+                    transparent
+                );
+                opacity: 0;
+                transition: opacity 0.25s;
+            }
+            .isopen #log:before,
+            .peek #log:before {
+                opacity: 1;
+            }
+            #who {
+                display: flex;
+                gap: 7px;
+                align-items: center;
+                font-size: 12px;
+                padding: 0 4px 8px;
+                color: #fffd;
+                text-shadow: 0 1px 3px #000a;
+                opacity: 0;
+                transform: translateY(6px);
+                transition: 0.2s var(--ease);
+            }
+            .isopen #who {
+                opacity: 1;
+                transform: none;
+            }
+            #who small {
+                font-size: 12px;
+                color: #ffffffb8;
+            }
+            .m {
+                display: flex;
+                gap: 9px;
+                padding: 3px 4px;
+                font-size: 13px;
+                line-height: 1.5;
+                text-shadow: 0 1px 2px #00000090, 0 1px 8px #0000005c;
+                opacity: 0;
+                transform: translateY(8px);
+                transition: opacity 0.24s var(--ease),
+                    transform 0.24s var(--ease);
+            }
+            .isopen .m,
+            .m.new {
+                opacity: 1;
+                transform: none;
+            }
+            .m img {
+                width: 19px;
+                height: 19px;
+                flex: none;
+                border-radius: 50%;
+                background: #e9e7e0;
+                box-shadow: 0 1px 4px #0007;
+            }
+            .m b {
+                font-weight: 500;
+                color: #d3dcf8;
+            }
+            .m.me b {
+                color: #c4c8d0;
+            }
+            #panel {
+                position: absolute;
+                top: max(12px, env(safe-area-inset-top));
+                left: 8px;
+                right: 8px;
+                width: fit-content;
+                margin: 0 auto;
+                z-index: 9;
+                display: flex;
+                flex-wrap: wrap;
+                justify-content: center;
+                gap: 6px;
+                padding: 6px;
+                border-radius: 18px;
+                background: #121317e8;
+                box-shadow: 0 8px 30px #0008, inset 0 0 0 1px #ffffff1c;
+            }
+            #panel div {
+                display: flex;
+                background: #ffffff0f;
+                border-radius: 12px;
+                padding: 3px;
+            }
+            #panel button {
+                min-height: 38px;
+                padding: 0 12px;
+                border-radius: 10px;
+                color: #c2c2bd;
+                white-space: nowrap;
+                font-size: 13px;
+            }
+            #panel button[aria-pressed="true"] {
+                background: #fafaf8;
+                color: #20201e;
+            }
+            #talk {
+                background: #ffffff1c !important;
+                color: #fff !important;
+            }
+            @keyframes pop {
+                from {
+                    transform: scale(0.3);
+                    opacity: 0;
+                }
+            }
+            @keyframes turn {
+                to {
+                    transform: rotate(1turn);
+                }
+            }
+            @media (max-width: 700px) {
+                #panel {
+                    gap: 4px;
+                    padding: 4px;
+                    border-radius: 15px;
+                }
+                #panel button {
+                    min-height: 44px;
+                    padding: 0 8px;
+                    font-size: 12px;
+                }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                * {
+                    transition-duration: 0.01s !important;
+                    animation: none !important;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+            <filter
+                id="lens"
+                x="0"
+                y="0"
+                color-interpolation-filters="sRGB"
+                filterUnits="userSpaceOnUse"
+            >
+                <feImage
+                    id="map"
+                    x="0"
+                    y="0"
+                    preserveAspectRatio="none"
+                    result="m"
+                />
+                <feDisplacementMap
+                    in="SourceGraphic"
+                    in2="m"
+                    scale="34"
+                    xChannelSelector="R"
+                    yChannelSelector="G"
+                />
+            </filter>
+        </svg>
+        <main id="stage">
+            <img class="bg" id="a" alt="" /><img class="bg" id="b" alt="" />
+            <div id="dock">
+                <div id="log">
+                    <div id="who">
+                        <i class="dot"></i><span id="room"></span
+                        ><small id="here"></small>
+                    </div>
+                    <div id="lines" aria-live="polite"></div>
+                </div>
+                <div id="orb" class="glass">
+                    <button
+                        id="toggle"
+                        aria-expanded="false"
+                        aria-label="Open chat"
+                    >
+                        <svg
+                            id="halo"
+                            viewBox="0 0 68 68"
+                            aria-hidden="true"
+                        ></svg
+                        ><svg
+                            class="mark"
+                            viewBox="0 0 35 20"
+                            aria-hidden="true"
+                        >
+                            <path
+                                fill="#fff"
+                                fill-rule="evenodd"
+                                d="M9.8993 20C12.9532 20 15.6841 18.6031 17.5 16.4073C19.3159 18.6031 22.0468 20 25.1007 20C30.5678 20 35 15.5229 35 10C35 4.47717 30.5678 0 25.1007 0C22.0468 0 19.3159 1.39694 17.5 3.59276C15.6841 1.39694 12.9532 0 9.8993 0C4.43205 0 0 4.47717 0 10C0 15.5229 4.43205 20 9.8993 20ZM15.0003 11.4087C14.3885 13.6747 12.3364 15.3406 9.8993 15.3406C6.97948 15.3406 4.61252 12.9495 4.61252 10C4.61252 7.05048 6.97948 4.65944 9.8993 4.65944C12.3364 4.65944 14.3885 6.32531 15.0003 8.59133H19.9996C20.6115 6.32531 22.6636 4.65944 25.1007 4.65944C28.0205 4.65944 30.3875 7.05048 30.3875 10C30.3875 12.9495 28.0205 15.3406 25.1007 15.3406C22.6636 15.3406 20.6115 13.6747 19.9996 11.4087H15.0003Z"
+                            /></svg
+                        ><svg class="x" viewBox="0 0 18 18" aria-hidden="true">
+                            <path
+                                d="M3 3l12 12M15 3L3 15"
+                                stroke="#fff"
+                                stroke-width="1.8"
+                                stroke-linecap="round"
+                            />
+                        </svg></button
+                    ><span id="faces"></span>
+                    <form id="say">
+                        <input
+                            aria-label="Message"
+                            maxlength="200"
+                            autocomplete="off"
+                        /><kbd>Enter</kbd>
+                    </form>
+                </div>
+                <div id="drop" class="glass">
+                    <i class="dot"></i><span id="n"></span>
+                </div>
+                <div id="tip"></div>
+            </div>
+        </main>
+        <nav id="panel" aria-label="Try the versions"></nav>
+        <script>
+            const PUBLIC = "../../../frontend/public/",
+                FACES = PUBLIC + "models/regulars/",
+                PICTURES = {
+                    home: "console-home/luna.webp",
+                    gallery: "images/room.png",
+                    game: "console-home/screens/hoop3000-2048.webp",
+                };
+            const $ = (s) => document.querySelector(s),
+                S = { place: "home", v: "1", people: "27", open: false },
+                faces = ["orange", "summer", "ember", "lime", "haze"].map(
+                    (f) => FACES + f + ".webp"
+                );
+            const places = {
+                home: {
+                    room: "Everyone",
+                    word: "online",
+                    d: [69, 38, 56],
+                    p: [23, 19, 50],
+                    img: "home",
+                },
+                gallery: {
+                    room: "This gallery",
+                    word: "here",
+                    d: [24, 12, 56],
+                    p: [16, 20, 50],
+                    img: "gallery",
+                },
+                game: {
+                    room: "Hoop3000",
+                    word: "here",
+                    d: [24, 12, 56],
+                    p: [16, 20, 50],
+                    img: "game",
+                },
+            };
+            const talk = [
+                [
+                    "Mia",
+                    "orange",
+                    "Shall we play? I want to try the new free kicks",
+                ],
+                ["Noah", "ember", "anyone up for a round"],
+                ["Ana", "lime", "this place looks amazing at night"],
+                ["Kofi", "haze", "meet me by the entrance"],
+                ["Lea", "summer", "brb, getting my friends in"],
+            ];
+            let lines = [
+                    ["Mia", "orange", "hey, first time here"],
+                    ["Noah", "ember", "welcome!"],
+                    ["Ana", "lime", "love this place"],
+                    ["Kofi", "haze", "anyone up for a game after?"],
+                ],
+                k = 0,
+                timer;
+            const groups = {
+                place: { home: "Landing", gallery: "Gallery", game: "Game" },
+                v: { 1: "Drop", 2: "Faces", 3: "Lights" },
+                people: { 1: "Alone", 4: "4", 27: "27" },
+            };
+            for (const [g, o] of Object.entries(groups)) {
+                const d = document.createElement("div");
+                d.role = "group";
+                for (const [v, t] of Object.entries(o)) {
+                    const b = document.createElement("button");
+                    b.textContent = t;
+                    b.dataset.g = g;
+                    b.dataset.v = v;
+                    b.onclick = () => {
+                        S[g] = v;
+                        draw();
+                    };
+                    d.append(b);
+                }
+                $("#panel").append(d);
+            }
+            const t = document.createElement("button");
+            t.id = "talk";
+            t.textContent = "Someone talks";
+            t.onclick = () => add(...talk[k++ % talk.length]);
+            $("#panel").append(t);
+            const chromium = !!navigator.userAgentData?.brands?.some((b) =>
+                /Chromium/.test(b.brand)
+            );
+            document.documentElement.classList.toggle("lens", chromium);
+            /* Bends the picture behind the rim, like a thick drop of glass. */
+            function lens(w, h) {
+                if (!chromium) return;
+                const c = document.createElement("canvas");
+                c.width = w;
+                c.height = h;
+                const g = c.getContext("2d"),
+                    d = g.createImageData(w, h),
+                    r = h / 2,
+                    deep = r * 0.62;
+                for (let y = 0; y < h; y++)
+                    for (let x = 0; x < w; x++) {
+                        const cx = Math.min(Math.max(x + 0.5, r), w - r),
+                            dx = x + 0.5 - cx,
+                            dy = y + 0.5 - r,
+                            l = Math.hypot(dx, dy) || 1,
+                            e = Math.min(
+                                1,
+                                Math.max(0, (l - (r - deep)) / deep)
+                            ),
+                            f = e * e * (1.6 - 0.6 * e),
+                            i = (y * w + x) * 4;
+                        d.data[i] = 128 - (dx / l) * f * 127;
+                        d.data[i + 1] = 128 - (dy / l) * f * 127;
+                        d.data[i + 2] = 128;
+                        d.data[i + 3] = 255;
+                    }
+                g.putImageData(d, 0, 0);
+                const m = $("#map"),
+                    F = $("#lens");
+                for (const e of [m, F]) {
+                    e.setAttribute("width", w);
+                    e.setAttribute("height", h);
+                }
+                m.setAttribute("href", c.toDataURL());
+            }
+            let top_ = 0;
+            function fit() {
+                const phone = innerWidth <= 700 && innerHeight > innerWidth,
+                    W = phone ? 390 : 1440,
+                    H = phone ? 844 : 900,
+                    s = Math.max(innerWidth / W, innerHeight / H),
+                    st = $("#stage");
+                st.style.cssText = `width:${innerWidth / s}px;height:${
+                    innerHeight / s
+                }px;transform:scale(${s})`;
+                const P = places[S.place],
+                    [x, b, z] = phone ? P.p : P.d,
+                    D = $("#dock"),
+                    w = phone ? innerWidth / s - 2 * x : 320;
+                D.style.cssText = `--x:${x}px;--b:${b}px;--s:${z}px;--w:${w}px`;
+                st.querySelectorAll(".bg").forEach((i) => {
+                    i.style.cssText = `left:0;right:auto;top:auto;bottom:0;width:${W}px;height:${H}px`;
+                });
+                const src = PUBLIC + PICTURES[S.place],
+                    on = [$("#a"), $("#b")];
+                if (on[top_].dataset.s !== src) {
+                    top_ = 1 - top_;
+                    on[top_].dataset.s = src;
+                    on[top_].src = src;
+                    on[top_].classList.add("on");
+                    on[1 - top_].classList.remove("on");
+                }
+                return { w, z };
+            }
+            function draw() {
+                for (const b of $("#panel").querySelectorAll("[data-g]"))
+                    b.setAttribute(
+                        "aria-pressed",
+                        S[b.dataset.g] === b.dataset.v
+                    );
+                const n = +S.people,
+                    P = places[S.place],
+                    D = $("#dock"),
+                    O = $("#orb"),
+                    { w, z } = fit();
+                D.className = [
+                    `v${S.v}`,
+                    n < 2 && "alone",
+                    S.open && "isopen",
+                    D.classList.contains("peek") && !S.open && "peek",
+                ]
+                    .filter(Boolean)
+                    .join(" ");
+                O.classList.add("moving");
+                clearTimeout(O.t);
+                O.classList.toggle("open", S.open);
+                O.style.width = S.open ? w + "px" : "";
+                O.t = setTimeout(() => {
+                    lens(Math.round(O.offsetWidth), z);
+                    O.classList.remove("moving");
+                }, 390);
+                O.style.setProperty("--lens", "url(#lens)");
+                $("#n").textContent = n;
+                $("#room").textContent = P.room;
+                $("#here").textContent =
+                    n < 2 ? "Just you for now" : `${n} ${P.word}`;
+                $("#tip").textContent =
+                    n < 2 ? "Open chat" : `${n} ${P.word} · Open chat`;
+                $("#faces").innerHTML = `<span class="p">${faces
+                    .slice(0, Math.min(3, n - 1))
+                    .map((f) => `<img src="${f}" alt="">`)
+                    .join("")}</span>${n > 4 ? `<span>+${n - 4}</span>` : ""}`;
+                $("#halo").innerHTML = Array.from(
+                    { length: Math.min(n, 24) },
+                    (_, i) => {
+                        const a = (i / Math.min(n, 24)) * 6.283;
+                        return `<circle cx="${34 + 31 * Math.cos(a)}" cy="${
+                            34 + 31 * Math.sin(a)
+                        }" r="${i ? 1.7 : 2.4}" fill="${
+                            i ? "#fff" : "#46e99a"
+                        }"/>`;
+                    }
+                ).join("");
+                const T = $("#toggle");
+                T.setAttribute("aria-expanded", S.open);
+                T.setAttribute(
+                    "aria-label",
+                    S.open
+                        ? "Close chat"
+                        : n < 2
+                        ? "Open chat"
+                        : `Open chat, ${n} ${P.word}`
+                );
+                $("#say input").placeholder =
+                    n < 2 ? "Say something" : "Message everyone";
+                $("#say input").tabIndex = S.open ? 0 : -1;
+                paint();
+            }
+            function paint(fresh) {
+                $("#lines").replaceChildren(
+                    ...lines.slice(-5).map((l, i, a) => {
+                        const m = document.createElement("div");
+                        m.className =
+                            "m" +
+                            (l[0] === "You" ? " me" : "") +
+                            (fresh && i === a.length - 1 && !S.open
+                                ? " new"
+                                : "");
+                        const p = new Image();
+                        p.src = FACES + l[1] + ".webp";
+                        p.alt = "";
+                        const s = document.createElement("span"),
+                            b = document.createElement("b");
+                        b.textContent = l[0] + ": ";
+                        s.append(b, l[2]);
+                        m.append(p, s);
+                        return m;
+                    })
+                );
+            }
+            function add(...l) {
+                lines.push(l);
+                paint(true);
+                const D = $("#dock");
+                clearTimeout(timer);
+                if (!S.open) {
+                    D.classList.add("peek");
+                    timer = setTimeout(() => {
+                        D.classList.remove("peek");
+                        paint();
+                    }, 5000);
+                }
+            }
+            function toggle(v = !S.open) {
+                S.open = v;
+                $("#dock").classList.remove("peek");
+                draw();
+                if (v) $("#say input").focus({ preventScroll: true });
+                else $("#toggle").focus({ preventScroll: true });
+            }
+            $("#toggle").onclick = () => toggle();
+            $("#say").onsubmit = (e) => {
+                e.preventDefault();
+                const i = $("#say input"),
+                    v = i.value.trim();
+                if (v) add("You", "orange", v);
+                i.value = "";
+            };
+            addEventListener("keydown", (e) => {
+                if (e.key === "Escape" && S.open) toggle(false);
+                else if (
+                    !S.open &&
+                    (e.key === "t" || e.key === "T") &&
+                    !e.metaKey &&
+                    !e.ctrlKey
+                ) {
+                    e.preventDefault();
+                    toggle(true);
+                }
+            });
+            addEventListener("resize", draw);
+            draw();
+        </script>
+    </body>
+</html>
