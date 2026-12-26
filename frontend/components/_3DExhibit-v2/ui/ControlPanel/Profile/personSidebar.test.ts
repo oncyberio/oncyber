@@ -83,7 +83,7 @@ test("a signed-in visitor picking their own tag opens their profile", () => {
         visitorProfile({
             self: true,
             userId: "u1",
-            userData: { walletId: wallet, username: "rayan" },
+            userData: { walletId: wallet, username: "mila" },
         })
-    ).toEqual({ id: "rayan", name: "@rayan", avatar: undefined });
+    ).toEqual({ id: "mila", name: "@mila", avatar: undefined });
 });

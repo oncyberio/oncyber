@@ -1,15 +1,15 @@
 import { nameTagProfile } from "./nameTagProfile";
 
 const players = [
-    { id: "s1", name: "rayan", avatar: "r.png" },
+    { id: "s1", name: "mila", avatar: "m1.png" },
     { id: "s2", name: "Guest #234", avatar: "" },
 ];
 
 test("another visitor's tag opens their profile by username", () => {
     expect(nameTagProfile("s1", { self: {}, players })).toEqual({
-        id: "rayan",
-        name: "@rayan",
-        avatar: "r.png",
+        id: "mila",
+        name: "@mila",
+        avatar: "m1.png",
     });
 });
 
