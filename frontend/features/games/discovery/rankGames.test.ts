@@ -1,6 +1,7 @@
 import { staffPickGameCards } from "../interface/staffPickCards";
 import { publicGameEntry } from "../publish/searchGames";
 import { gamePlay, readGamePlay } from "./gamePlay";
+import { nextGame } from "./nextGame";
 import {
     actionHref,
     asksForMatch,
@@ -217,6 +218,22 @@ describe("what the button says", () => {
         for (const search of ["", "?match=0", "?matched=1"])
             expect(asksForMatch(search)).toBe(false);
     });
+});
+
+it("goes round the games for the next one, among those that suit", () => {
+    const next = (current: string, partySize: number) =>
+        nextGame(shelf, current, { partySize })?.id ?? null;
+    expect(next("tag", 1)).toBe("puzzle");
+    // From puzzle on to hoops, not back to the game before.
+    expect(next("puzzle", 1)).toBe("hoops");
+    expect([next("duel", 2), next("hoops", 2), next("tag", 2)]).toEqual([
+        "hoops",
+        "tag",
+        "duel",
+    ]);
+    expect(next("tag", 7)).toBeNull();
+    expect(next("not-listed", 8)).toBe("tag");
+    expect(nextGame([], "tag", { partySize: 1 })).toBeNull();
 });
 
 it("knows a card's game by where it goes", () => {

@@ -488,7 +488,11 @@ export function createMatchmaker(
         seeking = false;
         queued = false;
         if (leaving || (state.phase === "idle" && !asking)) {
-            if (state.looking) set({ ...state, looking: false });
+            if (state.looking) {
+                set({ ...state, looking: false });
+                // In line, with no seat to give up: the page hears it.
+                if (!leaving) transport.send("table", { op: "leave" });
+            }
             return;
         }
         // Last words reach the table before the seat is given up.

@@ -15,7 +15,10 @@ jest.mock("@utils/staffPicks", () => ({
 }));
 jest.mock("@utils/firebaseAdmin", () => ({ db: {} }));
 
-import GamesService from "./index";
+import Api from "./index";
+
+// Called as the server calls it; the service's own types bind `this`.
+const GamesService = Api as any;
 
 const game = (id: string) => ({
     game: {
@@ -37,7 +40,7 @@ it("lists the public games with who they are for, and keeps the list", async () 
     expect(await GamesService.discover({})).toEqual({ games: [] });
     mockLoad.mockImplementation(async (id: string) => game(id));
     const { games } = await GamesService.discover({});
-    expect(games.map((g) => g.id)).toEqual(["sky", "hoops"]);
+    expect(games.map((g: any) => g.id)).toEqual(["sky", "hoops"]);
     expect(games[0].play).toMatchObject({ matchmaking: true, formats: [2] });
     const asked = mockLoad.mock.calls.length;
     await GamesService.discover({});

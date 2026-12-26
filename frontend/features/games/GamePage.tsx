@@ -124,6 +124,9 @@ import { edgeClock } from "./room/edgeClock";
 import { MatchBridge, matchSeatKey, type PageRoster } from "./room/gameMatch";
 import { TablesBridge, tableActivity } from "./room/gameTables";
 import { useGameResults } from "./results/useGameResults";
+import { useAfterMatch } from "./results/useAfterMatch";
+import { asksForMatch } from "./discovery/rankGames";
+import SearchPill from "./interface/SearchPill";
 import { releaseAssetResponder } from "./loading/releaseAssets";
 import { watchGameStartup } from "./loading/watchGameStartup";
 import { useGameLoading } from "./loading/GameLoadingCover";
@@ -367,6 +370,14 @@ export default function GamePage({
     // has drawn. Dock panels pause a solo game under them (gamePause.ts).
     const loading = useGameLoading(GAME, frame);
     useGamePause(GAME, frame, (message) => send.current(message));
+    // Looking for players, and what to do once a match is over.
+    const matches = useAfterMatch({
+        game: GAME,
+        room,
+        inParty: !!party,
+        go: (href) => goToExperience(href, (to) => router.push(to)),
+        focusGame: () => frame.current?.focus(),
+    });
     // Match results: validated, recorded and shown by the page.
     const results = useGameResults({
         game: GAME,
@@ -384,6 +395,8 @@ export default function GamePage({
         selfName: () => identity?.name,
         roster: () => roomFacts.current.roster,
         partyRoom: party && room ? room : null,
+        after: matches,
+        onClosed: () => frame.current?.focus(),
     });
     // What breaks and how fast it runs on real visits (gameHealth.ts): it
     // only listens, and times the first frame by the loading signal above.
@@ -604,6 +617,7 @@ export default function GamePage({
                     frame.current?.focus();
                 sendEnter();
                 post("entered");
+                matches.watch.entered();
                 local.revealed();
                 if (GAME === PARK && LUNA_TURN_ON) turnIntoRegular();
                 if (!window.matchMedia?.("(pointer: coarse)")?.matches) {
@@ -931,6 +945,12 @@ export default function GamePage({
         return () => window.removeEventListener("message", receive);
     }, [GAME]);
 
+    // "Find match" on the home opens the game looking for one. A party
+    // plays in a room of its own, where nobody else is to be found.
+    useEffect(() => {
+        matches.watch.findMatch(!party && asksForMatch(window.location.search));
+    }, [matches.watch, party]);
+
     // One shared room per visit, joined with the identity the game shows.
     useEffect(() => {
         if (replaced || !identity || !roomLabel || (accountId && !hasSession))
@@ -1003,6 +1023,7 @@ export default function GamePage({
             ice
         );
         tables.watch(askedTables.current);
+        tables.observe(matches.watch);
         gameRoom.onRoom = (joined, reconnecting) => {
             if (nodeEnv.SOCIAL_COMMERCE) paymentsRoom.attach(joined);
             match?.attach(joined, reconnecting);
@@ -1253,8 +1274,9 @@ export default function GamePage({
               }
             : undefined,
         menu: {
-            items: menuItems,
+            items: [...matches.rows, ...menuItems],
             select: (id) => {
+                if (matches.select(id)) return;
                 if (
                     id !== "photo" ||
                     !menuItems.some(isGamePhoto) ||
@@ -1806,6 +1828,15 @@ export default function GamePage({
                 />
             )}
             {ready && !error && results.card}
+            {ready && !error && !results.card && matches.search && (
+                <SearchPill
+                    search={matches.search}
+                    onCancel={() => {
+                        matches.watch.stop();
+                        backToGame();
+                    }}
+                />
+            )}
             {!error && avatarPicker.node}
             {liveStatus}
             {media.node}

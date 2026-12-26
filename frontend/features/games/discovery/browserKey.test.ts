@@ -1,4 +1,3 @@
-import { webcrypto } from "crypto";
 import { browserKey } from "./browserKey";
 
 const store = () => {
@@ -10,7 +9,7 @@ const store = () => {
 };
 beforeAll(() => {
     Object.defineProperty(globalThis, "crypto", {
-        value: webcrypto,
+        value: require("crypto").webcrypto,
         configurable: true,
     });
 });

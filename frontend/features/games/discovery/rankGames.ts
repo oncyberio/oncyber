@@ -128,10 +128,11 @@ export function primaryAction(
     if (!fits) return { kind: "play", label: "Play", reason };
     if (size > 1) return { kind: "play-together", label: "Play together" };
     return playOf(card)?.matchmaking
-        ? { kind: "find-match", label: "Find match" }
+        ? { kind: FIND, label: "Find match" }
         : { kind: "play", label: "Play" };
 }
 
+const FIND: PrimaryActionKind = "find-match";
 /** Opens a game looking for a match straight away (room/tableWatch.ts). */
 export const FIND_MATCH_PARAM = "match";
 
@@ -140,7 +141,7 @@ export function actionHref(
     card: Pick<LandingCard, "href">,
     action: Pick<PrimaryAction, "kind">
 ): string {
-    if (action.kind !== "find-match") return card.href;
+    if (action.kind !== FIND) return card.href;
     const [path, hash = ""] = card.href.split("#");
     return `${path}${path.includes("?") ? "&" : "?"}${FIND_MATCH_PARAM}=1${
         hash && `#${hash}`

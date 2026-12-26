@@ -181,6 +181,8 @@ export class GameRoom implements SocialRoom {
     /** Told each time the room connects (and null when it is lost). */
     onRoom: ((room: Room | null, reconnecting?: boolean) => void) | null = null;
     onPatch: (() => void) | null = null;
+    /** A packet another page sent to this one alone; true when it was read. */
+    onDirect: ((from: string, data: unknown) => boolean) | null = null;
     // A seat is available before the game has placed its visitor.
     private pose: GamePose | null = null;
     private arrivals: GamePeer[] = [];
@@ -370,6 +372,11 @@ export class GameRoom implements SocialRoom {
                         this.command(message?.from, command);
                     return;
                 }
+                if (
+                    message?.to === room.sessionId &&
+                    this.onDirect?.(message?.from, message?.data)
+                )
+                    return;
                 this.social?.receiveDirect(
                     message?.from,
                     message?.to,
