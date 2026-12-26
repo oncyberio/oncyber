@@ -90,6 +90,10 @@ export type Phase =
 export interface GraphicsSurface {
     /** Browser canvas or a tested native canvas adapter, never an HTML UI element. */
     canvas: unknown;
+    /** Ask the web renderer to start on WebGL 2, e.g. after device loss. */
+    webgl?: boolean;
+    /** A LiveSession listens for renderer.onDeviceLost on this surface. */
+    deviceLost?(): void;
     context?: unknown;
     device?: unknown;
     width: number;
@@ -167,7 +171,7 @@ export interface GameContext {
 }
 /** How a game is restored: see `PortableGame.restore`. */
 export interface RestoreHow {
-    /** The snapshot was saved by another version of the game. */
+    /** Another instance saved the snapshot (a draft or graphics recovery). */
     handed: boolean;
 }
 export interface PortableGame {
@@ -178,11 +182,17 @@ export interface PortableGame {
     /**
      * Continue from what `suspend()` saved. `how.handed` says whose state
      * it is: false after a pause, when this same game saved it and still
-     * has everything in memory; true when another version of the game
-     * saved it (a live draft, live.ts) and this one has only just entered,
+     * has everything in memory; true when another instance of the game
+     * saved it (a live draft or recovery) and this one has only just entered,
      * so the visitor's place has to be taken from the snapshot.
      */
     restore(snapshot: Json, how: RestoreHow): Promise<void> | void;
+    /**
+     * Optional after entry. Recreate only the renderer and its resources on
+     * the new graphics.canvas, keeping this game's simulation in memory.
+     * Without it LiveSession starts a fresh instance with the saved state.
+     */
+    rebuildGraphics?(): Promise<void> | void;
     dispose(): Promise<void> | void;
     /** Game-specific scenario assertions; independent host checks still always run. */
     inspect(): Record<string, Json>;
@@ -275,6 +285,10 @@ export class RuntimeSession {
     >();
     private saved: Json = null;
     private pending = Promise.resolve();
+    /** @internal LiveSession can stop waiting on work a lost GPU cannot finish. */
+    interruptGraphics?: () => void;
+    /** @internal Present only for games which can keep their simulation. */
+    readonly rebuildGraphics?: () => Promise<void>;
     private uiAt = -Infinity;
     private pendingUI: Json | undefined;
     private stop?: Promise<void>;
@@ -439,6 +453,9 @@ export class RuntimeSession {
                 return theirs ? visitor : this.personOf(id).view;
             },
         });
+        if (this.game.rebuildGraphics)
+            this.rebuildGraphics = () =>
+                this.bounded(() => this.game.rebuildGraphics!());
     }
     private personOf: (id: string) => {
         input: Record<string, number>;
@@ -457,6 +474,7 @@ export class RuntimeSession {
         this.assertLive();
         let timer: ReturnType<typeof setTimeout> | undefined;
         const timeout = new Promise<never>((_, reject) => {
+            this.interruptGraphics = () => reject(new Error("GRAPHICS_LOST"));
             timer = setTimeout(() => {
                 this.lifetime.abort();
                 reject(new Error("RUNTIME_TIMEOUT"));
@@ -471,6 +489,7 @@ export class RuntimeSession {
             return result;
         } finally {
             clearTimeout(timer);
+            this.interruptGraphics = undefined;
         }
     }
     private serial(operation: () => Promise<void>): Promise<void> {

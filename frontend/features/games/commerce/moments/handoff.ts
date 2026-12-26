@@ -6,12 +6,14 @@ const key = "oc.luna87.return-print.v1";
 const ttl = 5 * 60 * 1000;
 export function keepPrint(
     account: string,
-    canvas: HTMLCanvasElement,
+    /** The print, or its PNG as a data address. */
+    print: HTMLCanvasElement | string,
     offer: Offer
 ) {
     try {
         if (!account || typeof account !== "string") return false;
-        const png = canvas.toDataURL("image/png");
+        const png =
+            typeof print === "string" ? print : print.toDataURL("image/png");
         if (png.length > 4000022) return false;
         const expires = Date.now() + ttl;
         sessionStorage.setItem(

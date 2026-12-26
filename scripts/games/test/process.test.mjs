@@ -94,10 +94,11 @@ test("how everybody moved is one line, also when the machine drew too slowly to 
             { doing: "RUN", joint: "body", cm: 12, at: 9, times: 1 },
         ],
         glides: [{ doing: "RUN", seconds: 2.5, speed: 4 }],
+        folds: [{ doing: "RUN", times: 3 }],
         moving: 30.2,
     };
     assert.deepEqual(describeBodies(report), [
-        "bodies: 2 drawn, judged over 61.4 s · leaps 5 · on the move 30.2 s, 2.5 s of it with no foot that stood",
+        "bodies: 2 drawn, judged over 61.4 s · leaps 5 · on the move 30.2 s, 2.5 s of it with no foot that stood · folds 3",
     ]);
     const [slow] = describeBodies({ ...report, seconds: 1.2 });
     assert.match(slow, /2 drawn, not judged: under 48 pictures a second/);

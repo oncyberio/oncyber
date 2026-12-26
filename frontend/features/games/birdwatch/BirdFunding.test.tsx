@@ -64,7 +64,11 @@ function mount(funding?: () => BirdFundingAccess) {
         check: jest.fn(),
     };
     jest.spyOn(sessions, "birdSession").mockReturnValue(session);
-    const verified = { wallet, balance: jest.fn(async () => 4_180_000n) };
+    const verified = {
+        wallet,
+        balance: jest.fn(async () => 4_180_000n),
+        photoPaid: jest.fn(),
+    };
     const park = {
         funding,
         connect: jest.fn(async () => verified),

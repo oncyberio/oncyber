@@ -125,6 +125,12 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    the views and run `npx oncyber check --only renderer`. Publishing requires
    a full check with WebGPU drawing to the visible canvas. A fallback on
    older devices is fine. If the check loses the GPU, try `PW_CHANNEL=chrome`.
+   **Device loss.** Use `LiveSession`, set `renderer.onDeviceLost` to
+   `graphics.deviceLost` and pass `forceWebGL: graphics.webgl === true`.
+   Recover on the new canvas without reloading the frame. Save the whole
+   round in `suspend()` or keep the simulation running with the optional
+   `rebuildGraphics()` hook. See `docs/games/contract.md` and run
+   `npx oncyber check --only devices`.
    **Controller.** Every game plays on a controller as well as a keyboard.
    Run `npx oncyber controller`: it suggests the buttons players expect in
    this kind of game. Show the developer the layout, ask which button they
@@ -354,11 +360,11 @@ everyone's avatar: read its source before those pages.
 | ----------------------- | --------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------- |
 | Arriving and leaving    | Land standing in the world from the lobby's last view; leave through one matched exit         | `@oncyber/game-runtime/departure` | `docs/games/departure.md`                         |
 | Avatars and animations  | Each visitor's own Oncyber avatar, name tags, idle, walk, run, jump, emotes                   | `@oncyber/avatar-kit`             | `docs/games/avatar-kit.md`                        |
-| Poses of your own       | A swing or a kick carried into the next without a jump (`createCarry`), and what the check says of bodies that leap or slide | `@oncyber/avatar-kit`, `@oncyber/avatar-kit/bodies` | `docs/games/bodies.md` |
+| Poses of your own       | A swing or a kick carried into the next without a jump (`createCarry`), fixed steps at any screen rate (`createSteps`, `between`), and checks for leaps, gliding and folding | `@oncyber/avatar-kit`, `@oncyber/avatar-kit/bodies` | `docs/games/bodies.md` |
 | Procedural avatars | Style and pose an NPC from a reusable base model | `@oncyber/figure/actors` | `docs/games/procedural-avatars.md` |
 | Animated crowds | Batch NPCs with shared poses, per-character timing and levels of detail. Player name tags batch separately. | `@oncyber/figure/actors` | `docs/games/animated-crowds.md` |
 | Commerce (sandbox)      | Buy, gift, collect and read inventory. Call `prepare(id)` when a player reaches the counter and start serving in `buy(id, { onPaying })`, so a purchase feels instant. Test with `npx oncyber dev --commerce --players 4`. Oncyber confirms payments. | `@oncyber/game-runtime/commerce`  | `docs/games/social-sdk.md`, `docs/games/commerce.md` |
-| Postcards (park pilot)  | Offer a gallery print only when the host advertises support. The host may offer a simulation or a Sepolia testnet mint. Check the displayed mode before confirming. | `@oncyber/game-runtime/moments`   | `docs/games/moments.md`, `docs/games/moments-sepolia.md` |
+| Photos (park pilot)     | Offer the player's photo as an NFT, only while `available`. Show `price` on the button when there is one; the page sells it and answers `"collected"`. Without a price it is a trial. | `@oncyber/game-runtime/moments`   | `docs/games/moments.md`, `docs/games/moments-sepolia.md` |
 | First-use keys          | `page.movementHint("walk", playerWalked)` or `"flight"` for altitude controls               | `@oncyber/game-runtime/page`      | `docs/games/keys-focus.md`                        |
 | Controllers and rumble  | Rumble presets and patterns that always stop, menus by d-pad, button names for the controller in hand             | `@oncyber/game-runtime/rumble`, `@oncyber/game-runtime/pad` | `docs/games/controllers.md` |
 | Buttons on screen       | The buttons that work now, drawn for the pad in hand, hidden for a keyboard; set them on entering each mini game | `@oncyber/game-runtime/pad-hints`, `@oncyber/game-runtime/pad-glyphs` | `docs/games/controllers.md` |

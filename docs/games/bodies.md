@@ -85,6 +85,7 @@ what the body was doing, which joint it was, how far it went and when:
 | Warning       | What it means                                                                                         | What to change                                                                                                   |
 | ------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `BODY_LEAPS`  | Three times or more, a joint was out of its way for a picture, or somewhere else from one to the next | `createCarry` between two poses, a turn over several pictures. "The whole body" means rule 6                     |
+| `BODY_FOLDS`  | A runner bends beyond 58° from upright or leans over by more than 45° in a quarter second             | Blend velocity and direction with position. Check the turn at 120 and 144 Hz.                                    |
 | `BODY_GLIDES` | For a second and a half or more, a body on the move had no foot that stood                            | `motion.speed` as fast as they really go (m/s), or `motion.carried`. In poses of your own, a foot that is pinned |
 
 The bodies a game draws in its own way have to be shown to it, once a
@@ -112,6 +113,33 @@ The check prints what it looked at: `bodies: 2 drawn, judged over 61 s`.
 Under 48 pictures a second a quick move and a leap look the same, so a
 machine without a graphics chip mostly says `not judged` instead. Run the
 check on a real one before you call the movement done.
+
+### Check a turn on a fast screen
+
+Use the same fraction for the location and the speed you draw. When speed
+changes on a simulation step and the location changes on every frame, the
+back can fold on just the frames between steps. Keep the simulation at its
+own rate. Supply a fresh snapshot each time, and reset after a teleport.
+
+```js
+import { between, createSteps } from "@oncyber/avatar-kit";
+const steps = createSteps(snapshot(), 1 / 60);
+function draw(seconds) {
+    const { past, current, fraction } = steps.draw(seconds, (dt) => {
+        simulate(dt);
+        return snapshot();
+    });
+    const x = between(past.x, current.x, fraction);
+    const vx = between(past.vx, current.vx, fraction);
+    pose(x, vx, past.action);
+}
+```
+
+The watch samples down to 6.5 ms. It measures from hips to neck (or upper
+chest, chest or head), using feet to exclude low slides. It ignores carried
+bodies, cuts, long frame gaps and speeds under 1.5 m/s at standard height.
+It reports three incidents or 120 ms of folding. Include the neck when
+reporting a custom skeleton. Run a turn at 60, 120 and 144 Hz in tests.
 
 ### How a leap is told from a quick move
 

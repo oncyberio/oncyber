@@ -5,11 +5,25 @@ export { printTicket } from "./momentPrint.ts";
 import { pageOrigin } from "./pageOrigin.ts";
 
 export type Moment = { kind: "gallery"; score: number; cans: number };
-export type MomentResult = "closed" | "unavailable" | "busy" | "failed";
+export type MomentResult =
+    | "closed"
+    | "collected" // they own it now, so don't offer the same one again
+    | "unavailable"
+    | "busy"
+    | "failed";
+
+/** The page's price, ready for a button: "$2", "$2.50" or "50¢". */
+function priceText(cents: unknown) {
+    if (typeof cents !== "number" || !Number.isSafeInteger(cents) || cents <= 0)
+        return;
+    if (cents < 100) return cents + "¢";
+    return "$" + (cents % 100 ? (cents / 100).toFixed(2) : cents / 100);
+}
 
 export function connectMoments(win: Window = window) {
     const origin = pageOrigin(win.location);
-    let mode: "off" | "preview" | "sepolia" = "off";
+    let mode: "off" | "preview" | "sepolia" | "ethereum" = "off";
+    let price: string | undefined;
     let printedCard = false;
     let disposed = false;
     let cancel: (() => void) | undefined;
@@ -22,9 +36,11 @@ export function connectMoments(win: Window = window) {
         ) {
             const next = event.data.mode;
             printedCard = event.data.printedCard === true;
+            price =
+                next === "ethereum" ? priceText(event.data.cents) : undefined;
             mode =
-                next === "sepolia"
-                    ? "sepolia"
+                next === "sepolia" || (next === "ethereum" && price)
+                    ? next
                     : next === "preview" || next === undefined
                     ? "preview"
                     : "off";
@@ -41,7 +57,11 @@ export function connectMoments(win: Window = window) {
             return printedCard && mode !== "off" && !disposed;
         },
         get canMint() {
-            return mode === "sepolia" && !disposed;
+            return (mode === "sepolia" || mode === "ethereum") && !disposed;
+        },
+        /** What minting costs. Show it on the button. Undefined in a trial. */
+        get price() {
+            return disposed ? undefined : price;
         },
         open(
             { kind, score, cans }: Moment,
@@ -72,6 +92,7 @@ export function connectMoments(win: Window = window) {
                     if (done) return;
                     if (
                         data === "closed" ||
+                        data === "collected" ||
                         data === "unavailable" ||
                         data === "failed"
                     )
@@ -81,7 +102,7 @@ export function connectMoments(win: Window = window) {
                     clearTimeout(timer);
                     timer = setTimeout(
                         () => cancel?.(),
-                        mode === "sepolia" ? 550000 : 120000
+                        mode === "preview" ? 120000 : 550000
                     );
                     let frame: ImageBitmap | undefined;
                     try {

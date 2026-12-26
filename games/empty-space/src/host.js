@@ -331,6 +331,10 @@ async function start() {
         },
         sendUI() {},
         onProgress: (value, label) => loading.progress(value, label),
+        onError(error) {
+            health.stageFailed("update", error);
+            page.fail(error?.message || "Graphics unavailable");
+        },
         audio: sound,
         now: () => performance.now(),
         onSwap: (swap) => {
@@ -380,9 +384,14 @@ async function start() {
             /* not entered yet, or disposed */
         }
     };
-    canvas.addEventListener(
+    // Recovery replaces the canvas. Follow the current one and leave
+    // presses on the HUD and the touch controls to those controls.
+    window.addEventListener(
         "pointerdown",
-        (e) => (drag = { id: e.pointerId, x: e.clientX, y: e.clientY }),
+        (e) => {
+            if (e.target === graphics.canvas)
+                drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        },
         { signal: live.signal }
     );
     window.addEventListener(
@@ -408,9 +417,13 @@ async function start() {
     window.addEventListener("blur", () => (drag = null), {
         signal: live.signal,
     });
-    canvas.addEventListener("contextmenu", (e) => e.preventDefault(), {
-        signal: live.signal,
-    });
+    window.addEventListener(
+        "contextmenu",
+        (e) => {
+            if (e.target === graphics.canvas) e.preventDefault();
+        },
+        { signal: live.signal }
+    );
 
     const tick = (now) => {
         if (!alive) return;
