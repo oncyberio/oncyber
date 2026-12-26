@@ -1,14 +1,15 @@
 // Every sound in %NAME%, synthesised into the runtime's one output
-// (docs/games/sound.md): a soft city-and-wind bed, and a chime when the
-// golden hour begins and ends. The page owns volume and mute.
+// (docs/games/sound.md): a soft city-and-wind bed on the ambience bus, and a
+// chime on the effects bus when the golden hour begins and ends. The page
+// owns volume, mute and a slider for each bus.
 export function createSound(audio) {
     const ctx = audio?.context ?? null;
-    const out = audio?.output ?? null;
     const none = () => {};
-    if (!ctx || !out) return { chime: none, dispose: none };
+    if (!ctx || !audio.output) return { chime: none, dispose: none };
+    const effects = audio.bus("effects");
     const bed = ctx.createGain();
     bed.gain.value = 0.12;
-    bed.connect(out);
+    bed.connect(audio.bus("ambience"));
     const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const data = noise.getChannelData(0);
     let seed = 99;
@@ -43,7 +44,7 @@ export function createSound(audio) {
                 g.gain.setValueAtTime(0, t);
                 g.gain.linearRampToValueAtTime(0.25, t + 0.02);
                 g.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
-                o.connect(g).connect(out);
+                o.connect(g).connect(effects);
                 o.start(t);
                 o.stop(t + 1);
             });
