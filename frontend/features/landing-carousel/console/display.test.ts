@@ -68,9 +68,12 @@ describe("cylindrical preview", () => {
         [5120, 1440],
     ])("keeps what a game's picture is about in view at %d x %d", (w, h) => {
         const subjects = {
-            // The sign, and Joga3000's striker.
+            // The sign.
             "luna-luna-1987": [0.43, 0.57, 0.13, 0.24],
-            hotfoot: [0.43, 0.53, 0.24, 0.66],
+            // The name on a board, and the striker with the ball.
+            hotfoot: [0.354, 0.522, 0.36, 0.69],
+            // The name on the mural, and the player who dunks beside it.
+            hoop3000: [0.345, 0.62, 0.38, 0.69],
         };
         HOME_GAME_IDS.forEach((id) => {
             const screen = gameScreen("/games/" + id);
@@ -93,5 +96,20 @@ describe("cylindrical preview", () => {
             // Clear of the avatar, who stands at the right of a phone.
             if (w < h) expect((focus[0] - x0) / texWidth).toBeLessThan(0.46);
         });
+    });
+
+    it("comes closer only in windows that show nearly all of the picture", () => {
+        const at = (w: number, h: number, closer?: number) => {
+            const focus = [0.5, 0.47, closer] as const;
+            return displayGeometry(w, h, 3456, 960, w < h, focus, h);
+        };
+        const near = at(1440, 900, 1.3);
+        expect(near.texWidth).toBeCloseTo(at(1440, 900).texWidth / 1.3, 1);
+        expect(near.vSpan / near.texWidth).toBeCloseTo(
+            at(1440, 900).vSpan / at(1440, 900).texWidth,
+            5
+        );
+        expect(at(393, 852, 1.3)).toEqual(at(393, 852));
+        expect(at(5120, 1440, 1.3)).toEqual(at(5120, 1440));
     });
 });

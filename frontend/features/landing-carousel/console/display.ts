@@ -49,11 +49,15 @@ export function displayGeometry(
     const span = Math.asinh(lens);
     const wallAspect = (w * span) / lens / height;
     const imageAspect = width / ph;
-    const texWidth = Math.min(1, wallAspect / imageAspect);
-    const vSpan = Math.min(1, imageAspect / wallAspect);
+    const [x, y, closer = 1] = focus ?? [0.5, 0.5];
+    const wide = Math.min(1, wallAspect / imageAspect);
+    const tall = Math.min(1, imageAspect / wallAspect);
+    // The less a window cuts off, the more room there is to come closer.
+    const zoom = Math.max(1, closer * Math.min(wide, tall));
+    const texWidth = wide / zoom;
+    const vSpan = tall / zoom;
     const within = (from: number, span: number) =>
         Math.max(0, Math.min(1 - span, from));
-    const [x, y] = focus ?? [0.5, 0.5];
     // On a phone held upright the avatar covers the right of the screen. Keep
     // the point a little left of the middle there.
     const x0 = within(x - texWidth * (focus && mobile ? 0.42 : 0.5), texWidth);
