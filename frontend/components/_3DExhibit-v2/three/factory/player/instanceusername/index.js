@@ -77,7 +77,7 @@ export default class InstanceUserName extends Object3D {
 		Emitter.on(Events.DUSK_UPDATE, this.updateEvent)
 
 		// a click or tap on a tag opens that person ( see onClick )
-		this.stopClaiming = claimClicks( ( click ) => this.onClick( click ) )
+		this.stopClaiming = claimClicks( ( click, peek ) => this.onClick( click, peek ) )
 	}
 
 	rayDirection = new Vector3()
@@ -95,8 +95,9 @@ export default class InstanceUserName extends Object3D {
 	 * from the positions the last frame drew. A tag hidden behind a wall
 	 * doesn't count, so it can't take a tap meant for an artwork, and
 	 * neither does a character of the world: nobody's profile is theirs.
+	 * With `peek` it only says whether a tag is there ( see pressClaimed ).
 	 */
-	onClick( click ){
+	onClick( click, peek = false ){
 
 		if( EDIT_MODE || IS_VR || click == null || click.isVR || click.multitouch ) return false
 
@@ -141,6 +142,8 @@ export default class InstanceUserName extends Object3D {
 		const player = id && playerOf( id )
 
 		if( !player ) return false
+
+		if( peek ) return true
 
 		// The page's UI opens the person sidebar ( PanelProvider ).
 		window.dispatchEvent( new CustomEvent( NAME_TAG_PICKED, {
