@@ -19,16 +19,16 @@ import { readPadEffects } from "../../../../games/runtime/src/padEffects";
 import type { PadMotion } from "../../../../games/runtime/src/padMotion";
 import {
     focusDock,
-    byStartNow,
     focusedDock,
     pressStart,
 } from "@features/controller/pagePad";
 import {
     clearGameButtons,
     controllerGameButtons,
-    controllerPanelOpen,
+    controllerPanelShown,
     controllerRemapOpen,
     offerGameButtons,
+    oncyberMenuOpen,
     setControllerRemapOpen,
     setGameButtons,
     subscribeControllerSettings,
@@ -48,10 +48,10 @@ export default function GameInputLayer({
     choosingAvatar,
     tabToChat,
     panelOpen,
-    startPauses,
+    menuPauses,
 }: {
-    /** Start's menu pauses the game too; never in a place others share. */
-    startPauses?: boolean;
+    /** The Oncyber menu pauses the game too; never in a place others share. */
+    menuPauses?: boolean;
     choosingAvatar?: boolean;
     tabToChat?: boolean;
     panelOpen?: boolean;
@@ -95,15 +95,21 @@ export default function GameInputLayer({
         return () => host.release("avatar");
     }, [host, choosingAvatar]);
 
+    const oncyberMenu = useSyncExternalStore(
+        subscribeControllerSettings,
+        oncyberMenuOpen,
+        () => false
+    );
+    const menuUp = oncyberMenu || !!panelOpen;
     useEffect(() => {
-        if (!panelOpen) return;
+        if (!menuUp) return;
         host.hold("menu");
         return () => host.release("menu");
-    }, [host, panelOpen]);
+    }, [host, menuUp]);
 
     const padPanel = useSyncExternalStore(
         subscribeControllerSettings,
-        () => controllerPanelOpen() || controllerRemapOpen(),
+        () => controllerPanelShown() || controllerRemapOpen(),
         () => false
     );
     useEffect(() => {
@@ -112,23 +118,24 @@ export default function GameInputLayer({
         return () => host.release("controller");
     }, [host, padPanel]);
 
-    // Start is the pause button (docs/games/controllers.md): the game pauses
-    // under the menu it opened, until every panel is closed. The dock's
-    // panels opened any other way leave the world running.
+    // The Oncyber menu is the pause button (docs/games/controllers.md): the
+    // game pauses under it, however it was opened, and stays paused under
+    // whatever it leads to, until every panel is closed. The dock's panels
+    // opened any other way leave the world running.
     const resume = useRef<(() => void) | null>(null);
-    const menuOpen = padPanel || !!panelOpen;
+    const anyPanel = padPanel || menuUp;
     useEffect(() => {
-        if (menuOpen) {
-            if (startPauses && byStartNow()) resume.current ??= holdGamePause();
+        if (anyPanel) {
+            if (menuPauses && oncyberMenu) resume.current ??= holdGamePause();
             return;
         }
-        // One panel leads to the next: More closes as Controller opens.
+        // One panel leads to the next: the menu closes as More opens.
         const timer = setTimeout(() => {
             resume.current?.();
             resume.current = null;
         }, 120);
         return () => clearTimeout(timer);
-    }, [menuOpen, startPauses]);
+    }, [anyPanel, oncyberMenu, menuPauses]);
     useEffect(
         () => () => {
             resume.current?.();

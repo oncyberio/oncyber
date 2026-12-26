@@ -1,16 +1,28 @@
 /** @jest-environment jsdom */
 import { moveFocus } from "../../../games/runtime/src/padMenu";
-import { controllerPanelOpen, setControllerPanelOpen } from "./controllerStore";
+import {
+    closeOncyberMenu,
+    controllerPanelOpen,
+    controllerPanelOrigin,
+    controllerPanelShown,
+    oncyberMenuOpen,
+    oncyberMenuPage,
+    openOncyberMenu,
+    setControllerPanelOpen,
+} from "./controllerStore";
 import {
     claimPad,
     focusedDock,
+    hasMore,
     noteWalking,
     focusDock,
+    openMore,
     openOverlay,
     ownsPad,
     padJumps,
     padWalks,
     padWorld,
+    pressMenuKey,
     pressStart,
     wrapFocus,
 } from "./pagePad";
@@ -26,6 +38,7 @@ afterEach(() => {
     jest.restoreAllMocks();
     document.body.innerHTML = "";
     setControllerPanelOpen(false);
+    closeOncyberMenu();
 });
 
 test("walking stops under a panel, and A stops jumping on the dock", () => {
@@ -56,18 +69,68 @@ test("a page under the world it opened leaves the controller to it", () => {
     expect(ownsPad()).toBe(false);
 });
 
-test("Start opens More once, or the Controller panel where there is none", () => {
-    const click = jest.fn();
-    document.body.innerHTML = `<button data-dock-action="more"></button>`;
-    document.querySelector("button")!.addEventListener("click", click);
+test("Start opens the Oncyber menu once, and leaves whichever screen is up", () => {
     pressStart(document, 1000);
     pressStart(document, 1100); // the game's frame saw the same press
-    expect(click).toHaveBeenCalledTimes(1);
-    document.body.innerHTML = "";
-    pressStart(document, 2000);
+    expect(oncyberMenuPage()).toBe("menu");
+    // The page under it, Home too, leaves the controller to the menu.
     expect(controllerPanelOpen()).toBe(true);
+    openOncyberMenu("settings");
+    pressStart(document, 2000);
+    expect(oncyberMenuOpen()).toBe(false);
+    // From the controller's settings, straight out: not back through the menu.
+    setControllerPanelOpen(true, "menu");
     pressStart(document, 3000);
     expect(controllerPanelOpen()).toBe(false);
+    pressMenuKey();
+    expect(oncyberMenuOpen()).toBe(true);
+    pressMenuKey();
+    expect(oncyberMenuOpen()).toBe(false);
+});
+
+test("one of the page's screens at a time", () => {
+    openOncyberMenu("party");
+    setControllerPanelOpen(true, "menu");
+    expect(oncyberMenuOpen()).toBe(false);
+    expect(controllerPanelOrigin()).toBe("menu");
+    openOncyberMenu("settings");
+    expect(controllerPanelShown()).toBe(false);
+    expect(oncyberMenuPage()).toBe("settings");
+    closeOncyberMenu();
+    expect(controllerPanelOpen()).toBe(false);
+});
+
+test("a dialog that wants its own answer keeps the menu closed", () => {
+    document.body.innerHTML = `<div role="dialog" aria-modal="true"></div>`;
+    pressStart(document, 5000);
+    pressMenuKey();
+    expect(oncyberMenuOpen()).toBe(false);
+    document.body.innerHTML = "";
+    pressMenuKey();
+    expect(oncyberMenuOpen()).toBe(true);
+    closeOncyberMenu();
+});
+
+test("from the menu to More: the dock's own, or the world's where it has none", () => {
+    expect(hasMore()).toBe(false);
+    const click = jest.fn();
+    document.body.innerHTML = `<button data-dock-action="more"></button>`;
+    const more = document.querySelector("button")!;
+    more.addEventListener("click", click);
+    expect(hasMore()).toBe(true);
+    openMore();
+    expect(click).toHaveBeenCalledTimes(1);
+    // Open already, under the menu: it stays.
+    more.setAttribute("aria-expanded", "true");
+    openMore();
+    expect(click).toHaveBeenCalledTimes(1);
+    document.body.innerHTML = "";
+    const menu = jest.fn();
+    const leave = claimPad({ menu });
+    expect(hasMore()).toBe(true);
+    openMore();
+    expect(menu).toHaveBeenCalledTimes(1);
+    leave();
 });
 
 test("the last world to claim the controller has it until it leaves", () => {

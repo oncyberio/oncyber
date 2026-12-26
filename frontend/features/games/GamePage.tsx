@@ -1807,7 +1807,7 @@ export default function GamePage({
                     muteMicrophone={
                         roomLabel ? () => room?.muteVoice() : undefined
                     }
-                    startPauses={ready && !sharedRoom && !game.together}
+                    menuPauses={ready && !sharedRoom && !game.together}
                     choosingAvatar={avatarPicker.isOpen}
                     tabToChat={
                         GAME === PARK &&

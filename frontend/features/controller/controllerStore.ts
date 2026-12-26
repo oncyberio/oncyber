@@ -18,22 +18,61 @@ import {
 } from "../../../games/runtime/src/padLink";
 import { padHardware } from "./padHardware";
 
-/** The Controller panel's state: whether it is open, and the visitor's choice. */
+/**
+ * The page's own screens over a world, and the visitor's controller
+ * choices. One screen at a time: the Oncyber menu (features/oncyber-menu),
+ * the Controller panel it leads to, or the screen that changes buttons.
+ */
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((listener) => listener());
+
+/** The Oncyber menu's pages; "menu" is the one it opens on. */
+export type OncyberMenuPage = "menu" | "party" | "friends" | "settings";
+let menu: OncyberMenuPage | null = null;
+/** Where the Controller panel was opened from: its way back leads there. */
+export type ControllerPanelOrigin = "more" | "menu";
 let open = false;
-let fromMore = false;
+let from: ControllerPanelOrigin | null = null;
 
 export function subscribeControllerSettings(listener: () => void) {
     listeners.add(listener);
     return () => void listeners.delete(listener);
 }
-export const controllerPanelOpen = () => open;
-export const controllerFromMore = () => open && fromMore;
-export function setControllerPanelOpen(next: boolean, origin?: "more") {
+/**
+ * The menu or the Controller panel is up. The page under it leaves the
+ * controller alone meanwhile, as Home does.
+ */
+export const controllerPanelOpen = () => open || menu !== null;
+/** The Controller panel itself. */
+export const controllerPanelShown = () => open;
+export const controllerPanelOrigin = () => (open ? from : null);
+export function setControllerPanelOpen(
+    next: boolean,
+    origin?: ControllerPanelOrigin
+) {
     if (open === next) return;
     open = next;
-    fromMore = next && origin === "more";
+    from = (next && origin) || null;
+    if (next) menu = null;
+    tell();
+}
+
+export const oncyberMenuPage = () => menu;
+export const oncyberMenuOpen = () => menu !== null;
+/**
+ * Opens the Oncyber menu, over whatever is on the page: a game, a space,
+ * the lobby or Home. Opening an open one goes to that page of it.
+ */
+export function openOncyberMenu(page: OncyberMenuPage = "menu") {
+    // The screen that changes buttons reads every one of them itself.
+    if (menu === page || remapping) return;
+    menu = page;
+    open = false;
+    tell();
+}
+export function closeOncyberMenu() {
+    if (menu === null) return;
+    menu = null;
     tell();
 }
 export function setControllerVibration(on: boolean) {
@@ -156,7 +195,10 @@ export function setControllerRemapOpen(
     if (next && of === "game" && !gameButtons) return;
     remapping = next ? of : null;
     // It takes the panel's place: the way out of it leads back to the world.
-    if (next) open = false;
+    if (next) {
+        open = false;
+        menu = null;
+    }
     tell();
 }
 export {

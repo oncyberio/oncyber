@@ -177,6 +177,31 @@ test("no label where the action has no shortcut on the device in use", () => {
     expect(cap()).toBeNull();
 });
 
+test("Enter and A show only on the control that has the focus", () => {
+    const pad = fakePad(PS5);
+    render(
+        <>
+            <button>
+                Rematch
+                <Shortcut keyboard="Enter" pad="menu-select" focused />
+            </button>
+            <button>Next game</button>
+        </>
+    );
+    const [rematch, next] = box.querySelectorAll("button");
+    const drawn = () => getComputedStyle(cap()).display !== "none";
+    // As ControllerHost marks the page while a controller is in use.
+    document.documentElement.dataset.input = "gamepad";
+    connect(pad);
+    press(pad);
+    next.focus();
+    expect(drawn()).toBe(false);
+    rematch.focus();
+    expect(drawn()).toBe(true);
+    expect(glyph()).toBe("Cross");
+    delete document.documentElement.dataset.input;
+});
+
 test("the server draws none, so a phone never sees a key flash by", () => {
     expect(renderToString(<Shortcut keyboard="O" pad="button-start" />)).toBe(
         ""

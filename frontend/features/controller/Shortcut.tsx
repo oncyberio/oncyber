@@ -14,6 +14,11 @@ export interface ShortcutProps {
      * press and back: `menu-select` and `menu-back`.
      */
     pad?: string;
+    /**
+     * Only while the control it is in has the focus: for Enter and A, which
+     * press whatever that is.
+     */
+    focused?: boolean;
     className?: string;
 }
 
@@ -57,19 +62,29 @@ export function keyText(keyboard: string, mac = onMac()): string {
  * answer the key or the button, and the control itself says
  * `aria-keyshortcuts`. See docs/games/keys-focus.md.
  */
-export default function Shortcut({ keyboard, pad, className }: ShortcutProps) {
+export default function Shortcut({
+    keyboard,
+    pad,
+    focused,
+    className,
+}: ShortcutProps) {
     const device = useShortcutDevice();
-    if (device === "keyboard")
-        return keyboard ? (
-            <Cap className={className} data-shortcut="key" aria-hidden="true">
-                {keyText(keyboard)}
-            </Cap>
-        ) : null;
-    return device && pad ? (
-        <Cap className={className} data-shortcut="pad" aria-hidden="true">
-            <PadGlyph name={pad} family={device} />
+    const typed = device === "keyboard";
+    if (!device || !(typed ? keyboard : pad)) return null;
+    return (
+        <Cap
+            className={className}
+            data-shortcut={typed ? "key" : "pad"}
+            data-focused-only={focused || undefined}
+            aria-hidden="true"
+        >
+            {device === "keyboard" ? (
+                keyText(keyboard)
+            ) : (
+                <PadGlyph name={pad} family={device} />
+            )}
         </Cap>
-    ) : null;
+    );
 }
 
 /* In ems, so a cap fits a menu's row and a console's large type alike. A key
@@ -96,6 +111,13 @@ const Cap = styled.kbd`
     &[data-shortcut="pad"] {
         padding: 0;
         border: 0;
+    }
+    &[data-focused-only] {
+        display: none;
+    }
+    :is(button, a):focus-visible &[data-focused-only],
+    html[data-input="gamepad"] :is(button, a):focus &[data-focused-only] {
+        display: inline-flex;
     }
     .pad-glyph {
         display: inline-flex;

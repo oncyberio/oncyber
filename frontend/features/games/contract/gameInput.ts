@@ -31,6 +31,12 @@ export const GAME_PAGE_CHORDS: Readonly<Record<string, "mute">> = Object.freeze(
 );
 /** The room dock handles this Control chord. The game only forwards a key. */
 export const GAME_MIC_KEY = "KeyM";
+/**
+ * O opens the Oncyber menu, as Start does on a controller. Not reserved: a
+ * game that binds it keeps it, and the page has its own button. Same key as
+ * `MENU_KEY` in games/runtime/src/keys.ts.
+ */
+export const GAME_MENU_KEY = "KeyO";
 export type GameKeyIntent = "chat" | "mute" | "menu" | "dock";
 const own = (table: object, code: unknown): code is string =>
     typeof code === "string" &&
@@ -169,6 +175,8 @@ export function createGameInputHost(
                     options.muteMicrophone();
                 else if (own(GAME_PAGE_CHORDS, code))
                     options.intent(GAME_PAGE_CHORDS[code]);
+            } else if (code === GAME_MENU_KEY) {
+                options.intent("menu");
             } else if (own(GAME_RESERVED_KEYS, code)) {
                 // Older builds still forward Escape on a native unlock.
                 const intent = GAME_RESERVED_KEYS[code];

@@ -1,7 +1,13 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { createGlobalStyle } from "styled-components";
 import { baseTokens as base } from "@styles/tokens";
-import { activePad, onDeviceChange } from "../../../games/runtime/src/pad";
+import OncyberMenu from "@features/oncyber-menu/OncyberMenu";
+import { watchMenuKey } from "@features/oncyber-menu/menuKey";
+import {
+    activePad,
+    connectedPads,
+    onDeviceChange,
+} from "../../../games/runtime/src/pad";
 import {
     createPadNavigator,
     focusables,
@@ -10,7 +16,9 @@ import { rumble } from "../../../games/runtime/src/rumble";
 import ControllerPanel from "./ControllerPanel";
 import ControllerRemap from "./ControllerRemap";
 import {
+    closeOncyberMenu,
     controllerPanelOpen,
+    oncyberMenuOpen,
     restoreControllerSettings,
     setControllerPanelOpen,
     worldButton,
@@ -27,6 +35,7 @@ import {
 import { usePadConnected } from "./usePadConnected";
 import {
     backToWorld,
+    consoleInput,
     focusDock,
     focusedDock,
     landingGrid,
@@ -37,6 +46,7 @@ import {
     padWorld,
     pressDock,
     pressKey,
+    pressMenuRow,
     pressStart,
     shown,
 } from "./pagePad";
@@ -123,6 +133,10 @@ export function startPagePad() {
         onButton(name) {
             if (!ownsPad()) return;
             if (name === "button-start") return pressStart();
+            if (oncyberMenuOpen()) {
+                if (pressMenuRow(name)) void rumble("select");
+                return;
+            }
             const world = padWorld();
             if (openOverlay() || world?.game) return;
             if (world) {
@@ -164,11 +178,37 @@ export function startPagePad() {
     };
 }
 
+const HOME_START = ".account-profile,.sign-in";
+/**
+ * Home reads the controller itself, and presses the visitor's account for
+ * Start. Start is the Oncyber menu everywhere, so the menu takes that press:
+ * a scripted click on the account while Start is down can only be Home's.
+ */
+function takeHomeStart(event: MouseEvent) {
+    if (
+        event.isTrusted ||
+        !consoleInput() ||
+        !(event.target as Element | null)?.closest?.(HOME_START) ||
+        !connectedPads().some((pad) => pad.buttons[9]?.pressed)
+    )
+        return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    pressStart();
+}
+
 export default function ControllerHost() {
     const connected = usePadConnected();
     useEffect(restoreControllerSettings, []);
     // Losing the last pad should return an open panel to its pairing guide.
-    useEffect(() => () => setControllerPanelOpen(false), []);
+    useEffect(
+        () => () => {
+            setControllerPanelOpen(false);
+            closeOncyberMenu();
+        },
+        []
+    );
+    useEffect(() => watchMenuKey(), []);
     useEffect(() => {
         if (!connected) return;
         void padHardware.reopen();
@@ -188,6 +228,7 @@ export default function ControllerHost() {
             }
         };
         start();
+        document.addEventListener("click", takeHomeStart, true);
         const root = document.documentElement;
         const unsubscribe = onDeviceChange((device) => {
             if (device === "gamepad") root.dataset.input = "gamepad";
@@ -196,6 +237,7 @@ export default function ControllerHost() {
         return () => {
             cancelAnimationFrame(frame);
             stop?.();
+            document.removeEventListener("click", takeHomeStart, true);
             unsubscribe();
             delete root.dataset.input;
         };
@@ -213,6 +255,7 @@ export default function ControllerHost() {
         <>
             <PadFocus />
             <LocalPlayersCard />
+            <OncyberMenu />
             <ControllerPanel />
             <ControllerRemap />
         </>
