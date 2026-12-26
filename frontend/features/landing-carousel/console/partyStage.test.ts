@@ -3,7 +3,9 @@ import { join } from "path";
 import {
     compactHeight,
     feetAt,
+    inviteCaptionWidth,
     mediaMatches,
+    minRingHeight,
     partyStage,
     poseStyles,
     ringTilt,
@@ -90,12 +92,15 @@ describe.each(windows)("in a window of %i by %i", (width, height) => {
                     expect(stage.people).toHaveLength(people);
                     expect(!!stage.marker).toBe(marker);
                     const plus = stage.marker;
-                    const label = plus && {
-                        left: plus.label.right - Math.min(plus.label.room, 150),
-                        top: plus.label.bottom - 30,
-                        width: Math.min(plus.label.room, 150),
-                        height: 30,
-                    };
+                    const label = plus &&
+                        plus.label.room > inviteCaptionWidth && {
+                            left:
+                                plus.label.right -
+                                Math.min(plus.label.room, 150),
+                            top: plus.label.bottom - 30,
+                            width: Math.min(plus.label.room, 150),
+                            height: 30,
+                        };
                     const hits = [
                         ...stage.people.map(({ hit }) => hit),
                         ...(plus ? [plus.hit] : []),
@@ -109,15 +114,18 @@ describe.each(windows)("in a window of %i by %i", (width, height) => {
                             expect(meets(hit, part)).toBe(false);
                     });
                     if (!plus) continue;
-                    for (const part of kept)
-                        expect(meets(label, part)).toBe(false);
-                    for (const { hit } of stage.people)
-                        expect(meets(label, hit)).toBe(false);
+                    if (label) {
+                        for (const part of kept)
+                            expect(meets(label, part)).toBe(false);
+                        for (const { hit } of stage.people)
+                            expect(meets(label, hit)).toBe(false);
+                    }
                     if (shelf) {
                         // The shelf can rise for chat without covering the
                         // foreground invite or its label.
                         expect(plus.hit.left).toBeGreaterThan(shelf.right);
-                        expect(label.left).toBeGreaterThan(shelf.right);
+                        if (label)
+                            expect(label.left).toBeGreaterThan(shelf.right);
                         expect(
                             plus.hit.top + plus.hit.height
                         ).toBeLessThanOrEqual(height * 0.86 + 0.01);
@@ -175,22 +183,13 @@ describe.each(windows)("in a window of %i by %i", (width, height) => {
         expect(views[7].zoom).toBeGreaterThan(0.4);
     });
 
-    test("the + stays on the floor in the foreground", () => {
+    test("the invite stays on the floor beside the group", () => {
         for (const people of crowds) {
             const stage = partyStage({ width, height, people, marker: true });
             const { marker, people: row } = stage;
             expect(marker.feet).toBeGreaterThan(wall(marker.x));
-            if (shelf) {
-                expect(marker.x).toBeLessThan(row[0].x);
-                expect(marker.feet).toBeGreaterThan(
-                    row[0].feet + 0.03 * height
-                );
-            } else {
-                expect(marker.x).toBeLessThan(row[people - 1].x);
-                expect(marker.feet).toBeGreaterThan(
-                    row[0].feet - 0.01 * height
-                );
-            }
+            expect(marker.x).toBeLessThan(row[shelf ? 0 : people - 1].x);
+            if (people === 1) expect(marker.feet).toBeLessThan(row[0].feet);
         }
     });
 
@@ -271,7 +270,7 @@ test.each([
     [1440, 900],
     [1920, 1080],
 ])(
-    "the invite ring sits forward beside the shelf at %i by %i",
+    "the invite ring sits beside the visitor's ankles at %i by %i",
     (width, height) => {
         const { shelf, wall } = stageRoom(width, height);
         const { people, marker } = partyStage({
@@ -281,13 +280,13 @@ test.each([
             marker: true,
         });
         expect(marker.feet).toBeGreaterThan(wall(marker.x) + 0.07 * height);
-        expect(marker.feet).toBeGreaterThan(people[0].feet + 0.035 * height);
+        expect(marker.feet).toBeCloseTo(people[0].feet - 0.06 * people[0].body);
         expect(marker.hit.left).toBeGreaterThan(shelf.right);
         expect(marker.label.right - marker.label.room).toBeGreaterThan(
             shelf.right
         );
         expect(marker.hit.top + marker.hit.height).toBeCloseTo(
-            marker.feet + marker.radius * ringTilt
+            marker.feet + Math.max(minRingHeight / 2, marker.radius * ringTilt)
         );
     }
 );

@@ -9,7 +9,7 @@ import type { AccountWallet } from "@features/games/commerce/accountWallet";
 import type { PendingCheckout } from "@features/games/commerce/mainnet/CheckoutProfile";
 import ProfilePortrait from "@ui/components/ProfilePortrait";
 import { brandFoundation } from "@styles/brand";
-import { baseTokens } from "@styles/tokens";
+import { baseTokens, landingTokens } from "@styles/tokens";
 import Icon from "./Icon";
 import { MY_SPACES_HREF } from "../yourSpaces";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
@@ -84,7 +84,7 @@ export default function AccountSidebar({
     const [editing, setEditing] = useState(startEditing);
     const done = () => {
         if (startEditing) return onClose();
-        setEditing(false);
+        flushSync(() => setEditing(false));
         pencil.current?.focus({ preventScroll: true });
     };
     const closeTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -151,6 +151,7 @@ export default function AccountSidebar({
             aria-modal="true"
             aria-labelledby={`${id}-title`}
             data-checkout={!!checkout || undefined}
+            data-editing={editing || undefined}
             data-closing={closing || undefined}
             onCancel={(event) => {
                 event.preventDefault();
@@ -172,7 +173,7 @@ export default function AccountSidebar({
                         ...dialog.current.querySelectorAll<HTMLElement>(
                             "button:not(:disabled), a[href], select, input:not(:disabled):not([hidden]), textarea:not(:disabled)"
                         ),
-                    ];
+                    ].filter((item) => !item.closest("[hidden]"));
                     const first = targets[0],
                         last = targets[targets.length - 1];
                     if (event.shiftKey && document.activeElement === first) {
@@ -191,7 +192,7 @@ export default function AccountSidebar({
             <aside className="account-sidebar">
                 <header className="sidebar-header">
                     <h2 id={`${id}-title`}>
-                        {t(startEditing ? "Edit profile" : "Your account")}
+                        {t(editing ? "Edit profile" : "Your account")}
                     </h2>
                     <button
                         className="close-account"
@@ -202,7 +203,16 @@ export default function AccountSidebar({
                         <Icon name="close" size={20} />
                     </button>
                 </header>
-                <div className="sidebar-scroll">
+                {editing && (
+                    <section
+                        className="sidebar-scroll inline-profile"
+                        id={`${id}-profile`}
+                        aria-label={t("Edit profile")}
+                    >
+                        <Profile onDone={done} guestLabel={guestLabel} />
+                    </section>
+                )}
+                <div className="sidebar-scroll" hidden={editing}>
                     <div className="profile-summary">
                         <ProfilePortrait
                             src={photo}
@@ -250,15 +260,6 @@ export default function AccountSidebar({
                             )}
                         </span>
                     </div>
-                    {editing && (
-                        <section
-                            className="inline-profile"
-                            id={`${id}-profile`}
-                            aria-label={t("Edit profile")}
-                        >
-                            <Profile onDone={done} guestLabel={guestLabel} />
-                        </section>
-                    )}
                     {wallet && !editing && (
                         <WalletCard
                             view={wallet}
@@ -415,7 +416,7 @@ export default function AccountSidebar({
                         )}
                     </section>
                 </div>
-                <footer className="sidebar-footer">
+                <footer className="sidebar-footer" hidden={editing}>
                     <button
                         type="button"
                         className="sidebar-row compact-row sign-out"
@@ -540,8 +541,7 @@ const Surface = styled.dialog`
         border-bottom: 1px solid var(--oc-line);
         border-radius: var(--oc-radius-inset) var(--oc-radius-inset) 0 0;
     }
-    .profile-summary:has(+ .account-wallet),
-    .profile-summary:has(+ .inline-profile) {
+    .profile-summary:has(+ .account-wallet) {
         border-bottom: 0;
         margin-bottom: 0;
     }
@@ -583,10 +583,34 @@ const Surface = styled.dialog`
         color: var(--oc-ink);
         background: var(--oc-hover);
     }
+    &[data-editing] {
+        font-family: var(--oc-font);
+        .account-sidebar {
+            grid-template-rows: auto minmax(0, 1fr);
+        }
+        @media (min-width: ${baseTokens.breakpoint.phone +
+            1}px) and (prefers-reduced-transparency: no-preference) {
+            &::backdrop {
+                backdrop-filter: blur(6px);
+            }
+        }
+        h2 {
+            font-size: ${landingTokens.console.type.panel.title};
+            letter-spacing: ${landingTokens.console.type.panel.titleTracking};
+            font-weight: ${baseTokens.font.weight.medium};
+        }
+        .close-account {
+            border-radius: 50%;
+            background: var(--oc-hover);
+            border: none;
+            &:hover {
+                background: var(--oc-line-strong);
+            }
+        }
+    }
     .inline-profile {
         min-width: 0;
-        margin: 0 8px 16px;
-        border-bottom: 1px solid var(--oc-line);
+        padding: 12px 24px calc(24px + env(safe-area-inset-bottom, 0px));
     }
     .identity strong {
         font-size: 17px;

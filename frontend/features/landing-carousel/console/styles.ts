@@ -196,7 +196,7 @@ export const Shell = styled.div`
             margin-left: auto;
             min-width: 0;
             gap: var(--tools);
-            --portrait: clamp(43px, 3.3vw, 64px);
+            --portrait: clamp(34px, 2.5vw, 40px);
             font-size: 1.06em;
         }
         .account-menu {
@@ -210,17 +210,31 @@ export const Shell = styled.div`
             white-space: nowrap;
             font: ${base.font.weight.medium} ${base.font.size.body}px / 1.3
                 var(--oc-font);
+            letter-spacing: -0.015em;
             color: ${ui.detail};
         }
         .account-actions > .sign-in,
         .account-profile {
+            ${pillAction}
             display: flex;
             align-items: center;
             gap: ${base.radius.inset}px;
             min-width: 0;
+            min-height: max(44px, calc(var(--portrait) + 8px));
+            margin: 0;
+            padding: 0 4px 0 12px;
+            background: transparent;
+            border: 0;
+            box-shadow: none;
+            transition: background-color var(--oc-standard);
+            &:hover:not(:disabled),
+            &:focus-visible,
+            &[aria-expanded="true"] {
+                background: ${line.soft};
+                filter: none;
+            }
         }
         .account-profile {
-            border-radius: var(--portrait);
             position: relative;
             max-width: 100%;
         }
@@ -229,23 +243,14 @@ export const Shell = styled.div`
             height: 0.55em;
             width: 0.55em;
             position: absolute;
-            right: 0;
-            bottom: 0;
+            right: 4px;
+            bottom: calc(50% - var(--portrait) / 2);
             border: 2px solid var(--oc-surface);
             border-radius: 50%;
             background: ${ui.active};
         }
         .account-avatar {
             border: 1px solid ${line.hover};
-        }
-        .account-actions > .sign-in {
-            margin: 0;
-            padding: 0;
-            border-radius: 50%;
-            background: transparent;
-            border: 0;
-            min-height: 0;
-            box-shadow: none;
         }
         .account-actions > .plain {
             font: inherit;
@@ -459,9 +464,12 @@ export const Shell = styled.div`
     }
     .hero h1 {
         position: relative;
-        max-width: 100%;
-        margin: 0 0 0 -0.047em;
-        font: 500 ${ui.type.title} / 0.99 var(--oc-font);
+        /* Leave ink beyond the last advance and below Aeonik's baseline
+           inside the clamp. Keep the title's layout and wrap width. */
+        max-width: calc(100% + 0.14em);
+        padding: 0 0.14em 0.04em 0;
+        margin: -0.105em -0.14em -0.145em -0.047em;
+        font: 500 ${ui.type.title} / 1.2 var(--oc-font);
         color: inherit;
         text-shadow: ${ui.textShadow};
         letter-spacing: -0.052em;
@@ -471,8 +479,6 @@ export const Shell = styled.div`
         -webkit-line-clamp: 2;
         -webkit-box-orient: vertical;
         overflow: hidden;
-        padding-bottom: 0.07em;
-        margin-bottom: -0.07em;
     }
     .hero h1[data-long] {
         font-size: ${ui.type.longTitle};
@@ -1102,7 +1108,6 @@ export const Shell = styled.div`
             }
             .account-actions {
                 gap: 1.8vw;
-                --portrait: 40px;
             }
         }
         .interface > footer {
@@ -1150,7 +1155,8 @@ export const Shell = styled.div`
         }
         .hero h1 {
             font-size: min(11.6vw, 7dvh);
-            line-height: 1.04;
+            margin-top: -0.08em;
+            margin-bottom: -0.12em;
         }
         .hero h1[data-long] {
             font-size: min(8.1vw, 4.53dvh);
@@ -1205,7 +1211,7 @@ export const Shell = styled.div`
                 font-size: clamp(15px, 4.4vw, 17px);
             }
             .account-actions {
-                --portrait: 37px;
+                --portrait: 32px;
                 gap: clamp(5px, 18vw - 55px, 20px);
             }
             .tool-icon svg {

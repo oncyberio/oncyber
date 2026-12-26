@@ -2,8 +2,8 @@ import { portraitStage } from "./display";
 
 /**
  * Where everyone stands beside the screen: the visitor in front on the right,
- * the rest of the party in a line that goes back to the left, and the + on
- * the floor in front of them. The view moves out as people arrive and in
+ * the rest of the party in a line that goes back to the left, and the invite
+ * beside the visitor's shoes. The view moves out as people arrive and in
  * again as they leave. The screen, the games and the menus never move for it.
  *
  * Everything here is arithmetic on the window's size, in CSS pixels of the
@@ -187,6 +187,9 @@ const loose = 0.3;
 const close = 0.224;
 /** How flat a ring on the floor looks. */
 export const ringTilt = 0.3;
+/** Even a narrow ring needs room for the upright invite icon. */
+export const minRingHeight = 24;
+export const inviteCaptionWidth = 60;
 /** Height of the words over the ring, and the least the ring takes across. */
 const labelHeight = 30;
 const touch = 44;
@@ -362,9 +365,7 @@ export function partyStage({
     };
 
     function markerAt(): Marker {
-        // Keep the ring in the foreground, even when the party stretches
-        // back along the wall. Leave the name and the entire tap target
-        // beside the shelf so neither has to retreat behind its tiles.
+        // Keep the whole tap target between the shelf and the visitor.
         const beside = shelf ? stood[0] : stood[people - 1];
         const reach = shelf ? shelf.right + 4 : 8;
         const right = Math.min(
@@ -377,27 +378,34 @@ export function partyStage({
             : party.row[people].column;
         const x = right - (shelf ? room : column) / 2;
         const radius = 0.44 * column;
-        const flat = radius * ringTilt;
-        const near = shelf
-            ? Math.min(
-                  front + 0.045 * height + flat,
-                  0.86 * height,
-                  height - 58
-              )
-            : Math.min(front + 0.025 * height + flat, title);
-        const bottom = near - 2 * flat - (shallow ? 4 : 10);
-        const top = bottom - labelHeight;
+        const flat = Math.max(minRingHeight / 2, radius * ringTilt);
+        const above =
+            room > inviteCaptionWidth
+                ? flat + (shallow ? 4 : 10) + labelHeight
+                : touch - flat;
+        // Aim at ankle height. If a guest stands in that column, keep
+        // even the top of the caption clear of their shoes.
+        let feet = Math.max(floor(x), front - 0.06 * party.body);
+        if (shelf) {
+            for (const guest of stood.slice(1)) {
+                if (guest.x + guest.column / 2 <= reach) break;
+                feet = Math.max(feet, guest.feet + 6 + above);
+            }
+        }
+        const limit = shelf ? Math.min(0.86 * height, height - 58) : title;
+        feet = Math.min(feet, limit - flat);
+        const top = feet - above;
         return {
             x,
-            feet: near - flat,
+            feet,
             radius,
             hit: {
                 left: x - column / 2,
                 top,
                 width: column,
-                height: near - top,
+                height: above + flat,
             },
-            label: { right, bottom, room },
+            label: { right, bottom: top + labelHeight, room },
         };
     }
 }

@@ -18,7 +18,7 @@ import {
     type Character,
 } from "./AvatarLooks";
 import { Lineup, Places } from "./AvatarStyles";
-import { ringTilt, type Marker, type Place } from "./partyStage";
+import { inviteCaptionWidth, type Marker, type Place } from "./partyStage";
 import type { createPartyRenderer } from "./PartyRenderer";
 
 /** Someone beside the visitor: a friend in the party, or a player here. */
@@ -35,7 +35,7 @@ export interface StageSize {
     width: number;
     height: number;
 }
-/** What the + on the floor offers, and how many people it could bring. */
+/** What the floor invite offers, and how many people it could bring. */
 export interface StageInvite {
     count?: number;
     /** The key that does the same, for the device in use. */
@@ -171,7 +171,7 @@ export default function PartyFigures({
         };
     }, [moving]);
 
-    // Whoever joins comes from where the + was a moment ago.
+    // Whoever joins comes from where the invite was a moment ago.
     const plus = useRef<Marker>();
     const known = useRef(
         new Map<string, { from: CSSProperties; new: boolean }>()
@@ -320,22 +320,25 @@ export function PartyPlaces({
                     style={box(marker.hit, size)}
                     onClick={invite.open}
                 >
-                    <Ring />
-                    <span
-                        className="words"
-                        data-compact={compact || undefined}
-                        style={{ maxWidth: room }}
-                    >
-                        {compact && marker.hit.width < 86 ? (
-                            <>
-                                <Icon name="invite" />
-                                {room > 60 && count ? count : undefined}
-                            </>
-                        ) : (
-                            <span>{count ? `${words} · ${count}` : words}</span>
-                        )}
-                        {room >= 190 && invite.hint}
+                    <span className="ring">
+                        <Icon name="invite" strokeWidth={1.8} />
                     </span>
+                    {room > inviteCaptionWidth && (
+                        <span
+                            className="words"
+                            data-compact={compact || undefined}
+                            style={{ maxWidth: room }}
+                        >
+                            <span>
+                                {compact && marker.hit.width < 86
+                                    ? count || t("Invite")
+                                    : count
+                                    ? `${words} · ${count}`
+                                    : words}
+                            </span>
+                            {room >= 190 && invite.hint}
+                        </span>
+                    )}
                 </button>
             )}
         </Places>
@@ -351,19 +354,3 @@ const box = (
     width: share(width, size.width),
     height: share(height, size.height),
 });
-
-/** A ring with a + in it, lying on the floor. */
-function Ring() {
-    const tall = 100 * ringTilt;
-    const middle = tall / 2;
-    return (
-        <svg className="ring" viewBox={`0 0 100 ${tall}`} aria-hidden="true">
-            <ellipse cx="50" cy={middle} rx="48" ry={middle - 0.8} />
-            <path d={`M36 ${middle}h28`} strokeWidth={5 * ringTilt} />
-            <path
-                d={`M50 ${middle - 14 * ringTilt}v${28 * ringTilt}`}
-                strokeWidth="5"
-            />
-        </svg>
-    );
-}

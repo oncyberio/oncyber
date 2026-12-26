@@ -229,7 +229,8 @@ test("the + says how many people it could bring, and only when that is known", a
     expect(plus().textContent).toBe("12");
     await show(six, { local: [], window: phone });
     expect(plus().textContent).toBe("");
-    expect(plus().querySelector(".words svg")).toBeTruthy();
+    expect(plus().querySelector(".words")).toBeNull();
+    expect(plus().querySelector(".ring svg circle")).toBeTruthy();
     expect(plus().getAttribute("aria-label")).toBe(
         "Invite friends · 12 in the lobby"
     );

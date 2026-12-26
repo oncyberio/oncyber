@@ -28,16 +28,21 @@ jest.mock("@components/context/UserContext", () => ({
     UPDATE_USER_DATA: "UPDATE_USER_DATA",
     UserContext: require("react").createContext({}),
 }));
-jest.mock("@components/hooks/useAssets", () => ({ useAssets: () => null }));
+const mockAssets = jest.fn();
+jest.mock("@components/hooks/useAssets", () => ({
+    useAssets: (...args) => mockAssets(...args),
+}));
 jest.mock("@components/hooks/useEventCallback", () => ({
     useEventCallback: (fn) => fn,
 }));
 jest.mock("@components/modals/Profile/UploaderAvatar", () => ({
     __esModule: true,
-    default: () => null,
+    default: ({ renderPicker, onImageReady }) =>
+        renderPicker?.(() => onImageReady("/new-photo.jpg"), false) ?? null,
 }));
 jest.mock("@components/CloudinaryNextImage", () => ({
     LegacyCloudinaryNextImage: () => null,
+    CloudinaryNextImage: () => null,
 }));
 jest.mock("@ui/components/IconImg", () => ({
     __esModule: true,
@@ -108,9 +113,9 @@ const account = {
     defaultWallet: "0x1",
     linkedWallets: [],
 };
-function setInput(el: HTMLInputElement, value: string) {
+function setInput(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
     const setter = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
+        Object.getPrototypeOf(el),
         "value"
     ).set;
     setter.call(el, value);
@@ -119,6 +124,7 @@ function setInput(el: HTMLInputElement, value: string) {
 beforeEach(async () => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     jest.clearAllMocks();
+    mockAssets.mockReset();
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -188,16 +194,21 @@ test("FIXED: a successful save then shows the new name in the world", async () =
     );
 });
 
-async function inlineEditor() {
+async function inlineEditor(wallets: string[] = []) {
+    mockAssets.mockClear();
     const done = jest.fn();
     await act(async () =>
         root.render(
-            <UserContext.Provider value={account as any}>
+            <UserContext.Provider
+                value={{ ...account, linkedWallets: wallets } as any}
+            >
                 <Profile guestLabel="NoName #0192" onDone={done} />
             </UserContext.Provider>
         )
     );
-    const inputs = container.querySelectorAll<HTMLInputElement>("form input");
+    const inputs = container.querySelectorAll<
+        HTMLInputElement | HTMLTextAreaElement
+    >("form input, form textarea");
     const save = () =>
         act(async () =>
             container
@@ -244,4 +255,101 @@ test("inline editing stays open through invalid and taken names and saves the ac
     );
     expect(mockDispatch).toHaveBeenCalledTimes(1);
     expect(done).toHaveBeenCalledTimes(1);
+});
+
+test("the sidebar defers collection reads and saves the selected NFT only when submitted", async () => {
+    const wallets = [account.defaultWallet, "0x2"];
+    mockAssets.mockImplementation((address, repo, _, enabled) =>
+        enabled && repo === "default"
+            ? {
+                  state: "LoadingSuccess",
+                  data: {
+                      assets: Array.from({ length: 10 }, (_, i) => ({
+                          image_preview_url: `/${address}-${i}.png`,
+                          contract_address: "collection",
+                          token_id: String(i),
+                          name: `Piece ${i}`,
+                      })),
+                  },
+              }
+            : null
+    );
+    const { save, done } = await inlineEditor(wallets);
+    const choose = container.querySelector<HTMLButtonElement>(
+        ".choices .disclosure"
+    );
+    expect(choose.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector("select")).toBeNull();
+    expect(mockAssets.mock.calls.every((call) => !call[3])).toBe(true);
+    const pictures = () =>
+        container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]");
+    act(() => choose.click());
+    expect(pictures()).toHaveLength(8);
+    const wallet = container.querySelector("select");
+    act(() => {
+        wallet.value = wallets[1];
+        wallet.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    act(() =>
+        container
+            .querySelector<HTMLButtonElement>(".collection .disclosure")
+            .click()
+    );
+    expect(pictures()).toHaveLength(10);
+    act(() => pictures()[9].click());
+    expect(pictures()[9].getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector(".photo img").getAttribute("src")).toBe(
+        "/0x2-9.png"
+    );
+    act(() => choose.click());
+    expect(pictures()).toHaveLength(0);
+    expect(mockUpdateUser).not.toHaveBeenCalled();
+    mockUpdateUser.mockResolvedValue({ success: true });
+    await save();
+    expect(mockUpdateUser).toHaveBeenCalledWith(
+        "t",
+        {
+            avatar: "/0x2-9.png",
+            avatarContractAddress: "collection",
+            avatarTokenId: "9",
+        },
+        "u1"
+    );
+    expect(done).toHaveBeenCalledTimes(1);
+});
+
+test("cancel discards the draft and a user without a wallet sees no collection chooser", async () => {
+    const { done, inputs } = await inlineEditor();
+    expect(container.querySelector(".choices .disclosure")).toBeNull();
+    act(() => setInput(inputs[1], "unsaved"));
+    act(() =>
+        container
+            .querySelector<HTMLButtonElement>("form button[type=button]")
+            .click()
+    );
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(mockUpdateUser).not.toHaveBeenCalled();
+});
+
+test("the same portrait previews a photo upload until Save commits it", async () => {
+    const { save } = await inlineEditor();
+    const preview = () =>
+        container.querySelector(".photo img").getAttribute("src");
+    expect(preview()).toBe("a.png");
+    act(() =>
+        container.querySelector<HTMLButtonElement>(".choices button").click()
+    );
+    expect(preview()).toBe("/new-photo.jpg");
+    expect(mockUpdateUser).not.toHaveBeenCalled();
+    mockUpdateUser.mockResolvedValue({ success: true });
+    await save();
+    expect(mockUpdateUser).toHaveBeenCalledWith(
+        "t",
+        {
+            avatar: "/new-photo.jpg",
+            avatarContractAddress: "0xnotanaddress",
+            avatarTokenId: 1,
+        },
+        "u1"
+    );
 });

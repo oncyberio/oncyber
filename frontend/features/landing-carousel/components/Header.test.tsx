@@ -332,6 +332,9 @@ describe("Home name beside the portrait", () => {
 
     it("shows just the handle, leaves long names readable by title and still opens the sidebar", () => {
         render(member, home);
+        expect(trigger().querySelector("img").getAttribute("src")).toBe(
+            "/avatar.jpg"
+        );
         expect(trigger().textContent).toBe("rayan");
         expect(trigger().getAttribute("aria-label")).toBe(
             "rayan — Account menu"
@@ -339,6 +342,9 @@ describe("Home name beside the portrait", () => {
         expect(trigger().querySelector(".account-detail")).toBeNull();
         const username = "a_long_handle_on_a_small_screen";
         render({ ...member, userData: { username } }, home);
+        expect(trigger().querySelector("img").getAttribute("src")).toBe(
+            home.consolePortrait
+        );
         expect(name().title).toBe(username);
         expect(name().nextElementSibling.matches(".account-avatar")).toBe(true);
         open();
@@ -1049,6 +1055,15 @@ it("opens the profile form directly over the wardrobe and returns there on done"
         { consolePortrait: "/head.webp", profileEditor: close }
     );
     expect(document.querySelector("dialog[open] .inline-profile")).toBeTruthy();
+    expect(document.querySelector("dialog[open] h2").textContent).toBe(
+        "Edit profile"
+    );
+    expect(
+        document.querySelector(".profile-summary").closest("[hidden]")
+    ).toBeTruthy();
+    expect(
+        document.querySelector(".sidebar-footer").hasAttribute("hidden")
+    ).toBe(true);
     act(() => mockModalProps.at(-1).onDone());
     expect(close).toHaveBeenCalledTimes(1);
     expect(showModal).not.toHaveBeenCalled();

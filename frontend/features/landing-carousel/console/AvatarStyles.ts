@@ -13,6 +13,7 @@ import { orbitMs } from "./useJump";
 import {
     compactHeight,
     feetAt,
+    minRingHeight,
     poseStyles,
     ringTilt,
     smallPhone,
@@ -404,7 +405,7 @@ export const Lineup = styled.div`
     }
 `;
 
-/* The names, the presses and the +, over everyone. */
+/* Party names and the floor invite. */
 export const Places = styled.div`
     position: absolute;
     inset: 0;
@@ -470,8 +471,8 @@ export const Places = styled.div`
     }
     .person:focus-visible .tag,
     [data-pad] & .person:focus .tag,
-    .plus:focus-visible .words,
-    [data-pad] & .plus:focus .words {
+    .plus:focus-visible .ring,
+    [data-pad] & .plus:focus .ring {
         outline: ${base.focus.width}px solid ${base.color.white};
         outline-offset: ${base.focus.offsetLoose}px;
     }
@@ -480,17 +481,25 @@ export const Places = styled.div`
         left: 50%;
         bottom: 0;
         width: 88%;
-        height: auto;
+        aspect-ratio: 1 / ${ringTilt};
+        min-height: ${minRingHeight}px;
         translate: -50% 0;
-        overflow: visible;
-        fill: ${base.color.line.faint};
-        stroke: currentColor;
-        opacity: 0.62;
+        border-radius: 50%;
+        border: 1px solid ${base.color.line.selected};
+        background: ${base.color.line.faint};
+        opacity: 0.82;
         transition: opacity ${base.motion.standard}ms,
-            fill ${base.motion.standard}ms, filter ${base.motion.standard}ms;
-        ellipse {
-            vector-effect: non-scaling-stroke;
-            stroke-width: 1.2;
+            background-color ${base.motion.standard}ms,
+            filter ${base.motion.standard}ms;
+        /* Only the ring follows the floor perspective. */
+        svg {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            translate: -50% -50%;
+            height: min(90%, 26px);
+            width: auto;
+            aspect-ratio: 1;
         }
     }
     .words {
@@ -534,7 +543,7 @@ export const Places = styled.div`
     [data-pad] & .plus:focus {
         .ring {
             opacity: 1;
-            fill: ${base.color.line.default};
+            background: ${base.color.line.default};
             filter: drop-shadow(0 0 9px ${base.color.line.selected});
         }
         .words {
@@ -786,7 +795,7 @@ export const Editor = styled.section`
     .edit-name {
         ${nameTag}
         left: var(--center);
-        bottom: calc(100% - var(--feet) + 0.94 * var(--body) + 0.5dvh);
+        bottom: calc(100% - var(--feet) + 0.929 * var(--body) + 0.4dvh);
         max-width: 36vw;
         min-height: clamp(32px, 4.4dvh, 44px);
         padding-inline: 1em;
@@ -889,7 +898,7 @@ export const Editor = styled.section`
         }
         .edit-name {
             bottom: auto;
-            top: max(1.5dvh, env(safe-area-inset-top));
+            top: max(3.55dvh, env(safe-area-inset-top));
             min-height: 28px;
         }
         .outfit-actions button {
@@ -914,7 +923,7 @@ export const Editor = styled.section`
         }
         .edit-name {
             bottom: auto;
-            top: max(2dvh, env(safe-area-inset-top));
+            top: max(3.3dvh, env(safe-area-inset-top));
             min-height: clamp(30px, 5dvh, 44px);
             max-width: 78vw;
         }

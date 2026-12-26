@@ -94,7 +94,7 @@ export default function Header({
     authRequest?: number;
     /** When set, the wardrobe owns this sidebar. Return to the same draft. */
     profileEditor?: () => void;
-    /** The console uses the visitor’s current 3D look as its account control. */
+    /** Fallback for guests and members without a saved profile picture. */
     consolePortrait?: string;
 }) {
     const {
@@ -340,7 +340,10 @@ export default function Header({
                                 )}
                                 <ProfilePortrait
                                     className="account-avatar"
-                                    src={consolePortrait || userData?.avatar}
+                                    src={
+                                        userData?.avatar?.trim() ||
+                                        consolePortrait
+                                    }
                                     deferFallback={!!consolePortrait}
                                 />
                             </button>
