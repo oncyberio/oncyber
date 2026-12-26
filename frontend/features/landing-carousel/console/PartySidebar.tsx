@@ -73,6 +73,18 @@ export default function PartySidebar({
     const party = line?.supported ? line : null;
     const view = party?.view;
     useStagePresses(onPerson);
+    // An empty ID gains its first value while the visitor may already be
+    // tabbing or copying a link. Reset private controls only when leaving
+    // an established session, and never restart the dialog's entrance.
+    const [session, setSession] = useState({
+        id: social.sessionId,
+        revision: 0,
+    });
+    if (session.id !== social.sessionId)
+        setSession({
+            id: social.sessionId,
+            revision: session.id ? session.revision + 1 : session.revision,
+        });
     return (
         <Sidebar
             title={t("Party")}
@@ -89,6 +101,7 @@ export default function PartySidebar({
             data-console-dialog="party"
         >
             <Party
+                key={session.revision}
                 {...{ party, social, unread, person, controls, chat }}
                 notice={notice}
             />
@@ -149,6 +162,7 @@ function Party({
     const self = members.find((member) => member.self);
     const leader = members.find((member) => member.leader);
     const others = members.length > 1;
+    const welcoming = !!party && !others;
     const full = !!view && members.length >= party.limit;
     const play = view?.play?.joined === false ? view.play : undefined;
     // On an older server nobody waits for anyone, so nobody says it.
@@ -184,7 +198,7 @@ function Party({
             return t(
                 "Parties aren’t available here right now. You can still share the lobby."
             );
-        if (!others) return t("Bring your friends here, then play together.");
+        if (!others) return t("Play together");
         if (!party.lasting) return t("Go to a game together from the lobby.");
         if (play)
             return t("The party is playing {title}.", {
@@ -209,7 +223,7 @@ function Party({
         <Body ref={body}>
             {notice}
             <InviteCards line={party} preferred={!person} />
-            <div className="intro">
+            <div className="intro" data-welcome={welcoming || undefined}>
                 <Faces
                     people={
                         members.length
@@ -217,6 +231,7 @@ function Party({
                             : players.filter(({ id }) => id === sessionId)
                     }
                     full={full}
+                    welcoming={welcoming}
                 />
                 <p role="status">
                     {others && (
@@ -227,7 +242,6 @@ function Party({
                     {state()}
                 </p>
             </div>
-            <Connection social={social} />
             {play && (
                 <div className="main">
                     <ActionButton
@@ -287,6 +301,9 @@ function Party({
                 </Section>
             )}
             <LocalPlayers controls={controls} person={person} />
+            {/* Connection progress occupies the space where the lobby list
+                will appear. The invitation and local controls stay put. */}
+            <Connection social={social} />
             {status === "connected" && (
                 <LobbyPeople
                     {...{ party, people, unread, actions, full, chat }}
@@ -314,26 +331,36 @@ function Party({
 function Faces({
     people,
     full,
+    welcoming,
 }: {
     people: readonly { id: string; name: string; avatar?: string }[];
     full: boolean;
+    welcoming: boolean;
 }) {
     const shown = people.slice(0, 3);
     const more = people.length - shown.length;
     return (
         <span className="faces" aria-hidden="true">
-            {shown.map(({ id, name, avatar }) => (
+            {welcoming ? (
                 <PersonPortrait
-                    key={id}
-                    name={name}
-                    avatar={avatar}
-                    size={44}
+                    name={shown[0]?.name ?? ""}
+                    avatar={shown[0]?.avatar}
+                    size={64}
                 />
-            ))}
+            ) : (
+                shown.map(({ id, name, avatar }) => (
+                    <PersonPortrait
+                        key={id}
+                        name={name}
+                        avatar={avatar}
+                        size={44}
+                    />
+                ))
+            )}
             {more > 0 && <b>+{more}</b>}
             {!full && (
                 <i>
-                    <Icon name="plus" size={18} />
+                    <Icon name="plus" size={welcoming ? 24 : 18} />
                 </i>
             )}
         </span>
@@ -681,6 +708,7 @@ function LocalPlayers({
                                 : "Play locally"
                         )}
                     </span>
+                    <Icon name="forward" size={18} />
                 </button>
             )}
             {controls && (
@@ -692,6 +720,7 @@ function LocalPlayers({
                 >
                     <Icon name="game" />
                     <span>{t("Controls")}</span>
+                    <Icon name="forward" size={18} />
                 </button>
             )}
         </Section>
@@ -876,6 +905,31 @@ const Body = styled.div`
         > i {
             border: 1.5px dashed ${base.color.line.selected};
             background: var(--oc-panel);
+        }
+    }
+    .intro[data-welcome] {
+        flex-direction: column;
+        text-align: center;
+        gap: 12px;
+        padding-block: 16px 4px;
+        .faces > i {
+            width: 64px;
+            height: 64px;
+            color: var(--oc-ink);
+            background: var(--oc-surface);
+        }
+        p {
+            color: var(--oc-ink);
+            font-size: ${landingTokens.console.type.panel.title};
+            font-weight: ${base.font.weight.medium};
+            letter-spacing: ${landingTokens.console.type.panel.titleTracking};
+        }
+        + .main > small {
+            text-align: center;
+        }
+        @media (max-height: ${base.breakpoint.phone}px) {
+            flex-direction: row;
+            padding-block: 0;
         }
     }
     b {
