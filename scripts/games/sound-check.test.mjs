@@ -9,7 +9,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { dirname, resolve } from "node:path";
 import test, { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
-import { soundHarness, soundStage } from "./sound-check.mjs";
+import { loudnessAdvice, soundHarness, soundStage } from "./sound-check.mjs";
 import { browserForTests } from "./test/browser.mjs";
 
 const { chromium, skip } = browserForTests();
@@ -23,7 +23,8 @@ const game = (wiring) => `<!doctype html><script type="module">
 import { connectGameAudio } from "/sdk/audio-browser.ts";
 const audio = connectGameAudio("fixture");
 const context = audio.context, hum = context.createOscillator(), level = context.createGain();
-level.gain.value = 0.2;
+// About -24 LUFS, as loud as every game is played.
+level.gain.value = 0.07;
 hum.connect(level);
 ${wiring}
 hum.start();
@@ -34,6 +35,8 @@ const GAMES = {
     both: game(
         "level.connect(audio.output); level.connect(context.destination);"
     ),
+    // Ten times as loud as the others.
+    loud: game("level.gain.value = 0.7; level.connect(audio.output);"),
     // Quiet until something happens in it, which is not now.
     quiet: `<!doctype html><script type="module">
 import { connectGameAudio } from "/sdk/audio-browser.ts";
@@ -190,3 +193,29 @@ test(
         assert.deepEqual(drums.warnings, []);
     }
 );
+test(
+    "a loud game is told by how much, and is not blocked",
+    { skip },
+    async () => {
+        const loud = await run("loud", { required: true });
+        assert.equal(loud.status, "passed", loud.error);
+        assert.deepEqual(
+            loud.warnings.map((w) => w.code),
+            ["SOUND_LOUD"]
+        );
+        const fair = await run("routed", { required: true });
+        assert.deepEqual(fair.warnings, []);
+    }
+);
+test("loudness advice: which way, how far, and none within reason", () => {
+    const of = (audioLoudness, audioTarget = -24) =>
+        loudnessAdvice({ audioLoudness, audioTarget });
+    assert.equal(of(-14).code, "SOUND_LOUD");
+    assert.match(of(-14).message, /down by about 10 dB, a gain of 0\.32/);
+    assert.equal(of(-36).code, "SOUND_QUIET");
+    assert.match(of(-36).message, /up by about 12 dB, a gain of 3\.98/);
+    assert.equal(of(-19), null);
+    // Nothing heard yet, or a game with an older SDK.
+    assert.equal(of(null), null);
+    assert.equal(loudnessAdvice({}), null);
+});

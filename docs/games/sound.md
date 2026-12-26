@@ -9,6 +9,11 @@ node belongs to the page, not the game:
 
 -   **Volume and mute.** One setting for the visitor, shared by the page's
     own controls and every game, saved in the browser (`oncyber:sound`).
+-   **Music, effects, ambience and dialogue.** A slider for each part of the
+    mix your game uses, in the page's Settings, the same in every game
+    ([below](#music-and-effects-sliders-with-no-code)).
+-   **Loudness.** Every game is brought to one level and kept from clipping
+    ([below](#the-same-loudness-for-every-game)).
 -   **Starting.** Browsers only start sound after a trusted gesture. The
     output starts on the first one, in the game or on the page around it.
 -   **Voice chat.** While someone speaks, the game drops to 30% and comes
@@ -53,6 +58,55 @@ audio.onChange(() => (label.textContent = audio.muted ? "Off" : "On"));
     `voice.onTalking((ids, self) => audio.setTalking(ids.length > (self ? 1 : 0)))`.
     The game is lowered while that or the page's `speaking` is true. Ace
     and Garden do this in their hosts.
+
+## Music and effects sliders, with no code
+
+Connect each sound to the part of the mix it belongs to:
+
+```js
+music.connect(audio.bus("music"));
+blast.connect(audio.bus("effects"));
+```
+
+| Bus        | For                                                      |
+| ---------- | -------------------------------------------------------- |
+| `music`    | The soundtrack                                           |
+| `effects`  | What the player and the world do; the interface's clicks |
+| `ambience` | The place: birds, a far city, machinery                  |
+| `dialogue` | Characters who speak                                     |
+
+The page then shows a slider for each bus the game has asked for, and
+remembers it for every game the visitor plays. Build no volume sliders of
+your own, and don't offer them through `connectGameSettings`. What fits no
+bus goes to `audio.output`.
+
+## The same loudness for every game
+
+Somebody who goes from one game to the next, or talks to a friend over
+both, should never have to reach for the volume. The output measures how
+loud the game is and turns it to the level all games have. You do nothing.
+
+|              | Value                      | From                                              |
+| ------------ | -------------------------- | ------------------------------------------------- |
+| Measured in  | LUFS, integrated and gated | ITU-R BS.1770, as broadcast and consoles do       |
+| Target       | -24 LUFS, -18 on a phone   | Sony's recommendation for games (ASWG-R001)       |
+| Highest peak | 1 dB under full scale      | The same; a limiter keeps it                      |
+| Turned up by | 9 dB at most               | More would lift the noise of a quiet game with it |
+
+-   **It is one level for the game, not a compressor.** A quiet passage stays
+    quiet and a drop stays big. Silence and long quiet menus don't count.
+-   **The page remembers** how loud a game was, so the next visit starts at
+    the right level. A first visit settles in the first seconds.
+-   **It is measured before the visitor's sliders**, so turning the music off
+    doesn't turn the effects up.
+-   **Mix near the target yourself.** `games:check` says how far off the game
+    is and by how much to turn it. A game made much louder than -24 only
+    lives in the limiter.
+-   Because all games are equally loud, lowering one under speech puts it as
+    far under a friend's voice as any other.
+
+`inspect()` has `audioLoudness` (LUFS as made, null before anything was
+heard), `audioTarget` and `audioTrim` (the decibels it is turned by).
 
 ## Don't
 
@@ -111,8 +165,12 @@ the game greeted in, and asserts on the output's `inspect()` facts:
 | `SOUND_DUCK`          | The game did not drop while someone speaks, or did not come back. |
 | `SOUND_BYPASS`        | A node was connected to a destination, or a media element played. |
 
-It also warns, and never blocks, with `SOUND_HISS`: something made of noise
-plays under the game all the time ([above](#quiet-is-fine-a-hiss-is-not)).
+It also warns, and never blocks, with:
+
+-   `SOUND_HISS`: something made of noise plays under the game all the time
+    ([above](#quiet-is-fine-a-hiss-is-not)).
+-   `SOUND_LOUD`, `SOUND_QUIET`: the game is more than 6 dB from the level
+    every game is played at. The message says by how much to turn it.
 
 A game may be quiet while the check listens. It is enough that something of
 the game's is connected to `audio.output` by then; to mute and to lower
@@ -127,22 +185,25 @@ Chromium: `node --test scripts/games/sound-check.test.mjs`.
 
 The facts (`audioState`, `audioRouted`, `audioWired`, `audioBypass`,
 `audioMuted`, `audioVolume`, `audioDucked`, `audioSuspended`, `audioGain`,
-`audioInput`, `audioLevel`, `audioHiss`) are also there for a scenario to
+`audioInput`, `audioLevel`, `audioHiss`, `audioLoudness`, `audioTarget`,
+`audioTrim`) are also there for a scenario to
 assert on.
 
 ## How it works
 
-| From | Kind          | Meaning                                                                                                                                                                                                                             |
-| ---- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| page | `audio`       | Any of `{ volume, muted, speaking, gesture, probe, tone }`. Sent after `hello`, on every change, and on a trusted gesture on the page (`gesture: true`). `probe` and `tone` are the check's: the facts, and a plain tone on or off. |
-| game | `audio`       | `{ hello: true }` when the output is created, or `{ muted }` when the game's own control asks. The page saves the setting and answers with `audio`.                                                                                 |
-| game | `audio`       | `{ sounding: true }` the first time the game is heard (see below). The page shows "Mute Sound" with the M key, once per place.                                                                                                      |
-| game | `audio-state` | The output's facts, in answer to `probe: true`.                                                                                                                                                                                     |
+| From | Kind          | Meaning                                                                                                                                                                                                                                                                                                                                      |
+| ---- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| page | `audio`       | Any of `{ volume, muted, speaking, gesture, probe, tone, levels, loudness }`. `levels`: 0 to 1 for each bus. `loudness`: what the game measured on an earlier visit. Sent after `hello`, on every change, and on a trusted gesture on the page (`gesture: true`). `probe` and `tone` are the check's: the facts, and a plain tone on or off. |
+| game | `audio`       | `{ hello: true }` when the output is created, or `{ muted }` when the game's own control asks. The page saves the setting and answers with `audio`.                                                                                                                                                                                          |
+| game | `audio`       | `{ sounding: true }` the first time the game is heard (see below). The page shows "Mute Sound" with the M key, once per place.                                                                                                                                                                                                               |
+| game | `audio`       | `{ buses }` when the game asks for a bus: the page shows its slider. `{ loudness }` once the game knows how loud it is, and when that changes by 1 LU.                                                                                                                                                                                       |
+| game | `audio-state` | The output's facts, in answer to `probe: true`.                                                                                                                                                                                                                                                                                              |
 
 -   Game side: `games/runtime/src/audio.ts` (the output, no DOM) and
     `audio-browser.ts` (messages, gestures, tab visibility, the bypass count).
+-   Loudness: `games/runtime/src/loudness.ts` (the meter, the level, the limiter).
 -   Page side: `frontend/features/games/contract/gameAudio.ts` (the setting and the
-    bridge) and `interface/GameSound.tsx` beside it (the hook `GamePage` uses and the page's
+    bridge), `soundMix.ts` beside it (the sliders and each game's loudness) and `interface/GameSound.tsx` beside it (the hook `GamePage` uses and the page's
     sound button). The hook sends through `GamePage`'s `send`, so a game
     hears `oncyber:game:audio`. M (with or without Cmd or Ctrl) and the dock’s sound button change the same setting, the one galleries and the lobby use too.
 -   The first time the game's output peaks above 0.02 for half a second,
