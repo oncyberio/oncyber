@@ -261,3 +261,48 @@ test("the art examples build together and ship only the credited base model", as
     );
     assert.ok(!output.some((part) => /makeWorker/.test(part.fileName)));
 });
+
+test("a build is quiet about a name a kit has a fallback for, and about nothing else", async (t) => {
+    const { build, createLogger } = await import("vite");
+    const root = mkdtempSync(join(tmpdir(), "oncyber-warnings-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const write = (path, lines) => {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), lines.join("\n"));
+    };
+    write("three.js", ["export class PostProcessing {}"]);
+    write("sdk/games/kits/look/src/webgpu.js", [
+        'import * as THREE from "../../../../../three.js";',
+        "export const known = THREE.RenderPipeline ?? THREE.PostProcessing;",
+        "export const gone = THREE.NoLongerThere;",
+    ]);
+    write("main.js", [
+        'import * as THREE from "./three.js";',
+        'import { gone, known } from "./sdk/games/kits/look/src/webgpu.js";',
+        "console.log(gone, known, THREE.RenderPipeline);",
+    ]);
+    const shown = [];
+    const customLogger = createLogger("silent");
+    customLogger.warn = (message) => shown.push(message);
+    await build(
+        oncyberGame({
+            root,
+            configFile: false,
+            customLogger,
+            build: {
+                write: false,
+                rollupOptions: { input: join(root, "main.js") },
+            },
+        })
+    );
+    const missing = shown.flatMap((message) => [
+        ...message.matchAll(/"(\w+)" is not exported by .* by "([^"]+)"/g),
+    ]);
+    assert.deepEqual(
+        missing.map(([, name, file]) => [name, file.split("/").pop()]).sort(),
+        [
+            ["NoLongerThere", "webgpu.js"],
+            ["RenderPipeline", "main.js"],
+        ]
+    );
+});
