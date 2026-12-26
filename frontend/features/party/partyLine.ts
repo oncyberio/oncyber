@@ -1,36 +1,89 @@
+import { useSyncExternalStore } from "react";
+import { partyStore } from "./partyStore";
+
 /**
- * The visitor's party, as any page asks for it.
+ * The visitor's party, as any page asks for it: Home, a game, a lobby.
  *
- * Placeholder: the party itself is built elsewhere and replaces this file.
- * Until then nobody has a party, and what needs one stays hidden.
+ * A party is one group on the lobby server (multiplayer/src/world/groups.ts).
+ * The page holds one connection to it, and that connection is kept from page
+ * to page (partyStore.ts), so walking into a game, on to another and back
+ * Home never costs anyone their place.
  */
+export interface PartyPerson {
+    id: string;
+    name: string;
+    avatar: string;
+    vrmUrl: string;
+    scale: number;
+    self: boolean;
+    leader: boolean;
+    ready: boolean;
+    /** Their connection dropped; their place is kept while they reconnect. */
+    away: boolean;
+    /** They are in the game the party is playing. */
+    playing: boolean;
+}
+export interface PartyDestination {
+    id: string;
+    title: string;
+    href: string;
+}
+/** The game the leader took the party to. */
+export interface PartyPlay {
+    id: string;
+    destination: PartyDestination;
+    /** Where this member joins the others: the game in the party's own room. */
+    href: string;
+    /** How many of the party are in it now. */
+    players: number;
+    /** This visitor is one of them. */
+    joined: boolean;
+}
 export interface PartyView {
     id: string;
     name: string;
     joinCode: string;
+    /** This visitor leads the party. */
     leader: boolean;
-    members: {
-        id: string;
-        name: string;
-        avatar: string;
-        self: boolean;
-        leader: boolean;
-        ready: boolean;
-    }[];
+    /** In the order they joined, the visitor included. */
+    members: PartyPerson[];
+    play: PartyPlay | null;
 }
+export interface PartyInvite {
+    id: string;
+    partyId: string;
+    partyName: string;
+    from: { id: string; name: string; avatar: string };
+}
+export type PartyStatus = "idle" | "connecting" | "connected" | "offline";
 export interface PartyLine {
     view: PartyView | null;
+    invites: PartyInvite[];
+    status: PartyStatus;
+    /** This lobby has parties at all. True until a connection says it has not. */
     supported: boolean;
-    /** Resolves with the party's id. */
+    /** It can also keep them across games: ready, leader, playing together. */
+    lasting: boolean;
+    /** The most people a party holds. */
+    limit: number;
+    /** Resolves with the party's id. Opens the connection when there is none. */
     create(name?: string): Promise<string>;
     joinByCode(code: string): Promise<void>;
-    play(destination: {
-        id: string;
-        title: string;
-        href: string;
-    }): Promise<void>;
+    answer(inviteId: string, accepted: boolean): Promise<void>;
+    invite(personId: string): Promise<void>;
+    leave(): Promise<void>;
+    setReady(ready: boolean): Promise<void>;
+    /** The leader hands the party to someone else in it. */
+    makeLeader(personId: string): Promise<void>;
+    /**
+     * The leader takes everyone to a game. Every member's page, the leader's
+     * included, then goes there by itself (PartyCompanion.tsx).
+     */
+    play(destination: PartyDestination): Promise<void>;
 }
 
+/** The party, or null where a page has none (inside a lobby's own frame). */
 export function usePartyLine(): PartyLine | null {
-    return null;
+    const store = partyStore();
+    return useSyncExternalStore(store.subscribe, store.read, () => null);
 }
