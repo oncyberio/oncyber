@@ -206,6 +206,9 @@ restore the original ordered seat IDs for that table and seed in
 `rules.players`. Send controls to just the referee with
 `link.channel.state(controls, refereeId)`. One pending state is shared
 across all recipients. A newer state replaces it before the next pump.
+For field transport quality, route usage and release comparisons, see
+`docs/games/transport-health.md`.
+
 For measured limits, see `docs/games/direct-results.md` for game and
 network trials, `docs/games/direct-cost.md` for room and relay traffic,
 and `docs/games/tumble-bench.md` for the 60 and 120 Hz replay comparison.
