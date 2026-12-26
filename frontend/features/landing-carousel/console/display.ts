@@ -143,21 +143,28 @@ export function drawScreen(
     const glow = bleed.getContext("2d");
     if (!glow) return false;
     glow.scale(bleed.width / w, bleed.height / h);
-    /** Where on the cover a column of the screen starts. */
-    const shown = (x: number) => (x0 + U(x) * texWidth) * width;
+    // Its columns come from a copy no larger than itself. On a wide window
+    // Chrome gives up on the last of them when each reads the whole cover.
+    const small = document.createElement("canvas");
+    small.width = Math.min(width, Math.ceil(bleed.width / texWidth));
+    small.height = Math.max(1, Math.round((small.width * ph) / width));
+    const { width: sw, height: sh } = small;
+    small.getContext("2d")?.drawImage(photo, 0, 0, sw, sh);
+    /** Where on the cover a column of the screen starts, from 0 to 1. */
+    const shown = (x: number) => x0 + U(x) * texWidth;
     for (let x = 0; x < w; x += 8) {
-        const from = shown(x);
-        const part = Math.max(1, shown(x + 8) - from);
+        const from = shown(x) * sw;
+        const part = Math.max(1, shown(x + 8) * sw - from);
         const dy = Y(x + 4);
         glow.save();
         glow.translate(x, mid * h + dy + 2);
         glow.scale(1, -1);
         glow.drawImage(
-            photo,
+            small,
             from,
-            y0 * ph,
+            y0 * sh,
             part,
-            vSpan * ph,
+            vSpan * sh,
             0,
             -dy * 1.65,
             9,
@@ -165,11 +172,11 @@ export function drawScreen(
         );
         glow.restore();
         glow.drawImage(
-            photo,
+            small,
             from,
-            y0 * ph,
+            y0 * sh,
             part,
-            vSpan * ph,
+            vSpan * sh,
             x,
             -h * 0.08,
             9,
@@ -201,9 +208,9 @@ export function drawScreen(
             const tall = 2 * Y(x + 0.5) + 2;
             ctx.drawImage(
                 photo,
-                shown(x),
+                shown(x) * width,
                 y0 * ph,
-                shown(x + 1) - shown(x),
+                (shown(x + 1) - shown(x)) * width,
                 vSpan * ph,
                 x,
                 mid * h - tall / 2,
