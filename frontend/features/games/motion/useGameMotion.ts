@@ -19,14 +19,58 @@ export const MOTION_OFFER = { motion: true } as const;
 
 type Fetch = (url: string) => Promise<Response>;
 
+// Keep one Home selection warm across the route change. The game's motion
+// client stops listening after eight seconds (games/runtime/src/motion.ts).
+const KEEP_MOTION_MS = 60_000;
+const LOAD_MOTION_MS = 7_000;
+let locomotion: Promise<LobbyClips> | undefined;
+
+/** Home calls this when idle. A failed warmup leaves the first game free
+ * to try again. Emotes are only fetched when a game asks for them. */
+export async function warmGameMotion() {
+    if (typeof window === "undefined") return;
+    await loadLobbyMotion("locomotion").catch(() => {});
+}
+
 /**
  * The lobby's clips for one set, from the files the lobby itself loads (so
  * they are in the visitor's cache already when they came through the
  * lobby, and stay there for the next game).
  */
-export async function loadLobbyMotion(
+export function loadLobbyMotion(set: MotionSet, fetchFile?: Fetch) {
+    if (fetchFile || set !== "locomotion")
+        return readMotion(set, fetchFile ?? ((url) => fetch(url)));
+    if (locomotion) return locomotion;
+    const request = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+            () => reject(new Error("MOTION_TIMEOUT")),
+            LOAD_MOTION_MS
+        );
+    });
+    const load = readMotion(set, (url) =>
+        fetch(url, { signal: request.signal })
+    );
+    locomotion = Promise.race([load, deadline]).finally(() =>
+        clearTimeout(timer)
+    );
+    const forget = () => {
+        locomotion = undefined;
+    };
+    void locomotion.then(
+        () => setTimeout(forget, KEEP_MOTION_MS),
+        () => {
+            request.abort();
+            forget();
+        }
+    );
+    return locomotion;
+}
+
+async function readMotion(
     set: MotionSet,
-    fetchFile: Fetch = (url) => fetch(url)
+    fetchFile: Fetch
 ): Promise<LobbyClips> {
     const file = async (url: string) => {
         const response = await fetchFile(url);
@@ -41,17 +85,15 @@ export async function loadLobbyMotion(
             file(url).then((r) => r.arrayBuffer())
         ),
     ]);
-    return kitLocomotion(
-        Object.assign(
-            {},
-            ...packs.map(
-                (bytes) =>
-                    decodeCC0LocomotionPack(bytes)
-                        .clips as unknown as LobbyClips
-            )
-        ),
-        native
-    );
+    const packed: LobbyClips = {};
+    const start = performance.now();
+    for (const bytes of packs) {
+        // On slower phones let Home paint between the core and air packs.
+        if (performance.now() - start >= 4)
+            await new Promise((resume) => setTimeout(resume, 0));
+        Object.assign(packed, decodeCC0LocomotionPack(bytes).clips);
+    }
+    return kitLocomotion(packed, native);
 }
 
 /**
@@ -62,7 +104,7 @@ export async function loadLobbyMotion(
  *   page -> game  `motion`  `{ set, nonce, clips }`: the clips by name, or
  *                           null when the set could not be loaded
  *
- * Each set is loaded once per visit, the first time a game asks for it.
+ * Keep each requested set for the visit, including any warmed locomotion.
  */
 export function useGameMotion(options: {
     game: string;

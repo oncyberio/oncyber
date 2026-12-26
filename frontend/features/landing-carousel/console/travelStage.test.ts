@@ -1,6 +1,13 @@
 /** @jest-environment jsdom */
 import { Object3D, PerspectiveCamera, Scene, Vector3 } from "three";
-import { entryView, frameStage, liveStage, stageTime } from "./travelStage";
+import {
+    entryView,
+    frameStage,
+    liveStage,
+    stageTime,
+    warmTravelStage,
+} from "./travelStage";
+import * as travelWall from "./travelWall";
 import { gameFigure, shareGameFigure, type GameFigure } from "./gameFigure";
 import {
     TRAVEL_DISSOLVE_AT_MS,
@@ -93,44 +100,150 @@ test("the same clap cues the dissolve and orbit, and the hold loops at native sp
 
 beforeEach(() => {
     jest.useFakeTimers();
+    // Jest 27 passes the fake wall clock to rAF. Use browser time instead.
+    const raf = window.requestAnimationFrame;
+    jest.spyOn(window, "requestAnimationFrame").mockImplementation((tick) =>
+        raf(() => tick(performance.now()))
+    );
     window.matchMedia = jest.fn().mockReturnValue({ matches: false });
 });
 afterEach(() => {
     document.body.replaceChildren();
+    jest.restoreAllMocks();
     jest.useRealTimers();
 });
+function setup() {
+    const canvas = document.createElement("canvas"),
+        rigged = rig(),
+        frame = document.createElement("div"),
+        overlay = document.createElement("div");
+    frame.setAttribute("data-console-figure", "");
+    frame.append(canvas);
+    document.body.append(frame, overlay);
+    jest.spyOn(frame, "getBoundingClientRect").mockReturnValue({
+        x: 290,
+        y: 95,
+        width: 350,
+        height: 600,
+    } as DOMRect);
+    const resume = jest.fn(),
+        destroy = jest.fn(),
+        pose = jest.fn();
+    const owner = shareGameFigure(
+        canvas,
+        () => rigged,
+        jest.fn(),
+        resume,
+        destroy
+    );
+    const stage = liveStage(frame, canvas, rigged, Promise.resolve(pose)).mount(
+        overlay
+    );
+    return {
+        canvas,
+        rigged,
+        frame,
+        overlay,
+        resume,
+        destroy,
+        pose,
+        owner,
+        stage,
+    };
+}
+
+test("warmup generates the fixed images without a canvas or repeat work at Play", () => {
+    const context = jest.spyOn(HTMLCanvasElement.prototype, "getContext");
+    warmTravelStage();
+    expect(context).not.toHaveBeenCalled();
+    const exp = jest.spyOn(Math, "exp");
+    const hypot = jest.spyOn(Math, "hypot");
+    warmTravelStage();
+    const { stage, owner } = setup();
+    expect(exp).not.toHaveBeenCalled();
+    expect(hypot.mock.calls.length).toBeLessThan(10);
+    stage.dispose();
+    owner.dispose();
+});
+
+test("bounded drawing buffer, full-speed movement and no cover texture left during the wait", async () => {
+    const original = { innerWidth, innerHeight, devicePixelRatio };
+    const wall = { dispose: jest.fn(), update: jest.fn() };
+    jest.spyOn(travelWall, "createTravelWall").mockReturnValue(wall);
+    Object.assign(window, {
+        innerWidth: 2048,
+        innerHeight: 2048,
+        devicePixelRatio: 2,
+    });
+    try {
+        const { rigged, stage, owner } = setup();
+        const draws = jest.mocked(rigged.render);
+        expect(rigged.resize).toHaveBeenCalledWith(1138, 1138);
+        jest.advanceTimersByTime(1600);
+        expect(draws).toHaveBeenCalledTimes(101);
+        expect(wall.dispose).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(1600);
+        expect(wall.dispose).toHaveBeenCalledTimes(1);
+        draws.mockClear();
+        jest.advanceTimersByTime(1000);
+        expect(draws.mock.calls.length).toBeGreaterThanOrEqual(29);
+        expect(draws.mock.calls.length).toBeLessThanOrEqual(31);
+        expect(rigged.resize).toHaveBeenCalledTimes(1);
+        draws.mockClear();
+        const aligned = stage.align();
+        jest.advanceTimersByTime(350);
+        await aligned;
+        expect(draws.mock.calls.length).toBeGreaterThanOrEqual(20);
+        draws.mockClear();
+        jest.advanceTimersByTime(500);
+        expect(draws).not.toHaveBeenCalled();
+        stage.dispose();
+        owner.dispose();
+        expect(wall.dispose).toHaveBeenCalledTimes(1);
+    } finally {
+        Object.assign(window, original);
+    }
+});
+
+test.each(["lost context", "failed draw"])(
+    "a %s releases the retired renderer and unblocks game entry immediately",
+    async (failure) => {
+        const { canvas, rigged, frame, owner, stage, destroy } = setup();
+        frame.remove();
+        owner.dispose();
+        const aligned = stage.align();
+        if (failure === "lost context")
+            canvas.dispatchEvent(new Event("webglcontextlost"));
+        else {
+            jest.mocked(rigged.render).mockImplementationOnce(() => {
+                throw new Error("renderer unavailable");
+            });
+            jest.advanceTimersByTime(16);
+        }
+        expect(owner.held).toBe(false);
+        expect(rigged.scene.children).toEqual([rigged.model]);
+        expect(jest.getTimerCount()).toBe(0);
+        await aligned;
+        await stage.align();
+        stage.dispose();
+        expect(destroy).toHaveBeenCalledTimes(1);
+    }
+);
+
 test.each([true, false])(
     "the original renderer survives the route and is only released once (cancel=%s)",
     async (cancel) => {
-        const canvas = document.createElement("canvas"),
-            rigged = rig(),
-            frame = document.createElement("div"),
-            overlay = document.createElement("div");
-        frame.setAttribute("data-console-figure", "");
-        frame.append(canvas);
-        document.body.append(frame, overlay);
-        jest.spyOn(frame, "getBoundingClientRect").mockReturnValue({
-            x: 290,
-            y: 95,
-            width: 350,
-            height: 600,
-        } as DOMRect);
-        const resume = jest.fn(),
-            destroy = jest.fn(),
-            pose = jest.fn();
-        const owner = shareGameFigure(
-            canvas,
-            () => rigged,
-            jest.fn(),
-            resume,
-            destroy
-        );
-        const stage = liveStage(
-            frame,
+        const {
             canvas,
             rigged,
-            Promise.resolve(pose)
-        ).mount(overlay);
+            frame,
+            overlay,
+            resume,
+            destroy,
+            pose,
+            owner,
+            stage,
+        } = setup();
         expect(overlay.firstChild).toBe(canvas);
         expect(owner.held).toBe(true);
         expect(gameFigure(canvas)?.claim()).toBeUndefined();

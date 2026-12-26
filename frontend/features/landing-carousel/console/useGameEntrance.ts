@@ -5,7 +5,8 @@ import { registerConsoleTravel } from "@utils/consoleGameTravel";
 import { captureWorldTravelFrame } from "@utils/nativeWorldTravel";
 import type { LobbyTravelView } from "@features/lobby/lobbyJourneyProtocol";
 import type { Character } from "./AvatarLooks";
-import { gameFigure } from "./gameFigure";
+import { connectionAllowsPrefetch } from "@features/lobby/enginePrefetch";
+import { gameFigure, type GameFigure } from "./gameFigure";
 import { orbitMs } from "./useJump";
 
 /** Start server props on the Play gesture. Next prefetch alone only
@@ -35,15 +36,102 @@ export function gameDataUrl(
     );
 }
 
+const preparedModels = new WeakMap<
+    GameFigure["model"],
+    ReturnType<GameFigure["prepare"]>
+>();
+
+function prepareOnce(figure: GameFigure) {
+    let pending = preparedModels.get(figure.model);
+    if (!pending) {
+        pending = figure.prepare();
+        preparedModels.set(figure.model, pending);
+        void pending.catch(() => {
+            if (preparedModels.get(figure.model) === pending)
+                preparedModels.delete(figure.model);
+        });
+    }
+    return pending;
+}
+
+function visibleCanvas(root: HTMLElement) {
+    return Array.from(
+        root.querySelectorAll<HTMLCanvasElement>("[data-console-figure] canvas")
+    ).find((item) => !item.hidden && item.style.opacity !== "0");
+}
+
+function reduceMotion() {
+    return window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+}
+
+function mayWarm() {
+    return (
+        !document.hidden &&
+        connectionAllowsPrefetch((navigator as any).connection)
+    );
+}
+
+// The Home shell can outlive its router during a navigation or in previews.
+async function prefetchPage(href: string, dataUrl?: string) {
+    try {
+        await Router.prefetch(href, undefined, { priority: true });
+        if (dataUrl) await offerRouteData(dataUrl);
+    } catch {
+        // A normal route change can retry.
+    }
+}
+
+// Give the first Home paint, live avatar and quick card changes priority.
+// Load the shared route module, never mount a sandbox or join a room here.
+// The exact server response (including private and party data) waits for Play.
+export function useWarmGame(root: RefObject<HTMLElement>, href?: string) {
+    useEffect(() => {
+        if (!href || !/^\/games\/[a-z0-9_-]+\/?$/i.test(href)) return;
+        let timer: number | undefined, idle: number | undefined;
+        const warm = () => {
+            if (!root.current || !mayWarm()) return;
+            void prefetchPage(href);
+            if (/^\/games\/(hotfoot|hoop3000)\/?$/.test(href)) {
+                void import("@features/games/motion/useGameMotion")
+                    .then(({ warmGameMotion }) => warmGameMotion())
+                    .catch(() => {});
+            }
+            if (reduceMotion()) return;
+            const canvas = visibleCanvas(root.current);
+            const figure = canvas && gameFigure(canvas)?.read();
+            if (!figure) return;
+            void prepareOnce(figure);
+            void import("./travelStage")
+                .then(({ warmTravelStage }) => warmTravelStage())
+                .catch(() => {});
+        };
+        const cancel = () => {
+            window.clearTimeout(timer);
+            if (idle !== undefined) window.cancelIdleCallback?.(idle);
+        };
+        const schedule = () => {
+            cancel();
+            if (!mayWarm()) return;
+            timer = window.setTimeout(() => {
+                if (window.requestIdleCallback)
+                    idle = window.requestIdleCallback(warm, { timeout: 800 });
+                else warm();
+            }, 750);
+        };
+        schedule();
+        document.addEventListener("visibilitychange", schedule);
+        return () => {
+            cancel();
+            document.removeEventListener("visibilitychange", schedule);
+        };
+    }, [root, href]);
+}
+
 function warmGame(href: string) {
     const next = (window as any).__NEXT_DATA__;
     const url = gameDataUrl(href, location.origin, next?.buildId, next?.locale);
     if (url) void seedRouteData(url);
-    try {
-        void Router.prefetch(href)
-            .then(() => url && offerRouteData(url))
-            .catch(() => {});
-    } catch {}
+    void prefetchPage(href, url ?? undefined);
 }
 
 /** Preserve the visitor's last turn on black until the game stages the
@@ -133,25 +221,14 @@ export function useGameEntrance(
             restore: () => setDeparting(false),
             async depart(href, signal) {
                 warmGame(href);
-                if (
-                    !root.current ||
-                    document.hidden ||
-                    window.matchMedia?.("(prefers-reduced-motion: reduce)")
-                        ?.matches
-                )
-                    return;
+                if (!root.current || document.hidden || reduceMotion()) return;
                 const stage = root.current;
-                const canvas = Array.from(
-                    stage.querySelectorAll<HTMLCanvasElement>(
-                        "[data-console-figure] canvas"
-                    )
-                ).find((item) => !item.hidden && item.style.opacity !== "0");
+                const canvas = visibleCanvas(stage);
                 const figure = canvas && gameFigure(canvas)?.read();
                 if (figure) {
-                    // Only a visitor who actually presses Play needs travel
-                    // clips. Start retargeting while the stage code arrives.
-                    const prepared = figure.prepare();
-                    void prepared.catch(() => {});
+                    // Consume a sampler only on the rig that produced it.
+                    const prepared = prepareOnce(figure);
+                    preparedModels.delete(figure.model);
                     // A slow optional graphics chunk must never hold Play.
                     let timer: ReturnType<typeof setTimeout>;
                     const fallback = new Promise<null>((resolve) => {

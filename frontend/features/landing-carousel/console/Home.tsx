@@ -32,7 +32,7 @@ import { coverSources, fallbackCover, screenCover } from "../coverSources";
 import type { FeedCategory, LandingCard } from "../types";
 import type { TemplateGridData } from "../components/TemplateCatalog";
 import type { LobbyMic } from "@features/lobby/useLobbyMic";
-import { useGameEntrance } from "./useGameEntrance";
+import { useGameEntrance, useWarmGame } from "./useGameEntrance";
 import AvatarStage from "./AvatarStage";
 import { createBriefCamera } from "./briefCamera";
 import {
@@ -404,6 +404,10 @@ export default function Home({
         shared && !paused && !jump && !departing && !editing && !panel
             ? current.id
             : undefined;
+    useWarmGame(
+        root,
+        previewId && current && isGame(current) ? current.href : undefined
+    );
     useEffect(() => {
         onPreviewCard?.(previewId);
     }, [previewId, onPreviewCard]);

@@ -11,6 +11,7 @@ import {
 import {
     createTravelGlowTexture,
     sampleTravelGlowAngle,
+    warmTravelGlowTexture,
 } from "@features/lobby/travelGlowTexture";
 import {
     TRAVEL_ISOLATE_MS,
@@ -30,6 +31,7 @@ import { createTravelWall } from "./travelWall";
 const pace = 1.45;
 const bend = TRAVEL_DEPARTURE_MS - TRAVEL_ANIMATION_PLAY_MS.TRAVEL_CROUCH_DOWN;
 const readyAt = bend / pace + GAME_CROUCH_MS - bend;
+const holdFrame = 1000 / 30;
 const clamp = (t: number) => Math.min(1, Math.max(0, t));
 function ease(value: number) {
     const t = clamp(value);
@@ -58,10 +60,14 @@ export function entryView() {
     };
 }
 
+const lightSize = 64;
+let floorPixels: Uint8Array;
+
 /** A small contact shadow stays at the feet while the TV and its
  * reflection fall away. The cool edge catches the light of the halo. */
-function floorLight() {
-    const size = 64;
+function lightPixels() {
+    if (floorPixels) return floorPixels;
+    const size = lightSize;
     const pixels = new Uint8Array(size * size * 4);
     for (let y = 0; y < size; y++)
         for (let x = 0; x < size; x++) {
@@ -73,11 +79,16 @@ function floorLight() {
             pixels[at + 2] = edge * 65;
             pixels[at + 3] = 170 * (1 - ease(radius)) * (1 - 0.45 * edge);
         }
-    const map = new DataTexture(pixels, size, size, RGBAFormat);
-    map.minFilter = map.magFilter = LinearFilter;
-    map.needsUpdate = true;
-    return map;
+    floorPixels = pixels;
+    return pixels;
 }
+
+/** Prepare the two fixed images during idle time without touching WebGL. */
+export function warmTravelStage() {
+    warmTravelGlowTexture();
+    lightPixels();
+}
+
 function floorHalo() {
     const texture = createTravelGlowTexture({
         DataTexture,
@@ -89,15 +100,26 @@ function floorHalo() {
         depthWrite: false,
         toneMapped: false,
     };
+    // One solid texel lets the ring use the very same mapped shader as
+    // the shadow. No new program is needed when the halo first lights up.
+    const white = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    white.needsUpdate = true;
     const ring = new Mesh(
         new RingGeometry(0.788, 0.797, 128),
-        new MeshBasicMaterial(material)
+        new MeshBasicMaterial({ ...material, map: white })
     );
     const glow = new Mesh(
         new PlaneGeometry(2, 2),
         new MeshBasicMaterial({ ...material, map: texture })
     );
-    const light = floorLight();
+    const light = new DataTexture(
+        lightPixels(),
+        lightSize,
+        lightSize,
+        RGBAFormat
+    );
+    light.minFilter = light.magFilter = LinearFilter;
+    light.needsUpdate = true;
     const floor = new Mesh(
         new PlaneGeometry(2.5, 2.1),
         new MeshBasicMaterial({ ...material, map: light })
@@ -111,6 +133,9 @@ function floorHalo() {
     return {
         ring,
         tick(elapsed: number) {
+            // The contact shadow is a child of the ring and stays visible.
+            ring.material.visible = glow.visible = elapsed > 0;
+            if (elapsed <= 0) return;
             const k = ease(elapsed / 180);
             ring.material.opacity = k * 0.34;
             glow.material.opacity = k;
@@ -118,6 +143,7 @@ function floorHalo() {
         },
         dispose() {
             ring.removeFromParent();
+            white.dispose();
             texture.dispose();
             light.dispose();
             for (const part of [ring, glow, floor]) {
@@ -199,7 +225,7 @@ export function liveStage(
             const halo = floorHalo();
             halo.ring.scale.setScalar(source.height / 1.8);
             scene.add(halo.ring);
-            const wall = createTravelWall(scene, root, lens);
+            let wall = createTravelWall(scene, root, lens);
             const release = owner.claim();
             if (!release) {
                 wall?.dispose();
@@ -216,8 +242,10 @@ export function liveStage(
             let deadline: ReturnType<typeof setTimeout>;
             let frame = 0,
                 last = 0,
+                nextHold = 0,
                 width = 0,
                 height = 0,
+                isolated = false,
                 closed = false;
             const motion = window.matchMedia?.(
                 "(prefers-reduced-motion: reduce)"
@@ -245,6 +273,7 @@ export function liveStage(
             function dispose() {
                 if (closed) return;
                 closed = true;
+                canvas.removeEventListener("webglcontextlost", failed);
                 cancelAnimationFrame(frame);
                 clearTimeout(deadline);
                 resolve();
@@ -265,6 +294,15 @@ export function liveStage(
                     release();
                 }
             }
+            function failed() {
+                // A lost WebGL context can leave render() silently doing
+                // nothing. Release the lease even if Home is already gone.
+                try {
+                    dispose();
+                } catch {
+                    // The renderer may also refuse to resize on return.
+                }
+            }
             function align() {
                 if (closed || motion?.matches) return Promise.resolve();
                 const now = performance.now();
@@ -283,52 +321,69 @@ export function liveStage(
                 const step = stageTime(
                     motion?.matches ? readyAt : Math.max(0, now - started)
                 );
-                // Keep animation moving on a slow network while leaving
-                // most GPU time to the game's first scene.
-                if (step.settled && now < alignAt && now - last < 1000 / 24)
-                    return;
+                // Only pace the waiting loop. Track a clock so a 60Hz
+                // display gets a frame every other refresh without drift.
+                if (step.settled && now < alignAt) {
+                    if (now + 0.5 < nextHold) return;
+                    if (now - nextHold > holdFrame) nextHold = now;
+                    nextHold += holdFrame;
+                }
                 const alignmentMs = Math.max(0, now - alignAt);
                 if (innerWidth !== width || innerHeight !== height) {
+                    isolated = false;
                     width = Math.max(1, innerWidth);
                     height = Math.max(1, innerHeight);
+                    // Share GPU memory with the game. Keep one stable size
+                    // throughout the move, even on square high-DPI screens.
                     const ratio = Math.min(
                         devicePixelRatio || 1,
                         1.5,
-                        1600 / Math.max(width, height)
+                        1536 / Math.max(width, height),
+                        Math.sqrt((1440 * 900) / (width * height))
                     );
                     source.resize(
-                        Math.round(width * ratio),
-                        Math.round(height * ratio)
+                        Math.max(1, Math.round(width * ratio)),
+                        Math.max(1, Math.round(height * ratio))
                     );
                 }
-                model.rotation.y = original.yaw;
-                frameStage(
-                    lens,
-                    source,
-                    portrait,
-                    width / height,
-                    step.isolate
-                );
-                model.rotation.y = Math.PI;
-                wall?.update(step.dissolve, step.isolate);
+                if (!isolated) {
+                    model.rotation.y = original.yaw;
+                    frameStage(
+                        lens,
+                        source,
+                        portrait,
+                        width / height,
+                        step.isolate
+                    );
+                    model.rotation.y = Math.PI;
+                    isolated = step.isolate === 1;
+                }
+                if (wall && step.dissolve === 1) {
+                    // Free the cover and its backing canvas before the
+                    // game needs its own textures.
+                    wall.dispose();
+                    wall = undefined;
+                } else wall?.update(step.dissolve, step.isolate);
                 halo.tick(step.halo);
                 if (pose && step.time >= TRAVEL_ISOLATE_MS)
                     pose(step.time, alignmentMs);
                 else source.idle(now, now - last);
                 source.render(lens);
                 last = now;
-                if (alignmentMs >= ALIGN_MS || motion?.matches) resolve();
             }
             function tick(now: number) {
                 try {
                     draw(now);
-                    if (!closed && !motion?.matches)
-                        frame = requestAnimationFrame(tick);
+                    if (closed) return;
+                    if (now >= alignAt + ALIGN_MS || motion?.matches) {
+                        clearTimeout(deadline);
+                        resolve();
+                    } else frame = requestAnimationFrame(tick);
                 } catch {
-                    // Never gate a ready game on a dropped graphics context.
-                    resolve();
+                    failed();
                 }
             }
+            canvas.addEventListener("webglcontextlost", failed);
             tick(started);
             return { align, dispose };
         },
