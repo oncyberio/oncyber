@@ -51,7 +51,7 @@ What a game with rounds changes in the empty starter's own files
      "live": {
          "entry": "src/game.js",
          "shared": ["three", "three/webgpu", "@pixiv/three-vrm"]
-@@ -34,21 +34,26 @@
+@@ -35,21 +35,26 @@
          "sizes": [1, 8],
          "formats": [
              {
@@ -88,7 +88,7 @@ What a game with rounds changes in the empty starter's own files
      },
      "keysCheck": {
          "ready": {
-@@ -56,6 +61,18 @@
+@@ -57,6 +62,18 @@
          },
          "move": "KeyW"
      },
@@ -107,7 +107,7 @@ What a game with rounds changes in the empty starter's own files
      "runtime": {
          "profile": "portable-v1",
          "version": "1",
-@@ -65,7 +82,7 @@
+@@ -66,7 +83,7 @@
              "game": "src/game.js",
              "scenario": "scenario.json"
          },
@@ -116,7 +116,7 @@ What a game with rounds changes in the empty starter's own files
          "assets": [],
          "input": {
              "up": {
-@@ -110,6 +127,18 @@
+@@ -111,6 +128,18 @@
                  "keyboard": ["KeyQ"],
                  "gamepad": "right-stick-press"
              },
@@ -268,7 +268,7 @@ What a game with rounds changes in the empty starter's own files
          world.update(seconds, player.position);
          placeCamera();
          kit.update(seconds, camera);
-@@ -333,6 +354,7 @@ export default function createGame(context) {
+@@ -338,6 +359,7 @@ export default function createGame(context) {
          trip = continuity.trip ?? null;
          state.came = continuity.arrival?.from === "lobby" ? "lobby" : "direct";
          arrive(state.came === "lobby" ? continuity.arrival.view : null);
@@ -276,7 +276,7 @@ What a game with rounds changes in the empty starter's own files
          resize();
          render();
      }
-@@ -340,6 +362,7 @@ export default function createGame(context) {
+@@ -345,6 +367,7 @@ export default function createGame(context) {
      /** Someone from the visitor's party arrived or left. */
      function party(next) {
          trip = next;
@@ -284,7 +284,7 @@ What a game with rounds changes in the empty starter's own files
      }
  
      /** What a pause keeps, and what a live draft is handed: their place. */
-@@ -408,6 +431,7 @@ export default function createGame(context) {
+@@ -413,6 +436,7 @@ export default function createGame(context) {
                  .map((format) => format.id)
                  .join(","),
              leaving: leaving.active,
@@ -292,8 +292,8 @@ What a game with rounds changes in the empty starter's own files
              ...facts,
              avatarSelfInFrame: player.visible && facts.avatarSelfInFrame,
          };
-@@ -431,24 +455,16 @@ export default function createGame(context) {
-             placeCamera();
+@@ -438,24 +462,16 @@ export default function createGame(context) {
+             kit.placeSpeech(camera);
              render();
          },
 -        // Nobody plays against anybody here, so a hidden tab may pause.
