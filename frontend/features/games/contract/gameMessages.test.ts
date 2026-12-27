@@ -24,7 +24,13 @@ const pageFiles = (dir: string, prefix = ""): string[] =>
 const kinds = Object.entries(
     list.kinds as Record<
         string,
-        { from: string; page: string | null; check?: boolean }
+        {
+            from: string;
+            page: string | null;
+            check?: boolean;
+            optionalHost?: boolean;
+            sdk?: string | null;
+        }
     >
 );
 /** `kind` written as a message kind: quoted, or after a prefix or its colon. */
@@ -32,9 +38,14 @@ const mentions = (text: string, kind: string) =>
     new RegExp(`(["\`:}])${kind}(?![a-z-])`).test(text);
 
 test("every listed kind is handled by the page file the list names", () => {
-    for (const [kind, { page, check }] of kinds) {
+    for (const [kind, { page, check, optionalHost, sdk }] of kinds) {
         // A kind only the check uses has no handler on the site's page.
         if (check) continue;
+        if (optionalHost) {
+            expect(page).toBeNull();
+            expect(sdk).toBeTruthy();
+            continue;
+        }
         expect(`${kind}: ${page && existsSync(join(here, page))}`).toBe(
             `${kind}: true`
         );
@@ -46,39 +57,8 @@ test("every listed kind is handled by the page file the list names", () => {
     }
 });
 
-// Exempt only the comparison inside each known account declaration.
-// If its context changes or occurs twice, require review instead of guessing.
-const identity = "commerce/moments/sepolia/identity.ts";
-const tempo = "commerce/tempo.ts";
-const accountChecks = new Map([
-    [
-        identity,
-        `
-    const wallets = verified.filter(
-        (l) => l.type === "wallet" && l.chain_type === "ethereum"
-    );`,
-    ],
-    [
-        tempo,
-        `
-    const connected =
-        login?.type === "ethereum" &&
-        expected &&
-        login.walletId?.toLowerCase() === expected.toLowerCase()
-            ? login.eth
-            : null;`,
-    ],
-]);
-
 function pageKinds(file: string, source: string) {
     const text = storedRows(file, source.replace(/\r\n/g, "\n"));
-    const account = accountChecks.get(file);
-    const start = account ? text.indexOf(account) : -1;
-    const exempt =
-        start >= 0 && start === text.lastIndexOf(account)
-            ? start + account.indexOf("type ===")
-            : -1;
-
     // How the page's files spell a kind where one is sent or matched.
     const spellings = [
         /\bpost(?:Game\.current)?\("([a-z][a-z-]*)"/g,
@@ -102,12 +82,6 @@ function pageKinds(file: string, source: string) {
         "load-failed",
         // What a visit used, as the page records it (usageSummary.ts).
         "downloads",
-        // Ledger inventory classes and authenticated private room proofs.
-        // None of these are game-frame messages.
-        "consumable",
-        "collectible",
-        "pair",
-        "reward",
         // Who a result's player is.
         "cpu",
         // What a game's setting is (gameSettings.ts).
@@ -119,8 +93,7 @@ function pageKinds(file: string, source: string) {
     for (const spelling of spellings)
         for (const match of text.matchAll(spelling)) {
             const kind = match[1];
-            if (!notMessages.has(kind) && match.index !== exempt)
-                found.push(kind);
+            if (!notMessages.has(kind)) found.push(kind);
         }
     return found;
 }
@@ -145,15 +118,6 @@ test.each([
         "inbound-rtp",
         'message.type === "inbound-rtp"',
     ],
-    [identity, "wallet", 'messages.some((l) => l.type === "wallet")'],
-    [identity, "wallet", 'verified.filter((l) => l.type === "wallet")'],
-    [identity, "wallet", 'message.type === "wallet"'],
-    [identity, "wallet", 'post("wallet")'],
-    [tempo, "ethereum", 'incoming.relogin?.type === "ethereum"'],
-    [tempo, "ethereum", 'message.login?.type === "ethereum"'],
-    [tempo, "ethereum", 'login?.type === "ethereum"'],
-    [tempo, "ethereum", 'message.type === "ethereum"'],
-    [tempo, "ethereum", 'postGame.current("ethereum")'],
 ])("%s detects %s in %s", (file, kind, probe) => {
     const source = readFileSync(join(here, file), "utf8");
     expect(pageKinds(file, source)).not.toContain(kind);

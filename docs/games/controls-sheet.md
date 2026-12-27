@@ -14,11 +14,11 @@ suggestions, and no game has to build them: the page and the SDK do.
 
 | Button                    | What it does                                  | Check                                  |
 | ------------------------- | --------------------------------------------- | -------------------------------------- |
-| Start / Options           | Opens the Oncyber menu and pauses             | `CONTROLLER_START`, `CONTROLLER_PAUSE` |
+| Start / Options           | Opens the host menu where supported           | `CONTROLLER_START`, `CONTROLLER_PAUSE` |
 | A / Cross                 | Confirms in a menu                            |                                        |
 | B / Circle                | Goes back in a menu                           |                                        |
 | B / Circle, held a second | Leaves a ride or a game, never on a tap       | `CONTROLLER_LEAVE`                     |
-| D-pad down                | Steps onto Oncyber's bottom bar               |                                        |
+| D-pad down                | Moves focus to host controls where supported  |                                        |
 | Right stick up            | Looks up, unless the player chose Invert look | `CONTROLLER_LOOK`                      |
 | View / Create             | A map or a list, when there is one            |                                        |
 
@@ -31,8 +31,8 @@ never stops either. `pauseMode(roster, players)` from
 `sessionPausing` ([loading-and-pausing.md](loading-and-pausing.md)). Never
 draw a "Paused" screen of your own over a match others are in, and put the
 game's own actions (restart, change team) in the menu's More with
-`connectGameMenu`. On a keyboard O opens the same menu
-([keys-focus.md](keys-focus.md#o-opens-the-oncyber-menu)).
+`connectGameMenu`. On hosts that offer a system menu, O can open it
+([keys-focus.md](keys-focus.md#optional-host-menu)).
 
 ## In every kind
 

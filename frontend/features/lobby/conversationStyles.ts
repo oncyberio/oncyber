@@ -1,16 +1,7 @@
-import { clearGlass, noGlass } from "@features/content-host/clearGlass";
-import { chatBar } from "@features/content-host/experienceChrome";
 import { css } from "styled-components";
 import { brandTokens } from "@styles/brand/tokens";
-import {
-    baseTokens as base,
-    landingTokens as landing,
-    lobbyTokens as lobby,
-} from "@styles/tokens";
-import { startScreen as start } from "@styles/tokens/startScreen";
+import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
 import { CHAT_VIEW_MOTION } from "./useChatViewTransition";
-
-const type = landing.console.type.panel;
 
 /** Shared conversation presentation for the lobby and native galleries. Placement stays with the host. */
 export const conversationStyles = css`
@@ -95,7 +86,7 @@ export const conversationStyles = css`
         color: #9da6b5;
         margin: 4px 0 8px;
     }
-    /* The host places the bar. Only the view above it grows with history. */
+    /* History floats over the world; only the composer owns a glass frame. */
     .lobby-chat {
         box-sizing: border-box;
         min-width: 0;
@@ -466,6 +457,24 @@ export const conversationStyles = css`
     .chat-composer:focus-within .chat-shortcut {
         opacity: 1;
     }
+    .chat-create-group {
+        display: grid;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        flex: 0 0 30px;
+        padding: 0;
+        border: 0;
+        border-radius: 8px;
+        color: #a8adb7;
+        background: transparent;
+    }
+    .chat-create-group:hover,
+    .chat-create-group:focus-visible {
+        outline: none;
+        color: #fff;
+        background: #ffffff14;
+    }
     .chat-send {
         border: 0;
         color: #14161b;
@@ -698,383 +707,6 @@ export const conversationStyles = css`
         .chat-send,
         .chat-shortcut {
             transition: none;
-        }
-    }
-
-    .lobby-chat[data-chat-place] {
-        font-family: var(--oc-font);
-        letter-spacing: normal;
-        .chat-room-label {
-            display: flex;
-            align-items: baseline;
-            gap: 8px;
-            font-size: 14px;
-            font-weight: ${base.font.weight.medium};
-            padding: 4px;
-            color: ${base.color.white};
-            text-shadow: ${lobby.chat.textShadow};
-            small {
-                font-size: 12px;
-                font-weight: 400;
-            }
-        }
-        .chat-line {
-            color: ${base.color.white};
-            font-weight: ${base.font.weight.medium};
-            text-shadow: ${lobby.chat.textShadow};
-        }
-        .chat-input-bar input::placeholder {
-            color: ${lobby.color.controlInk};
-        }
-        .chat-composer .chat-live,
-        .chat-shortcut {
-            display: none;
-        }
-        .chat-switcher {
-            border-radius: 99px;
-            padding: 0 5px;
-            gap: 4px;
-        }
-        .chat-switcher:disabled {
-            display: none;
-        }
-        .chat-input-bar input {
-            font-size: 14px;
-            letter-spacing: normal;
-            font-family: var(--oc-font);
-        }
-        .chat-send {
-            width: 30px;
-            height: 30px;
-            border-radius: 50%;
-        }
-        .chat-picker {
-            background: ${lobby.chat.menu};
-            margin-bottom: 6px;
-            &:is(html[data-lean-ui] *) {
-                backdrop-filter: none;
-                -webkit-backdrop-filter: none;
-            }
-            @media (prefers-reduced-transparency: reduce), (pointer: coarse) {
-                backdrop-filter: none;
-                -webkit-backdrop-filter: none;
-            }
-            border-radius: 18px;
-        }
-        .chat-party-entry {
-            width: 100%;
-            padding: 9px;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            color: ${base.color.white};
-            background: transparent;
-            border: 0;
-            border-radius: 12px;
-            font-size: 14px;
-            font-weight: ${base.font.weight.medium};
-            &:hover,
-            &:focus-visible {
-                background: ${base.color.line.soft};
-            }
-        }
-        @media (max-width: 680px), (pointer: coarse) {
-            .chat-input-bar input {
-                font-size: 16px;
-            }
-        }
-    }
-    .lobby-chat:not([data-chat-place="home"]) {
-        --disc: ${start.bubble.size}px;
-        ${chatBar}
-        .chat-composer {
-            ${clearGlass}
-            position: relative;
-            padding: 0 ${(start.bubble.size - start.bar.send) / 2}px 0 0;
-            width: min(100%, var(--chat-bar));
-            height: var(--disc);
-            border-radius: 99px;
-            transition: width ${start.move}ms ${start.easeOut};
-            pointer-events: auto;
-        }
-        /* What is in it comes once there is room. */
-        &[data-open] .chat-composer > :not([data-chat-toggle], .glass-light) {
-            animation: chat-part-in ${start.glideMs}ms ${start.bar.partMs}ms
-                ease backwards;
-            @keyframes chat-part-in {
-                from {
-                    opacity: 0;
-                }
-            }
-        }
-        /* The host's bubble stands where the bar starts: it opens out from
-           under it, one piece of glass for both. */
-        &[data-lead] .chat-composer {
-            padding-left: var(--disc);
-        }
-        .chat-input-glyph,
-        .chat-input-glyph .lobby-dock-icon {
-            width: ${start.bar.icon}px;
-            height: ${start.bar.icon}px;
-        }
-        .chat-send {
-            width: ${start.bar.send}px;
-            height: ${start.bar.send}px;
-        }
-        &:not([data-open]) .chat-composer {
-            width: max-content;
-            padding: 0;
-            ${noGlass}
-            /* Programmatic focus on Enter still opens the same input. */
-            > :not([data-chat-toggle]) {
-                position: absolute;
-                opacity: 0;
-                pointer-events: none;
-                width: 1px;
-                height: 1px;
-                overflow: hidden;
-                padding: 0;
-                border: 0;
-            }
-        }
-        /* The shadow behind the lines comes out of the screen's corner, as
-           the bubble's does, so it has no side to be seen. */
-        .chat-view-viewport {
-            overflow: visible;
-        }
-        .chat-view:not(:empty)::before {
-            inset: -72px -120px calc(-44px - var(--disc)) -60px;
-            background: ${start.shade.lines};
-            -webkit-mask-image: none;
-            mask-image: none;
-        }
-        /* Only the open conversation sits on a panel. Its marker travels
-           with the closing copy, without putting the closed feed in a box. */
-        .chat-view[data-chat-surface] {
-            --inset: 16px;
-            box-sizing: border-box;
-            width: min(100%, var(--chat-bar));
-            padding: 0;
-            overflow: hidden;
-            color: ${base.color.ink};
-            background: ${landing.color.panel};
-            border: 1px solid ${base.color.line.subtle};
-            border-radius: ${base.radius.panel}px;
-            box-shadow: ${landing.shadow.card};
-            font: ${base.font.weight.regular} ${base.font.size.body}px / 1.4
-                var(--oc-font);
-            text-shadow: none;
-            &:not([data-leaving]) {
-                margin-bottom: 8px;
-            }
-            &::before {
-                content: none;
-            }
-            .chat-room-label,
-            .chat-thread-heading,
-            .chat-group-heading,
-            .chat-picker-heading {
-                flex: none;
-                align-items: center;
-                gap: 8px;
-                margin: 0;
-                padding: 12px var(--inset);
-                border-bottom: 1px solid ${base.color.line.subtle};
-                color: ${base.color.white};
-                font-size: ${type.cardTitle}px;
-                font-weight: ${base.font.weight.medium};
-                line-height: 1.2;
-                letter-spacing: ${type.cardTracking};
-                text-shadow: none;
-            }
-            .chat-room-label > span,
-            .chat-empty {
-                overflow-wrap: anywhere;
-            }
-            .chat-room-label small,
-            .chat-group-heading small,
-            .chat-thread-heading small,
-            .chat-picker-heading > span + span {
-                font: ${base.font.weight.regular} ${base.font.size.md}px / 1.25
-                    var(--oc-font);
-                color: ${base.color.secondary};
-                letter-spacing: normal;
-                font-variant-numeric: tabular-nums;
-            }
-            .chat-room-label:has(.chat-invite) {
-                display: grid;
-                grid-template-columns: minmax(0, 1fr) fit-content(54%);
-                row-gap: 2px;
-                small {
-                    grid-area: 2 / 1;
-                }
-            }
-            .chat-invite {
-                grid-area: 1 / 2 / 3;
-                min-height: 34px;
-                padding: 7px 13px;
-                border: none;
-                border-radius: 99px;
-                background: ${base.color.paper};
-                color: ${base.color.paperInk};
-                font: ${base.font.weight.medium} ${base.font.size.md}px / 1.2
-                    var(--oc-font);
-                cursor: pointer;
-                &:hover {
-                    background: ${base.color.white};
-                }
-            }
-            .chat-group-heading button:first-child {
-                font: inherit;
-                letter-spacing: inherit;
-                padding: 4px 0;
-            }
-            .chat-thread-close {
-                width: 30px;
-                height: 30px;
-                flex-basis: 30px;
-                border-radius: 50%;
-                color: ${base.color.secondary};
-            }
-            .chat-log {
-                min-height: 0;
-                padding: 12px var(--inset) 14px;
-                text-shadow: none;
-                &:empty {
-                    padding: 0;
-                }
-            }
-            .chat-room-label:has(+ .chat-log:empty) {
-                border-bottom: none;
-            }
-            .chat-empty {
-                margin: 0;
-                font: inherit;
-                color: ${base.color.secondary};
-            }
-            .chat-message {
-                padding: 0;
-                font: inherit;
-                & + .chat-message {
-                    margin-top: 10px;
-                }
-            }
-            .chat-line {
-                font-weight: ${base.font.weight.regular};
-                text-shadow: none;
-            }
-            .chat-name {
-                color: ${base.color.white};
-            }
-            .chat-name[data-own],
-            .chat-separator,
-            .contact-last {
-                color: ${base.color.secondary};
-            }
-            .chat-message:not(.chat-system) .chat-text {
-                color: ${base.color.ink};
-            }
-            .chat-message .chat-avatar {
-                width: 20px;
-                height: 20px;
-                flex-basis: 20px;
-            }
-            .chat-picker {
-                display: flex;
-                flex-direction: column;
-                min-height: 0;
-                padding: 0 6px 8px;
-                margin: 0;
-                border: none;
-                background: none;
-                backdrop-filter: none;
-                -webkit-backdrop-filter: none;
-            }
-            .chat-picker-heading {
-                margin: 0 -6px 6px;
-            }
-            .chat-contact-strip {
-                min-height: 0;
-            }
-            .chat-contact {
-                font-size: ${base.font.size.body}px;
-                border-radius: ${base.radius.control}px;
-            }
-            .chat-picker .chat-empty {
-                padding: 8px 10px;
-            }
-            @media (max-width: 380px), (max-height: 420px) {
-                --inset: 12px;
-                .chat-invite {
-                    padding-inline: 10px;
-                }
-            }
-        }
-        /* The words over it rise out of it, and sink back into it. */
-        .chat-room-label,
-        .chat-group-heading,
-        .chat-thread-heading,
-        .chat-picker,
-        .chat-log:not(.chat-feed),
-        .chat-view:not(:empty)::before {
-            animation: chat-view-in ${start.move}ms ${start.easeOut} backwards;
-        }
-        .chat-room-label,
-        .chat-group-heading,
-        .chat-thread-heading {
-            animation-delay: ${start.stepMs * 2}ms;
-        }
-        /* Lines that could be read already don't come again. */
-        &[data-fed] .chat-log,
-        &[data-fed] .chat-view::before {
-            animation: none;
-        }
-        @keyframes chat-view-in {
-            from {
-                opacity: 0;
-                transform: translateY(14px);
-            }
-        }
-        > .chat-view[data-leaving] {
-            pointer-events: none;
-            transition: none;
-            animation: chat-view-out ${start.goMs}ms ${start.easeIn} forwards;
-            &::before,
-            * {
-                animation: none !important;
-            }
-        }
-        .chat-view-viewport:has(.chat-feed) ~ .chat-view[data-leaving] {
-            visibility: hidden;
-        }
-        @keyframes chat-view-out {
-            to {
-                opacity: 0;
-                transform: translateY(10px);
-            }
-        }
-        /* Closed, its row stays, empty, and the lines keep their place. It
-           is glass until it has gone back into the bubble. */
-        &[data-lead]:not([data-open]) .chat-composer {
-            width: var(--disc);
-            pointer-events: none;
-            transition: width ${start.move}ms ${start.easeOut},
-                opacity ${start.bar.partMs}ms ${start.bar.backMs}ms;
-            ${clearGlass}
-            opacity: 0;
-        }
-        @media (prefers-reduced-motion: reduce) {
-            .chat-composer,
-            &[data-lead]:not([data-open]) .chat-composer {
-                transition: none;
-                > * {
-                    animation: none;
-                }
-            }
-            .chat-view::before,
-            .chat-view > * {
-                animation: none !important;
-            }
         }
     }
 `;

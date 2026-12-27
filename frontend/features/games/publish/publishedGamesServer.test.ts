@@ -1720,12 +1720,14 @@ describe("mode pinata, against a stand-in", () => {
         }));
     });
 
-    test("off unless a person switched it on, whatever keys are set", () => {
+    test("Pinata is the default with credentials and an HTTPS gateway", () => {
         const keys = {
             PINATA_JWT_KEY: "key",
             GAMES_RELEASES_GATEWAY: `${GATEWAY}/`,
         };
-        expect(pinnedUploadsConfig(keys)).toBeNull();
+        expect(pinnedUploadsConfig(keys)?.gateway).toBe(GATEWAY);
+        expect(pinnedUploadsConfig({ ...keys, GAMES_PUBLISHING_PINATA: "off" })).toBeNull();
+        expect(pinnedUploadsConfig({ ...keys, GAMES_RELEASES_GATEWAY: "https://user:password@example.org" })).toBeNull();
         expect(
             pinnedUploadsConfig({ ...keys, GAMES_PUBLISHING_PINATA: "car" })
                 ?.gateway
@@ -1745,7 +1747,8 @@ describe("mode pinata, against a stand-in", () => {
         ).toBeNull();
     });
 
-    test("without it, begin says the mode is not available here", async () => {
+    test("with uploads disabled, no other target is selected", async () => {
+        process.env.GAMES_PUBLISHING_PINATA = "off";
         process.env.PINATA_JWT_KEY = "key";
         process.env.GAMES_RELEASES_GATEWAY = GATEWAY;
         await expect(
@@ -1801,6 +1804,18 @@ describe("mode pinata, against a stand-in", () => {
             ).rejects.toThrow();
     });
 
+    test("public games use IPFS even alongside the gallery's Firebase bucket", async () => {
+        process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET = "gallery.example";
+        const begun = await beginPublish("user-a", inputFor("my-game"), { now: NOW, pinned });
+        expect(begun.upload.mode).toBe("pinata");
+    });
+
+    test("explicit IPFS publishing cannot fall back to the local folder", async () => {
+        process.env.GAMES_PUBLISHING_PINATA = "car";
+        process.env.GAMES_RELEASES_DIR = root;
+        await expect(beginPublish("user-a", inputFor("my-game"), { now: NOW, pinned: null })).rejects.toThrow(/configure Pinata/);
+    });
+
     test("begin hands out the address; finish reads every file back before it registers", async () => {
         const begun = await beginPublish("user-a", inputFor("my-game"), {
             now: NOW,
@@ -1816,7 +1831,7 @@ describe("mode pinata, against a stand-in", () => {
             },
         });
         expect(signer.sign).toHaveBeenCalledWith({
-            name: `game-my-game-${begun.release}`,
+            name: `game-my-game-${begun.release}.car`,
             maxBytes: 32 * 1024 * 1024,
             expiresSeconds: 1800,
         });
@@ -1849,7 +1864,7 @@ describe("mode pinata, against a stand-in", () => {
             /not the one that was checked: assets\/a\.js \(SHA-256 differs\)/
         );
         delete held[`${base}assets/a.js`];
-        await expect(finish(CID)).rejects.toThrow(/gateway answered 404/);
+        await expect(finish(CID)).rejects.toThrow(/PINATA_PENDING: gateway answered 404/);
         held[`${base}assets/a.js`] = BUILD["assets/a.js"] + "x".repeat(1000);
         await expect(finish(CID)).rejects.toThrow(/longer than/);
         expect(memoryDocs.has("publishedGames/my-game")).toBe(false);

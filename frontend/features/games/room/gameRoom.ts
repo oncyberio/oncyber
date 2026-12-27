@@ -1,7 +1,7 @@
 import type { TransportMonitor } from "../health/transportHealth";
 import type { Room } from "colyseus.js";
 import { requestSeat, takeSeat } from "@utils/arena/join";
-import { browserKey } from "../discovery/browserKey";
+import { browserKey } from "./browserKey";
 import { RoomVoice, type VoiceState } from "../../frame/roomVoice";
 import {
     planPan,

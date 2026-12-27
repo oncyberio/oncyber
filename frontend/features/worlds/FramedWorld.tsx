@@ -1,17 +1,10 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { usePartyVoice } from "@features/party/partyVoice";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/router";
 import { baseTokens } from "@styles/tokens";
 import { UPDATE_USER_DATA, UserContext } from "@components/context/UserContext";
 import { relayedRoute, savedSettings } from "./accountRelay";
 import ExperienceShell from "@features/content-host/ExperienceShell";
-import { claimPad } from "@features/controller/pagePad";
-import {
-    useTellWorldMenu,
-    useTellWorldPad,
-} from "@features/oncyber-menu/worldMenu";
-import type { SoundHintState } from "@features/sound/soundHint";
 import {
     publicPageHref,
     replaceExperienceLocation,
@@ -26,9 +19,9 @@ import {
     pendingWorldTravel,
     type WorldTravel,
 } from "@utils/nativeWorldTravel";
-import { TravelCover } from "./TravelChrome";
-import { SPACE_EMOTE_KEYS } from "@features/oncyber-menu/menuPlace";
-import type { PlaceKind } from "@features/oncyber-menu/onScreen";
+import { TravelChat, TravelCover } from "./TravelChrome";
+import styled from "styled-components";
+import { phoneDockStyles } from "@features/content-host/phoneDock";
 import { readLobbyTravelView } from "@features/lobby/lobbyJourneyProtocol";
 import { SignInSheetContext } from "@ui/components/ConnectWallet/SignInSheetHost";
 import {
@@ -86,13 +79,6 @@ const UNCLAIMED_TRIP_MS = 1500;
 const MIC_RESUME_MS = 30_000;
 
 const carried: { dock: DockAction[]; mic: boolean } = { dock: [], mic: false };
-// Hold the chat button's place only. The next room owns its state.
-const waitingChat: DockAction = {
-    id: "chat",
-    label: "Chat",
-    disabled: true,
-    expanded: false,
-};
 
 function closeFrame(frame: unknown) {
     if (typeof ImageBitmap !== "undefined" && frame instanceof ImageBitmap)
@@ -187,24 +173,17 @@ export default function FramedWorld({
     const { token, user, userData, isSignedIn, dispatch } =
         useContext(UserContext);
     const visitor = usePageVisitor(gate);
-    // The world's buttons, drawn here, with the page's own microphone in
-    // the voice button's place (./worldDock).
-    const [soundHint, setSoundHint] = useState<SoundHintState>(null);
+    // The one dock: the world's buttons, drawn here, with the page's own
+    // microphone in the voice button's place (./worldDock).
     const [dock, setDock] = useState<DockAction[]>(() =>
         trip ? carried.dock : []
     );
     useEffect(() => {
-        carried.dock = dock.map((action) =>
-            action.id === "chat" ? waitingChat : action
-        );
+        carried.dock = dock;
     }, [dock]);
     // Whether the visitor is connected and how many are here: the world
     // knows, the page shows it beside the title it draws.
     const [connection, setConnection] = useState<DockConnection | null>(null);
-    // A place to be with people, or one to look around: it decides what is
-    // on the screen there (features/oncyber-menu/onScreen).
-    const [kind, setKind] = useState<PlaceKind>();
-    const partyMic = usePartyVoice();
     const [voice, setVoice] = useState<WorldVoiceView | null>(null);
     const world = useRef<WorldControls | null>(null);
     // A microphone that was on in the world left comes on again here, once
@@ -213,12 +192,6 @@ export default function FramedWorld({
     // later is not a reason to open it).
     const resumeMic = useRef(trip && carried.mic ? Date.now() : 0);
     useEffect(() => {
-        if (partyMic) {
-            resumeMic.current = 0;
-            carried.mic = false;
-            if (voice?.state === "live") world.current?.toggleVoice();
-            return;
-        }
         if (!voice) return;
         if (resumeMic.current) {
             if (Date.now() - resumeMic.current > MIC_RESUME_MS)
@@ -234,20 +207,7 @@ export default function FramedWorld({
             return;
         }
         carried.mic = voice.state === "live";
-    }, [voice, !!partyMic]);
-    // The world's sticks and buttons, as over a world the page draws.
-    const chatAvailable = useRef(false);
-    chatAvailable.current = !!connection && !trip && !failed && !stalled;
-    useEffect(
-        () =>
-            claimPad({
-                chat: (action) =>
-                    chatAvailable.current && !!world.current?.chatPad(action),
-            }),
-        []
-    );
-    useTellWorldPad(world);
-    useTellWorldMenu(world, !!connection);
+    }, [voice]);
     // World scripts: the script runs in the world, the sidebar is here.
     const scriptRuntime = useRef<RemoteRuntime | null>(null);
     const worldScripts = useWorldScripts();
@@ -276,26 +236,8 @@ export default function FramedWorld({
     // speak, the button is the page's own; until then it is the world's
     // (asking a moderator, say), like any other button of its.
     const live = voice?.state === "live";
-    // On the way to the next world the chat's button keeps its place. A
-    // world that didn't load has none: the menu leads back out.
-    const waits = trip && !dock.some(({ id }) => id === "chat");
-    const buttons = failed ? [] : waits ? [waitingChat, ...dock] : dock;
-    const actions = buttons.map((action) =>
-        trip && action.id === "chat"
-            ? { ...waitingChat, onClick() {} }
-            : action.id === VOICE_ACTION && partyMic
-            ? {
-                  ...action,
-                  label:
-                      partyMic.state === "live"
-                          ? "Mute party microphone"
-                          : "Enable party microphone",
-                  icon: partyMic.state === "live" ? "mic" : "mic-off",
-                  active: partyMic.state === "live",
-                  disabled: partyMic.state === "connecting",
-                  onClick: partyMic.toggle,
-              }
-            : action.id === VOICE_ACTION && voice?.allowed
+    const actions = dock.map((action) =>
+        action.id === VOICE_ACTION && voice?.allowed
             ? {
                   id: VOICE_ACTION,
                   label: live
@@ -306,18 +248,12 @@ export default function FramedWorld({
                   icon: live ? "mic" : "mic-off",
                   active: live,
                   disabled: voice.state === "connecting",
+                  concealed: action.concealed,
                   shortcut: action.shortcut,
                   onClick: () => world.current?.toggleVoice(),
               }
             : {
                   ...action,
-                  // The host already has a count, but no room portraits.
-                  // Never carry visitors or image URLs across a frame.
-                  ...(action.id === "chat" &&
-                  connection?.state === "connected" &&
-                  connection.count > 1
-                      ? { presence: { count: connection.count, faces: [] } }
-                      : {}),
                   ...(action.id === VOICE_ACTION
                       ? { icon: "mic-off", active: false }
                       : {}),
@@ -500,13 +436,11 @@ export default function FramedWorld({
                 identify={(label) => authority.current.identify(label)}
                 moderates={(label) => authority.current.moderates(label)}
                 account={account}
-                onDock={(actions, line, sound, kind) => {
+                onDock={(actions, line) => {
                     // Until the next world is in, the dock keeps the
                     // buttons it had: a world still loading has none.
                     if (actions.length || !arriving.current) setDock(actions);
-                    setSoundHint(sound);
                     setConnection(line);
-                    setKind(kind);
                 }}
                 onVoice={setVoice}
                 onStalled={(now) => {
@@ -531,6 +465,7 @@ export default function FramedWorld({
                 controls={world}
             />
             {trip && <TravelCover trip={trip} />}
+            {trip && <TravelChat />}
             {avatars.picker}
             {scripted && (
                 <PageWorldScripts
@@ -540,70 +475,70 @@ export default function FramedWorld({
                     heard={scriptRuntime}
                 />
             )}
-            <ExperienceShell
-                // The world's search panel and the page's avatar picker
-                // own the bottom of the screen, as they do unframed.
-                dockAway={
-                    avatars.isOpen ||
-                    dock.some(
-                        (action) => action.id === "search" && action.expanded
-                    )
-                }
-                title={elsewhere ? elsewhere.title : title}
-                spaceId={elsewhere ? elsewhere.spaceId : spaceId}
-                onExit={() => void router.push("/")}
-                menu={{
-                    id: (elsewhere ? elsewhere.spaceId : spaceId) ?? "",
-                    kind,
-                    emoteKeys: SPACE_EMOTE_KEYS,
-                    // The world plays its own sound: its M, not ours.
-                    sound: false,
-                    resume: () => world.current?.focus(),
-                }}
-                actions={docked}
-                framedSound={soundHint}
-                connection={
-                    connection && !elsewhere
-                        ? {
-                              state: connection.state,
-                              count: connection.count,
-                              reason: connection.reason,
-                              action: connection.action
-                                  ? {
-                                        label: connection.action,
-                                        onClick: () =>
-                                            world.current?.press(
-                                                CONNECTION_ACTION
-                                            ),
-                                    }
-                                  : undefined,
-                          }
-                        : connection
-                        ? {
-                              state: connection.state,
-                              count: connection.count,
-                          }
-                        : undefined
-                }
-                connectionState={connection?.state}
-                notice={
-                    failed
-                        ? {
-                              message: "This world didn't load.",
-                              onRetry: reload,
-                          }
-                        : stalled
-                        ? {
-                              message: "This world stopped responding.",
-                              onRetry: reload,
-                          }
-                        : offers.offer
-                        ? offers.offer
-                        : voice?.error
-                        ? { message: voice.error }
-                        : undefined
-                }
-            />
+            <PhoneDock>
+                <ExperienceShell
+                    // The world's search panel and the page's avatar picker
+                    // own the bottom of the screen, as they do unframed.
+                    dockAway={
+                        avatars.isOpen ||
+                        dock.some(
+                            (action) =>
+                                action.id === "search" && action.expanded
+                        )
+                    }
+                    title={elsewhere ? elsewhere.title : title}
+                    spaceId={elsewhere ? elsewhere.spaceId : spaceId}
+                    onExit={() => void router.push("/")}
+                    actions={docked}
+                    connection={
+                        connection && !elsewhere
+                            ? {
+                                  state: connection.state,
+                                  count: connection.count,
+                                  reason: connection.reason,
+                                  action: connection.action
+                                      ? {
+                                            label: connection.action,
+                                            onClick: () =>
+                                                world.current?.press(
+                                                    CONNECTION_ACTION
+                                                ),
+                                        }
+                                      : undefined,
+                              }
+                            : connection
+                            ? {
+                                  state: connection.state,
+                                  count: connection.count,
+                              }
+                            : undefined
+                    }
+                    connectionState={connection?.state}
+                    notice={
+                        failed
+                            ? {
+                                  message: "This world didn't load.",
+                                  onRetry: reload,
+                              }
+                            : stalled
+                            ? {
+                                  message: "This world stopped responding.",
+                                  onRetry: reload,
+                              }
+                            : offers.offer
+                            ? offers.offer
+                            : voice?.error
+                            ? { message: voice.error }
+                            : undefined
+                    }
+                />
+            </PhoneDock>
         </main>
     );
 }
+
+/** The dock on a phone, the same as in the lobby, a space or a game. */
+const PhoneDock = styled.div`
+    display: contents;
+    ${phoneDockStyles}
+`;

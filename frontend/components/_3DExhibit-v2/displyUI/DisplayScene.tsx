@@ -18,8 +18,6 @@ import World from "@3gl/api";
 
 import Events from "@3events";
 
-import { offerClick, pressClaimed } from "../three/events/clickClaims";
-
 import {
     APP_STATES,
     CANVAS,
@@ -62,6 +60,7 @@ import MobileControls from "@3ui/MobileControls";
 
 import dynamic from "next/dynamic";
 
+const HelpModal = dynamic(() => import("@components/_3DExhibit-v2/ui/Help"));
 
 const ControlPanel = dynamic(() => import("../ui/ControlPanel"));
 
@@ -80,6 +79,8 @@ const CinematicTweakPane = dynamic(() =>
 const EditWorldMenu = dynamic(() => import("@features/studio/EditWorldMenu"), {
     ssr: false,
 });
+
+import useModal from "@components/modals/useModal";
 
 import { formatLocation, icaseEq } from "@utils/js";
 import { bindArtworkHover } from "@utils/artworks/hoverInput";
@@ -108,7 +109,6 @@ import { useGatingError } from "@components/context/GatingErrorContext";
 import FeedProvider from "@components/context/FeedContext";
 
 import SpaceError from "../ui/Error";
-import { VisitorMenu } from "../ui/Error/visitorNotice";
 
 import AlgoliaProvider from "@utils/algolia/AlgoliaProvider";
 
@@ -173,6 +173,7 @@ function Exhibit3DDisplay_Child(props) {
 
     const [isInteractionVisible, toggleIntercation] = useState(false);
 
+    const { isShowing: isShowingHelp, toggle: toggleHelp } = useModal();
 
     const { gatingError, isChecking } = useGatingError();
 
@@ -472,7 +473,7 @@ function Exhibit3DDisplay_Child(props) {
                     }, 1250);
                 }
 
-                if (!isArtworkInfoShown) {
+                if (!isShowingHelp && !isArtworkInfoShown) {
                     if (CSS_CANVAS) {
                         enterInteractiveMode();
                     } else if (!IS_MULTIPLAYER) {
@@ -493,7 +494,7 @@ function Exhibit3DDisplay_Child(props) {
         }
     }, []);
 
-    const handleMouseDown = useEventCallback((press?: MouseEvent) => {
+    const handleMouseDown = useEventCallback(() => {
         //
         if (worldMode === "edit") return;
 
@@ -509,8 +510,6 @@ function Exhibit3DDisplay_Child(props) {
             CURRENT_STATE !== APP_STATES.EXPOSITION &&
             !isElevatorLabelHovered
         ) {
-            // A click on a name tag opens that person: the mouse stays free.
-            if (pressClaimed(press, CANVAS)) return;
             return enterPointerLock();
         }
 
@@ -550,6 +549,18 @@ function Exhibit3DDisplay_Child(props) {
 
         if (props.isScreenshotMode && e.key === "c") {
             world.current.takeScreenshot();
+        }
+
+        if (isPointerlock && (e.key === "h" || e.key === "H")) {
+            toggleHelp();
+
+            if (!isShowingHelp) {
+                document.exitPointerLock();
+            } else {
+                enterPointerLock();
+            }
+
+            return;
         }
 
         if (e.key === "x" || e.key === "X") {
@@ -728,14 +739,8 @@ function Exhibit3DDisplay_Child(props) {
     const handleCssMouseDown = useEventCallback((e) => {
         //
         if (e.target === CSS_CANVAS) {
-            handleMouseDown(e);
+            handleMouseDown();
         }
-    }, []);
-
-    // The canvas hears no click while this layer lies over it, and a name
-    // tag drawn there still opens its person.
-    const handleCssClick = useEventCallback((e) => {
-        if (e.target === CSS_CANVAS) offerClick(e, CANVAS);
     }, []);
 
     const handleFlyMode = async () => {
@@ -777,22 +782,14 @@ function Exhibit3DDisplay_Child(props) {
         if (!isCSSInteracting || !CSS_CANVAS) return;
         const overlay = CSS_CANVAS;
         overlay.addEventListener("mousedown", handleCssMouseDown);
-        overlay.addEventListener("click", handleCssClick);
         const cleanupHover = IS_DESKTOP
             ? bindArtworkHover(overlay, CANVAS)
             : () => {};
         return () => {
             overlay.removeEventListener("mousedown", handleCssMouseDown);
-            overlay.removeEventListener("click", handleCssClick);
             cleanupHover();
         };
-    }, [
-        isCSSInteracting,
-        CSS_CANVAS,
-        CANVAS,
-        handleCssMouseDown,
-        handleCssClick,
-    ]);
+    }, [isCSSInteracting, CSS_CANVAS, CANVAS, handleCssMouseDown]);
 
     const enterInteractiveMode = () => {
         //
@@ -1376,6 +1373,7 @@ function Exhibit3DDisplay_Child(props) {
         !IS_MOBILE &&
         isPlaying &&
         !isPointerlock &&
+        !isShowingHelp &&
         !isArtworkInfoShown;
 
     const isPreviewEmbed = router.query.embedp != null;
@@ -1397,18 +1395,7 @@ function Exhibit3DDisplay_Child(props) {
                 //
 
                 if (_state.type === "ERROR") {
-                    // The usual Start button belongs to the control panel,
-                    // which unmounts when the engine cannot load this space.
-                    return (
-                        <>
-                            <SpaceError worldState={_state} />
-                            {!DEBUG &&
-                                !isPreviewEmbed &&
-                                worldMode === "display" && (
-                                    <VisitorMenu exhibit={exhibit} unavailable />
-                                )}
-                        </>
-                    );
+                    return <SpaceError worldState={_state} />;
                 }
 
                 return (
@@ -1570,6 +1557,15 @@ function Exhibit3DDisplay_Child(props) {
                                     <EditWorldMenu />
                                 </div>
                             )}
+
+                        {!DEBUG ? (
+                            <HelpModal
+                                isShowing={isShowingHelp}
+                                toggle={() => {
+                                    toggleHelp();
+                                }}
+                            />
+                        ) : null}
 
                         {!DEBUG ? (
                             <Menu

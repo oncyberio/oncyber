@@ -130,14 +130,20 @@ test("--game serves the built project only, ignores undeclared files and confine
     await mkdir(out);
     await writeFile(join(out, "index.html"), "<strong>Welcome</strong>");
     await writeFile(join(out, ".private"), "hidden");
-    await symlink(join(dir, "game.json"), join(out, "outside.json"));
+    // A directory junction exercises the same realpath boundary on Windows,
+    // where a file symlink requires developer mode or elevated privileges.
+    const outside = process.platform === "win32" ? "outside/game.json" : "outside.json";
+    if (process.platform === "win32")
+        await symlink(dir, join(out, "outside"), "junction");
+    else
+        await symlink(join(dir, "game.json"), join(out, "outside.json"));
     const { url } = await preview(t, dir, { game: true });
     const { products } = await (await fetch(url + "room.json")).json();
     assert.deepEqual(products, config.commerce.products);
     assert.equal((await fetch(url + "game/index.html")).status, 200);
     for (const file of [
         ".private",
-        "outside.json",
+        outside,
         "..%2Fgame.json",
         "%2Fetc/passwd",
         "missing",

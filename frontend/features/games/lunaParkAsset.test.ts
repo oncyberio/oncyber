@@ -1,6 +1,4 @@
 import inventory from "../../luna-park.files.json";
-import birds from "../../luna-birds.files.json";
-import { LUNA_BIRDS_RELEASE } from "./lunaBirdsRelease";
 
 const build = {
     deployment: "dpl_abcdefghij",
@@ -23,11 +21,7 @@ const [name, item] = Object.entries(
     .filter(([key]) => key !== "index.html")
     .sort((a, b) => a[1].bytes - b[1].bytes)[0];
 
-async function ask(
-    key: string,
-    headers: Record<string, string> = {},
-    route = build
-) {
+async function ask(key: string, headers: Record<string, string> = {}) {
     const sent = new Map<string, string>();
     const res: any = {
         statusCode: 0,
@@ -38,9 +32,9 @@ async function ask(
     await parkAsset(
         {
             method: "HEAD",
-            url: route.root + key,
+            url: build.root + key,
             query: {
-                asset: [route.deployment, route.release, ...key.split("/")],
+                asset: [build.deployment, build.release, ...key.split("/")],
             },
             headers,
         },
@@ -51,46 +45,6 @@ async function ask(
 
 beforeEach(() => {
     mockServed = build;
-});
-
-it("serves exactly the checked commerce park, including shared assets", async () => {
-    const commerce = {
-        ...build,
-        root:
-            "/api/luna-park/" +
-            build.deployment +
-            "/" +
-            LUNA_BIRDS_RELEASE +
-            "/",
-        release: LUNA_BIRDS_RELEASE,
-    };
-    const iframe = { "sec-fetch-dest": "iframe" };
-    const script = Object.keys(birds.files).find((s) =>
-        /^assets\/index-.*\.js$/.test(s)
-    );
-    expect(script).toBeTruthy();
-    expect((await ask(script)).status).toBe(404);
-    expect((await ask("index.html", iframe, commerce)).status).toBe(404);
-    mockServed = commerce;
-    expect((await ask("index.html", iframe)).status).toBe(404);
-    expect((await ask("index.html", {}, commerce)).status).toBe(404);
-    const frame = await ask("index.html", iframe, commerce);
-    expect(frame.header("content-security-policy")).toContain(
-        commerce.origin + commerce.root
-    );
-    for (const key of birds.omit) {
-        expect((await ask(key, {}, commerce)).status).toBe(404);
-    }
-    const expected = { ...inventory.files, ...birds.files };
-    for (const [path, item] of Object.entries(expected)) {
-        if (birds.omit.includes(path)) continue;
-        const got = await ask(path, iframe, commerce);
-        expect([path, got.status, got.header("content-length")]).toEqual([
-            path,
-            200,
-            String(item.bytes),
-        ]);
-    }
 });
 
 it("lets browsers and the CDN keep a park file, whose address never changes", async () => {

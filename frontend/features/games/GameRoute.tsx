@@ -1,6 +1,5 @@
 import Head from "next/head";
 import { useRouter } from "next/router";
-import { nodeEnv } from "@env";
 import { isPartyId } from "./room/gamePartyJoin";
 import GamePage from "./GamePage";
 import { PARK } from "./townsfolk/npcCast";
@@ -37,10 +36,8 @@ function netplayFrame(
         (game.registered && !game.house) ||
         !frame ||
         frame.preview !== undefined ||
-        frame.hostFeatures?.length ||
-        frame.products ||
         frame.npcCast ||
-        query.privyTest !== undefined
+        frame.src.includes("?")
     )
         return frame;
 
@@ -79,19 +76,7 @@ export default function GameRoute({
 }: GameRouteProps) {
     const { query } = useRouter();
     const frame = netplayFrame(game, selected, query);
-    const privyTest = Array.isArray(query.privyTest)
-        ? query.privyTest[0]
-        : query.privyTest;
-    // A wallet test always runs the published game, even for its publisher.
-    // A client-side change of editing mode needs a clean frame too.
-    const liveMode =
-        (game.id === PARK || game.id === "birdwatching") &&
-        (nodeEnv.TEMPO_MAINNET || nodeEnv.GAME_CHECKOUT_HOST) &&
-        privyTest === "1"
-            ? "published"
-            : query.live !== undefined
-            ? "live"
-            : "auto";
+    const liveMode = query.live !== undefined ? "live" : "auto";
     return (
         <>
             <Head>

@@ -8,6 +8,14 @@ and a painted sheet on the same skeleton.
 The five players from `players.mjs` have different proportions and bind
 poses. They keep their individual avatar files.
 
+## Reuse a character
+
+The [model inventory](../../frontend/public/models/LICENSE.md) lists the
+CC0 Regulars models and textures. The [portrait folder](../../frontend/public/models/regulars/portraits)
+contains a front and back view for each of the 19 characters and a preview
+of Orange. Use the character's filename stem to match it to its VRM.
+The public avatar picker, wardrobe tools and rendering code stay here.
+
 ## Rebuild the kit
 
 Use the original “The Regulars · Oncyber wardrobe” page, with Playwright

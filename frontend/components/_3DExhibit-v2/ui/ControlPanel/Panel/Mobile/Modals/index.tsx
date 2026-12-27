@@ -39,7 +39,7 @@ const Explore = dynamic(
 const PersonSidebar = dynamic(
     () =>
         import(
-            "@components/_3DExhibit-v2/ui/ControlPanel/Profile/PersonSidebar.tsx"
+            "@components/_3DExhibit-v2/ui/ControlPanel/Profile/PersonSidebarView"
         )
 );
 

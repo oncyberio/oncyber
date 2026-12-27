@@ -50,9 +50,7 @@ export function useGameLive(options: {
     const [problem, setProblem] = useState("");
     const changedAccount = !!draft && draft.account !== account;
 
-    // Hand over the URL only after React has detached checkout from this
-    // frame. Once it has received draft code it must stay out of commerce,
-    // even if the owner signs out or the automatic pickup window closes.
+    // A draft can only be delivered while its owner is still signed in.
     useEffect(() => {
         if (!draft || latest.current.account !== draft.account) return;
         latest.current.frame.current?.contentWindow?.postMessage(

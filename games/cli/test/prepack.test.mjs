@@ -34,10 +34,11 @@ test("the package can be made: every file the check tool loads comes along", asy
         }
     );
     assert.match(said, /wrote sdk\/ \(\d+ page files/);
+    assert.ok(existsSync(join(pkg, "lib/commerce/ledger.ts")));
     // The page's rules, in the folders the check tool reads them from.
     const page = join(out, "frontend/features/games");
     for (const file of [
-        "commerce/social/ledger.ts",
+
         "contract/gameContract.ts",
         "contract/gameInput.ts",
         "health/gameDisabled.ts",

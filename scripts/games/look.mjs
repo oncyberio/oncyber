@@ -254,7 +254,7 @@ export function syntaxProblem(path) {
         return null;
     }
     if (checked.status === 0 || !checked.stderr) return null;
-    const lines = checked.stderr.split("\n");
+    const lines = checked.stderr.split(/\r?\n/);
     const at = lines.findIndex((line) => /^\[stdin\]:\d+$/.test(line));
     const said = lines.find((line) => /^SyntaxError: /.test(line));
     if (at < 0 || !said) return null;

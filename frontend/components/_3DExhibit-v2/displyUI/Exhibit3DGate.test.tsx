@@ -26,9 +26,7 @@ jest.mock("@utils/analytics", () => ({
     amplitude_logAnalyticsEvent: jest.fn(),
 }));
 jest.mock("next/dynamic", () => () => () => <div data-testid="native-scene" />);
-jest.mock("./WebGLNotSupported", () => ({ exhibit }) => (
-    <div data-testid="unsupported">{exhibit?.info?.headline}</div>
-));
+jest.mock("./WebGLNotSupported", () => () => <div data-testid="unsupported" />);
 
 let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
@@ -75,12 +73,9 @@ test("cancellation while waiting prevents late renderer startup", async () => {
 
 test("unsupported graphics still reports failure after the scheduling checkpoint", async () => {
     (isWebGLAvailable as jest.Mock).mockReturnValue(false);
-    const exhibit = { id: "room", info: { headline: "The loft" } };
-    act(() => root.render(<Exhibit3DGate exhibit={exhibit} />));
+    act(() => root.render(<Exhibit3DGate />));
     await act(async () => release());
-    expect(
-        container.querySelector("[data-testid=unsupported]")?.textContent
-    ).toBe("The loft");
+    expect(container.querySelector("[data-testid=unsupported]")).not.toBeNull();
     expect(container.querySelector("[data-testid=native-scene]")).toBeNull();
     expect(failLobbyDestination).toHaveBeenCalledWith(
         "This device could not start the 3D world.",

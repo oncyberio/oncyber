@@ -1,10 +1,5 @@
-import { publicGameEntry } from "./searchGames";
 import { gamesPreviewEnabled } from "../gamesPreview";
-import {
-    catalogGameId,
-    pickedGameId,
-    type StaffPickGame,
-} from "../interface/staffPickCards";
+import { pickedGameId, type StaffPickGame } from "../interface/staffPickCards";
 import type { loadRegisteredGame } from "./publishedGamesServer";
 
 /**
@@ -24,7 +19,7 @@ export async function staffPickedGames(
     waitMs = STAFF_GAMES_WAIT_MS
 ): Promise<StaffPickGame[]> {
     if (!gamesPreviewEnabled()) return [];
-    const ids = picks.map(pickedGameId).filter(catalogGameId);
+    const ids = picks.map(pickedGameId).filter(Boolean) as string[];
     if (!ids.length) return [];
     // The registry (fs, Firestore) loads only when a game is picked, so the
     // pages that share this API route don't carry it.
@@ -38,5 +33,13 @@ export async function staffPickedGames(
     ]).finally(() => clearTimeout(timer));
     return found
         .filter((loaded) => !!loaded)
-        .map(({ game }) => publicGameEntry(game));
+        .map(({ game }) => ({
+            id: game.id,
+            title: game.title,
+            tagline: game.tagline,
+            description: game.description,
+            thumbnail: game.thumbnail,
+            players: game.players,
+            tags: game.tags,
+        }));
 }

@@ -45,8 +45,6 @@ export default function LobbyExplorePanel({
     heading,
     onClose,
     onSelect,
-    onPreview,
-    openingHref,
 }: {
     cards: LandingCard[];
     groupName?: string;
@@ -60,9 +58,6 @@ export default function LobbyExplorePanel({
     heading?: string;
     onClose: () => void;
     onSelect: (destination: LobbyDestination) => void;
-    onPreview?: (card: LandingCard) => void;
-    /** The wall opens on its current world. The dock opens on Search. */
-    openingHref?: string;
 }) {
     const discovery = useDiscovery(
         {
@@ -122,16 +117,6 @@ export default function LobbyExplorePanel({
     const [hovered, setHovered] = useState<string | null>(null);
     const [centered, setCentered] = useState<string | null>(null);
     const highlighted = hovered ?? selected ?? centered ?? destinations[0]?.id;
-    // Wait for the rail to settle so scrolling doesn't download every cover.
-    const preview = destinations.find((card) => card.id === highlighted);
-    useEffect(() => {
-        if (!active || !onPreview || !preview) return;
-        const timer = window.setTimeout(
-            () => onPreview(preview),
-            CARD_WARM_DWELL_MS
-        );
-        return () => clearTimeout(timer);
-    }, [active, onPreview, preview]);
     const panel = useRef<HTMLElement>(null);
     const results = useRef<HTMLDivElement>(null);
     const menu = useRef<HTMLDivElement>(null);
@@ -281,7 +266,8 @@ export default function LobbyExplorePanel({
     });
     useEffect(() => {
         panel.current?.toggleAttribute("inert", !active);
-        if (!active) {
+        if (active) focusSearch();
+        else {
             setMenuOpen(false);
             setFiltersOpen(false);
             drag.current = null;
@@ -292,16 +278,6 @@ export default function LobbyExplorePanel({
         setSelected(null);
         setHovered(null);
     }, [discovery.resultKey]);
-    useEffect(() => {
-        if (!active) return;
-        const start = openingHref
-            ? destinations.findIndex((card) => card.href === openingHref)
-            : -1;
-        if (start >= 0) focusDestination(start);
-        else focusSearch();
-        // Set focus once per opening. Feed and presence refreshes must
-        // leave it alone while the visitor types or browses the rail.
-    }, [active, openingHref]);
     useEffect(() => {
         const rail = results.current;
         if (!rail || !active) return;
@@ -899,7 +875,7 @@ const Panel = styled.section`
     position: absolute;
     z-index: 6;
     left: 50%;
-    bottom: 0;
+    bottom: var(--explore-bottom, 0px);
     width: min(
         960px,
         calc(

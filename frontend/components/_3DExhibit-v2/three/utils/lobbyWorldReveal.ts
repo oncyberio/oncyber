@@ -1,4 +1,3 @@
-import { playArrival } from "@features/controller/travelHaptics";
 import { holdArtworkPresentation } from "@utils/artworkPresentation";
 import Renderer from "@3renderer";
 import { warmWorldTransition } from "@features/lobby/warmWorldTransition";
@@ -1210,7 +1209,6 @@ function* nativeLobbyReveal(world: RevealWorld) {
                           )
                       );
                 let revealSettled = false;
-                let arrivalFelt = false;
                 const tick = async (now: number) => {
                     if (disposed) return;
                     const cpuStart = performance.now();
@@ -1227,10 +1225,6 @@ function* nativeLobbyReveal(world: RevealWorld) {
                         view &&
                         !handoffPending
                     ) {
-                        if (!arrivalFelt) {
-                            arrivalFelt = true;
-                            playArrival();
-                        }
                         debugValue("stand-up-progress", standAt);
                         // Awaited (and its failure handled) once the reveal ends.
                         void startHandoff(() => revealSettled).catch(() => {});

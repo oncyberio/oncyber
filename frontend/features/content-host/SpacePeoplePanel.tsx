@@ -11,7 +11,6 @@ import {
     TELEPORT_TO_USER,
 } from "@components/_3DExhibit-v2/three/factory/multiplayer/constants";
 import LobbyPeoplePanel from "@features/lobby/LobbyPeoplePanel";
-import type { Pinning } from "@features/oncyber-menu/menuPlace";
 import { Events } from "@utils/voiceChat/types";
 import type { AgoraVoiceChatProvider } from "@utils/voiceChat/AgoraVoiceChatProvider";
 import type { VoicePlan } from "@utils/voiceChat/voicePlan";
@@ -23,17 +22,12 @@ import { spacePeople } from "./spacePeople";
  */
 export default function SpacePeoplePanel({
     status,
-    pin,
     onClose,
-    onBack,
     onTravelAll,
     returnFocusRef,
 }: {
     status: string;
-    /** Keeps the list alone on the screen (features/oncyber-menu). */
-    pin?: Pinning;
     onClose(): void;
-    onBack?(): void;
     /** Moderators: choose a world to take everyone to. */
     onTravelAll?(): void;
     returnFocusRef?: { current: HTMLElement | null };
@@ -59,12 +53,10 @@ export default function SpacePeoplePanel({
     return (
         <LobbyPeoplePanel
             place="space"
-            pin={pin}
             players={players}
             population={Math.max(players.length, room.numOfUsers || 0)}
             status={status}
             onClose={onClose}
-            onBack={onBack}
             returnFocusRef={returnFocusRef}
             hearing={
                 plan

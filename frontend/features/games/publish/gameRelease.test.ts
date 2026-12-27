@@ -1,3 +1,4 @@
+import { resolve } from "path";
 import {
     devFrame,
     devFramesAllowed,
@@ -267,7 +268,7 @@ describe("localReleasesDir", () => {
     it("is on in development and off elsewhere unless a folder is named", () => {
         expect(
             localReleasesDir({ NODE_ENV: "development" }, "/repo/frontend")
-        ).toBe("/repo/.games-releases");
+        ).toBe(resolve("/repo/.games-releases"));
         expect(
             localReleasesDir({ NODE_ENV: "production" }, "/repo/frontend")
         ).toBeNull();
@@ -276,10 +277,10 @@ describe("localReleasesDir", () => {
                 { NODE_ENV: "production", GAMES_RELEASES_DIR: "/srv/releases" },
                 "/repo/frontend"
             )
-        ).toBe("/srv/releases");
+        ).toBe(resolve("/srv/releases"));
         expect(
             localReleasesDir({ GAMES_RELEASES_DIR: "tmp/r" }, "/repo/frontend")
-        ).toBe("/repo/tmp/r");
+        ).toBe(resolve("/repo/tmp/r"));
     });
 });
 

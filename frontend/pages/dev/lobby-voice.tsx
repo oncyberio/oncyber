@@ -4,7 +4,7 @@ import { brandFoundation } from "@styles/brand";
 import LobbyChat, { ConversationSocial } from "@features/lobby/LobbyChat";
 import LobbyConversationSurface from "@features/lobby/LobbyConversationSurface";
 import LobbyPeoplePanel from "@features/lobby/LobbyPeoplePanel";
-import LobbyOnScreenPeople from "@features/lobby/LobbyOnScreenPeople";
+import LobbyVoiceRequests from "@features/lobby/LobbyVoiceRequests";
 import LobbySummonNotice from "@features/lobby/LobbySummonNotice";
 import TravelChoiceNotice, {
     askTravelChoice,
@@ -24,9 +24,9 @@ const PEOPLE = [
         isLocal: true,
         role: "owner" as const,
     },
-    { id: "2", name: "Ada", avatar: "", isLocal: false },
-    { id: "3", name: "Kenji", avatar: "", isLocal: false },
-    { id: "4", name: "Mira Okafor", avatar: "", isLocal: false },
+    { id: "2", name: "Ada", avatar: "" },
+    { id: "3", name: "Kenji", avatar: "" },
+    { id: "4", name: "Mira Okafor", avatar: "" },
 ];
 const person = (id: string): LobbyStagePerson => ({
     sessionId: id,
@@ -48,7 +48,6 @@ export default function LobbyVoicePreview() {
     });
     const [open, setOpen] = useState(false);
     const [people, setPeople] = useState(true);
-    const [listed, setListed] = useState(true);
     const [summon, setSummon] = useState(() => ({
         sessionId: "3",
         name: "Kenji",
@@ -123,18 +122,15 @@ export default function LobbyVoicePreview() {
                                 }
                                 onStay={() => setSummon(null)}
                             />
+                            <LobbyVoiceRequests
+                                stage={stage}
+                                onAdmin={onAdmin}
+                                onShowAll={() => setPeople(true)}
+                            />
                         </>
                     }
                 />
             </LobbyConversationSurface>
-            <LobbyOnScreenPeople
-                on={listed}
-                players={PEOPLE}
-                stage={stage}
-                onAdmin={onAdmin}
-                onOpen={() => setPeople(!people)}
-                onTakeOff={() => setListed(false)}
-            />
             {people && (
                 <LobbyPeoplePanel
                     players={PEOPLE}

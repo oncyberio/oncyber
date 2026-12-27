@@ -18,10 +18,7 @@ const sample = {
 };
 
 async function room(players, products) {
-    const { transact } = await import(
-        pathToFileURL(sdk("frontend/features/games/commerce/social/ledger.ts"))
-            .href
-    );
+    const { transact } = await import("./ledger.ts");
     const records = new Map();
     let offset = 0;
     const goal = Object.keys(products).find((key) => products[key].goalCents);

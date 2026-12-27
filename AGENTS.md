@@ -11,6 +11,15 @@ lobby, gallery spaces rendered with WebGPU, and a content host that runs
 outside 3D experiences in a sandboxed frame. Visitors bring an identity,
 avatar, friends and voice as they travel between spaces.
 
+## Public product boundary
+
+Keep the production gallery frontend and Studio here. Game links, publishing,
+the portable SDK, multiplayer and the Regulars are part of this open project.
+Keep the separate consumer console, its artwork, ranking UI and managed
+payment services out of this repository. Do not import private code or
+configure a public build to use private services. Preserve existing MIT
+and asset notices. The Regulars inventory is in frontend/public/models/LICENSE.md.
+
 ## Repository map
 
 | Path                            | What it is                                                                                     | Install with                  |
@@ -71,7 +80,7 @@ cp frontend/.env.example frontend/.env.local   # only if you have none yet
 pnpm dev                                        # http://localhost:13000
 ```
 
-With no keys at all, the landing page and docs run, and the console lists
+With no keys at all, the landing page and docs run, and the browser console lists
 the missing Firebase settings. Add services as your work needs them; every
 key comes from `frontend/.env.local`, nothing falls back to Oncyber's own
 accounts.

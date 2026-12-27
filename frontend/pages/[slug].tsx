@@ -106,18 +106,15 @@ export default function CustomLinkExhibit({
  */
 async function gameAtSlug(
     slug: unknown,
-    query: GetServerSidePropsContext["query"],
+    draft: boolean,
     resolvedUrl: string,
-    headers?: GetServerSidePropsContext["req"]["headers"]
+    parkHeaders?: GetServerSidePropsContext["req"]["headers"]
 ) {
     if (!gamesPreviewEnabled()) return null;
-    const { loadGameRouteBySlug, parkRequestHeaders } = await import(
+    const { loadGameRouteBySlug } = await import(
         "@features/games/gameRouteServer"
     );
-    const found = await loadGameRouteBySlug(slug, {
-        draft: "draft" in query,
-        parkHeaders: parkRequestHeaders(query, headers),
-    });
+    const found = await loadGameRouteBySlug(slug, { draft, parkHeaders });
     if (!found) return null;
     if ("redirect" in found) {
         const search = resolvedUrl.includes("?")
@@ -183,13 +180,11 @@ export const getServerSideProps = BasicServerSideProps(
         // no space can hold (utils/reservedLinks.js), so it is asked first
         // and costs nothing for any other name. Nothing while games are
         // hidden (features/games/gameRouteServer.ts).
+        const draft = "draft" in query;
+        const parkHeaders = "park" in query || "version" in query || "dev" in query
+            ? undefined : req?.headers;
         if (catalogGameBySlug(String(params.slug).toLowerCase())) {
-            const game = await gameAtSlug(
-                params.slug,
-                query,
-                resolvedUrl,
-                req?.headers
-            );
+            const game = await gameAtSlug(params.slug, draft, resolvedUrl, parkHeaders);
             if (game) return game;
         }
 
@@ -225,12 +220,7 @@ export const getServerSideProps = BasicServerSideProps(
             // Not a space: a game published on the site may hold the name
             // as its slug. Looked up only now, so a space's link resolves
             // exactly as it did, and only where games are on.
-            const game = await gameAtSlug(
-                params.slug,
-                query,
-                resolvedUrl,
-                req?.headers
-            );
+            const game = await gameAtSlug(params.slug, draft, resolvedUrl, parkHeaders);
             if (game) return game;
             // No such space: a real 404, showing the landing with the link's
             // words in the search.

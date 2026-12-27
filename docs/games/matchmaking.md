@@ -102,11 +102,10 @@ playButton.onclick = () => duel.join(); // practice goes on
     scene in `start`.
 -   If a match is already on and no other may run beside it, they stay in
     line and are seated when it ends, with no `refused`.
--   The page shows one small line while they look ("Looking for players · 1
-    of 2", with Cancel). For a controller the same way out is a row of the
-    Oncyber menu (Start) and of More. Pass
-    `pill: false` if the game draws its own. Cancel ends the search with
-    `why: "cancelled"`: stay where you are, in practice.
+-   A host can show the search status and a Cancel button. Pass
+    `pill: false` if the game draws its own. On hosts without those controls,
+    give the player a way to cancel. Cancel ends the search with
+    `why: "cancelled"`. Stay in practice.
 -   `join({ wait: true })` or `join({ wait: false })` chooses for one join.
 -   Without `wait`, nothing changes: the countdown runs and a table nobody
     joins ends `"alone"`.
@@ -117,10 +116,10 @@ playButton.onclick = () => duel.join(); // practice goes on
 "party": { "matchmaking": true, "sizes": [1, 8], "formats": [ ... ] }
 ```
 
-`true` means the game seats strangers together, so its button on the home
-says "Find match" to a visitor on their own ([discovery.md](discovery.md)).
-Pressing it opens the game and, once it is on screen, asks its matchmaker to
-find them a match. The matchmaker does it by itself: it joins, waiting, for
+`true` means the game seats strangers together. A host can use this
+[listing detail](listing.md) to offer a "Find match" action. Also let the
+visitor join from inside the game. On a request from the host, the
+matchmaker joins, waiting, for
 the game's own activity, or for its one activity when it has only that. A
 game with several leaves the choice to the visitor.
 
@@ -138,8 +137,8 @@ matches are only between friends.
 
 ## Play again
 
-When a match is played to its end, its players may play it again. The page's
-result card has a Rematch button for it; everyone who presses it is seated
+When a match is played to its end, its players may play it again. A host
+can offer a Rematch button. Everyone who presses it is seated
 at one table, ahead of anyone else, and the match starts three seconds later:
 
 -   at once when everyone still there agreed, or eight seconds after enough

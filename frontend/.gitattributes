@@ -1,3 +1,2 @@
 # The park serves byte ranges by offset and verifies each asset's hash.
 luna-park.bin binary
-luna-birds.bin binary

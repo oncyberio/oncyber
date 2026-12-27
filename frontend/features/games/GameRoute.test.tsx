@@ -1,7 +1,6 @@
 /** @jest-environment jsdom */
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { nodeEnv } from "@env";
 import GameRoute from "./GameRoute";
 
 let mockQuery = {};
@@ -34,43 +33,6 @@ jest.mock("./health/GameKillSwitchGate", () => ({
 const game: any = { id: "sky", title: "Sky Run", slug: "sky-run" };
 const frame: any = { src: "/game-builds/sky/index.html", release: null };
 
-test.each(["luna-luna-1987", "birdwatching"])(
-    "switching a %s draft to the Privy link mounts a clean published frame",
-    async (id) => {
-        const before = nodeEnv.TEMPO_MAINNET;
-        nodeEnv.TEMPO_MAINNET = true;
-        const container = document.createElement("div");
-        const root = createRoot(container);
-        const show = (query: object) => {
-            mockQuery = query;
-            act(() =>
-                root.render(
-                    <GameRoute
-                        game={{ ...game, id }}
-                        frame={frame}
-                        killSwitch={{ paused: false, releases: [] }}
-                        canonical={"/games/" + id}
-                    />
-                )
-            );
-            return container.querySelector("[data-game]");
-        };
-        try {
-            expect(show({}).getAttribute("data-mode")).toBe("auto");
-            const draft = show({ live: "" });
-            expect(draft.getAttribute("data-mode")).toBe("live");
-            const clean = show({ live: "", privyTest: "1" });
-            expect(clean).not.toBe(draft);
-            expect(clean.getAttribute("data-mode")).toBe("published");
-            expect(show({ privyTest: "1" })).toBe(clean);
-        } finally {
-            act(() => root.unmount());
-            nodeEnv.TEMPO_MAINNET = before;
-            mockQuery = {};
-        }
-    }
-);
-
 async function render(props: object) {
     const container = document.createElement("div");
     document.body.append(container);
@@ -79,40 +41,6 @@ async function render(props: object) {
     );
     return container;
 }
-
-test.each([
-    ["1", true, "published"],
-    ["0", true, "auto"],
-    [undefined, true, "auto"],
-    ["1", false, "auto"],
-] as const)(
-    "branch preview uses the published park only with privyTest=%s and a checkout host (%s)",
-    async (privyTest, enabled, mode) => {
-        const before = [
-            nodeEnv.TEMPO_MAINNET,
-            nodeEnv.GAME_CHECKOUT_HOST,
-        ] as const;
-        nodeEnv.TEMPO_MAINNET = false;
-        nodeEnv.GAME_CHECKOUT_HOST = enabled
-            ? "https://oncyber-git-dev-commerce-oncyber.vercel.app"
-            : "";
-        mockQuery = { privyTest };
-        try {
-            const page = await render({
-                game: { ...game, id: "luna-luna-1987" },
-                frame,
-                killSwitch: { paused: false, releases: [] },
-                canonical: "/games/luna-luna-1987",
-            });
-            expect(
-                page.querySelector("[data-game]").getAttribute("data-mode")
-            ).toBe(mode);
-        } finally {
-            [nodeEnv.TEMPO_MAINNET, nodeEnv.GAME_CHECKOUT_HOST] = before;
-            mockQuery = {};
-        }
-    }
-);
 
 test("the page names its canonical address, whichever address served it", async () => {
     const page = await render({
@@ -185,7 +113,7 @@ test("a test site passes only the house game's own opt-in to a clean frame", asy
         for (const change of [
             { preview: 1 },
             { source: "branch" },
-            { hostFeatures: ["commerce"] },
+            { npcCast: { revision: 1, npcs: [] } },
             { src: src + "?signature=abc" },
             { src: "https://external.example" + src },
         ]) {

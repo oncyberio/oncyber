@@ -15,6 +15,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { CarReader } from "@ipld/car";
+import { recursive } from "ipfs-unixfs-exporter";
 import {
     describeRelease,
     linkGame,
@@ -345,7 +347,130 @@ test("the session token goes only to the site it is for", async () => {
     );
 });
 
-test("mode pinata, or any upload the command does not know, fails with nothing sent", async () => {
+const pinataUpload = {
+    mode: "pinata",
+    as: "car",
+    url: "https://uploads.pinata.cloud/v3/files?signature=temporary",
+};
+
+test("Pinata receives one public CAR with the checked files at its root", async () => {
+    const project = await game("car-game", {
+        "levels/a/terrain.bin": Buffer.alloc(1024 * 1024 + 42, 3),
+    });
+    const { files, release } = await describeRelease(project);
+    const requests = [];
+    let root;
+    const site = createSite({
+        baseUrl: "https://site.example",
+        token: "site-token",
+        fetch: async (url, init) => {
+            if (url === pinataUpload.url) {
+                requests.push(init);
+                const blob = init.body.get("file");
+                const reader = await CarReader.fromBytes(
+                    new Uint8Array(await blob.arrayBuffer())
+                );
+                const roots = await reader.getRoots();
+                assert.equal(roots.length, 1);
+                root = roots[0].toString();
+                const paths = [];
+                const store = {
+                    get: async (cid) => (await reader.get(cid)).bytes,
+                };
+                for await (const entry of recursive(roots[0], store)) {
+                    if (entry.type === "directory") continue;
+                    const path = entry.path.slice(root.length + 1);
+                    paths.push(path);
+                    const bytes = Buffer.concat(
+                        await Array.fromAsync(entry.content())
+                    );
+                    assert.deepEqual(
+                        bytes,
+                        readFileSync(join(project.out, path))
+                    );
+                }
+                assert.deepEqual(
+                    paths.sort(),
+                    files.map((file) => file.path)
+                );
+                return Response.json({ data: { cid: root } });
+            }
+            const { method, params, token } = JSON.parse(init.body);
+            assert.equal(token, "site-token");
+            requests.push(method);
+            if (method === "begin")
+                return Response.json({
+                    type: "Success",
+                    value: { uploadId: "u1", release, upload: pinataUpload },
+                });
+            assert.deepEqual(params, [{ uploadId: "u1", address: root }]);
+            if (requests.length === 3)
+                return Response.json({
+                    type: "Failure",
+                    error: "PINATA_PENDING",
+                });
+            return Response.json({ type: "Success", value: { release } });
+        },
+    });
+    const result = await publishGame({ project, site });
+    assert.equal(result.release, release);
+    const [first, upload, ...finish] = requests;
+    assert.equal(first, "begin");
+    assert.deepEqual(finish, ["finish", "finish"]);
+    assert.equal(upload.method, "POST");
+    assert.equal(upload.redirect, "error");
+    assert.equal(upload.credentials, "omit");
+    assert.equal(upload.headers, undefined);
+    assert.deepEqual([...upload.body.keys()].sort(), [
+        "car",
+        "file",
+        "network",
+    ]);
+    assert.equal(upload.body.get("car"), "true");
+    assert.equal(upload.body.get("network"), "public");
+    assert.equal(upload.body.get("file").type, "application/vnd.ipld.car");
+    assert.equal(upload.body.get("file").name, `game-car-game-${release}.car`);
+});
+
+test("Pinata errors keep signed addresses private and never register a wrong CID", async () => {
+    const project = await game("car-errors");
+    const { release } = await describeRelease(project);
+    let address;
+    const site = {
+        async rpc(_service, method) {
+            if (method === "begin")
+                return { uploadId: "u1", release, upload: pinataUpload };
+            throw new Error("gateway verification failed");
+        },
+        async send() {
+            throw new Error(pinataUpload.url);
+        },
+    };
+    await assert.rejects(
+        publishGame({ project, site }),
+        (error) =>
+            error.code === "UNREACHABLE" && !error.message.includes("temporary")
+    );
+    site.send = async () => Response.json({ data: { cid: "wrong" } });
+    await assert.rejects(publishGame({ project, site }), {
+        code: "UPLOAD_REFUSED",
+    });
+    site.send = async (_url, { body }) => {
+        const reader = await CarReader.fromBytes(
+            new Uint8Array(await body.get("file").arrayBuffer())
+        );
+        address = (await reader.getRoots())[0].toString();
+        return Response.json({ data: { cid: address } });
+    };
+    await assert.rejects(
+        publishGame({ project, site }),
+        (error) =>
+            error.message.includes(`ipfs://${address}`) &&
+            error.message.includes("gateway verification failed")
+    );
+});
+
+test("unknown upload formats and untrusted Pinata hosts fail with nothing sent", async () => {
     const project = await game("pinata-game");
     const { release } = await describeRelease(project);
     const calls = [];
@@ -380,7 +505,7 @@ test("mode pinata, or any upload the command does not know, fails with nothing s
             error.code === "UPLOAD_MODE" &&
             /Nothing was uploaded/.test(error.message)
     );
-    // The contract's provisional shape for it: one CAR archive.
+    // A signed address never sends bytes to an unrelated host.
     await assert.rejects(
         publishGame({
             project,
@@ -392,7 +517,7 @@ test("mode pinata, or any upload the command does not know, fails with nothing s
             }),
         }),
         (error) =>
-            error.code === "UPLOAD_MODE" &&
+            error.code === "UPLOAD_ADDRESS" &&
             /Nothing was uploaded/.test(error.message)
     );
     await assert.rejects(

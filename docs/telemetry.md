@@ -1,7 +1,7 @@
 # What it costs and how it runs
 
 Numbers from real visits and from the servers: minutes of voice, downloads,
-server load, and how the console home renders. Two neighbours have the rest:
+and server load. Two neighbours have the rest:
 which way matches and voice travel, the bytes of each way per hour, latency
 and loss are in [transport-health.md](games/transport-health.md); failures,
 load times and frame times of games in
@@ -19,7 +19,6 @@ production what it attaches to every event of the app.
 | `game health`      | `transport` | 1 visit in 10               | [transport-health.md](games/transport-health.md)           |
 | `game health`      | `voice`     | 1 visit in 5                | `frontend/features/games/health/gameUsage.ts`              |
 | `game health`      | `downloads` | the same visits             | `games/runtime/src/downloads.ts`, and the page for its own |
-| `home performance` | none        | 1 visit in 10               | `features/landing-carousel/console/homePerformance.ts`     |
 | a log line         | `[metrics]` | every server, once a minute | `multiplayer/src/metrics.ts`                               |
 
 A visit is chosen once, so its events are all there or all absent. A local
@@ -93,24 +92,3 @@ On request: `/cyber-h/metrics` on the arena, with the monitor's password, and
 What the arena carries for matches, by game, is in its own lines:
 `game_transport_server` ([transport-health.md](games/transport-health.md)).
 It should fall as links take over.
-
-## The console home
-
-One event when the visit ends, or after two minutes. A visit that leaves
-within three seconds says nothing.
-
-| Field                                         | Meaning                                                                                                                                    |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `device`, `tier`, `graphics`, `reducedMotion` | Kind of device; `low`, `mid`, `high` by threads and memory; `webgpu`, `webgl2` or `none` on offer                                          |
-| `viewport`, `shape`, `pixelRatio`             | Window width in steps, `portrait`, `landscape` or `ultrawide`, and the screen's ratio                                                      |
-| `wallWidth`, `wallHeight`, `wallScale`        | Pixels the cover's canvas really holds, to 16, and how many for each CSS pixel. Under `pixelRatio` means softer than the screen could show |
-| `avatarWidth`, `avatarHeight`, `avatarScale`  | The same for the largest avatar canvas                                                                                                     |
-| `canvases`, `canvasMegapixels`                | All of them together                                                                                                                       |
-| `idleMedianMs`, `idleP95Ms`                   | Frame gaps over five settled seconds                                                                                                       |
-| `coverMedianMs`, `coverP95Ms`                 | The same for a second of the first cover change                                                                                            |
-| `fcpMs`, `lcpMs`, `cls`, `inpMs`              | Paint, layout shift and response, as web vitals define them                                                                                |
-
-The frame gaps are the main thread's: they show a page too busy to draw, not
-a graphics card that falls behind. Safari reports neither `cls` nor, in most
-versions, `lcpMs`, and paint times are null when the visitor came to the home
-from another page of the site. `inpMs` only sees responses over 40 ms.

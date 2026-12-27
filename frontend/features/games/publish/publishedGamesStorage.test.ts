@@ -286,6 +286,7 @@ beforeEach(() => {
         "STORAGE_EMULATOR_HOST",
     ])
         delete process.env[name];
+    process.env.GAMES_PUBLISHING_STORAGE = "on";
     memoryDocs.clear();
     forgetPublishedGames();
     forgetPendingUploads();
@@ -433,11 +434,18 @@ describe("which mode a server answers with", () => {
             ).toBeNull();
     });
 
-    test("a server with no folder and a bucket: storage", async () => {
+    test("a Firebase bucket alone does not enable game uploads", async () => {
+        delete process.env.GAMES_PUBLISHING_STORAGE;
+        delete process.env.PINATA_JWT_KEY;
+        await expect(modeOf()).rejects.toThrow(/not available/);
+    });
+
+    test("an explicit bucket deployment supports storage", async () => {
         expect(await modeOf()).toBe("storage");
     });
 
     test("a releases folder comes first, unless the switch says storage", async () => {
+        delete process.env.GAMES_PUBLISHING_STORAGE;
         process.env.GAMES_RELEASES_DIR = root;
         expect(await modeOf()).toBe("site");
         process.env.GAMES_PUBLISHING_STORAGE = "on";

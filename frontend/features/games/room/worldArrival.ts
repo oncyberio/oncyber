@@ -10,7 +10,6 @@
  * game has stood the visitor in that view. The cover never outlives a
  * failure, a stall or `WORLD_ARRIVAL_COVER_MS`.
  */
-import { baseTokens as base } from "@styles/tokens";
 import {
     finishWorldTravel,
     pendingWorldTravel,
@@ -23,8 +22,6 @@ export const WORLD_ARRIVAL_COVER_MS = 25_000;
 export const WORLD_ARRIVAL_FADE_MS = 320;
 
 export interface WorldArrival {
-    align?: () => Promise<void>;
-    keepAvatar?: () => () => void;
     view: LobbyTravelView;
     /** Take the cover away: faded when the game is staged, at once (`now`)
      * when something went wrong. Safe to call again. */
@@ -47,14 +44,12 @@ export function claimWorldArrival(
     }
     trip.claimed = true;
     let lifted = false;
-    let rise = trip.rise;
     const end = () => finishWorldTravel(trip);
     const timer = setTimeout(() => lift(true), WORLD_ARRIVAL_COVER_MS);
     function lift(now = false) {
         if (lifted) return;
         lifted = true;
         clearTimeout(timer);
-        if (pendingWorldTravel() !== trip) return;
         const cover = document.querySelector<HTMLElement>(
             "[data-world-travel]"
         );
@@ -63,63 +58,14 @@ export function claimWorldArrival(
             !cover?.animate ||
             window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
         if (still) return end();
-        if (rise) {
-            // Keep the live rigs over the court until the game draws the
-            // standing player. Never leave a stalled frame over the game.
-            const cutoff = setTimeout(end, 1200);
-            const release = () => {
-                clearTimeout(cutoff);
-                end();
-            };
-            try {
-                rise().then(release, release);
-            } catch {
-                release();
-            }
-            return;
-        }
-        let frames: Keyframe[] = [{ opacity: 1 }, { opacity: 0 }];
-        if (trip.align) {
-            // Swap rigs in one frame. Even a small difference between game
-            // and lobby idle phases would double the head on a crossfade.
-            // Let the light open from the player to the edges of the pitch.
-            cover
-                .querySelectorAll<HTMLElement>("canvas, [data-hold-halo]")
-                .forEach((part) => {
-                    part.style.display = "none";
-                });
-            cover.style.background = `radial-gradient(ellipse 24vh 42vh at 50% 55%, transparent 58%, ${base.color.black} 106%)`;
-            cover.style.transformOrigin = "50% 55%";
-            frames = [
-                { transform: "scale(1)", opacity: 1 },
-                { transform: "scale(3)", opacity: 0 },
-            ];
-        }
-        try {
-            const fade = cover.animate(frames, {
-                duration: WORLD_ARRIVAL_FADE_MS,
-                easing: "ease-out",
-                fill: "forwards",
-            });
-            cover.style.pointerEvents = "none";
-            fade.finished.then(end, end);
-        } catch {
-            // An unavailable animation must not block the game's "entered".
-            end();
-        }
+        const fade = cover.animate([{ opacity: 1 }, { opacity: 0 }], {
+            duration: WORLD_ARRIVAL_FADE_MS,
+            easing: "ease-out",
+            fill: "forwards",
+        });
+        // The cover no longer takes the visitor's first click.
+        cover.style.pointerEvents = "none";
+        fade.finished.then(end, end);
     }
-    return {
-        view: trip.view,
-        keepAvatar:
-            trip.keepAvatar &&
-            (() => {
-                const retained = trip.keepAvatar();
-                rise = retained.rise;
-                return retained.standing;
-            }),
-        lift,
-        // The stage and game can load concurrently. The lens reaches the
-        // shared handoff only after the destination has drawn.
-        align: trip.reveal ?? trip.align,
-    };
+    return { view: trip.view, lift };
 }

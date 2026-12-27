@@ -1,12 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { failLobbyDestination } from "@utils/lobbyDestinationBridge";
+import {
+    failLobbyDestination,
+    requestLobbyDestinationBack,
+} from "@utils/lobbyDestinationBridge";
 import {
     fetchGameRelease,
     resolveKillSwitch,
     type GameKillSwitch,
 } from "./gameDisabled";
-import GameUnavailable from "../interface/GameUnavailable";
-import { GameNotice } from "../interface/gameControls";
+import { ActionButton, GameNotice } from "../interface/gameControls";
 
 type GateProps = {
     game: string;
@@ -72,14 +74,27 @@ function CheckedGame({ game, title, killSwitch, children }: GateProps) {
             style={{ position: "fixed" }}
         >
             {state === "paused" && (
-                <GameUnavailable
-                    game={game}
-                    title={title}
-                    heading="This game is paused"
-                >
-                    {title} is taking a short break while we fix something. Your
-                    saved progress is safe.
-                </GameUnavailable>
+                <div role="status">
+                    <h1 style={{ margin: 0, fontWeight: 500, fontSize: 28 }}>
+                        This game is paused
+                    </h1>
+                    <p style={{ margin: "14px 0 22px", opacity: 0.8 }}>
+                        {title} is taking a short break while we fix something.
+                        Your saved progress is safe.
+                    </p>
+                    <ActionButton
+                        as="a"
+                        $variant="white"
+                        $shape="pill"
+                        href="/?lobby=1"
+                        onClick={(event) => {
+                            if (requestLobbyDestinationBack())
+                                event.preventDefault();
+                        }}
+                    >
+                        Back to lobby
+                    </ActionButton>
+                </div>
             )}
         </GameNotice>
     );

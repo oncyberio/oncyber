@@ -6,7 +6,6 @@ import { dockControl } from "./dock";
  * curved card pickers and chat. Warm, soft glass (December 2026), shared
  * with the game HUD (./game.ts): tinted enough to read over moving worlds
  * without a blur behind it, since blurring a live canvas costs every frame.
- * Only the few small parts that stay on the screen are clear (`clear`).
  */
 export const lobbyTokens = {
     color: {
@@ -30,53 +29,11 @@ export const lobbyTokens = {
     glass: {
         fallback: "#282624",
         tint: "rgba(40, 38, 36, 0.6)",
-        profileWash: "rgba(40, 38, 36, 0.52)",
-        profileFade: "rgba(40, 38, 36, 0.16)",
         sheen: "linear-gradient(135deg, #ffffff0e, #ffffff02 38%, transparent 62%, #bddbff08)",
         blur: 8,
         panelBlur: 4,
         shadow: "0 6px 18px #00000030",
         textShadow: "0 1px 2px #00000080",
-    },
-    /**
-     * Clear glass over a moving world: the chat, the menu's button and what
-     * stands beside it. It has next to no colour of its own. The rim
-     * catches the light, and what is behind shows through, brought down
-     * where it is bright, so white words read over a white wall too. Its
-     * one mixin is `clearGlass` (features/content-host/clearGlass.ts), for
-     * small parts only: seeing through costs a little every frame.
-     */
-    clear: {
-        fill: "linear-gradient(180deg, #ffffff2b, #ffffff0a 46%, #ffffff1f)",
-        rim: "inset 0 0 0 0.75px #ffffff47, inset 1.5px 2px 1px -1.2px #ffffffeb, inset -1.5px -2px 1px -1.2px #ffffffb3, inset 0 0 9px #ffffff24, 0 1px 2px #0000001f, 0 6px 18px #00000033",
-        /** What it does to what is behind it. */
-        see: "blur(7px) contrast(0.74) brightness(0.68) saturate(1.9)",
-        /** After the lens, which blurs and darkens by itself. */
-        bent: "saturate(1.7)",
-        /** Bright, middle and dark tones as the lens lets them through. */
-        tones: "0.02 0.22 0.36 0.45 0.5",
-        /** Where nothing behind it can be filtered: a tint does the same. */
-        plain: "linear-gradient(180deg, #ffffff29, #ffffff0d 46%, #ffffff1f), #12121699",
-        /** Under white words and icons on it. */
-        textShadow: "0 1px 2px #00000073",
-        mark: "drop-shadow(0 1px 1.5px #00000073)",
-        /** Under a white icon that lies on the world, with no glass. */
-        bare: "drop-shadow(0 1px 2px #000000b0) drop-shadow(0 0 6px #00000066)",
-        /** The quieter words on it. */
-        secondary: "#ffffffcc",
-        /**
-         * The light a pointer brings into it, from the middle out: close to
-         * the pointer, on the far side, and both again in the rim.
-         */
-        light: {
-            near: "#ffffff66, #ffffff29 34%, #ffffff0a 70%, transparent",
-            /** Along the far side: how deep it lies, how soft it is. */
-            deep: 7,
-            far: "7px -3px #ffffff80",
-            rim: 1.25,
-            rimNear: "#fff, #ffffff80 42%, transparent",
-            rimFar: "#ffffffbf, transparent",
-        },
     },
     /** Panels drawn into the scene itself for a headset (the VR menu):
      * near solid, since nothing behind them can be tinted or blurred. */
@@ -87,27 +44,17 @@ export const lobbyTokens = {
     },
     /** The top bar over the lobby and spaces. */
     header: {
-        /** The immersive navbar and the checkout directly beneath it. */
-        experienceHeight: 88,
-        experienceGutter: 24,
         /** A phone's left and right gutter, slim so the row spreads wide
          * (Rayan, 2026-12-04); the notch's safe area still wins. */
         phoneGutter: 10,
-        /** Contrast for floating account details and activity over bright sky. */
+        /** The place's name and head count sit straight on the world;
+         * this keeps them readable over bright sky. */
         textShadow: "0 1px 3px #000000b3, 0 0 12px #00000080",
     },
     /** Chat floats over the world without a panel behind it. */
     chat: {
-        menu: "linear-gradient(155deg, #ffffff0e, transparent 60%), #121216ed",
-        disc: 38,
-        touchDisc: 40,
-        bar: 264,
-        touchBar: 250,
-        tint: "linear-gradient(155deg, #ffffff26, #ffffff05 52%, #ffffff14), #121216ca",
-        rim: "inset 0 0 0 1px #ffffff66, inset 0 2px 4px #ffffff26, inset 0 -2px 4px #ffffff12, 0 2px 7px #00000026",
-        /** Desktop width of the chat column, in the lobby and in spaces:
-         * the open bar with the two round buttons it opens out of. */
-        width: 304,
+        /** Desktop width of the chat column, in the lobby and in spaces. */
+        width: 280,
         /** A phone on its side: narrower, so the joystick fits above it
          * (Rayan, 2026-12-04). */
         phoneLandscapeWidth: 200,
@@ -115,10 +62,9 @@ export const lobbyTokens = {
          * buttons, an easy target for a thumb (Rayan, 2026-12-11). */
         phoneComposerHeight: 50,
         /** Soft lift for lines over the world; not an outline. */
-        textShadow:
-            "0 1px 2px #000000e6, 0 0 4px #000000d9, 0 0 10px #000000ab",
-        /** Shaded wash behind the lines above the input. */
-        scrim: "linear-gradient(to top, #0000008c, #00000070 60%, #00000033 86%, transparent)",
+        textShadow: "0 1px 2px #00000073",
+        /** Faint dark wash behind the lines above the input. */
+        scrim: "linear-gradient(to top, #00000047, #00000024 55%, transparent)",
         /** Fades the wash out at its sides so it has no edge. */
         scrimMask:
             "linear-gradient(to right, transparent, #000 16%, #000 84%, transparent)",
@@ -160,6 +106,13 @@ export const lobbyTokens = {
         touchSize: 36,
         /** Rayan 2026-12-03: bigger dock buttons on phones. */
         dockTouchSize: 44,
+        /**
+         * A phone held upright: the dock fills the width (Rayan,
+         * 2026-12-04), each button up to this size, its icon this size,
+         * this far apart (then 10% smaller with more room between).
+         */
+        dockPhoneMax: 50,
+        dockPhoneIcon: 22,
         ...dockControl,
         radius: base.radius.control,
         dockPressed: dockControl.pressed,

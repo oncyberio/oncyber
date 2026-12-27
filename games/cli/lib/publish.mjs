@@ -12,6 +12,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { PACKED, sdk } from "./paths.mjs";
 import { SiteError } from "./site.mjs";
@@ -417,16 +418,110 @@ async function uploadToStorage({ site, upload, out, files, thumbnail, log }) {
 }
 
 /**
- * Mode `pinata`: the site hands out a short-lived address in its own
- * storage account and the release would travel there as one CAR archive.
- * The contract calls that shape provisional and says the command may
- * refuse it; this version does, with nothing sent.
+ * Pin exactly the checked files. Paths are relative to the directory root,
+ * so /ipfs/<cid>/index.html works without an extra dist/ wrapper. Reports,
+ * thumbnails and private version sources are never part of the public CAR.
  */
-function refusePinata() {
-    throw new SiteError(
-        "this site stores releases on Pinata, which this version of the command cannot upload to. Nothing was uploaded. Publish to a site that takes uploads itself (a development or self-hosted server)",
-        { code: "UPLOAD_MODE" }
+async function uploadToPinata({ site, upload, out, files, id, release }) {
+    if (upload.as !== "car")
+        throw new SiteError(
+            "Expected a Pinata CAR upload. Nothing was uploaded",
+            {
+                code: "UPLOAD_MODE",
+            }
+        );
+    const { url } = upload;
+    if (
+        typeof url !== "string" ||
+        storageAddressProblem(url) ||
+        new URL(url).origin !== "https://uploads.pinata.cloud" ||
+        new URL(url).hash
+    )
+        throw new SiteError("Invalid Pinata address. Nothing was uploaded", {
+            code: "UPLOAD_ADDRESS",
+        });
+    const { createDirectoryEncoderStream, CAREncoderStream } = await import(
+        "ipfs-car"
     );
+    const entries = files.map(({ path, bytes, sha256 }) => {
+        const data = readFileSync(join(out, path));
+        if (
+            bytes !== data.length ||
+            sha256 !== createHash("sha256").update(data).digest("hex")
+        )
+            throw new SiteError(
+                `dist/${path} changed after the check. Nothing was uploaded`,
+                { code: "RELEASE_MISMATCH" }
+            );
+        return new File([data], path);
+    });
+    // The directory block is emitted last. The archive header needs that CID
+    // first, so buffer the bounded release (at most 30 MiB) before encoding.
+    const blocks = await Array.fromAsync(createDirectoryEncoderStream(entries));
+    const root = blocks.at(-1).cid;
+    const archive = ReadableStream.from(blocks).pipeThrough(
+        new CAREncoderStream([root])
+    );
+    const form = new FormData();
+    form.append("network", "public");
+    form.append("car", "true");
+    form.append(
+        "file",
+        new Blob(await Array.fromAsync(archive), {
+            type: "application/vnd.ipld.car",
+        }),
+        `game-${id}-${release}.car`
+    );
+    // The signed address is the only credential. Never forward a site token
+    // or include the address in an error.
+    const response = await site
+        .send(url, {
+            method: "POST",
+            redirect: "error",
+            credentials: "omit",
+            body: form,
+        })
+        .catch(() => {
+            throw new SiteError("Could not reach Pinata for the game upload", {
+                code: "UNREACHABLE",
+            });
+        });
+    if (!response.ok)
+        throw new SiteError(`Pinata refused the upload (${response.status})`, {
+            status: response.status,
+            code: "UPLOAD_REFUSED",
+        });
+    const result = await response.json().catch(() => null);
+    if (result?.data?.cid !== root.toString())
+        throw new SiteError("Pinata did not return the checked directory CID", {
+            code: "UPLOAD_REFUSED",
+        });
+    return root.toString();
+}
+
+// Pinata imports the CAR asynchronously. Only retry the site's verification,
+// never the upload. Permanent verification failures must stop immediately.
+async function finishPinata(site, uploadId, address, log) {
+    const waits = [1000, 2000, 4000, 8000, 12000, 15000, 15000];
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await site.rpc("gamePublish", "finish", {
+                uploadId,
+                address,
+            });
+        } catch (error) {
+            if (
+                attempt >= waits.length ||
+                !/PINATA_PENDING/.test(error.message)
+            )
+                throw new SiteError(`${error.message} (ipfs://${address})`, {
+                    code: error.code,
+                    status: error.status,
+                });
+            if (!attempt) log(`waiting for Pinata to import ipfs://${address}`);
+            await delay(waits[attempt]);
+        }
+    }
 }
 
 /**
@@ -456,6 +551,13 @@ export async function publishGame({ project, site, log = () => {}, preview }) {
     if (typeof begun.uploadId !== "string" || !begun.uploadId)
         throw new SiteError("the site began no upload", { code: "REFUSED" });
     if (preview) {
+        if (begun.upload?.mode === "pinata")
+            throw new SiteError(
+                "Private versions cannot be published on public IPFS",
+                {
+                    code: "UPLOAD_MODE",
+                }
+            );
         if (!Array.isArray(begun.missing))
             throw new Error("This site does not support private versions.");
         for (const index of begun.missing) {
@@ -468,6 +570,7 @@ export async function publishGame({ project, site, log = () => {}, preview }) {
             });
         }
     }
+    let address;
     if (begun.stored)
         log(`release ${release} is already stored; nothing to upload`);
     else {
@@ -479,16 +582,24 @@ export async function publishGame({ project, site, log = () => {}, preview }) {
             await uploadToSite({ site, upload, out, files, thumbnail, log });
         else if (upload.mode === "storage")
             await uploadToStorage({ site, upload, out, files, thumbnail, log });
-        else if (upload.mode === "pinata") refusePinata();
+        else if (upload.mode === "pinata")
+            address = await uploadToPinata({
+                site,
+                upload,
+                out,
+                files,
+                id,
+                release,
+            });
         else
             throw new SiteError(
                 `the site asked for an upload this version of the command does not know (${upload.mode}). Nothing was uploaded`,
                 { code: "UPLOAD_MODE" }
             );
     }
-    const finished = await site.rpc("gamePublish", "finish", {
-        uploadId: begun.uploadId,
-    });
+    const finished = address
+        ? await finishPinata(site, begun.uploadId, address, log)
+        : await site.rpc("gamePublish", "finish", { uploadId: begun.uploadId });
     return {
         ...finished,
         release: finished?.release ?? release,

@@ -7,6 +7,7 @@ import Chat from ".";
 let mockChat: any;
 const mockUpdatePlayer = jest.fn();
 // Voice requests have their own tests; the chat only places them.
+jest.mock("@features/content-host/SpaceVoiceRequests", () => () => null);
 jest.mock("../../context/MultiplayerProvider", () => ({
     useMultiplayer: () => ({
         room: { id: "room-1", sessionId: "alice" },
@@ -51,17 +52,13 @@ const selector = () =>
     );
 beforeEach(() => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
-    window.matchMedia = jest.fn().mockReturnValue({
-        matches: true,
-        addEventListener() {},
-        removeEventListener() {},
-    });
+    window.matchMedia = jest.fn().mockReturnValue({ matches: true });
     mockUpdatePlayer.mockClear();
     mockChat = {
         active: true,
         isTyping: false,
-        isChatOpen: false,
-        setIsChatOpen: jest.fn(),
+        isMobileChatOpen: false,
+        setIsMobileChatOpen: jest.fn(),
         isChatDisabled: false,
         playersInfo: {
             bob: {
@@ -229,24 +226,30 @@ test("solo gallery keeps the room composer but disables the empty conversation p
     expect(container.querySelector(".chat-chevron")).toBeNull();
 });
 
-test("closing the chat keeps its draft and gives the keyboard back to the world", () => {
-    expect(container.querySelector("[data-chat-toggle]")).toBeNull();
-    mockChat.isChatOpen = true;
+test("collapsing phone chat preserves its draft and returns focus to the chat button", () => {
+    const action = document.createElement("div");
+    action.dataset.experienceAction = "chat";
+    const toggle = document.createElement("button");
+    action.append(toggle);
+    document.body.append(action);
+    mockChat.isMobileChatOpen = true;
     render();
     type("Unsent draft");
     const originalInput = input();
-    mockChat.isChatOpen = false;
+    mockChat.isMobileChatOpen = false;
     render();
-    expect(document.activeElement).toBe(document.body);
-    mockChat.isChatOpen = true;
+    expect(container.querySelector("[data-phone-chat-open]")).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+    mockChat.isMobileChatOpen = true;
     render();
     expect(input()).toBe(originalInput);
     expect(input().value).toBe("Unsent draft");
     expect(mockChat.sendMessage).not.toHaveBeenCalled();
+    action.remove();
 });
 
-test("the native typing shortcut opens the chat", () => {
+test("the native typing shortcut opens the collapsed phone composer", () => {
     mockChat.isTyping = true;
     render();
-    expect(mockChat.setIsChatOpen).toHaveBeenCalledWith(true);
+    expect(mockChat.setIsMobileChatOpen).toHaveBeenCalledWith(true);
 });

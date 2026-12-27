@@ -6,16 +6,12 @@ import {
     type GameSetting,
     type GameSettingValue,
 } from "../contract/gameSettings";
-import {
-    dockChoice,
-    dockFocus,
-    dockSwitch,
-    dockRowSize,
-} from "@features/content-host/dockPanelStyles";
 import { moveMenuFocus } from "./gameControls";
 
 /**
- * Games provide labels and values. The host owns the controls and focus.
+ * A game's own settings, drawn by the page: rows with a check for what is
+ * on or chosen, a slider for an amount. The game only names them
+ * (contract/gameSettings.ts); every control here is the site's.
  */
 export default function GameSettingsList({
     settings,
@@ -28,28 +24,8 @@ export default function GameSettingsList({
         <List
             onKeyDown={(event) => {
                 // Arrows walk the rows; on a slider they move the slider.
-                const target = event.target as HTMLElement;
-                if (target.tagName !== "BUTTON") return;
-                if (
-                    target.getAttribute("role") === "radio" &&
-                    ["ArrowLeft", "ArrowRight"].includes(event.key)
-                ) {
-                    event.preventDefault();
-                    const options = Array.from(
-                        target.parentElement.querySelectorAll<HTMLButtonElement>(
-                            "button"
-                        )
-                    );
-                    const next =
-                        options.indexOf(target as HTMLButtonElement) +
-                        (event.key === "ArrowLeft" ? -1 : 1);
-                    const choice =
-                        options[(next + options.length) % options.length];
-                    choice.focus();
-                    choice.click();
-                    return;
-                }
-                moveMenuFocus(event);
+                if ((event.target as HTMLElement).tagName === "BUTTON")
+                    moveMenuFocus(event);
             }}
         >
             {settings.map((setting) =>
@@ -63,6 +39,7 @@ export default function GameSettingsList({
                         onClick={() => onChange(setting.id, !setting.value)}
                     >
                         <span>{setting.label}</span>
+                        <Check on={setting.value} />
                     </button>
                 ) : setting.kind === "choice" ? (
                     <section
@@ -71,22 +48,19 @@ export default function GameSettingsList({
                         aria-label={setting.label}
                     >
                         <h3>{setting.label}</h3>
-                        <div className="choices">
-                            {setting.options.map((option) => (
-                                <button
-                                    key={option.id}
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={setting.value === option.id}
-                                    className="setting-row"
-                                    onClick={() =>
-                                        onChange(setting.id, option.id)
-                                    }
-                                >
-                                    <span>{option.label}</span>
-                                </button>
-                            ))}
-                        </div>
+                        {setting.options.map((option) => (
+                            <button
+                                key={option.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={setting.value === option.id}
+                                className="setting-row"
+                                onClick={() => onChange(setting.id, option.id)}
+                            >
+                                <span>{option.label}</span>
+                                <Check on={setting.value === option.id} />
+                            </button>
+                        ))}
                     </section>
                 ) : (
                     <section key={setting.id}>
@@ -100,15 +74,6 @@ export default function GameSettingsList({
                             min={setting.min}
                             max={setting.max}
                             step={setting.step}
-                            style={
-                                {
-                                    "--position":
-                                        ((setting.value - setting.min) /
-                                            (setting.max - setting.min)) *
-                                            100 +
-                                        "%",
-                                } as React.CSSProperties
-                            }
                             value={setting.value}
                             aria-valuetext={rangeText(setting)}
                             onChange={(event) =>
@@ -125,95 +90,101 @@ export default function GameSettingsList({
     );
 }
 
+function Check({ on }: { on: boolean }) {
+    return (
+        <span className="setting-check" aria-hidden="true">
+            {on ? "✓" : ""}
+        </span>
+    );
+}
+
 const thumb = `
-    width: 17px;
-    height: 17px;
+    width: 16px;
+    height: 16px;
     border: 0;
     border-radius: 50%;
-    background: ${base.color.paper};
+    background: ${base.color.ink};
+    cursor: pointer;
 `;
 const track = `
     height: 4px;
     border-radius: 2px;
-    background: linear-gradient(to right, ${base.color.paper} var(--position), ${base.color.line.strong} var(--position));
+    background: ${base.color.line.default};
 `;
 
 const List = styled.div`
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    font-size: ${base.font.size.body}px;
-    letter-spacing: -0.01em;
-    > * + * {
-        border-top: 1px solid ${base.color.line.soft};
-        padding-top: 10px;
-        margin-top: 10px;
-    }
+    gap: 8px;
     section {
         display: grid;
-        gap: 8px;
-        grid-template-columns: minmax(0, 1fr);
-    }
-    h3,
-    label,
-    button {
-        overflow-wrap: anywhere;
-        unicode-bidi: isolate;
-        font: inherit;
+        gap: 6px;
+        margin: 8px 0 4px;
     }
     h3,
     label {
-        margin: 0;
+        margin: 0 0 2px;
+        color: ${lobby.color.secondary};
+        font-size: ${base.font.size.sm}px;
+        line-height: 20px;
+        font-weight: ${base.font.weight.medium};
     }
-    label,
-    [role="switch"] {
+    label {
         display: flex;
-        align-items: center;
         justify-content: space-between;
         gap: 12px;
     }
     output {
-        color: ${lobby.color.secondary};
-        font-size: ${base.font.size.md}px;
+        color: ${lobby.color.meta};
         font-variant-numeric: tabular-nums;
-        flex-shrink: 0;
     }
-    [role="switch"] {
-        ${dockRowSize}
-        border: 0;
-        background: none;
-        color: inherit;
+    .setting-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        width: 100%;
+        min-height: 44px;
+        padding: 10px 12px;
+        border: 1px solid ${base.color.line.subtle};
+        border-radius: ${base.radius.control}px;
+        background: transparent;
+        color: ${lobby.color.ink};
+        font-size: ${base.font.size.md}px;
+        line-height: 20px;
         text-align: left;
-        padding: 0;
-        ${dockSwitch}
-        ${dockFocus}
+        transition: background ${base.motion.fast}ms ease;
     }
-    [role="switch"]:not(:first-child) {
-        border-top: 1px solid ${base.color.line.soft};
+    .setting-row > span:first-child {
+        min-width: 0;
+        overflow-wrap: anywhere;
+        unicode-bidi: isolate;
     }
-    [role="switch"] + * {
-        margin-top: 0;
+    .setting-row:hover,
+    .setting-row[aria-checked="true"] {
+        background: ${base.color.line.faint};
     }
-    .choices {
+    .setting-check {
         display: grid;
-        gap: 8px;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 76px), 1fr));
-        &:has(> button:nth-child(5)) {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-        }
+        place-items: center;
+        flex-shrink: 0;
+        width: 18px;
+        height: 18px;
+        border: 1px solid ${base.color.line.default};
+        border-radius: 50%;
+        font-size: ${base.font.size.xs}px;
     }
-    .choices button {
-        ${dockChoice}
+    [aria-checked="true"] > .setting-check {
+        border-color: ${base.color.ink};
+        background: ${base.color.ink};
+        color: ${base.color.paperInk};
     }
     input[type="range"] {
         appearance: none;
-        min-width: 0;
         width: 100%;
-        height: 28px;
+        height: 24px;
         margin: 0;
         background: transparent;
         cursor: pointer;
-        border-radius: ${base.radius.control}px;
-        ${dockFocus}
     }
     input[type="range"]::-webkit-slider-runnable-track {
         ${track}
@@ -223,10 +194,15 @@ const List = styled.div`
     }
     input[type="range"]::-webkit-slider-thumb {
         appearance: none;
-        margin-top: -6.5px;
+        margin-top: -6px;
         ${thumb}
     }
     input[type="range"]::-moz-range-thumb {
         ${thumb}
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .setting-row {
+            transition: none;
+        }
     }
 `;

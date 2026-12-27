@@ -1,8 +1,6 @@
 /** @jest-environment jsdom */
-import "./menuVisitor.testSetup";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { menuPlace } from "@features/oncyber-menu/menuPlace";
 import ExperienceShell from "./ExperienceShell";
 import { trackExperienceNavigation } from "@utils/experienceNavigation";
 
@@ -13,7 +11,7 @@ jest.mock("@features/landing-carousel/components/Header", () => ({
     default: () => <header />,
 }));
 
-test("the menu exit of a world opened by its link goes to the 2D main page, not the lobby", () => {
+test("the back arrow of a world opened by its link goes to the 2D main page, not the lobby", () => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     const container = document.createElement("div");
     document.body.append(container);
@@ -27,7 +25,12 @@ test("the menu exit of a world opened by its link goes to the 2D main page, not 
     });
     const exit = jest.fn();
     const home = jest.fn();
-    const back = () => act(() => menuPlace().leave());
+    const back = () =>
+        act(() =>
+            container
+                .querySelector('button[aria-label="Back to previous world"]')
+                .dispatchEvent(new MouseEvent("click", { bubbles: true }))
+        );
     try {
         act(() =>
             root.render(

@@ -1,11 +1,6 @@
 import { gamesPreviewEnabled } from "../gamesPreview";
-import {
-    catalogGameId,
-    pickedGameId,
-    type StaffPickGame,
-} from "../interface/staffPickCards";
+import { pickedGameId, type StaffPickGame } from "../interface/staffPickCards";
 import type { GameEntry } from "../catalog";
-import { gamePlay } from "../discovery/gamePlay";
 
 /**
  * Published games that world search may list: the ones with a short
@@ -50,7 +45,7 @@ export function gameMatches(game: GameEntry, query: string): boolean {
     );
 }
 
-export function publicGameEntry(game: GameEntry): StaffPickGame {
+function entry(game: GameEntry): StaffPickGame {
     return {
         id: game.id,
         title: game.title,
@@ -58,9 +53,7 @@ export function publicGameEntry(game: GameEntry): StaffPickGame {
         description: game.description,
         thumbnail: game.thumbnail,
         players: game.players,
-        play: gamePlay(game),
         tags: game.tags,
-        ...(game.house ? { house: true } : {}),
     };
 }
 
@@ -70,34 +63,26 @@ export async function searchPublishedGames(
     source: SearchableGames,
     { limit = 6, waitMs = GAME_SEARCH_WAIT_MS } = {}
 ): Promise<StaffPickGame[]> {
-    if (normalize(query).length < 2) return [];
-    return publicGames(source, { query, limit, waitMs });
-}
-
-/** Discovery and search use exactly the same public games. Never scan the registry. */
-export async function publicGames(
-    source: SearchableGames,
-    { query = "", limit = 100, waitMs = GAME_SEARCH_WAIT_MS } = {}
-): Promise<StaffPickGame[]> {
-    if (!gamesPreviewEnabled()) return [];
+    if (!gamesPreviewEnabled() || normalize(query).length < 2) return [];
     let timer: ReturnType<typeof setTimeout> | undefined;
     const lookup = (async () => {
         const [picks, linked] = await Promise.all([
             source.picks().catch(() => [] as string[]),
             source.linked().catch(() => [] as string[]),
         ]);
-        const ids = Array.from(new Set([...picks.map(pickedGameId), ...linked]))
-            .filter(catalogGameId)
-            .slice(0, 100);
+        const ids = Array.from(
+            new Set([
+                ...(picks.map(pickedGameId).filter(Boolean) as string[]),
+                ...linked,
+            ])
+        ).slice(0, 100);
         const loaded = await Promise.all(
             ids.map((id) => source.load(id).catch(() => null))
         );
         return loaded
-            .filter(
-                (found) => !!found && (!query || gameMatches(found.game, query))
-            )
+            .filter((found) => !!found && gameMatches(found.game, query))
             .slice(0, limit)
-            .map((found) => publicGameEntry(found!.game));
+            .map((found) => entry(found!.game));
     })();
     return Promise.race([
         lookup,

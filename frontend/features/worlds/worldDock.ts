@@ -1,42 +1,16 @@
 /**
- * One set of buttons for a framed world (docs/plans/framed-worlds.md, slice
- * 3). The page draws them: some over the world, all of them in the Start
- * screen. The world says which it has (`dock`) and is told when one is
- * pressed (`dock-press`); what a button does stays in the world. The voice
- * button is the exception: the microphone is the page's, so the page puts
- * its own in that place and never asks the world.
+ * One dock for a framed world (docs/plans/framed-worlds.md, slice 3). The
+ * page draws it. The world says which buttons it has (`dock`) and is told
+ * when one is pressed (`dock-press`); what a button does stays in the
+ * world. The voice button is the exception: the microphone is the page's,
+ * so the page puts its own in that place and never asks the world.
  */
-
-import type { SoundHintState } from "@features/sound/soundHint";
-import type { PlaceKind } from "@features/oncyber-menu/onScreen";
-
-/** The host supplies all copy and placement for the sound tooltip. */
-export function readDockSound(message: unknown): SoundHintState {
-    if (!message || typeof message !== "object" || !("sound" in message))
-        return null;
-    const { sound } = message;
-    if (!sound || typeof sound !== "object" || !("kind" in sound)) return null;
-    if (sound.kind === "hint") return { kind: "hint" };
-    return sound.kind === "state" &&
-        "muted" in sound &&
-        typeof sound.muted === "boolean"
-        ? { kind: "state", muted: sound.muted }
-        : null;
-}
-
-/** What kind of space it is: a world, never a game. */
-export const readDockKind = (message: any): PlaceKind | undefined =>
-    message?.kind === "hangout" || message?.kind === "gallery"
-        ? message.kind
-        : undefined;
 
 /** A dock button as it crosses the frame: how it looks, not what it does. */
 export interface DockAction {
     id: string;
     label: string;
     icon?: string;
-    /** Something new came in: the chat's button gets its dot. */
-    unread?: boolean;
     active?: boolean;
     expanded?: boolean;
     disabled?: boolean;
@@ -44,8 +18,6 @@ export interface DockAction {
     badge?: number | string;
     /** A key that presses it with Cmd or Ctrl held (`KeyM`). */
     shortcut?: string;
-    /** What already presses it here, for its label. */
-    keys?: { keyboard?: string; pad?: string };
 }
 
 /** The id of the button the page answers itself. */
@@ -54,22 +26,6 @@ const MAX_ACTIONS = 16;
 const NAME = /^[a-z][a-z0-9-]{0,31}$/;
 
 const flag = (value: unknown) => (value === true ? true : undefined);
-
-/** A label only: a key's name, and a button as game.json names it. */
-function readKeys(value: any): DockAction["keys"] {
-    const keyboard =
-        typeof value?.keyboard === "string" &&
-        /^([A-Z0-9]|Enter|Escape)$/.test(value.keyboard)
-            ? value.keyboard
-            : undefined;
-    const pad =
-        typeof value?.pad === "string" && NAME.test(value.pad)
-            ? value.pad
-            : undefined;
-    return keyboard || pad
-        ? { ...(keyboard ? { keyboard } : {}), ...(pad ? { pad } : {}) }
-        : undefined;
-}
 
 function readAction(value: any): DockAction | null {
     if (
@@ -86,16 +42,13 @@ function readAction(value: any): DockAction | null {
             : typeof value.badge === "string" && value.badge.length <= 6
             ? value.badge
             : undefined;
-    const keys = readKeys(value.keys);
     return {
         id: value.id,
         label: value.label,
-        ...(keys ? { keys } : {}),
         // A name from the design system's icon set, never an address.
         ...(typeof value.icon === "string" && NAME.test(value.icon)
             ? { icon: value.icon }
             : {}),
-        ...(flag(value.unread) ? { unread: true } : {}),
         ...(flag(value.active) ? { active: true } : {}),
         // Whether a button opens something is told apart from "not pressed".
         ...(typeof value.expanded === "boolean"
@@ -136,11 +89,9 @@ export function dockMessage(
         count?: number;
         reason?: string;
         action?: { label?: string };
-    } | null,
-    kind?: PlaceKind
+    } | null
 ) {
     return {
-        kind,
         connection: connection?.state
             ? {
                   state: connection.state,
@@ -153,14 +104,12 @@ export function dockMessage(
             id: action.id,
             label: action.label,
             icon: action.icon,
-            unread: action.unread,
             active: action.active,
             expanded: action.expanded,
             disabled: action.disabled,
             concealed: action.concealed,
             badge: action.badge,
             shortcut: action.shortcut,
-            keys: action.keys,
         })),
     };
 }

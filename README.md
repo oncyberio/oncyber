@@ -6,6 +6,18 @@ Oncyber is a web application for creating and visiting 3D spaces. This repositor
 contains the Next.js frontend (with its API routes and three.js scene runtime),
 the multiplayer services, Firebase functions and asset-processing tools.
 
+## What ships here
+
+The home page is for discovering art and visiting spaces. Studio, the
+[Regulars](frontend/public/models/LICENSE.md), multiplayer server, game SDK
+and [publishing tools](docs/games/publishing.md) remain available. Open a
+game by link, including [Luna Luna](https://oncyber.io/games/luna-luna-1987).
+The gallery host does not provide game checkout.
+
+For public releases, configure a Pinata key and gateway on the host. A build
+published to IPFS is public even if its page is unlisted. The development
+server can still publish locally without external services.
+
 ## Repository map
 
 | Directory                       | Purpose                                                            | Dependency installation    |

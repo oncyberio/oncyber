@@ -1,11 +1,8 @@
 import { SVGProps } from "react";
 
-export type IconName =
+type Name =
     | "people"
     | "wallet"
-    | "edit"
-    | "copy"
-    | "refresh"
     | "signout"
     | "search"
     | "user"
@@ -22,8 +19,6 @@ export type IconName =
     | "check"
     | "back"
     | "forward"
-    | "sound"
-    | "muted"
     | "play"
     | "plus"
     | "portal"
@@ -34,39 +29,13 @@ export type IconName =
     | "book"
     | "help"
     | "signin"
-    | "mail"
-    | "pin"
-    | "pushpin"
-    | "chat"
-    | "language"
-    | "invite"
-    | "link"
-    | "share"
-    | "settings"
-    | "more"
-    | "controller"
-    | "smile"
-    | "lock"
-    | "easel"
-    | "wand";
-const paths: Record<IconName, JSX.Element> = {
+    | "pin";
+const paths: Record<Name, JSX.Element> = {
     people: (
         <>
             <circle cx="9" cy="8" r="3" />
             <path d="M3 21v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5v2" />
         </>
-    ),
-    edit: (
-        <path d="m4 16 12-12a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L8 20l-5 1 1-5Zm10-10 4 4" />
-    ),
-    copy: (
-        <>
-            <rect x="8" y="8" width="12" height="13" rx="2" />
-            <path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1" />
-        </>
-    ),
-    refresh: (
-        <path d="M20 5v5h-5M4 19v-5h5m10.75-4A8 8 0 0 0 5 8m-.75 6A8 8 0 0 0 19 16" />
     ),
     wallet: (
         <>
@@ -181,87 +150,23 @@ const paths: Record<IconName, JSX.Element> = {
             <path d="M3 12h11m-4-4 4 4-4 4" />
         </>
     ),
-    mail: (
-        <>
-            <rect x="3" y="5" width="18" height="14" rx="2.5" />
-            <path d="m4 7.5 8 6 8-6" />
-        </>
-    ),
     pin: (
         <>
             <path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11Z" />
             <circle cx="12" cy="10" r="2" />
         </>
     ),
-    pushpin: (
-        <path d="M8 3.5h8M9.5 3.5v5.2L6.5 12v2.5h11V12l-3-3.3V3.5M12 14.5v6" />
-    ),
-    chat: (
-        <path d="M7 4h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-7l-5 3v-3.5A4 4 0 0 1 3 14V8a4 4 0 0 1 4-4zM8 11h.1M12 11h.1M16 11h.1" />
-    ),
-    language: (
-        <path d="M3 6h11M8.5 3.5V6M12 6c-1 3.8-3.8 6.6-8 8M6 9.5c1.3 2.1 3 3.5 5.3 4.3M12.5 20.5l4.2-10 4.3 10M14 17.2h5.6" />
-    ),
-    invite: (
-        <>
-            <circle cx="8.5" cy="7" r="3.5" />
-            <path d="M2 20v-1a6.5 6.5 0 0 1 13 0v1M15.5 11.5h6m-3-3v6" />
-        </>
-    ),
-    link: (
-        <path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" />
-    ),
-    share: (
-        <path d="M12 15V3.5M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
-    ),
     chevron: <path d="m6 9 6 6 6-6" />,
     check: <path d="m5 12 4 4L19 6" />,
     forward: <path d="M4 12h16m-6-6 6 6-6 6" />,
-    sound: (
-        <path d="M3 9v6h4l5 4V5L7 9zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14" />
-    ),
-    muted: <path d="M3 9v6h4l5 4V5L7 9zM16 9l6 6m-6 0 6-6" />,
     play: <path d="m7 4 13 8-13 8Z" />,
     back: <path d="M20 12H4m6-6-6 6 6 6" />,
-    settings: (
-        <>
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.82 1.18V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0-1.18-2.82H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.17V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 2.82 1.18l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.83 10H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
-        </>
-    ),
-    more: <path d="M5 12h.1M12 12h.1M19 12h.1" strokeWidth="2.6" />,
-    controller: (
-        <>
-            <path d="M7.5 7C5 7 4 8.2 3.3 10.6 2.7 12.8 2 14.6 2 16.2 2 18 2.9 19 4.2 19c1.6 0 2.2-1.6 3.3-3h9c1.1 1.4 1.7 3 3.3 3 1.3 0 2.2-1 2.2-2.8 0-1.6-.7-3.4-1.3-5.6C20 8.2 19 7 16.5 7Z" />
-            <path d="M8 9.8v3.4M6.3 11.5h3.4" />
-            <circle cx="15" cy="12.6" r=".6" />
-            <circle cx="17.2" cy="10.4" r=".6" />
-        </>
-    ),
-    smile: (
-        <>
-            <circle cx="12" cy="12" r="9" />
-            <path d="M8 14a4.6 4.6 0 0 0 8 0M9 9.4h.1M15 9.4h.1" />
-        </>
-    ),
-    lock: (
-        <>
-            <rect x="5" y="11" width="14" height="10" rx="2.5" />
-            <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-        </>
-    ),
-    easel: <path d="M4 5h16v10H4Zm8-2.5V5m-3 10-2.5 6M15 15l2.5 6M12 15v3" />,
-    wand: (
-        <path d="m4 20 11-11m-1.5-1.5 3 3M18 3v4m-2-2h4M8 4v3M6.5 5.5h3M19 13v3m-1.5-1.5h3" />
-    ),
 };
-export const isIcon = (name: string): name is IconName =>
-    Object.hasOwn(paths, name);
 export default function Icon({
     name,
     size = 18,
     ...props
-}: SVGProps<SVGSVGElement> & { name: IconName; size?: number }) {
+}: SVGProps<SVGSVGElement> & { name: Name; size?: number }) {
     return (
         <svg
             width={size}

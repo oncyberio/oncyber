@@ -6,13 +6,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { CAMERA, GAIT, KEYS, MOTION, TOUCH } from "../src/constants.ts";
 import { distanceFromRest, stepWalker, walkerState } from "../src/motion.ts";
 
 const root = new URL("../../../../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 const lobby = createRequire(import.meta.url)(
-    new URL("multiplayer/protocol/movement.js", root).pathname
+    fileURLToPath(new URL("multiplayer/protocol/movement.js", root))
 );
 const movement = read("multiplayer/protocol/movement.js");
 const scene = read("frontend/features/lobby/createLobbyScene.tsx");
@@ -208,8 +209,8 @@ test("camera constants match createLobbyScene.tsx", () => {
     assert.deepEqual(
         numbers(
             scene,
-            /let pitch = props\.consoleWall \? -[\d.]+ : (-[\d.]+);/,
-            "the resting pitch outside the console wall"
+            /let pitch = (-[\d.]+);/,
+            "the resting pitch"
         ),
         [CAMERA.pitch]
     );

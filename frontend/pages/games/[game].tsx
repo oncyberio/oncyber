@@ -3,7 +3,6 @@ import GameRoute from "@features/games/GameRoute";
 import {
     gameHoldingSlug,
     loadGameRoute,
-    parkRequestHeaders,
     slugAddress,
 } from "@features/games/gameRouteServer";
 import { gamesPreviewEnabled } from "@features/games/gamesPreview";
@@ -64,7 +63,7 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
     const { params, query, req } = context;
     const [route, visitor] = await Promise.all([
         loadGameRoute(params?.game, {
-            parkHeaders: parkRequestHeaders(query, req?.headers),
+            parkHeaders: query.park === undefined ? req?.headers : undefined,
             ...(query.version !== undefined ? { version: query.version } : {}),
             draft: "draft" in query,
             dev: query.dev,

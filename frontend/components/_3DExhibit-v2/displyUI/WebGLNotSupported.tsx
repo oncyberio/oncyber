@@ -1,14 +1,12 @@
 import styled from "styled-components";
-import { VisitorMenu, visitorNoticeLayout } from "../ui/Error/visitorNotice";
 
 // Shown instead of white-screening when the device/browser can't create a WebGL
 // context. ~12% of users hit this (low-end Android, Linux driver blocklists,
 // hardware-acceleration off, in-app webviews).
-export default function WebGLNotSupported({ exhibit }) {
+export default function WebGLNotSupported() {
     return (
         <Wrap>
-            <VisitorMenu exhibit={exhibit} unavailable />
-            <Card data-visitor-notice="">
+            <Card>
                 <h2>3D isn&apos;t available here</h2>
                 <p>
                     oncyber needs WebGL to render 3D worlds, and your browser
@@ -39,7 +37,7 @@ const Wrap = styled.div`
     justify-content: center;
     background: #0b0b0e;
     color: #f5f5f5;
-    ${visitorNoticeLayout}
+    padding: 24px;
     z-index: 1000;
 `;
 

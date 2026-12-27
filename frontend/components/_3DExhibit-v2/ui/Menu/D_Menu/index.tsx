@@ -3,14 +3,16 @@ import styled, { css } from "styled-components";
 import EntryBtn from "./EntryBtn";
 import Navigation from "./Navigation";
 import { useHotkey } from "@components/hooks/useHotkey";
-import {
-    MovementHint,
-    movementHints,
-    type MovementMode,
-} from "@features/games/interface/MovementHint";
+
+import dynamic from "next/dynamic";
+
+const HelpModal = dynamic(() => import("../../Help"));
+
+import useModal from "@components/modals/useModal";
 import useAnalytics from "../shared/useAnalytics";
 import { useMultiplayer } from "@components/_3DExhibit-v2/context/MultiplayerProvider";
 import { useRouter } from "next/router";
+import InfoTips from "./InfoSection/InfoTips";
 import { getUser } from "@utils/saveToDb";
 
 function eventFire(el, etype) {
@@ -23,8 +25,16 @@ function eventFire(el, etype) {
     }
 }
 
-/** What walks, wherever its letters are on the keyboard. */
-const WALKS = /^(Key[WASD]|Arrow(Up|Down|Left|Right))$/;
+const WASD_ARROW_KEYS = [
+    "w",
+    "a",
+    "s",
+    "d",
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+];
 
 export default function D_Menu({
     exhibit,
@@ -47,13 +57,18 @@ export default function D_Menu({
 
     const containerRef = useRef(null);
 
+    const [tipsInfoClickIndex, setInfoTipsClickIndex] = useState(0);
+
     const [entryBtn, setEntryBtn] = useState(false);
 
-    // How to walk, as in a game, until the visitor has done it once in any
-    // space. Everything else is in the menu's Controls.
-    const [lesson, setLesson] = useState<MovementMode | null>(null);
-    const [lessons] = useState(() => movementHints("spaces", null, setLesson));
-    useEffect(() => lessons.show("walk"), [lessons]);
+    const [isTipsShowing, toggleTips] = useState(true);
+
+    const [keys, setKeys] = useState({
+        wasdArrow: false,
+        Space: false,
+        Shift: false,
+        Dance: false,
+    });
 
     const [owner, setOwner] = useState<any>({});
     const [collaborators, setCollaborators] = useState(exhibit?.editors || []);
@@ -76,7 +91,35 @@ export default function D_Menu({
     }, [exhibit, destination]);
 
     useHotkey((e) => {
-        if (isPlaying && WALKS.test(e.code)) lessons.show("walk", true);
+        //
+
+        if (e.key === " " && !keys?.Space) {
+            setKeys((prevState) => ({
+                ...prevState,
+                Space: true,
+            }));
+        }
+
+        if (e.key === "Shift" && !keys?.Shift) {
+            setKeys((prevState) => ({
+                ...prevState,
+                Shift: true,
+            }));
+        }
+
+        if ((e.key === "2" || e.key === "3" || e.key === "4") && !keys?.Dance) {
+            setKeys((prevState) => ({
+                ...prevState,
+                Dance: true,
+            }));
+        }
+
+        if (WASD_ARROW_KEYS.includes(e.key)) {
+            setKeys((prevState) => ({
+                ...prevState,
+                wasdArrow: true,
+            }));
+        }
     });
 
     /*
@@ -92,6 +135,8 @@ export default function D_Menu({
     }, [exhibit?.editors]);
     */
 
+    const { isShowing, toggle } = useModal();
+
     const { mode } = useMultiplayer();
 
     const { handleStartExhibitAnalytics, handleEndExhibitAnalytics } =
@@ -101,6 +146,34 @@ export default function D_Menu({
             settings,
             destination,
         });
+
+    useEffect(() => {
+        if (keys?.wasdArrow) {
+            setInfoTipsClickIndex(-1);
+        }
+    }, [keys]);
+
+    useEffect(() => {
+        try {
+            const hasInfoTips = JSON.parse(localStorage.getItem("hasInfoTips"));
+            if (hasInfoTips) {
+                setInfoTipsClickIndex(-1);
+            }
+        } catch (err) {
+            console.log(err);
+        }
+    }, []);
+
+    useEffect(() => {
+        const allAttributesTrue = Object.values(keys).every(
+            (value) => value === true
+        );
+
+        if (allAttributesTrue) {
+            setInfoTipsClickIndex(-1);
+            localStorage.setItem("hasInfoTips", JSON.stringify(true));
+        }
+    }, [keys]);
 
     const playSpace = (isEnterVR = false, force = false, shouldPlay = true) => {
         if (shouldPlay) {
@@ -112,6 +185,10 @@ export default function D_Menu({
                 handleEndExhibitAnalytics(force, mode);
 
                 play();
+
+                if (tipsInfoClickIndex !== -1) {
+                    setInfoTipsClickIndex(1);
+                }
             }
         }
 
@@ -132,12 +209,23 @@ export default function D_Menu({
 
     return (
         <>
-            {lesson && isLoaded && !isPreviewEmbed && !artwork && (
-                <MovementHint mode={lesson} />
-            )}
+            {isLoaded &&
+                !isPreviewEmbed &&
+                (!isPlaying || (tipsInfoClickIndex == 1 && !artwork)) && (
+                    <InfoTips
+                        keys={keys}
+                        isPlaying={isPlaying}
+                        toggleTips={toggleTips}
+                        isTipsShowing={isTipsShowing}
+                    />
+                )}
 
             {!isPlaying && (
                 <Container isMobile={isMobile} id="d-menu">
+                    {isShowing ? (
+                        <HelpModal isShowing={isShowing} toggle={toggle} />
+                    ) : null}
+
                     {!isPreviewEmbed && (
                         <Navigation
                             exhibit={exhibit}

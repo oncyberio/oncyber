@@ -30,8 +30,8 @@ test("the list is for this contract and every entry is well formed", () => {
         assert.ok(entry.page === null || typeof entry.page === "string", kind);
         // A kind neither side handles is not a message.
         assert.ok(entry.sdk || entry.page, `${kind} has no side`);
-        // The site's page handles everything but what only the check asks.
-        assert.equal(entry.page === null, entry.check === true, kind);
+        // Other hosts may implement more optional SDK features.
+        assert.equal(entry.page === null, entry.check === true || entry.optionalHost === true, kind);
         if (entry.sdk === null) assert.ok(entry.note, `${kind}: say why`);
     }
 });

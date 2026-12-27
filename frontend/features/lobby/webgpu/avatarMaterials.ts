@@ -170,7 +170,7 @@ export function applyNativeAvatarMaterials(
     disposeAvatarTextures(replacedTextures, retainedTextures);
 }
 
-/** The console and lobby share this rig's shirt vertices and baked dye formula.
+/** The lobby and avatar picker share this rig's shirt vertices and baked dye formula.
  * Only the local, unbatched avatar receives the material override. */
 export function applyRegularShirt(
     root: THREE.Object3D,

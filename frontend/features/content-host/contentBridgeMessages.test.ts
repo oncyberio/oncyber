@@ -223,24 +223,11 @@ describe("the SDK and the host agree", () => {
 describe("which page the SDK trusts as its host", () => {
     // A world's request goes out only once a trusted host has sent init.
     async function hostAccepted(hostOrigin: string | null, from: string) {
-        // A simulated frame has no browser teardown. Settle every request so
-        // the SDK's real 65-second reply deadline cannot outlive this test.
-        jest.useFakeTimers();
-        try {
-            const world = loadSdk(hostOrigin);
-            world.fromHost(createContentInit(newSession(), []), from);
-            const ready = world.sdk.ready();
-            if (!world.sent.length) {
-                jest.runOnlyPendingTimers();
-                await expect(ready).rejects.toThrow("HOST_UNAVAILABLE");
-                return false;
-            }
-            world.fromHost(createContentReply(world.sent[0].data, {}), from);
-            await expect(ready).resolves.toEqual({});
-            return true;
-        } finally {
-            jest.useRealTimers();
-        }
+        const world = loadSdk(hostOrigin);
+        world.fromHost(createContentInit(newSession(), []), from);
+        world.sdk.ready().catch(() => {});
+        await settle();
+        return world.sent.length > 0;
     }
 
     test.each([

@@ -5,7 +5,7 @@ The rule, for anyone (person or coding agent) writing a game:
 > **A game takes input only as the actions it declares in `game.json`. It
 > never listens for keys itself, and never binds a key the page reserves.**
 
-The page around a game has chat, a sound switch and the Oncyber menu. If a
+The page around a game has chat, a sound switch and optional menus. If a
 game reads the keyboard itself, typing "wasd" in chat walks the player and
 Enter starts a match. So the page owns a few keys, and tells the game when
 the visitor's attention is elsewhere. It takes no more than that: every other
@@ -62,22 +62,18 @@ when page chat is available, `"action"` for a declared Tab binding or
 `undefined` for native focus. Only plain Tab on the world surface takes
 the shortcut. Keep Shift+Tab, dialogs and focused controls native.
 
-### O opens the Oncyber menu
+### Optional host menu
 
-The menu is the same over every game, space and the home page: Resume, Back
-to Home, Party, Friends and Settings. O opens and closes it, as Start does on
-a controller. Unlike the keys above, O is only borrowed (`MENU_KEY`): bind
-`KeyO` in `game.json` and it is your game's. The page then shows no key for
-the menu, and its button beside the way back still opens it.
+Hosts can use O or Start on a controller to open a system menu. O is
+borrowed (`MENU_KEY`). If the game binds `KeyO` in `game.json`, it keeps
+that key. Make essential actions available even on hosts without a menu.
 
 Escape never opens the menu. It releases the pointer, and closes what is
 open.
 
-A game played alone stops while the menu is up, as it does for Start; a match
-with others goes on under it
-([loading-and-pausing.md](loading-and-pausing.md#one-pause)). Your game's own
-actions go in More, which is a row of the menu
-([contract.md](contract.md#game-actions-in-more)).
+When the host sends `pause`, stop solo play and let multiplayer matches
+continue ([loading-and-pausing.md](loading-and-pausing.md#one-pause)).
+Register secondary actions through [More](contract.md#game-actions-in-more).
 
 On a controller the page keeps Start for the same menu, and d-pad down where
 the game leaves it free ([controllers.md](controllers.md#what-the-page-keeps)).
@@ -165,11 +161,8 @@ the game leaves it free ([controllers.md](controllers.md#what-the-page-keeps)).
     gives the game its focus back.
 -   Plain M changes the page's sound setting (`gameAudio.ts`). The game
     hears it on the [sound channel](sound.md).
--   O and Start open the Oncyber menu (`frontend/features/oncyber-menu/`),
-    which has the keyboard and the controller while it is up: nothing pressed
-    there reaches the game. A message from a game can open the menu but never
-    close it, so a game can't take it away from the visitor. Closed, the
-    game's frame gets the focus back.
+-   While a host menu is open it owns the keyboard and controller. Return
+    focus to the game's frame when the visitor closes the menu.
 -   It draws a shortcut beside an action only where the shortcut works. So it
     asks the game which of the two it need not have, O and d-pad down, are
     handed over (`ask`), and the binder answers (`hands`) and says so again
@@ -194,30 +187,10 @@ in, see [contract.md](contract.md)):
 
 ### Shortcuts on the page's own controls
 
-One component draws them over games and spaces and in the menu,
-`frontend/features/controller/Shortcut.tsx`:
-
-```tsx
-<button aria-keyshortcuts="P" onClick={openParty}>
-    Party <Shortcut keyboard="P" pad="button-select" />
-</button>
-```
-
-It shows a key cap to someone on a keyboard, and the button's own picture to
-someone holding an Xbox, PlayStation or other controller. It changes as they
-change device. On a screen that is only touched it shows nothing.
-`useShortcutDevice()` gives the same answer to code that needs it.
-
-It is a picture, not the shortcut. Three rules keep it honest:
-
--   Something must answer the key or the button wherever the picture shows.
-    Add the shortcut, or leave the picture off (pass only `keyboard`, or only
-    `pad`).
--   `keyboard` is written as in `aria-keyshortcuts` ("M", "Control+M"), and
-    the control itself carries that attribute with the same value. A Mac sees
-    ⌃M, everyone else Ctrl+M.
--   For Enter and A, which press whatever has the focus, pass `focused`: the
-    picture then shows only on the control that has it.
+Show only shortcuts the page handles on the visitor's current device.
+Use `aria-keyshortcuts` on the corresponding control, for example
+`aria-keyshortcuts="Control+M"`. Show Enter or A only on the focused
+control. Check the game's `hands` response before suggesting O or d-pad down.
 
 ## The check
 

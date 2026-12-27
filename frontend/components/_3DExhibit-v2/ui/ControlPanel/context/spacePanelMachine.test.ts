@@ -31,7 +31,6 @@ const PANELS: Open[] = [
     "select-media-placeholder",
     "emotes",
     "more",
-    "admin",
     "search",
 ];
 
@@ -68,7 +67,7 @@ test("opening any panel from any other leaves only the new one open", () => {
 });
 
 test("older panel code sees its own tabs and nothing while a dock panel is open", () => {
-    const dock: SpacePanel[] = ["emotes", "more", "admin", "search"];
+    const dock: SpacePanel[] = ["emotes", "more", "search"];
     expect(PANELS.filter((panel) => isDockPanel(panel))).toEqual(dock);
     for (const panel of PANELS)
         expect(legacyPanelTab(panel)).toBe(dock.includes(panel) ? "" : panel);

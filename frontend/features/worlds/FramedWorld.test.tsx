@@ -5,8 +5,6 @@ import { readWorldFrame } from "./worldFrame";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
-// No rendering context in jsdom. Retain the real frame and loading state.
-jest.mock("./WorldStars", () => ({ WorldStars: () => null }));
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 // What a click began on this page before the world was framed.
@@ -37,42 +35,34 @@ jest.mock("next/router", () => ({
 }));
 // The page's chrome is its own component with its own tests; here it shows
 // what it was given.
-let mockMenu: any;
 jest.mock("@features/content-host/ExperienceShell", () => ({
     __esModule: true,
-    default: ({ title, spaceId, notice, actions = [], menu }: any) => {
-        mockMenu = menu;
-        return (
-            <div data-shell data-space={spaceId ?? ""}>
-                {actions.map((action: any) => (
-                    <button
-                        key={action.id}
-                        data-action={action.id}
-                        aria-pressed={!!action.active}
-                        aria-expanded={action.expanded}
-                        data-count={action.presence?.count}
-                        disabled={action.disabled}
-                        onClick={action.onClick}
-                    >
-                        {action.label}
-                    </button>
-                ))}
-                {notice && !notice.onRetry && (
-                    <p data-notice>{notice.message}</p>
-                )}
-                <span data-title>{title}</span>
-                {notice?.onRetry && (
-                    <button
-                        data-retry
-                        data-label={notice.actionLabel ?? "Retry"}
-                        onClick={notice.onRetry}
-                    >
-                        {notice.message}
-                    </button>
-                )}
-            </div>
-        );
-    },
+    default: ({ title, spaceId, notice, actions = [] }: any) => (
+        <div data-shell data-space={spaceId ?? ""}>
+            {actions.map((action: any) => (
+                <button
+                    key={action.id}
+                    data-action={action.id}
+                    aria-pressed={!!action.active}
+                    disabled={action.disabled}
+                    onClick={action.onClick}
+                >
+                    {action.label}
+                </button>
+            ))}
+            {notice && !notice.onRetry && <p data-notice>{notice.message}</p>}
+            <span data-title>{title}</span>
+            {notice?.onRetry && (
+                <button
+                    data-retry
+                    data-label={notice.actionLabel ?? "Retry"}
+                    onClick={notice.onRetry}
+                >
+                    {notice.message}
+                </button>
+            )}
+        </div>
+    ),
 }));
 
 // The account as the page holds it; a test signs in by changing it.
@@ -154,11 +144,6 @@ jest.mock("@api/social/_api", () => ({
 }));
 
 import { UserContext } from "@components/context/UserContext";
-import { padWorld } from "@features/controller/pagePad";
-import {
-    closeOncyberMenu,
-    oncyberMenuOpen,
-} from "@features/controller/controllerStore";
 import FramedWorld, { WORLD_LOAD_TIMEOUT_MS } from "./FramedWorld";
 import { LATE_VISITOR_MS } from "./WorldFrameView";
 import { SignInSheetContext } from "@ui/components/ConnectWallet/SignInSheetHost";
@@ -269,36 +254,6 @@ test("frames the same address on the world host, with no way out of the frame", 
     expect(sandbox).not.toMatch(/popups|top-navigation|forms/);
     expect(element().getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(element().title).toBe("Starry Night");
-});
-
-test("the menu's key, pressed in the world, opens the page's menu over it", () => {
-    hello();
-    fromWorld({ type: "oncyber:game:menu" }, "https://elsewhere.example");
-    expect(oncyberMenuOpen()).toBe(false);
-    fromWorld({ type: "oncyber:game:menu" });
-    expect(oncyberMenuOpen()).toBe(true);
-    // Asked again, it stays: a world never closes it.
-    act(() => jest.advanceTimersByTime(1000));
-    fromWorld({ type: "oncyber:game:menu" });
-    expect(oncyberMenuOpen()).toBe(true);
-    act(() => closeOncyberMenu());
-    // Closed, the world has the keyboard again.
-    element().blur();
-    act(() => mockMenu.resume());
-    expect(document.activeElement).toBe(element());
-    // Its people are its own panel, opened from the page.
-    const people = () =>
-        host.querySelector<HTMLButtonElement>('[data-action="people"]');
-    expect(people()).toBeNull();
-    fromWorld({
-        type: "oncyber:game:dock",
-        actions: [{ id: "people", label: "People" }],
-    });
-    act(() => people().click());
-    expect(sent.at(-1).message).toMatchObject({
-        type: "oncyber:game:dock-press",
-        id: "people",
-    });
 });
 
 test("answers the world's hello with a guest, to the world's origin", () => {
@@ -661,14 +616,6 @@ test("travel the world asks for is done by the page, on this site only", () => {
     expect(mockPush).toHaveBeenCalledTimes(1);
 });
 
-const departureView = {
-    cameraOffset: { x: 0, y: 2, z: 4 },
-    cameraTargetOffset: { x: 0, y: 1, z: 0 },
-    avatarRotation: 0.5,
-    avatarLift: 0,
-    fov: 50,
-};
-
 test("a trip from the world holds its last frame until the next world arrives", async () => {
     // What the world sends: the pose it left in and its last frame.
     class FakeBitmap {
@@ -684,28 +631,32 @@ test("a trip from the world holds its last frame until the next world arrives", 
     jest.useFakeTimers();
     try {
         const frame = new FakeBitmap();
+        const view = {
+            cameraOffset: { x: 0, y: 2, z: 4 },
+            cameraTargetOffset: { x: 0, y: 1, z: 0 },
+            avatarRotation: 0.5,
+            avatarLift: 0,
+            fov: 50,
+        };
         fromWorld({
             type: "oncyber:game:travel",
             href: "/second-space",
-            view: departureView,
+            view,
             frame,
         });
         expect(drawn).toHaveBeenCalledWith(frame, 0, 0);
         expect(frame.close).toHaveBeenCalled();
         const [held, , options] = mockBeginTravel.mock.calls[0] as any[];
-        expect(held).toEqual(departureView);
+        expect(held).toEqual(view);
         // The page draws the frame itself, under its own dock, and keeps a
         // chat box in its place while no world holds one.
         expect(options.covered).toBe(true);
         expect(options.cover.width).toBe(4);
         const cover = document.querySelector('[data-world-travel="cover"]');
         expect(cover?.querySelector("canvas")).toBe(options.cover);
-        const chat = host.querySelector<HTMLButtonElement>(
-            '[data-action="chat"]'
-        );
-        expect(chat.disabled).toBe(true);
-        expect(chat.dataset.count).toBeUndefined();
-        expect(host.querySelector("input")).toBeNull();
+        expect(
+            document.querySelector('[data-world-travel="chat"] input')
+        ).not.toBeNull();
         expect(mockPush).toHaveBeenCalledWith("/second-space");
         // A page that never takes the trip up (a game) lets it go.
         await act(async () => {
@@ -944,109 +895,6 @@ describe("the one dock", () => {
         });
     });
 
-    test("chat accepts page pad presses only for the focused world, after it reports chat focus", () => {
-        hello();
-        const chat = padWorld().chat;
-        expect(chat("focus")).toBe(false);
-        fromWorld({
-            type: "oncyber:game:dock",
-            actions: [{ id: "voice", label: "Microphone" }],
-            connection: { state: "connected", count: 2 },
-        });
-        sent.length = 0;
-        expect(chat("press")).toBe(false);
-        expect(chat("focus")).toBe(true);
-        expect(document.activeElement).toBe(element());
-        const focused = { type: "oncyber:game:chat-focus", focused: true };
-        fromWorld(focused, "https://elsewhere.example");
-        fromWorld(focused, frame.world, window);
-        expect(chat("press")).toBe(false);
-        fromWorld({ ...focused, focused: "yes" });
-        expect(chat("press")).toBe(false);
-        fromWorld(focused);
-        expect(sent).toHaveLength(1);
-        expect(chat("right")).toBe(true);
-        expect(chat("press")).toBe(true);
-        action("voice").focus();
-        expect(chat("press")).toBe(false);
-        act(() => element().focus());
-        fromWorld({ ...focused, focused: false });
-        expect(chat("press")).toBe(false);
-        expect(sent).toEqual(
-            ["focus", "right", "press"].map((action) => ({
-                message: { type: "oncyber:game:chat-pad", action },
-                target: frame.world,
-            }))
-        );
-    });
-
-    test("phone chat stays beside voice and waits for the next room before accepting messages", async () => {
-        const phone = (expanded: boolean, count: number) =>
-            fromWorld({
-                type: "oncyber:game:dock",
-                actions: [
-                    { id: "voice", label: "Microphone" },
-                    {
-                        id: "chat",
-                        label: expanded ? "Close chat" : "Open chat",
-                        expanded,
-                    },
-                ],
-                connection: { state: "connected", count },
-            });
-        const chat = () => action("chat");
-        const mic = () => action("voice");
-        phone(false, 5);
-        expect(chat().parentElement).toBe(mic().parentElement);
-        expect(chat().dataset.count).toBe("5");
-        expect(chat().getAttribute("aria-expanded")).toBe("false");
-        act(() => chat().click());
-        expect(sent.at(-1).message).toEqual({
-            type: "oncyber:game:dock-press",
-            id: "chat",
-        });
-        phone(true, 5);
-        expect(chat().getAttribute("aria-expanded")).toBe("true");
-        expect(chat().parentElement).toBe(mic().parentElement);
-        const waiting = () => {
-            expect(host.querySelector('[data-world-travel="chat"]')).toBeNull();
-            expect(chat().disabled).toBe(true);
-            expect(chat().getAttribute("aria-expanded")).toBe("false");
-            expect(chat().dataset.count).toBeUndefined();
-            const before = sent.length;
-            act(() => chat().click());
-            expect(sent).toHaveLength(before);
-        };
-        fromWorld({
-            type: "oncyber:game:travel",
-            href: "/second-space",
-            view: departureView,
-        });
-        waiting();
-        let arrive: () => void;
-        mockPendingTrip = {
-            claimed: false,
-            done: new Promise<void>((resolve) => {
-                arrive = resolve;
-            }),
-        };
-        try {
-            act(() => root.unmount());
-            root = createRoot(host);
-            await render();
-            listen();
-            waiting();
-            await act(async () => arrive());
-            // A frame can arrive before the new room announces its dock.
-            waiting();
-            phone(false, 2);
-            expect(chat().disabled).toBe(false);
-            expect(chat().dataset.count).toBe("2");
-        } finally {
-            mockPendingTrip = undefined;
-        }
-    });
-
     const allow = (allowed = true) =>
         fromWorld({ type: "oncyber:game:voice-allow", allowed });
 
@@ -1138,7 +986,7 @@ describe("the one dock", () => {
             fromWorld({ type: "oncyber:game:dock", actions: [] });
             expect(action("emotes")).not.toBeNull();
             expect(
-                host.querySelector('[data-action="chat"]:disabled')
+                host.querySelector('[data-world-travel="chat"] input')
             ).not.toBeNull();
             // the next room's voice: on again once its rules allow it
             await joinRoom();

@@ -25,7 +25,7 @@ let root: ReturnType<typeof createRoot>, container: HTMLDivElement;
 let props: any;
 const originalMedia = window.matchMedia;
 function Chat() {
-    const [open, onOpenChange] = useState(!props.closed);
+    const [open, onOpenChange] = useState(true);
     return (
         <LobbyChat
             social={{
@@ -47,7 +47,6 @@ function Chat() {
             open={open}
             onOpenChange={onOpenChange}
             hidden={props.hidden}
-            directRequest={props.directRequest}
             inputRef={useRef<HTMLInputElement>(null)}
             buttonRef={useRef<HTMLButtonElement>(null)}
         />
@@ -118,18 +117,6 @@ test("an external group request arriving during exit waits and then selects the 
     expect(props.onSelect).toHaveBeenCalledWith("g");
 });
 
-test("a closed chat opens straight on a party, with nothing to fade out", () => {
-    enableMotion();
-    render({ closed: true });
-    render({ directRequest: { id: "group:g", nonce: 1 } });
-    expect(container.querySelector("section").dataset.viewPhase).toBe("idle");
-    expect(input().getAttribute("aria-label")).toBe("Message Friends");
-    expect(container.querySelector(".chat-log").textContent).toContain(
-        "Private group history"
-    );
-    expect(props.onSelect).toHaveBeenCalledWith("g");
-});
-
 test("a request received while hidden waits until visible without stealing focus", () => {
     const outside = document.createElement("button");
     document.body.append(outside);
@@ -166,7 +153,6 @@ test("leaving clears selected group, private history, unread marker, and draft b
 
 test("membership loss cancels selection before the delayed group commit", () => {
     enableMotion();
-    render();
     render({ request: { id: "g", nonce: 1 } });
     advance(160);
     render({ groups: [] });
@@ -213,22 +199,4 @@ test("leaving another group does not discard the current group's send acknowledg
     render({ groups: [group] });
     await act(async () => resolve(true));
     expect(input().value).toBe("");
-});
-
-test("a long party name stays in the heading with its actions and private history", () => {
-    const name = "WeekendTournamentWithFriends".repeat(3);
-    render({
-        groups: [{ ...group, name }],
-        request: { id: group.id, nonce: 1 },
-    });
-    const panel = container.querySelector('[data-chat-surface="conversation"]');
-    const heading = panel.querySelector(".chat-group-heading");
-    expect(heading.contains(button(`Manage ${name}`))).toBe(true);
-    expect(heading.contains(button("Back to Global chat"))).toBe(true);
-    expect(panel.querySelector('[role="log"]').textContent).toContain(
-        secret.text
-    );
-    expect(panel.contains(input())).toBe(false);
-    click("Back to Global chat");
-    expect(panel.textContent).not.toContain(secret.text);
 });

@@ -130,7 +130,7 @@ const CommandMenu = forwardRef<HTMLDivElement, Props>(function CommandMenu(
                     aria-activedescendant={
                         visible[activeIndex] ? optionId(activeIndex) : undefined
                     }
-                    placeholder={t("Filter, create, go to…")}
+                    placeholder={t("Filter, create, jump in…")}
                     autoComplete="off"
                     spellCheck={false}
                     value={query}

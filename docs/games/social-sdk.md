@@ -1,9 +1,7 @@
 # Social commerce and the local checkout simulator
 
 Give a friend a lemonade, collect a poster or contribute to a shared goal.
-The social preview uses test credits. A **collectible** here is a persistent
-inventory entry. The separate [Sepolia postcard pilot](moments-sepolia.md)
-has its own explicit minting flow.
+The local simulator uses test credits. The public gallery host has no checkout.
 
 ## Try it in a minute
 
@@ -39,10 +37,7 @@ The simulator serves only the static build and local tools on loopback.
 It provides basic lifecycle, identity and nearby-player messages. It
 doesn't simulate the rest of the live room, network physics or voice.
 Receiving settings and player identities in this tool are test fixtures.
-The [signed-in sandbox](commerce.md#try-social-commerce-on-a-configured-preview)
-requires the recipient to opt in. Signed-in players can use the host’s
-**People → Send or gift** menu. You only need SDK code for interactions
-inside your game.
+A custom host may support additional actions. Keep gameplay independent of them.
 
 ## Declare products in game.json
 
@@ -98,7 +93,6 @@ owned giftable item, except collectibles. Keep product IDs and item types
 stable across releases so players can keep using inventory.
 
 The host resolves the publisher. Omit `recipient` for social commerce.
-The [legacy Tempo pilot](commerce.md) has separate wallet and payout rules.
 
 ## Connect once and let the host confirm
 

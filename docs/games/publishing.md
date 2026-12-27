@@ -289,20 +289,16 @@ release.
 | Mode      | The command sends                                     | Releases are kept in                        | For                                        |
 | --------- | ----------------------------------------------------- | ------------------------------------------- | ------------------------------------------ |
 | `site`    | each file to the site, with the session token         | the local releases folder                   | a development server, or a self-hosted one |
-| `storage` | each file to its own signed address in the storage    | the site's Firebase Storage bucket, private | production: a host with no disk of its own |
-| `pinata`  | one archive to a signed address (off, and unverified) | IPFS, read through a gateway                | later                                      |
+| `pinata` | one signed CAR upload | Public IPFS through the configured gateway | hosted public releases |
+| `storage` | files to individual signed addresses | private bucket | self-hosted opt-in |
 
-A server answers with the first of these that it has:
-
-1. `storage`, when `GAMES_PUBLISHING_STORAGE=on` and a bucket is
-   configured. This is how a development server, which has a releases
-   folder, is made to use its bucket.
-2. `site`, when it has a local releases folder (`GAMES_RELEASES_DIR`; on by
-   default on the development server).
-3. `storage`, when a bucket is configured (`GAMES_STORAGE_BUCKET`, or else
-   the Firebase project's `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`) and
-   `GAMES_PUBLISHING_STORAGE` is not `off`.
-4. `pinata`, when a person switched it on (`GAMES_PUBLISHING_PINATA=car`).
+1. Set `GAMES_PUBLISHING_PINATA=car` to require Pinata, even on a host with
+   a local directory. Missing credentials or a bad gateway block publishing.
+2. A self-hosted server can explicitly select `GAMES_PUBLISHING_STORAGE=on`
+   with a bucket. A configured Firebase bucket alone never enables new uploads.
+3. Otherwise a local releases folder wins. Development uses one by default.
+4. Without a local folder, a Pinata key and gateway enable IPFS. Use
+   `GAMES_PUBLISHING_PINATA=off` to disable it.
 
 With none of them, `begin` is refused with "Publishing is not available on
 this server".
@@ -396,11 +392,15 @@ Pinata account, and the command uploads the release folder there directly,
 so large files never pass through the site. `finish` then reads every file
 back through the gateway and compares hashes before anything is registered.
 
-**This mode is off, and has never run against Pinata.** The site answers
-with it only when a person sets `GAMES_PUBLISHING_PINATA=car` on a server
-that has `PINATA_JWT_KEY` and `GAMES_RELEASES_GATEWAY` and no releases
-folder; otherwise such a server refuses `begin`. The command may refuse an
-upload of mode `pinata`. Its provisional shape:
+Set server-only `PINATA_JWT_KEY` and `GAMES_RELEASES_GATEWAY` (an HTTPS
+origin). Pinata requires a [paid plan for CAR uploads](https://docs.pinata.cloud/files/uploading-files).
+Configure quotas and restrict `GAMES_PUBLISHING` to test accounts during
+rollout. Use a CLI built from this revision or a newer package that supports
+CAR uploads. Older clients refuse this mode.
+
+**Public means anyone with the CID can read the build.** Unlisting removes
+discovery on this site and cannot recall copies on IPFS. Private source
+versions are rejected before any data is sent. The server returns
 
 ```json
 {
@@ -411,12 +411,11 @@ upload of mode `pinata`. Its provisional shape:
 }
 ```
 
-Pinata documents signed upload addresses for one file, and says its
-current upload endpoint takes no folders, so the release folder (with its
-`oncyber-release.json`) would travel as one CAR file: one multipart `POST`
-to `url` with fields `file`, `network=public` and `car=true`. The command
-then calls `finish` with the folder's CID as `address`. See "Not verified"
-below.
+The CLI creates one directory from the checked files and posts a CAR to
+the signed upload URL. It checks the returned CID against the local root
+before calling `finish`. A pending gateway response retries verification
+without uploading twice. The page still uses the sandboxed release route.
+Allow for gateway traffic, site delivery and metadata reads.
 
 ### `finish`
 
@@ -663,10 +662,10 @@ site: published from any other account, the game is an ordinary one.
 | `GAMES_PREVIEW`            | `1` shows game pages outside the development server; publishing follows it.                                                 |
 | `GAMES_RELEASES_DIR`       | The local releases folder, where mode `site` stores. On by default on the development server.                               |
 | `GAMES_DISABLED`           | The kill switch ([field-health.md](field-health.md)): `<id>` or `<id>@<release>` stops a registered game.                   |
-| `GAMES_PUBLISHING_STORAGE` | Mode `storage`: unset uses the bucket where there is no releases folder; `on` uses it even where there is one; `off` never. |
+| `GAMES_PUBLISHING_STORAGE` | Explicit `on` enables bucket writes. Blank retains legacy reads. `off` disables reads too. |
 | `GAMES_STORAGE_BUCKET`     | The bucket for mode `storage`. Unset: the Firebase project's bucket, `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`.                 |
 | `FIREBASE_ADMIN_*`         | The service account that signs the upload addresses and reads and writes the bucket. Server-only.                           |
-| `GAMES_PUBLISHING_PINATA`  | `car` switches mode `pinata` on. Not verified; leave unset.                                                                 |
+| `GAMES_PUBLISHING_PINATA` | `car` requires Pinata. Blank permits it without a local folder. `off` disables it. |
 | `SECRET_JWT_KEY`           | Signs the session tokens the command sends.                                                                                 |
 
 The code: the rules in `frontend/features/games/publish/publishedGames.ts`, the
@@ -745,7 +744,7 @@ run these.
 
 6. **Switch it on.** On the server: games on (no `GAMES_PREVIEW=0`), `GAMES_PUBLISHING`
    if anyone but any signed-in account is to publish (a list of account
-   ids, or `off` for admins only), the bucket's name as above, and no
+   ids, or `off` for admins only), `GAMES_PUBLISHING_STORAGE=on`, the bucket name, and no
    `GAMES_RELEASES_DIR`. `begin` then answers with mode `storage`.
 7. **Try it once**, with the command, as "Not verified" below asks:
    publish a small game, open its page, send a file again to an address
@@ -814,18 +813,10 @@ the emulator leaves unproven is listed below.
 
 ## Not verified
 
--   **Mode `pinata` has not run against Pinata or a gateway.** No keys exist
-    where it was built. What is tested, against stand-ins: the request for a
-    signed upload address (`POST https://uploads.pinata.cloud/v3/files/sign`
-    with `network`, `expires`, `filename`, `max_file_size`, answering
-    `{ "data": "<url>" }`, as Pinata documents it); `finish` reading every
-    file back through the gateway and refusing a missing, longer or
-    different one; and the releases route serving the registered release.
-    What is not known: whether a signed address accepts a CAR file (`car`)
-    and returns the folder's CID, whether `max_file_size` is enforced for
-    it, and everything [releases.md](releases.md) lists as not verified
-    about gateways. Until a person has run it, leave
-    `GAMES_PUBLISHING_PINATA` unset.
+-   **Live Pinata verification remains a deployment step.** The CLI tests
+    encode and read back a real archive. Server tests use a simulated signer
+    and gateway. Try a small public build with a dedicated account, verify
+    the CID and load the game page before opening uploads to everyone.
 -   **Mode `site` on a host with more than one server**: the releases folder
     must be one disk they share.
 -   **Mode `storage` has not run against Cloud Storage.** No project or key

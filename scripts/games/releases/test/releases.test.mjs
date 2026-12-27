@@ -9,7 +9,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { networkStage, REPORT_PATH } from "../../networkCheck.mjs";
 import { browserForTests } from "../../test/browser.mjs";
 import {
@@ -616,7 +616,7 @@ test("another https host is still asked for both headers", async (t) => {
 test("the environment selects storage and pointer file", () => {
     const local = releaseTarget({ GAMES_RELEASES_DIR: "/tmp/r" });
     assert.equal(local.storage.name, "local");
-    assert.equal(local.pointers, "/tmp/r/pointers.json");
+    assert.equal(local.pointers, resolve("/tmp/r/pointers.json"));
     const pinata = releaseTarget({
         GAMES_RELEASES_BACKEND: "pinata",
         PINATA_JWT_KEY: "k",
@@ -624,7 +624,7 @@ test("the environment selects storage and pointer file", () => {
     });
     assert.equal(pinata.storage.name, "pinata");
     assert.match(
-        pinata.pointers,
+        pinata.pointers.replaceAll("\\", "/"),
         /frontend\/features\/games\/publish\/releases\.json$/
     );
     assert.throws(

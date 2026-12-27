@@ -2,13 +2,9 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import * as THREE from "three";
-import * as worldPad from "@features/controller/worldPad";
 import { createLobbyScene, type LobbySceneBackend } from "./createLobbyScene";
 
-async function withScene(
-    check: (scene: any) => void,
-    entrance?: "hold" | "release"
-) {
+async function withScene(check: (scene: any) => void) {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     const callbacks = new Map<number, FrameRequestCallback>();
     let id = 0;
@@ -104,7 +100,6 @@ async function withScene(
             root.render(
                 <Scene
                     active
-                    consoleEntrance={entrance}
                     avatarUrl="/avatar.vrm"
                     participants={[]}
                     advanceMovement={advanceMovement}
@@ -150,36 +145,6 @@ test("an unavailable network controller still plays both jumps and resets on lan
         frame(4);
         expect(motions.at(-1)).toMatchObject({ grounded: false, jumpCount: 1 });
     });
-});
-
-test("Home retains the controller until the lobby entrance is released", async () => {
-    const read = jest.fn(() => ({
-        strafe: 1,
-        forward: 0,
-        turn: 0,
-        pitch: 0,
-        jump: false,
-        run: true,
-    }));
-    jest.spyOn(worldPad, "createWorldPad").mockReturnValue({ read });
-    await withScene(({ frame, advanceMovement }) => {
-        frame(5);
-        expect(read).not.toHaveBeenCalled();
-        expect(advanceMovement).toHaveBeenLastCalledWith(
-            expect.anything(),
-            expect.objectContaining({ strafe: 0, running: false })
-        );
-    }, "hold");
-    jest.spyOn(worldPad, "createWorldPad").mockReturnValue({ read });
-    await withScene(({ frame, advanceMovement }) => {
-        read.mockClear();
-        frame(5);
-        expect(read).toHaveBeenCalledTimes(5);
-        expect(advanceMovement).toHaveBeenLastCalledWith(
-            expect.anything(),
-            expect.objectContaining({ strafe: 1, running: true })
-        );
-    }, "release");
 });
 
 test("canvas wheel scroll tilts the view both ways without scrolling the page or intercepting pinch zoom", async () => {

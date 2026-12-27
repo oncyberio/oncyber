@@ -1,13 +1,10 @@
 /** @jest-environment jsdom */
-import "@features/content-host/menuVisitor.testSetup";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import {
     failLobbyDestination,
     requestLobbyDestinationBack,
 } from "@utils/lobbyDestinationBridge";
-import { hostOncyberMenu } from "@features/controller/controllerStore";
-import { menuPlace } from "@features/oncyber-menu/menuPlace";
 import GameKillSwitchGate from "./GameKillSwitchGate";
 
 jest.mock("@utils/lobbyDestinationBridge", () => ({
@@ -19,7 +16,6 @@ jest.mock("@features/landing-carousel/components/Header", () => () => null);
 const originalFetch = global.fetch;
 let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
-let stopHost: () => void;
 
 async function mount(
     pause: any,
@@ -47,14 +43,12 @@ async function mount(
 
 describe("GameKillSwitchGate", () => {
     beforeEach(() => {
-        stopHost = hostOncyberMenu();
         container = document.body.appendChild(document.createElement("div"));
         root = createRoot(container);
     });
     afterEach(() => {
         act(() => {
             root.unmount();
-            stopHost();
         });
         global.fetch = originalFetch;
         document.body.innerHTML = "";
@@ -65,8 +59,6 @@ describe("GameKillSwitchGate", () => {
         const page = await mount({ paused: false, releases: [] });
         expect(page.querySelector("iframe")).not.toBeNull();
         expect(fetch).not.toHaveBeenCalled();
-        expect(menuPlace()).toBeNull();
-        expect(page.querySelector("[data-dock-action=menu]")).toBeNull();
     });
 
     it("never mounts a disabled game, and offers the lobby", async () => {
@@ -74,16 +66,8 @@ describe("GameKillSwitchGate", () => {
         expect(page.querySelector("iframe")).toBeNull();
         expect(page.textContent).toContain("This game is paused");
         expect(fetch).not.toHaveBeenCalled();
-        expect(page.querySelector("[data-dock-action=menu]")).not.toBeNull();
-        expect(menuPlace()).toMatchObject({
-            id: "ace",
-            title: "ACE! Tennis",
-            kind: "game",
-            keyboard: true,
-            leaveLabel: "Back to lobby",
-        });
         jest.mocked(requestLobbyDestinationBack).mockReturnValueOnce(true);
-        act(() => menuPlace().leave());
+        act(() => page.querySelector("a").click());
         expect(requestLobbyDestinationBack).toHaveBeenCalledTimes(1);
         expect(page.querySelector("a")?.getAttribute("href")).toBe("/?lobby=1");
         expect(failLobbyDestination).toHaveBeenCalledWith(
@@ -103,12 +87,8 @@ describe("GameKillSwitchGate", () => {
             pending
         );
         expect(page.querySelector("iframe")).toBeNull();
-        expect(menuPlace()).toBeNull();
-        expect(page.querySelector("[data-dock-action=menu]")).toBeNull();
         await act(async () => resolve("1111111111111111"));
         expect(page.querySelector("iframe")).not.toBeNull();
-        expect(menuPlace()).toBeNull();
-        expect(page.querySelector("[data-dock-action=menu]")).toBeNull();
         expect(fetch).toHaveBeenCalledTimes(1);
     });
 
@@ -122,18 +102,16 @@ describe("GameKillSwitchGate", () => {
         const policy = { paused: false, releases: ["0800022feca2d8ba"] };
         await mount(policy, pending, "padel");
         expect(page.querySelector("iframe")).toBeNull();
-        expect(menuPlace()).toBeNull();
         await mount({ paused: true, releases: [] }, undefined, "padel");
-        expect(menuPlace()?.id).toBe("padel");
+        expect(page.querySelector("[data-game-paused=padel]")).not.toBeNull();
         expect(page.querySelector("iframe")).toBeNull();
         await act(async () => resolve("1111111111111111"));
         expect(page.querySelector("iframe")).toBeNull();
-        expect(menuPlace()?.id).toBe("padel");
+        expect(page.querySelector("[data-game-paused=padel]")).not.toBeNull();
         await mount(null);
         expect(page.querySelector("iframe")?.getAttribute("src")).toBe(
             "/game-builds/ace/index.html"
         );
-        expect(menuPlace()).toBeNull();
     });
 
     it("pauses a disabled release and plays any other", async () => {
@@ -148,7 +126,5 @@ describe("GameKillSwitchGate", () => {
         act(() => root.render(null));
         const fixed = await mount(pause, "1111111111111111");
         expect(fixed.querySelector("iframe")).not.toBeNull();
-        expect(fixed.querySelector("[data-dock-action=menu]")).toBeNull();
-        expect(menuPlace()).toBeNull();
     });
 });

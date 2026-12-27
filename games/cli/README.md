@@ -266,11 +266,16 @@ Different from the repository:
 -   `pnpm games:score` and the lobby recording of the departure check
     (`--lobby`) are repository tools.
 
-Not yet:
+### Publishing on IPFS
 
--   Upload mode `pinata` (a site that stores releases on IPFS). The contract
-    calls that mode provisional and unverified, and lets the command refuse
-    it. The command does: it stops with nothing uploaded and says so.
+When the site chooses Pinata, `npx oncyber publish` sends the checked game
+files directly to a signed Pinata URL as one public IPFS directory. Anyone
+with the CID can read that build, even after you unlist the game. Keep
+private data out of the build. The site verifies the files through its
+gateway before registering the release. Import can take a little time.
+The CLI retries verification for up to 57 seconds without uploading again.
+
+Not yet:
 -   For a published game: recorded results and the leaderboard, saved
     data that visitors share (`party` and `game` keys; each visitor's own
     keys are kept, `npx oncyber docs saved-data`), and a card in the lobby

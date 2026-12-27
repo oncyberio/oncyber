@@ -93,8 +93,8 @@ function fingerprint() {
     const { files, packages } = bakeInputs();
     const hash = createHash("sha256");
     for (const file of files) {
-        hash.update(path.relative(ROOT, file) + "\0");
-        hash.update(fs.readFileSync(file));
+        hash.update(path.relative(ROOT, file).split(path.sep).join("/") + "\0");
+        hash.update(fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n"));
         hash.update("\0");
     }
     for (const name of packages)
@@ -154,7 +154,7 @@ const flush = async () => {
 
 test("BAKE_VERSION is bumped whenever what goes into a bake changes", () => {
     const { files } = bakeInputs();
-    expect(files.map((file) => path.relative(ROOT, file))).toEqual(
+    expect(files.map((file) => path.relative(ROOT, file).split(path.sep).join("/"))).toEqual(
         expect.arrayContaining([
             "components/_3DExhibit-v2/three/factory/player/instanceavatarvrm/baker/indexworker.js",
             "components/_3DExhibit-v2/three/factory/player/instanceavatarvrm/lobbyMotionClips.ts",

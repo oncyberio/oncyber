@@ -1,12 +1,3 @@
-import { chatPresence } from "@features/social/chatPresence";
-import { useChatUnread } from "@features/social/chatUnread";
-import { claimPad } from "@features/controller/pagePad";
-import { useWorldButton } from "@features/controller/useWorldButton";
-import {
-    SPACE_EMOTE_KEYS,
-    useOncyberMenuOpen,
-    usePins,
-} from "@features/oncyber-menu/menuPlace";
 import { passwordRefusalMessage } from "@components/_3DExhibit-v2/utils/gating";
 import { goToExperience } from "@utils/experienceNavigation";
 import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
@@ -15,6 +6,7 @@ import {
     asksTravelChoice,
     clearTravelChoice,
 } from "@features/social/TravelChoice";
+import { phoneDockStyles } from "./phoneDock";
 import React, { useEffect, useRef, useState } from "react";
 import { useVrm } from "@components/context/VrmContext";
 import { worldDocument } from "@features/worlds/worldDocument";
@@ -43,17 +35,14 @@ import type { SpacePanel } from "@components/_3DExhibit-v2/ui/ControlPanel/conte
 import { EMOTES } from "@components/_3DExhibit-v2/three/factory/player/instanceavatarvrm/constants";
 import { showPrompt } from "@components/Dialogs";
 import { useMediaQuery } from "@components/hooks/useMediaQuery";
-import { nativePhoneControlsQuery, sharedRowQuery } from "./experienceChrome";
-import AdminControlsPanel, { ADMIN_CONTROLS } from "./AdminControlsPanel";
+import {
+    nativeCompactControlsQuery,
+    nativePhoneControlsQuery,
+} from "./experienceChrome";
 import EmotePanel from "@features/lobby/EmotePanel";
 import {
     DockMoreAction as MoreAction,
-    DockMoreClose as MoreClose,
-    DockMoreBody as MoreBody,
-    DockMoreGroup as MoreGroup,
     DockMorePanel as MorePanel,
-    DockMoreTop as MoreTop,
-    useMoreFocus,
 } from "./DockMorePanel";
 import LobbyExplorePanel from "@features/lobby/LobbyExplorePanel";
 import {
@@ -66,8 +55,6 @@ import {
 import SpaceTravelAll from "./SpaceTravelAll";
 import type { LobbyDestination } from "@features/lobby/sceneTypes";
 import NativeVisitorPanel, { nativePanelTitles } from "./NativeVisitorPanel";
-import SpaceOnScreenPeople from "./SpaceOnScreenPeople";
-import { spaceKind } from "./spaceKind";
 import {
     offersAiSidebar,
     setWorldScripts,
@@ -79,7 +66,6 @@ import ExperienceShell, {
     ExperienceShellAction,
     ExperienceShellProps,
 } from "./ExperienceShell";
-import { AboveDock } from "./WorldControls";
 
 /**
  * Why the visitor is offline, for each way a connection can end. The action
@@ -119,17 +105,13 @@ export default function NativeExperienceChrome({
     mobile = false,
     onEmote,
 }: {
-    exhibit: {
-        id?: string;
-        info?: { headline?: string; room?: string; tags?: string[] };
-    };
+    exhibit: { id?: string; info?: { headline?: string } };
     children?: React.ReactNode;
     mobile?: boolean;
     onEmote?: (index: number, name: string) => Promise<void> | void;
 }) {
     const router = useRouter();
-    // Where an open chat and a panel in the middle don't both fit.
-    const narrow = useMediaQuery(sharedRowQuery);
+    const compactControls = useMediaQuery(nativeCompactControlsQuery);
     const phoneControls = useMediaQuery(nativePhoneControlsQuery);
     const world = useWorld();
     const {
@@ -164,11 +146,6 @@ export default function NativeExperienceChrome({
         return () => root.removeAttribute("data-space-panel");
     }, [spacePanel]);
     const moreOpen = spacePanel === "more";
-    const adminOpen = spacePanel === "admin";
-    const [adminReturn, setAdminReturn] = useState<
-        "users" | "voiceRequests" | null
-    >(null);
-    const focusOnReturn = useMoreFocus(moreOpen, "native-more-options");
     const searchOpen = spacePanel === "search";
     const avatarsOpen = spacePanel === "avatars";
     const peopleOpen = spacePanel === "people";
@@ -184,15 +161,17 @@ export default function NativeExperienceChrome({
     const setAvatarsOpen = setDockPanel("avatars");
     const setPeopleOpen = setDockPanel("people");
     // Stays mounted after the first open so the query and results survive.
-    useEffect(() => claimPad(), []);
     const [searchMounted, setSearchMounted] = useState(false);
     const searchButton = useRef<HTMLButtonElement>(null);
     const searchPanel = useRef<HTMLDivElement>(null);
     const restoreSearchFocus = useRef(false);
     const emoteButton = useRef<HTMLButtonElement>(null);
     const avatarButton = useRef<HTMLButtonElement>(null);
+    const peopleButton = useRef<HTMLButtonElement>(null);
     const moreButton = useRef<HTMLButtonElement>(null);
+    const phoneChatOpen = phoneControls && chat.isMobileChatOpen;
     const chatButton = useRef<HTMLButtonElement>(null);
+    const emoteReturnFocus = compactControls ? moreButton : emoteButton;
     const emotePanel = useRef<HTMLElement>(null);
     const restoreEmoteFocus = useRef(false);
     const morePanel = useRef<HTMLDivElement>(null);
@@ -203,28 +182,23 @@ export default function NativeExperienceChrome({
     useEffect(() => {
         if (!emotesOpen && restoreEmoteFocus.current) {
             restoreEmoteFocus.current = false;
-            emoteButton.current?.focus();
+            emoteReturnFocus.current?.focus();
         }
-    }, [emotesOpen]);
-    const makeRoom = () => {
-        if (!narrow) return;
-        chat.setIsChatOpen(false);
+    }, [emotesOpen, emoteReturnFocus]);
+    const closePhoneChat = () => {
+        if (!phoneControls) return;
+        chat.setIsMobileChatOpen(false);
         chat.setIsTyping(false);
     };
     useEffect(() => {
-        if (narrow && chat.isChatOpen) dispatchSpacePanel({ type: "close" });
-    }, [narrow, chat.isChatOpen]);
-    const menuOpen = useOncyberMenuOpen();
-    useEffect(() => {
-        if (menuOpen) dispatchSpacePanel({ type: "close" });
-    }, [menuOpen]);
-    const emotesPad = useWorldButton("button-y");
-    const searchPad = useWorldButton("button-select");
+        if (!phoneChatOpen) return;
+        dispatchSpacePanel({ type: "close" });
+    }, [phoneChatOpen]);
     // The AI sidebar takes the side a panel would: opened here, from the
     // studio, or by the page around a framed world.
     useEffect(() => {
         if (!worldScripts.panelOpen) return;
-        makeRoom();
+        closePhoneChat();
         dispatchSpacePanel({ type: "close" });
     }, [worldScripts.panelOpen]);
     // Search, opened by a moderator to choose where everyone goes.
@@ -237,7 +211,7 @@ export default function NativeExperienceChrome({
         setSearchForEveryone(true);
     };
     const openSearch = () => {
-        makeRoom();
+        closePhoneChat();
         document.exitPointerLock?.();
         setSearchMounted(true);
         dispatchSpacePanel({ type: "open", panel: "search" });
@@ -301,14 +275,13 @@ export default function NativeExperienceChrome({
                 destination: everyone,
                 forEveryone: searchForEveryone,
             })
-        ) {
+        )
             return askTravelChoice({
                 destination: everyone,
                 others: travelOthers,
                 onEveryone: () => travelEveryone(destination, everyone),
                 onAlone: () => travelAlone(destination),
             });
-        }
         travelAlone(destination);
     };
     useEffect(() => {
@@ -330,7 +303,11 @@ export default function NativeExperienceChrome({
         if (!peopleOpen) return;
         const dismiss = (event: PointerEvent) => {
             const target = event.target as Element | null;
-            if (target?.closest?.("#lobby-people, [data-people-on-screen]"))
+            if (
+                target?.closest?.("#lobby-people") ||
+                peopleButton.current?.contains(target) ||
+                moreButton.current?.contains(target)
+            )
                 return;
             setPeopleOpen(false);
         };
@@ -356,38 +333,6 @@ export default function NativeExperienceChrome({
         setVoiceDebug(readVoiceDebug(window.location.search) != null);
     }, []);
     const multiplayer = selectedMode === Mode.MULTIPLAYER;
-    const canModerate = multiplayer && room.isMod;
-    const chatOpen = !!chat.isChatOpen;
-    const unread = useChatUnread();
-    const place = {
-        id: exhibit.id ?? "",
-        kind: spaceKind(exhibit.info),
-        emoteKeys: SPACE_EMOTE_KEYS,
-    };
-    const pin = usePins(place);
-    // U also opens the visitor list for non-moderators. Only the queue
-    // is restricted. Each row updates its actions when the role changes.
-    const hideQueue = currentTab === "voiceRequests" && !canModerate;
-    const panelTitle =
-        currentTab === "users" && !canModerate
-            ? "People"
-            : nativePanelTitles[currentTab];
-    const requestCount = voice?.voiceRequests?.length;
-    useEffect(() => {
-        if (hideQueue) setCurrentTab("");
-        if (adminOpen && !canModerate)
-            dispatchSpacePanel({ type: "close", panel: "admin" });
-        if (!canModerate || (!adminOpen && currentTab !== adminReturn))
-            setAdminReturn(null);
-    }, [
-        hideQueue,
-        setCurrentTab,
-        adminOpen,
-        canModerate,
-        currentTab,
-        adminReturn,
-        dispatchSpacePanel,
-    ]);
     // The prompt stays open across renders: it calls the latest one.
     const submitPassword = useRef(enterPassword);
     submitPassword.current = enterPassword;
@@ -453,7 +398,7 @@ export default function NativeExperienceChrome({
         []
     );
     const toggleTab = (panel: Exclude<SpacePanel, "">) => {
-        makeRoom();
+        closePhoneChat();
         document.exitPointerLock?.();
         // In the site's frame the avatar picker is the page's: it holds
         // the account whose avatars are listed and where the choice is
@@ -466,14 +411,6 @@ export default function NativeExperienceChrome({
             });
         dispatchSpacePanel({ type: "toggle", panel });
     };
-    const openAdminTool = (tab: "users" | "voiceRequests") => {
-        setAdminReturn(tab);
-        toggleTab(tab);
-    };
-    const closeMore = () => {
-        setMoreOpen(false);
-        moreButton.current?.focus();
-    };
     useEffect(() => {
         if (!emotesOpen && !moreOpen) return;
         const close = (event: KeyboardEvent) => {
@@ -485,7 +422,10 @@ export default function NativeExperienceChrome({
                 return;
             event.preventDefault();
             if (emotesOpen) closeEmotes();
-            else closeMore();
+            else {
+                setMoreOpen(false);
+                moreButton.current?.focus();
+            }
         };
         const dismiss = (event: PointerEvent) => {
             const target = event.target as Node;
@@ -507,10 +447,6 @@ export default function NativeExperienceChrome({
             document.removeEventListener("pointerdown", dismiss);
         };
     }, [emotesOpen, moreOpen]);
-    const togglePeople = () => {
-        makeRoom();
-        setPeopleOpen(!peopleOpen);
-    };
     const actions: ExperienceShellAction[] = [
         {
             id: "voice",
@@ -544,31 +480,13 @@ export default function NativeExperienceChrome({
                     void voice.toggleMuted();
             },
         },
-        ...(multiplayer
+        ...(phoneControls && multiplayer
             ? [
                   {
                       id: "chat",
-                      presence: chatPresence(
-                          {
-                              sessionId: room.sessionId,
-                              players: (chat.users || []).map((user) => ({
-                                  id: user.sessionId,
-                                  name: user.userData?.username || "Visitor",
-                                  avatar: user.userData?.avatar,
-                              })),
-                              status:
-                                  chat.active === false
-                                      ? "offline"
-                                      : "connected",
-                          },
-                          room.numOfUsers || 0,
-                          3
-                      ),
-                      unread,
-                      label: chatOpen ? "Close chat" : "Open chat",
-                      icon: "message-circle",
-                      keys: chatOpen ? undefined : { keyboard: "Enter" },
-                      expanded: chatOpen,
+                      label: phoneChatOpen ? "Close chat" : "Open chat",
+                      icon: phoneChatOpen ? "x" : "message-circle",
+                      expanded: !!phoneChatOpen,
                       controls: "native-room-chat",
                       disabled: chat.active === false,
                       buttonRef: chatButton,
@@ -576,12 +494,12 @@ export default function NativeExperienceChrome({
                           document.exitPointerLock?.();
                           // Commit before focusing so iOS opens its keyboard in this tap.
                           flushSync(() => {
-                              if (narrow) dispatchSpacePanel({ type: "close" });
+                              dispatchSpacePanel({ type: "close" });
                               chat.setIsChatDisplayed(true);
-                              chat.setIsChatOpen(!chatOpen);
-                              if (chatOpen) chat.setIsTyping(false);
+                              chat.setIsMobileChatOpen(!phoneChatOpen);
+                              if (phoneChatOpen) chat.setIsTyping(false);
                           });
-                          if (!chatOpen)
+                          if (!phoneChatOpen)
                               document
                                   .querySelector<HTMLInputElement>(
                                       ".chat-container input"
@@ -607,10 +525,9 @@ export default function NativeExperienceChrome({
             active: emotesOpen,
             expanded: emotesOpen,
             controls: "native-emotes",
-            keys: { pad: emotesPad },
             buttonRef: emoteButton,
             onClick: () => {
-                makeRoom();
+                closePhoneChat();
                 document.exitPointerLock?.();
                 dispatchSpacePanel({ type: "toggle", panel: "emotes" });
             },
@@ -618,12 +535,13 @@ export default function NativeExperienceChrome({
         ...(multiplayer
             ? [
                   {
-                      // Who is here, and everything there is to do with
-                      // them. A pin keeps the list alone on the screen.
                       id: "people",
-                      label: "People",
+                      label: "Users list",
                       icon: "users",
+                      active: peopleOpen,
                       expanded: peopleOpen,
+                      controls: "lobby-people",
+                      buttonRef: peopleButton,
                       // Agrees with the line under the title: a count only
                       // while connected, a dash as in the lobby otherwise.
                       badge: !presence
@@ -631,7 +549,7 @@ export default function NativeExperienceChrome({
                           : presence.state === "connected"
                           ? presence.count
                           : "—",
-                      onClick: togglePeople,
+                      onClick: () => toggleTab("people"),
                   },
               ]
             : []),
@@ -642,7 +560,6 @@ export default function NativeExperienceChrome({
             active: searchOpen,
             expanded: searchOpen,
             controls: "lobby-explore",
-            keys: { pad: searchPad },
             buttonRef: searchButton,
             onClick: () => (searchOpen ? closeSearch() : openSearch()),
         },
@@ -666,21 +583,6 @@ export default function NativeExperienceChrome({
                   },
               ]
             : []),
-        // These two are only ever in the Start screen.
-        {
-            id: "settings",
-            label: "Space settings",
-            onClick: () => toggleTab("settings"),
-        },
-        ...(canModerate
-            ? [
-                  {
-                      id: "admin",
-                      label: ADMIN_CONTROLS,
-                      onClick: () => toggleTab("admin"),
-                  },
-              ]
-            : []),
         {
             id: "more",
             label: phoneControls && moreOpen ? "Close More" : "More",
@@ -690,35 +592,47 @@ export default function NativeExperienceChrome({
             controls: "native-more-options",
             buttonRef: moreButton,
             onClick: () => {
-                makeRoom();
+                closePhoneChat();
                 document.exitPointerLock?.();
                 dispatchSpacePanel({ type: "toggle", panel: "more" });
             },
         },
     ];
+    const secondaryActions = actions.filter(
+        (action) =>
+            (compactControls && ["avatar", "emotes"].includes(action.id)) ||
+            (phoneControls && action.id === "people")
+    );
+    const dockActions = actions
+        .filter((action) => !secondaryActions.includes(action))
+        .map((action) => ({
+            ...action,
+            concealed: phoneChatOpen && !["voice", "chat"].includes(action.id),
+        }));
     return (
         <NativeChromeFrame
             data-machine="space-panel"
             data-state={spacePanel || "none"}
+            data-compact-controls={compactControls || undefined}
+            data-phone-chat-open={phoneChatOpen || undefined}
+            data-emotes-open={emotesOpen || undefined}
+            data-search-open={searchOpen || undefined}
             data-avatars-open={avatarsOpen || undefined}
         >
             <ExperienceShell
                 title={exhibit.info?.headline || "Untitled world"}
                 spaceId={exhibit.id}
                 onTitleClick={() => {
-                    makeRoom();
+                    closePhoneChat();
                     dispatchSpacePanel({ type: "close" });
                 }}
                 onExit={() => void router.push("/")}
-                menu={place}
                 connection={presence}
                 connectionState={connection}
                 onConnected={onConnect}
                 lookHint
                 notice={notice ? { message: notice } : undefined}
-                // Search and the avatar picker own the bottom of the screen.
-                dockAway={searchOpen || avatarsOpen}
-                actions={actions.map((action) => ({
+                actions={dockActions.map((action) => ({
                     ...action,
                     // Any other step replaces the old message.
                     onClick: () => {
@@ -731,41 +645,7 @@ export default function NativeExperienceChrome({
                             addTogglerRef(`visitor-${action.id}`, element)),
                 }))}
             >
-                {adminOpen && canModerate && (
-                    <AdminControlsPanel
-                        returnFocusRef={moreButton}
-                        initialAction={
-                            adminReturn
-                                ? nativePanelTitles[adminReturn]
-                                : undefined
-                        }
-                        onClose={() =>
-                            dispatchSpacePanel({
-                                type: "close",
-                                panel: "admin",
-                            })
-                        }
-                        onBack={() => {
-                            focusOnReturn(ADMIN_CONTROLS);
-                            setMoreOpen(true);
-                        }}
-                        actions={[
-                            {
-                                label: nativePanelTitles.users,
-                                icon: "users",
-                                onClick: () => openAdminTool("users"),
-                            },
-                            {
-                                label: nativePanelTitles.voiceRequests,
-                                icon: "mic",
-                                count: requestCount,
-                                onClick: () => openAdminTool("voiceRequests"),
-                            },
-                        ]}
-                    />
-                )}
                 {children &&
-                    !hideQueue &&
                     [
                         "explore",
                         "audioSharing",
@@ -780,7 +660,9 @@ export default function NativeExperienceChrome({
                         <NativeVisitorPanel
                             key={currentTab}
                             className="visitor-native-panel"
-                            title={panelTitle || "Space options"}
+                            title={
+                                nativePanelTitles[currentTab] || "Space options"
+                            }
                             returnFocusRef={moreButton}
                             // A report or feedback being written is not
                             // thrown away by a stray click on the world.
@@ -788,17 +670,7 @@ export default function NativeExperienceChrome({
                                 !["feedback", "report"].includes(currentTab)
                             }
                             onClose={() => setCurrentTab("")}
-                            backLabel={
-                                adminReturn === currentTab && canModerate
-                                    ? "Back to Admin controls"
-                                    : undefined
-                            }
                             onBack={() => {
-                                if (adminReturn === currentTab && canModerate) {
-                                    toggleTab("admin");
-                                    return;
-                                }
-                                focusOnReturn(panelTitle);
                                 setCurrentTab("");
                                 setMoreOpen(true);
                             }}
@@ -809,14 +681,13 @@ export default function NativeExperienceChrome({
                 {/* Someone picked in the space: the person sidebar. */}
                 {currentTab === "profile-explore" && children}
                 {emotesOpen && (
-                    <AboveDock>
+                    <EmotePanelPosition>
                         <EmotePanel
                             id="native-emotes"
-                            pin={pin("emotes")}
                             mobile={phoneControls}
                             items={EMOTES}
                             panelRef={emotePanel}
-                            returnFocusRef={emoteButton}
+                            returnFocusRef={emoteReturnFocus}
                             onClose={closeEmotes}
                             onStop={() => {
                                 world.current?.playEmote(-1);
@@ -835,29 +706,27 @@ export default function NativeExperienceChrome({
                                 closeEmotes();
                             }}
                         />
-                    </AboveDock>
+                    </EmotePanelPosition>
                 )}
                 {avatarsOpen && (
                     <SpaceAvatarPicker
                         onClose={() => {
                             setAvatarsOpen(false);
                             requestAnimationFrame(() =>
-                                avatarButton.current?.focus()
+                                (compactControls
+                                    ? moreButton
+                                    : avatarButton
+                                ).current?.focus()
                             );
                         }}
-                    />
-                )}
-                {multiplayer && (
-                    <SpaceOnScreenPeople
-                        on={pin("people").on}
-                        onOpen={togglePeople}
-                        onTakeOff={pin("people").turn}
                     />
                 )}
                 {peopleOpen && (
                     <SpacePeoplePanel
                         status={connection}
-                        pin={pin("people")}
+                        returnFocusRef={
+                            phoneControls ? moreButton : peopleButton
+                        }
                         onClose={() => setPeopleOpen(false)}
                         onTravelAll={openSearchForEveryone}
                     />
@@ -896,34 +765,54 @@ export default function NativeExperienceChrome({
                         onPointerDown={(event) => event.stopPropagation()}
                         onMouseDown={(event) => event.stopPropagation()}
                     >
-                        <MoreClose onClose={closeMore} />
-                        <MoreBody>
-                            <MoreTop
-                                close={closeMore}
-                                items={[
-                                    {
-                                        art: "gear",
-                                        label: "Settings",
-                                        onClick: () => toggleTab("settings"),
-                                    },
-                                    {
-                                        art: "avatar",
-                                        label: "Avatar settings",
-                                        onClick() {
-                                            setActiveProfileTab("profile");
-                                            toggleTab("profile");
-                                        },
-                                    },
-                                ]}
-                            />
-                            <MoreGroup name="This space" tone="main">
+                        <div className="experience-panel-heading">
+                            <h2>More</h2>
+                            <button
+                                aria-label="Close options"
+                                onClick={() => {
+                                    setMoreOpen(false);
+                                    moreButton.current?.focus();
+                                }}
+                            >
+                                <ExperienceIcon name="x" size={16} />
+                            </button>
+                        </div>
+                        <div className="more-panel-body">
+                            {secondaryActions.length > 0 && (
+                                <div className="more-actions">
+                                    {secondaryActions.map((action) => (
+                                        <MoreAction
+                                            key={action.id}
+                                            icon={action.icon}
+                                            label={action.label}
+                                            onClick={action.onClick}
+                                        />
+                                    ))}
+                                </div>
+                            )}
+                            <div className="more-actions">
+                                <MoreAction
+                                    icon="user"
+                                    label="Avatar settings"
+                                    onClick={() => {
+                                        setActiveProfileTab("profile");
+                                        toggleTab("profile");
+                                    }}
+                                />
+                                <MoreAction
+                                    icon="settings"
+                                    label="Settings"
+                                    onClick={() => toggleTab("settings")}
+                                />
                                 {!mobile && (
                                     <MoreAction
+                                        icon="sliders"
                                         label="Space controls"
                                         onClick={() => toggleTab("dashboard")}
                                     />
                                 )}
                                 <MoreAction
+                                    icon="camera"
                                     label="Take a photo"
                                     onClick={() => {
                                         setMoreOpen(false);
@@ -933,97 +822,136 @@ export default function NativeExperienceChrome({
                                         });
                                     }}
                                 />
-                                {multiplayer &&
-                                    !mobile &&
-                                    typeof navigator !== "undefined" &&
-                                    typeof navigator.mediaDevices
-                                        ?.getDisplayMedia === "function" && (
+                            </div>
+                            {multiplayer && (
+                                <div className="more-actions">
+                                    {!phoneControls && (
                                         <MoreAction
+                                            icon="message-circle"
                                             label={
-                                                voice.voiceState.type ===
-                                                    "enabled" &&
-                                                voice.voiceState.state.isPlaying
-                                                    ? "Stop sharing"
-                                                    : "Share screen or audio"
-                                            }
-                                            disabled={
-                                                voice.loading ||
-                                                voice.voiceState.type ===
-                                                    "pending"
+                                                chat.isChatDisplayed
+                                                    ? "Hide chat"
+                                                    : "Show chat"
                                             }
                                             onClick={() => {
-                                                if (
-                                                    voice.voiceState.type ===
-                                                    "disabled"
-                                                ) {
-                                                    if (!chat.admins.length) {
-                                                        // Said above the
-                                                        // dock, where More
-                                                        // was opened.
-                                                        setMoreOpen(false);
-                                                        setNotice(
-                                                            "No moderator is available to allow sharing right now."
-                                                        );
-                                                        return;
-                                                    }
-                                                    void voice.requestVoicePermission(
-                                                        "broadcast"
-                                                    );
-                                                    setMoreOpen(false);
-                                                } else if (
-                                                    voice.voiceState.type ===
-                                                    "enabled"
-                                                ) {
-                                                    if (
-                                                        voice.voiceState.state
-                                                            .isPlaying
-                                                    ) {
-                                                        void voice.togglePlaying(
-                                                            false
-                                                        );
-                                                        setMoreOpen(false);
-                                                    } else
-                                                        toggleTab(
-                                                            "audioSharing"
-                                                        );
-                                                }
+                                                chat.setIsChatDisplayed(
+                                                    !chat.isChatDisplayed
+                                                );
+                                                setMoreOpen(false);
                                             }}
                                         />
                                     )}
-                                {multiplayer &&
-                                    !mobile &&
-                                    voice.voiceState.type === "enabled" &&
-                                    voice.voiceState.state.videoStreamState
-                                        ?.hasVideo && (
-                                        <MoreAction
-                                            label="Choose screen display"
-                                            onClick={() =>
-                                                toggleTab(
-                                                    "select-media-placeholder"
-                                                )
-                                            }
-                                        />
-                                    )}
-                                {canModerate && (
+                                    {!mobile &&
+                                        typeof navigator !== "undefined" &&
+                                        typeof navigator.mediaDevices
+                                            ?.getDisplayMedia ===
+                                            "function" && (
+                                            <MoreAction
+                                                icon="share-2"
+                                                label={
+                                                    voice.voiceState.type ===
+                                                        "enabled" &&
+                                                    voice.voiceState.state
+                                                        .isPlaying
+                                                        ? "Stop sharing"
+                                                        : "Share screen or audio"
+                                                }
+                                                disabled={
+                                                    voice.loading ||
+                                                    voice.voiceState.type ===
+                                                        "pending"
+                                                }
+                                                onClick={() => {
+                                                    if (
+                                                        voice.voiceState
+                                                            .type === "disabled"
+                                                    ) {
+                                                        if (
+                                                            !chat.admins.length
+                                                        ) {
+                                                            // Said above the
+                                                            // dock, where More
+                                                            // was opened.
+                                                            setMoreOpen(false);
+                                                            setNotice(
+                                                                "No moderator is available to allow sharing right now."
+                                                            );
+                                                            return;
+                                                        }
+                                                        void voice.requestVoicePermission(
+                                                            "broadcast"
+                                                        );
+                                                        setMoreOpen(false);
+                                                    } else if (
+                                                        voice.voiceState
+                                                            .type === "enabled"
+                                                    ) {
+                                                        if (
+                                                            voice.voiceState
+                                                                .state.isPlaying
+                                                        ) {
+                                                            void voice.togglePlaying(
+                                                                false
+                                                            );
+                                                            setMoreOpen(false);
+                                                        } else
+                                                            toggleTab(
+                                                                "audioSharing"
+                                                            );
+                                                    }
+                                                }}
+                                            />
+                                        )}
+                                    {!mobile &&
+                                        voice.voiceState.type === "enabled" &&
+                                        voice.voiceState.state.videoStreamState
+                                            ?.hasVideo && (
+                                            <MoreAction
+                                                icon="sliders"
+                                                label="Choose screen display"
+                                                onClick={() =>
+                                                    toggleTab(
+                                                        "select-media-placeholder"
+                                                    )
+                                                }
+                                            />
+                                        )}
+                                </div>
+                            )}
+                            {/* Everything only the space's admins can do
+                                lives here, so the Back of each panel it
+                                opens returns to where it was opened. */}
+                            {multiplayer && room.isMod && (
+                                <div
+                                    className="more-actions"
+                                    role="group"
+                                    aria-labelledby="native-more-admin"
+                                >
+                                    <h3 id="native-more-admin">
+                                        Admin controls
+                                    </h3>
                                     <MoreAction
-                                        icon="shield"
-                                        label={
-                                            requestCount
-                                                ? `${ADMIN_CONTROLS} · ${requestCount}`
-                                                : ADMIN_CONTROLS
-                                        }
-                                        onClick={() => toggleTab("admin")}
+                                        icon="users"
+                                        label="Moderate people"
+                                        onClick={() => toggleTab("users")}
                                     />
-                                )}
-                            </MoreGroup>
-                            <MoreGroup tone="quiet">
+                                    <MoreAction
+                                        icon="mic"
+                                        label="Requests to speak"
+                                        onClick={() =>
+                                            toggleTab("voiceRequests")
+                                        }
+                                    />
+                                </div>
+                            )}
+                            <div className="more-actions">
                                 <MoreAction
-                                    icon="send"
+                                    icon="info"
                                     label="Send feedback"
                                     onClick={() => toggleTab("feedback")}
                                 />
-                            </MoreGroup>
-                        </MoreBody>
+                            </div>
+                        </div>
                     </MorePanel>
                 )}
             </ExperienceShell>
@@ -1033,6 +961,28 @@ export default function NativeExperienceChrome({
 
 const NativeChromeFrame = styled.div`
     display: contents;
+    &[data-compact-controls] .experience-dock,
+    &[data-compact-controls] #native-more-options,
+    &[data-compact-controls] [data-native-utility-panel] {
+        left: auto;
+        right: max(24px, env(safe-area-inset-right));
+        transform: none;
+    }
+    ${phoneDockStyles}
+    @media (max-width: 680px) {
+        &[data-compact-controls] #native-more-options,
+        &[data-compact-controls] [data-native-utility-panel] {
+            left: 50%;
+            right: auto;
+            transform: translateX(-50%);
+        }
+    }
+    @media (min-width: 681px) {
+        &[data-emotes-open] .experience-dock {
+            visibility: hidden;
+            pointer-events: none;
+        }
+    }
     /* A utility panel (settings, people in this space, ...) stands on the
        dock too, though no dock button is marked as open for it. */
     &:has([data-native-utility-panel]) .experience-tooltip {
@@ -1041,7 +991,12 @@ const NativeChromeFrame = styled.div`
         visibility: hidden;
     }
     /* The avatar picker owns the bottom of the screen, as in the lobby. */
+    &[data-avatars-open] .experience-dock,
     &[data-avatars-open] .experience-notice {
+        visibility: hidden;
+        pointer-events: none;
+    }
+    &[data-search-open] .experience-dock {
         visibility: hidden;
         pointer-events: none;
     }
@@ -1063,10 +1018,23 @@ const SearchPanelPosition = styled.div`
 // restores normal controls.
 const HideSearchObstructions = createGlobalStyle`
     .chat-container,
-    [data-game-overlay="movement"],
+    [data-world-tips],
     .mobile-joystick,
     .jump-btn {
         visibility: hidden;
         pointer-events: none;
+    }
+`;
+
+const EmotePanelPosition = styled.div`
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: max(20px, calc(env(safe-area-inset-bottom) + 8px));
+    @media ${nativeCompactControlsQuery} {
+        bottom: max(80px, calc(env(safe-area-inset-bottom) + 68px));
+    }
+    @media (max-width: 680px) {
+        bottom: max(82px, calc(env(safe-area-inset-bottom) + 70px));
     }
 `;

@@ -1,9 +1,8 @@
 # Game listings
 
-What the site shows about a game before anyone plays it: the card in the
-lobby's Explore panel, who is playing now, and the way into a party that is
-already there. Written for whoever (person or coding agent) adds or changes
-a game. The rest of the games SDK: [../games.md](../games.md).
+A listing describes a game to a host. A published game can be opened at its
+own address even when the host does not promote it on its home page.
+See the [games SDK](../games.md) for the rest of the contract.
 
 ## The rule
 
@@ -30,7 +29,7 @@ without one, so a game that is not listed correctly cannot be published.
 | `tags`        | yes      | One to six lowercase tags (`sports`, `co-op`). Explore's search reads them.                                                                                                             |
 | `thumbnail`   | no       | A `.jpg`, `.png` or `.webp` in the build (for example `"preview.jpg"` from the game's `public/`), under 512 KiB. Leave it out and the check takes one from the running game; see below. |
 
-Two things the card shows are declared once, elsewhere in `game.json`, and
+These details are declared once, elsewhere in `game.json`, and
 the listing reads them; writing them in the listing is a finding:
 
 -   **Devices** are the manifest's top-level `devices` (`desktop`, `phone`,
@@ -43,9 +42,8 @@ the listing reads them; writing them in the listing is a finding:
 
 -   **Whether strangers can find a match** is `party.matchmaking`
     ([matchmaking.md](matchmaking.md#say-so-in-gamejson)); it needs
-    `players.max` of 2 or more. With the party sizes and `players` it decides
-    which visitors a game is offered to first and what its button says
-    ([discovery.md](discovery.md)).
+    `players.max` of 2 or more. A host can use this flag and the party
+    sizes to suggest games that fit the current group.
 
 Page settings sit beside the listing in `page`, all optional: `room` (the
 shared room everyone playing joins), `socialRoom` (for a game with no `room`:

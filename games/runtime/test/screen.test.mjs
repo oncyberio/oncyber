@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { SCREEN_PARTS, showOnScreen } from "../src/screen.ts";
 
@@ -35,14 +34,8 @@ test("on its own, a game has no page to ask", () => {
     assert.deepEqual(sent, []);
 });
 
-test("the page knows every part a game can ask for", () => {
-    const page = readFileSync(
-        new URL(
-            "../../../frontend/features/oncyber-menu/onScreen.ts",
-            import.meta.url
-        ),
-        "utf8"
-    );
-    for (const part of SCREEN_PARTS)
-        assert.ok(page.includes(`"${part}"`), part);
+test("the SDK forwards all supported parts to a host that implements screen", () => {
+    const { win, sent } = said();
+    showOnScreen([...SCREEN_PARTS, "unknown"], win);
+    assert.deepEqual(sent[0][0].parts, ["people", "party", "settings", "account"]);
 });

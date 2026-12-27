@@ -67,7 +67,7 @@ desktop, `h` sets left and right.
 
 ### Who hears whom in a crowd
 
-The room decides ([voice in crowded worlds](../voice-crowded-worlds.md)).
+The [room's voice planner](../../multiplayer/src/voice/plan.ts) decides.
 Each visitor hears the people inside a hearing circle that grows until it
 holds about eight voices: with two players in a world they hear each other
 anywhere (up to 100 m), in a crowd the circle shrinks to 20 m. A voice is

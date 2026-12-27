@@ -1,5 +1,4 @@
 import { createHmac, timingSafeEqual } from "crypto";
-import { gameChallengeMac } from "./gameLogin";
 
 /**
  * Sign-in nonces are issued by the server and carried in a cookie with an
@@ -8,8 +7,6 @@ import { gameChallengeMac } from "./gameLogin";
 const TTL_MS = 120_000;
 
 function mac(value: string) {
-    const trusted = gameChallengeMac(value);
-    if (trusted) return trusted;
     const secret = process.env.SECRET_JWT_KEY;
     if (!secret) throw new Error("SECRET_JWT_KEY is not configured");
     return createHmac("sha256", secret).update(value).digest("hex");

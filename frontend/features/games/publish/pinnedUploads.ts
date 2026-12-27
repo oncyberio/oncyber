@@ -5,21 +5,9 @@
  * address, and the site reads every file back through its gateway before
  * it registers anything.
  *
- * Two halves, of different standing:
- *
- * - `verifyPinnedRelease` reads a stored release back through the gateway
- *   with the releases route's own request (pinnedGateway.ts) and compares
- *   sizes and SHA-256. It depends on nothing but a gateway serving
- *   `/ipfs/<cid>/<path>`, and is tested against a stand-in.
- * - `PinnedUploadSigner` hands out the upload address. `pinataSigner` asks
- *   Pinata's documented endpoint for a signed upload URL. What is NOT
- *   established is that one signed URL can take a whole release as one
- *   IPFS directory: Pinata documents signed URLs for single files, and
- *   says its current upload endpoint takes no folders. A directory would
- *   have to travel as one CAR file (the endpoint's `car` field), which has
- *   not been run. So the mode is off unless a person sets
- *   `GAMES_PUBLISHING_PINATA=car` (`pinnedUploadsConfig`), and `begin`
- *   answers "not available on this server" without it.
+ * A signed URL accepts one CAR with a single directory root. Only the
+ * checked release files belong in this public archive. The server verifies
+ * the returned CID through its own gateway before making a game playable.
  */
 import { createHash } from "crypto";
 import { pinnedGatewayBase } from "./gameRelease";
@@ -85,19 +73,22 @@ export function pinataSigner(options: {
     };
 }
 
-/**
- * The site's own Pinata storage for uploads, or null. It needs the key,
- * a gateway origin, and the explicit switch described at the top of this
- * file; without all three the mode does not exist on this server.
- */
+/** Public releases use Pinata by default on hosts with a key and gateway. */
 export function pinnedUploadsConfig(
     env: Record<string, string | undefined> = process.env
 ): PinnedUploads | null {
-    if (env.GAMES_PUBLISHING_PINATA !== "car") return null;
+    const mode = env.GAMES_PUBLISHING_PINATA?.trim();
+    if (mode && mode !== "car") return null;
     const gateway = (env.GAMES_RELEASES_GATEWAY ?? "")
         .replace(/\/+$/, "")
         .replace(/\/ipfs$/, "");
-    if (!env.PINATA_JWT_KEY || !/^https:\/\/[^/]+$/.test(gateway)) return null;
+    if (!env.PINATA_JWT_KEY?.trim()) return null;
+    try {
+        const url = new URL(gateway);
+        if (url.protocol !== "https:" || url.origin !== gateway) return null;
+    } catch {
+        return null;
+    }
     return { signer: pinataSigner({ jwt: env.PINATA_JWT_KEY }), gateway };
 }
 

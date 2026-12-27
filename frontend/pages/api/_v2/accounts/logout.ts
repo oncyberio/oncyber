@@ -5,7 +5,6 @@ import { proc, NoApi } from "@utils/rpc/server";
 import dayjs from "dayjs";
 
 import cookie from "cookie";
-import { clearGameLogin } from "@utils/auth/gameLogin";
 
 export const logout = proc({
     cors: true,
@@ -27,8 +26,7 @@ export const logout = proc({
             maxAge: 0,
         });
 
-        const proof = clearGameLogin(this.req.cookies, account);
-        this.res.setHeader("Set-Cookie", proof ? [_cookie, proof] : _cookie);
+        this.res.setHeader("Set-Cookie", _cookie);
 
         return { success: true };
     },

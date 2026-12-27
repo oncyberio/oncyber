@@ -14,11 +14,10 @@ import { gameCards, playersLabel } from "./gameCards";
 const MINE = "trip_0123456789abcdef";
 
 describe("game cards", () => {
-    it("builds cards for active listings and skips retired games", () => {
+    it("builds a card from each game's listing", () => {
         const cards = gameCards();
         expect(cards.map((card) => card.id).sort()).toEqual(
             Object.keys(GAMES)
-                .filter((id) => id !== "party-plaza" && id !== "wonder-pier")
                 .map((id) => `game-${id}`)
                 .sort()
         );
@@ -42,7 +41,6 @@ describe("game cards", () => {
     });
 
     it("searches titles, taglines and tags", () => {
-        expect(gameCards("party plaza")).toEqual([]);
         expect(gameCards("tennis").map((card) => card.id)).toEqual([
             "game-ace",
         ]);

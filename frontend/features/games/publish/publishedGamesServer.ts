@@ -406,11 +406,9 @@ async function sweepStaging(root: string, now: number) {
 // ---------------------------------------------------------------------------
 // begin
 
-/**
- * Where this server stores an upload, or a refusal that says why not. In
- * this order: the bucket when `GAMES_PUBLISHING_STORAGE=on` chose it; the
- * local releases folder, where there is one; the bucket, where one is
- * configured; Pinata, where a person switched that on.
+/** Never select the gallery's Firebase bucket implicitly for a new game.
+ * An explicitly configured local folder remains useful for offline work.
+ * Only a self-hosted deployment that opts into storage may sign bucket writes.
  */
 function uploadTarget(
     pinned: PinnedUploads | null,
@@ -419,13 +417,16 @@ function uploadTarget(
     | { mode: "site"; root: string }
     | { mode: "storage"; storage: StorageUploads }
     | { mode: "pinata"; pinned: PinnedUploads } {
+    if (process.env.GAMES_PUBLISHING_PINATA?.trim() === "car") {
+        if (pinned) return { mode: "pinata", pinned };
+        return refuse("Publishing is not available on this server: configure Pinata and its HTTPS gateway.");
+    }
     if (storage?.forced) return { mode: "storage", storage };
     const root = localReleasesDir();
     if (root) return { mode: "site", root };
-    if (storage) return { mode: "storage", storage };
     if (pinned) return { mode: "pinata", pinned };
     return refuse(
-        "Publishing is not available on this server: it has no releases folder (GAMES_RELEASES_DIR), no storage bucket, and uploads to its storage account are not switched on."
+        "Publishing is not available on this server: configure Pinata or a local releases folder."
     );
 }
 
@@ -444,7 +445,9 @@ export async function beginPublish(
     {
         now = new Date(),
         pinned = pinnedUploadsConfig(),
-        storage = storageUploadsConfig(),
+        storage = process.env.GAMES_PUBLISHING_STORAGE?.trim().toLowerCase() === "on"
+            ? storageUploadsConfig()
+            : null,
     }: {
         now?: Date;
         pinned?: PinnedUploads | null;
@@ -603,7 +606,7 @@ export async function beginPublish(
     }
     const url = await target.pinned.signer
         .sign({
-            name: `game-${input.id}-${release}`,
+            name: `game-${input.id}-${release}.car`,
             // The folder as one archive: its files and a little framing.
             maxBytes: PUBLISH_MAX_BYTES + 2 * 1024 * 1024,
             expiresSeconds: expires,
@@ -901,6 +904,13 @@ export async function finishPublish(
             );
         // Every file, read back through the gateway the site will serve from.
         const problems = await verify(base, files);
+        // Pinata imports CAR archives asynchronously. The CLI can retry
+        // this upload ID without signing a new upload or pinning it twice.
+        if (problems.length && problems.every(({ problem }) =>
+            /^gateway answered (404|429|502|503|504)$/.test(problem)
+        )) {
+            refuse(`PINATA_PENDING: ${problems[0].problem}. Retry finish with the same CID.`);
+        }
         if (problems.length)
             refuse(
                 `The stored release is not the one that was checked: ${problems

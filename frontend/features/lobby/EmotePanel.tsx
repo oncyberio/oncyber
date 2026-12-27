@@ -10,8 +10,6 @@ import {
 import Icon from "../landing-carousel/components/Icon";
 import EmotePosePreview from "./EmotePosePreview";
 import { NativePanelFrame } from "@features/content-host/NativeVisitorPanel";
-import type { Pinning } from "@features/oncyber-menu/menuPlace";
-import Pin from "@features/oncyber-menu/Pin";
 import { isSelectableEmote, useEmoteShortcuts } from "./emoteShortcuts";
 
 export type EmotePanelProps = {
@@ -21,8 +19,6 @@ export type EmotePanelProps = {
     onSelect: (index: number, name: string) => void;
     onStop?: () => void;
     onClose: () => void;
-    /** Keeps the emotes' button on the screen. */
-    pin?: Pinning;
     panelRef?: React.Ref<HTMLElement>;
     returnFocusRef?: { current: HTMLElement | null };
 };
@@ -52,7 +48,6 @@ export default function EmotePanel({
     onSelect,
     onStop,
     onClose,
-    pin,
     panelRef,
     returnFocusRef,
 }: EmotePanelProps) {
@@ -245,7 +240,6 @@ export default function EmotePanel({
             >
                 <div className="native-panel-heading">
                     <h2>Animations</h2>
-                    {pin && <Pin pin={pin} of="Animations" />}
                     <button
                         type="button"
                         aria-label="Close animations"
@@ -375,7 +369,6 @@ export default function EmotePanel({
                         <Icon name="forward" size={16} />
                     </button>
                 </div>
-                {pin && <Pin pin={pin} of="Animations" />}
             </div>
             <div className="animation-content">
                 <div

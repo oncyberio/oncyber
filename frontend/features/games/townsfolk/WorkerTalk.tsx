@@ -39,6 +39,7 @@ type Host = {
     speaking(value: boolean): void;
     roomMic: boolean;
     conversation: ConversationSocial;
+    showChat?(): void;
     chatOpen: boolean;
 };
 
@@ -187,6 +188,7 @@ export function useWorkerTalk(props: Host) {
     function open(person: Worker) {
         if (host.current.blocked || document.hidden) return;
         document.exitPointerLock?.();
+        host.current.showChat?.();
         setRequest({ id: person.id, nonce: ++sequence.current });
     }
     function type() {

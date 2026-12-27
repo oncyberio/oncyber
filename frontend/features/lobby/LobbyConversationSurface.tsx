@@ -1,22 +1,22 @@
 import styled from "styled-components";
-import { clearGlass } from "@features/content-host/clearGlass";
 import { lobbyTokens as lobby } from "@styles/tokens";
 import { conversationStyles } from "./conversationStyles";
 import {
     aboveDockBottom,
-    chatPhoneLeft,
-    conversationColumn,
     keyboardLift,
     nativeChatBottom,
     nativePhoneControlsQuery,
-    nativePhoneRow,
+    phoneDockButtonSize,
 } from "@features/content-host/experienceChrome";
 
 /** Shared conversation placement for the lobby and visiting game worlds. */
 const LobbyConversationSurface = styled.div`
     position: absolute;
     z-index: 21;
-    ${conversationColumn}
+    left: 24px;
+    bottom: max(20px, calc(env(safe-area-inset-bottom) + 8px));
+    width: ${lobby.chat.width}px;
+    max-width: calc(50vw - 156px);
     pointer-events: auto;
     color: #fff;
     font-family: var(--oc-font);
@@ -32,6 +32,13 @@ const LobbyConversationSurface = styled.div`
     &[data-search] .chat-view-viewport,
     &[data-search] .destination-group-toggle {
         pointer-events: auto;
+    }
+    /* In a space the party chat stays on the bottom bar's line, as in the
+       lobby. */
+    &[data-entered] {
+        /* The space's own chat is this wide; the party chat takes its place. */
+        width: ${lobby.chat.width}px;
+        max-width: calc(100% - 32px);
     }
     .lobby-chat {
         display: flex;
@@ -52,33 +59,6 @@ const LobbyConversationSurface = styled.div`
     .chat-composer {
         width: 100%;
     }
-    .destination-party {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-    [data-lobby-mic] {
-        ${clearGlass}
-        width: ${lobby.chat.disc}px;
-        height: ${lobby.chat.disc}px;
-        border-radius: 50%;
-        display: grid;
-        place-items: center;
-        flex: none;
-        padding: 0;
-        border: none;
-        pointer-events: auto;
-        &[aria-pressed="true"] {
-            color: ${lobby.control.dockPressedBorder};
-        }
-        &:disabled {
-            opacity: 0.6;
-        }
-        > * {
-            width: 22px;
-            height: 22px;
-        }
-    }
     .destination-group-toggle {
         display: flex;
         align-items: center;
@@ -90,7 +70,22 @@ const LobbyConversationSurface = styled.div`
         font-size: 12px;
         margin: 5px 0;
     }
+    @media (max-width: 850px) {
+        /* No room beside the people list here: it takes the chat's place. */
+        &[data-people] {
+            display: none;
+        }
+        left: 16px;
+        width: 280px;
+        max-width: calc(100% - 242px);
+    }
     @media (max-width: 550px) {
+        width: min(280px, calc(100% - 32px));
+        max-width: calc(100% - 32px);
+        bottom: max(20px, calc(env(safe-area-inset-bottom) + 8px));
+        .chat-composer {
+            height: ${lobby.chat.phoneComposerHeight}px;
+        }
         .chat-input-bar input {
             font-size: 16px;
         }
@@ -106,18 +101,35 @@ const LobbyConversationSurface = styled.div`
     &[data-collapsed] .lobby-chat {
         display: none;
     }
+    /* Phones (the lobby): the chat is a dock button. Closed, the lines
+       sit above the dock and the composer is away; open, the composer
+       takes the dock's row beside the mic and close buttons. */
     @media ${nativePhoneControlsQuery} {
-        left: ${chatPhoneLeft};
-        max-width: calc(100% - 32px);
-        /* The destination keeps its own buttons below the party. */
+        /* The destination keeps its own phone dock below the party. */
         &[data-entered] {
+            bottom: calc(${nativeChatBottom} + ${phoneDockButtonSize} + 12px);
+        }
+        &[data-phone-chat="closed"] {
             bottom: calc(
                 ${nativeChatBottom} + ${lobby.control.dockTouchSize}px + 12px
             );
         }
-        /* Open, the bar takes the whole row. */
-        &:not([data-entered]):has(> .lobby-chat[data-open]) {
-            ${nativePhoneRow}
+        &[data-phone-chat="closed"] .chat-composer {
+            display: none;
+        }
+        &[data-phone-chat="open"] {
+            left: calc(
+                max(16px, env(safe-area-inset-left)) + 2 *
+                    ${lobby.control.dockTouchSize}px + 16px
+            );
+            right: max(16px, env(safe-area-inset-right));
+            width: auto;
+            max-width: none;
+        }
+    }
+    @media (max-width: 680px) and (orientation: portrait) {
+        &[data-phone-chat="closed"] {
+            bottom: calc(${nativeChatBottom} + ${phoneDockButtonSize} + 12px);
         }
     }
 `;
