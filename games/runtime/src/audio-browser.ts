@@ -1,5 +1,10 @@
 import { createGameAudio, type GameAudio } from "./audio.ts";
 import { GAME_MESSAGE_PREFIX } from "./contract.ts";
+import {
+    LOOKS_PER_SECOND,
+    PHONE_TARGET_LUFS,
+    TARGET_LUFS,
+} from "./loudness.ts";
 
 /** The visitor's sound setting when a game runs on its own (no page). */
 const STANDALONE_KEY = "oncyber:sound";
@@ -47,7 +52,11 @@ export function connectGameAudio(id?: string): BrowserGameAudio {
     } catch {
         /* no audio device */
     }
-    const audio = createGameAudio(context);
+    // A phone's small speaker, often outdoors, is played louder.
+    const phone = window.matchMedia?.("(pointer: coarse)").matches === true;
+    const audio = createGameAudio(context, {
+        target: phone ? PHONE_TARGET_LUFS : TARGET_LUFS,
+    });
     const embedded = window.parent !== window;
     const post = (kind: string, data: object) => {
         if (embedded)
@@ -91,7 +100,7 @@ export function connectGameAudio(id?: string): BrowserGameAudio {
                 const Destination = (window as any).AudioDestinationNode;
                 if (Destination && args[0] instanceof Destination)
                     bypass("A node connected to a destination");
-                if (args[0] === audio.output) audio.reportWired();
+                if (audio.takes(args[0])) audio.reportWired();
                 return original.apply(this, args);
             }
     );
@@ -166,6 +175,26 @@ export function connectGameAudio(id?: string): BrowserGameAudio {
           }, SOUNDING_EVERY_MS)
         : undefined;
 
+    // The page draws a slider for each part of the mix the game uses, and
+    // keeps how loud the game is, so the next visit starts at its level.
+    let told = 0;
+    const tellBuses = audio.onChange(() => {
+        if (audio.buses.length === told) return;
+        told = audio.buses.length;
+        post("audio", { buses: [...audio.buses] });
+    });
+    let kept: number | null = null;
+    const measuring = context
+        ? setInterval(() => {
+              audio.measure();
+              const { loudness } = audio;
+              if (loudness === null) return;
+              if (kept !== null && Math.abs(loudness - kept) < 1) return;
+              kept = loudness;
+              post("audio", { loudness: Math.round(loudness * 10) / 10 });
+          }, 1000 / LOOKS_PER_SECOND)
+        : undefined;
+
     const close = audio.dispose;
     return Object.assign(audio, {
         requestMuted(muted: boolean) {
@@ -184,6 +213,8 @@ export function connectGameAudio(id?: string): BrowserGameAudio {
         announceSound,
         dispose() {
             clearInterval(listening);
+            clearInterval(measuring);
+            tellBuses();
             window.removeEventListener("message", receive);
             for (const type of GESTURES)
                 window.removeEventListener(type, gesture, { capture: true });

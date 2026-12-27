@@ -1,6 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createGameAudioBridge, soundStore } from "../contract/gameAudio";
 import { readGameMessage } from "../contract/gameContract";
+import type { GameSettingValue } from "../contract/gameSettings";
+import {
+    soundBusOf,
+    soundMixSettings,
+    soundMixStore,
+    type SoundBus,
+} from "../contract/soundMix";
 import { GameControl } from "./gameControls";
 import { heardSound } from "@features/sound/soundHint";
 
@@ -9,6 +16,8 @@ import { heardSound } from "@features/sound/soundHint";
  * gesture, and whether someone in the room is speaking (from the page's
  * voice: `useGameSocial`'s `talking`). `send` is GamePage's, which puts each
  * message in the form the game speaks; `fromGame` vouches for the frame.
+ * Returns the sliders for the parts of the mix the game uses, as rows for
+ * Settings; `change` takes a changed row, and says whether it was one of them.
  */
 export function useGameAudio({
     game,
@@ -23,11 +32,23 @@ export function useGameAudio({
 }) {
     const io = useRef({ fromGame, send });
     io.current = { fromGame, send };
+    const [buses, setBuses] = useState<SoundBus[]>([]);
+    const [levels, setLevels] = useState(() => soundMixStore().get().levels);
+    useEffect(
+        () =>
+            soundMixStore().subscribe(() =>
+                setLevels(soundMixStore().get().levels)
+            ),
+        []
+    );
     const speak = useRef<(speaking: boolean) => void>(() => {});
     useEffect(() => {
         const bridge = createGameAudioBridge({
             post: (kind, data) =>
                 io.current.send({ type: `${game}:${kind}`, ...data }),
+            mix: soundMixStore(),
+            game,
+            onBuses: setBuses,
         });
         speak.current = bridge.setSpeaking;
         const receive = (event: MessageEvent) => {
@@ -51,6 +72,18 @@ export function useGameAudio({
         };
     }, [game]);
     useEffect(() => speak.current(speaking), [speaking]);
+    const items = useMemo(
+        () => soundMixSettings(buses, levels),
+        [buses, levels]
+    );
+    return {
+        items,
+        change(id: string, value: GameSettingValue) {
+            const bus = soundBusOf(id);
+            if (bus) soundMixStore().setLevel(bus, Number(value));
+            return bus !== null;
+        },
+    };
 }
 
 /** The page's own sound control; the game's control changes the same setting. */

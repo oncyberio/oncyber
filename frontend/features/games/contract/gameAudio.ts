@@ -6,6 +6,8 @@
  * chat) and the first trusted gesture (so sound may start). The game side is
  * games/runtime/src/audio.ts. See docs/games/sound.md.
  */
+import { readBuses, type SoundBus, type SoundMixStore } from "./soundMix";
+
 export interface SoundSetting {
     volume: number;
     muted: boolean;
@@ -110,7 +112,14 @@ export function createGameAudioBridge(options: {
     store?: SoundStore;
     speaking?: SpeakingSource;
     gestures?: GestureTarget;
+    /** The visitor's music, effects and other levels (soundMix.ts). */
+    mix?: SoundMixStore;
+    /** Whose loudness is remembered in it. */
+    game?: string;
+    /** The parts of the mix this game uses; none again when it reloads. */
+    onBuses?(buses: SoundBus[]): void;
 }) {
+    const { mix, game = "" } = options;
     const store = options.store ?? soundStore();
     const gestures = options.gestures ?? globalThis.window;
     let speaking = false;
@@ -119,6 +128,7 @@ export function createGameAudioBridge(options: {
     const sync = () =>
         options.post("audio", {
             ...store.get(),
+            ...mix?.message(game),
             speaking,
             // Repeated with the state, for a game that loaded after the gesture.
             ...(unlocked ? { gesture: true } : {}),
@@ -145,6 +155,7 @@ export function createGameAudioBridge(options: {
         gestures?.addEventListener(type, gesture, { capture: true });
     const undo = [
         store.subscribe(sync),
+        mix?.subscribe(sync),
         options.speaking?.subscribe(setSpeaking),
     ];
     return {
@@ -153,7 +164,13 @@ export function createGameAudioBridge(options: {
         setSpeaking,
         /** A `<id>:audio` message from the game: its hello, or its own mute control. */
         receive(data: unknown) {
-            const muted = (data as { muted?: unknown } | null)?.muted;
+            const said = (data ?? {}) as Record<string, unknown>;
+            if (said.hello === true) options.onBuses?.([]);
+            if ("buses" in said)
+                return options.onBuses?.(readBuses(said.buses));
+            if ("loudness" in said)
+                return mix?.setLoudness(game, said.loudness);
+            const { muted } = said;
             // The game asked; the page decides, saves and answers everyone.
             if (typeof muted === "boolean") store.set({ muted });
             sync();

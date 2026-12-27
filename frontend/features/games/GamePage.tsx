@@ -489,7 +489,7 @@ export default function GamePage({
     // Sound (docs/games/sound.md): the page's one setting, the first
     // gesture, and the game lowered while someone else in the room talks.
     const [workerSpeaking, setWorkerSpeaking] = useState(false);
-    useGameAudio({
+    const soundMix = useGameAudio({
         game: GAME,
         fromGame,
         send: (message) => send.current(message),
@@ -1402,7 +1402,10 @@ export default function GamePage({
         hostedRelease &&
         (GAME !== PARK || (shared && shared.includes("commerce"))) &&
         previewSite(location.origin);
+    // The page's own sound sliders first, then what the game offers.
+    const settingRows = [...soundMix.items, ...gameSettings];
     const changeSetting = (id: string, value: GameSettingValue) => {
+        if (soundMix.change(id, value)) return;
         // Show it at once; the game applies it and may answer with its own
         // list.
         setGameSettings((list) =>
@@ -1481,7 +1484,7 @@ export default function GamePage({
                 }
             },
         },
-        settings: { items: gameSettings, change: changeSetting },
+        settings: { items: settingRows, change: changeSetting },
         onCredits: credits.show,
         chat:
             ready && !error && roomLabel && !phone
@@ -1931,7 +1934,7 @@ export default function GamePage({
                                               void matches.select(row.id),
                                       })),
                                       settings: {
-                                          items: gameSettings,
+                                          items: settingRows,
                                           change: changeSetting,
                                       },
                                       people: roomLabel
