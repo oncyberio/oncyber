@@ -17,11 +17,17 @@ import { rumble, rumbleState } from "../../../../games/runtime/src/rumble";
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 jest.mock("@features/party/partyLine", () => ({ usePartyLine: () => null }));
+jest.mock("@components/context/UserContext", () => ({
+    UserContext: require("react").createContext({ isSignedIn: false }),
+}));
 jest.mock("next/router", () => ({
     __esModule: true,
     default: { push: jest.fn(), events: { on: jest.fn(), off: jest.fn() } },
 }));
 jest.mock("@features/social/FriendsPanel", () => () => null);
+jest.mock("@features/landing-carousel/data", () => ({
+    fetchLandingFeed: async () => ({ cards: [] }),
+}));
 
 let root: Root;
 let sent: any[];
@@ -173,9 +179,11 @@ test("a panel of the dock's own lets the world run", () => {
     expect(last("pause")).toBeUndefined();
 });
 
-test("a place others share goes on under the menu", () => {
+test("a place others share goes on under the menu", async () => {
     show({ alone: false });
-    act(() => openOncyberMenu());
+    await act(async () => {
+        openOncyberMenu();
+    });
     wait(1000);
     // Only this visitor's own controls let go.
     expect(last("input")).toMatchObject({ paused: true, reason: "menu" });

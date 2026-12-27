@@ -1,12 +1,14 @@
 /**
- * One dock for a framed world (docs/plans/framed-worlds.md, slice 3). The
- * page draws it. The world says which buttons it has (`dock`) and is told
- * when one is pressed (`dock-press`); what a button does stays in the
- * world. The voice button is the exception: the microphone is the page's,
- * so the page puts its own in that place and never asks the world.
+ * One set of buttons for a framed world (docs/plans/framed-worlds.md, slice
+ * 3). The page draws them: some over the world, all of them in the Start
+ * screen. The world says which it has (`dock`) and is told when one is
+ * pressed (`dock-press`); what a button does stays in the world. The voice
+ * button is the exception: the microphone is the page's, so the page puts
+ * its own in that place and never asks the world.
  */
 
 import type { SoundHintState } from "@features/sound/soundHint";
+import type { PlaceKind } from "@features/oncyber-menu/onScreen";
 
 /** The host supplies all copy and placement for the sound tooltip. */
 export function readDockSound(message: unknown): SoundHintState {
@@ -22,11 +24,19 @@ export function readDockSound(message: unknown): SoundHintState {
         : null;
 }
 
+/** What kind of space it is: a world, never a game. */
+export const readDockKind = (message: any): PlaceKind | undefined =>
+    message?.kind === "hangout" || message?.kind === "gallery"
+        ? message.kind
+        : undefined;
+
 /** A dock button as it crosses the frame: how it looks, not what it does. */
 export interface DockAction {
     id: string;
     label: string;
     icon?: string;
+    /** Something new came in: the chat's button gets its dot. */
+    unread?: boolean;
     active?: boolean;
     expanded?: boolean;
     disabled?: boolean;
@@ -85,6 +95,7 @@ function readAction(value: any): DockAction | null {
         ...(typeof value.icon === "string" && NAME.test(value.icon)
             ? { icon: value.icon }
             : {}),
+        ...(flag(value.unread) ? { unread: true } : {}),
         ...(flag(value.active) ? { active: true } : {}),
         // Whether a button opens something is told apart from "not pressed".
         ...(typeof value.expanded === "boolean"
@@ -125,9 +136,11 @@ export function dockMessage(
         count?: number;
         reason?: string;
         action?: { label?: string };
-    } | null
+    } | null,
+    kind?: PlaceKind
 ) {
     return {
+        kind,
         connection: connection?.state
             ? {
                   state: connection.state,
@@ -140,6 +153,7 @@ export function dockMessage(
             id: action.id,
             label: action.label,
             icon: action.icon,
+            unread: action.unread,
             active: action.active,
             expanded: action.expanded,
             disabled: action.disabled,

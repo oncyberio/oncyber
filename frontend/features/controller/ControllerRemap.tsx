@@ -1,6 +1,9 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { createGlobalStyle } from "styled-components";
-import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
+import { useCyberTranslation } from "@components/context/I18nContext";
+import { menuPlace } from "@features/oncyber-menu/menuPlace";
+import { baseTokens as base, landingTokens as landing } from "@styles/tokens";
+import { startScreen as start } from "@styles/tokens/startScreen";
 import { createPadRemap } from "../../../games/runtime/src/padRemap";
 import {
     controllerRemapOpen,
@@ -12,11 +15,12 @@ import {
 
 /**
  * Where a visitor changes the buttons of a game, over the paused game, or
- * of the lobby and spaces. The
- * screen is the SDK's own (games/runtime/src/padRemap.ts), so a game opened
- * outside Oncyber shows the same one; here it wears the page's tokens.
+ * of the lobby and spaces. The screen is the SDK's own
+ * (games/runtime/src/padRemap.ts), so a game opened outside Oncyber shows the
+ * same one; here it wears the page's tokens.
  */
 export default function ControllerRemap() {
+    const { t } = useCyberTranslation();
     const open = useSyncExternalStore(
         subscribeControllerSettings,
         controllerRemapOpen,
@@ -28,8 +32,10 @@ export default function ControllerRemap() {
         const screen = createPadRemap(document.body, {
             map: buttons.map,
             layout: buttons.layout,
-            name: buttons.name,
+            game: buttons.game,
+            name: buttons.name ? t(buttons.name) : menuPlace()?.title,
             className: "oncyber-page-remap",
+            say: (text) => t(text),
             onChange: setRemappedButtons,
             onClose: () => setControllerRemapOpen(false),
         });
@@ -39,19 +45,22 @@ export default function ControllerRemap() {
     return <Look />;
 }
 
+const { shade, word } = start;
+
+/** The Start screen's look and sizes. */
 const Look = createGlobalStyle`
     .oncyber-page-remap {
-        /* Twice: nothing on the page shows through behind the drawing. */
-        --remap-shade: linear-gradient(${lobby.vr.panel}, ${lobby.vr.panel}),
-            ${lobby.vr.panel};
-        --remap-ink: ${lobby.color.ink};
-        --remap-soft: ${lobby.color.secondary};
+        --remap-shade: ${shade.left}, ${shade.foot}, ${shade.over};
+        --remap-ink: ${base.color.white};
+        --remap-soft: ${landing.console.secondary};
         --remap-line: ${base.color.line.strong};
         --remap-hover: ${base.color.line.soft};
-        --remap-chosen: ${base.color.paper};
-        --remap-chosen-ink: ${base.color.paperInk};
+        --remap-chosen: ${base.color.white};
+        --remap-chosen-ink: ${base.color.frame};
         --remap-font: ${base.font.sans};
-        --remap-ease: ${base.motion.ease};
-        --remap-radius: ${base.radius.control}px;
+        --remap-ease: ${start.easeOut};
+        --remap-size: ${landing.console.type.body};
+        --remap-word: ${word.size};
+        --remap-foot: ${start.foot};
     }
 `;

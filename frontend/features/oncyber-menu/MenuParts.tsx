@@ -1,19 +1,18 @@
 import React from "react";
-import styled from "styled-components";
+import styled, { css } from "styled-components";
 import Icon from "@features/landing-carousel/components/Icon";
 import Shortcut from "@features/controller/Shortcut";
-import { dockRow } from "@features/content-host/dockPanelStyles";
 import { baseTokens as base, landingTokens as landing } from "@styles/tokens";
+import { startScreen as start } from "@styles/tokens/startScreen";
+import type { MenuKeys } from "./startActions";
 
 /**
- * The key and the button that press a row while it is on screen. The row
- * says them, draws them and answers them from this one place, so a label
- * can't name a shortcut that does nothing.
+ * The rows of a panel on the Start screen (Party, Friends, Controls,
+ * Settings): plain words on the darkened world, hairlines between them, and
+ * the one in focus filled white.
  */
-export interface MenuKeys {
-    keyboard?: string;
-    pad?: string;
-}
+
+const { console: home } = landing;
 
 type Shared = {
     label: string;
@@ -22,15 +21,13 @@ type Shared = {
     keys?: MenuKeys;
     /** Goes on to another page of the menu. */
     leads?: boolean;
-    /** "quiet" for what is beside the point, "notice" for news. */
-    tone?: "quiet" | "notice";
+    /** "quiet" for what is beside the point. */
+    tone?: "quiet";
     /** Finds the row again when its page is left. */
     name?: string;
 };
 type RowProps = Shared &
     Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "name">;
-type LinkProps = Shared &
-    Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, "name">;
 
 const shared = ({ keys, tone, name }: Shared) => ({
     "aria-keyshortcuts": keys?.keyboard,
@@ -39,7 +36,13 @@ const shared = ({ keys, tone, name }: Shared) => ({
     "data-tone": tone,
 });
 
-function Inside({ label, note, keys, leads }: Shared) {
+function Inside({
+    label,
+    note,
+    keys,
+    leads,
+    turns,
+}: Shared & { turns: boolean }) {
     return (
         <>
             <span className="label">{label}</span>
@@ -47,6 +50,7 @@ function Inside({ label, note, keys, leads }: Shared) {
                 <span className="note">{note}</span>
             )}
             {keys && <Shortcut className="own" {...keys} />}
+            {turns && <span className="switch" aria-hidden="true" />}
             {/* On a controller the row in focus shows what presses it. */}
             <Shortcut className="press" pad="menu-select" focused />
             {leads && (
@@ -63,57 +67,95 @@ export const MenuAction = React.forwardRef<HTMLButtonElement, RowProps>(
     ) {
         const said = { label, note, keys, leads, tone, name };
         return (
-            <Row ref={ref} type="button" {...shared(said)} {...button}>
-                <Inside {...said} />
+            <Row
+                ref={ref}
+                type="button"
+                data-fills=""
+                {...shared(said)}
+                {...button}
+            >
+                <Inside {...said} turns={button.role === "switch"} />
             </Row>
         );
     }
 );
-
-/** The same row, for somewhere with an address of its own. */
-export function MenuLink({
-    label,
-    note,
-    keys,
-    leads,
-    tone,
-    name,
-    ...link
-}: LinkProps) {
-    const said = { label, note, keys, leads, tone, name };
-    return (
-        <Row as="a" {...shared(said)} {...(link as object)}>
-            <Inside {...said} />
-        </Row>
-    );
-}
 
 /** Some rows or people under one small heading. */
 export function MenuSection({
     title,
     children,
 }: {
-    title: string;
+    /** Left out where something above has said it already. */
+    title?: string;
     children: React.ReactNode;
 }) {
     const id = React.useId();
     return (
-        <Section aria-labelledby={id}>
-            <h3 id={id}>{title}</h3>
+        <Section aria-labelledby={title ? id : undefined}>
+            {title && <h3 id={id}>{title}</h3>}
             {children}
         </Section>
     );
 }
 
+/** What fills white in a panel, for ./glide. */
+export const FILLS = "[data-fills], ul button";
+/* What is chosen fills white and reaches out past its words. */
+const white = css`
+    background: ${base.color.white};
+    /* The panel's own white is on its way there. */
+    [data-glides] & {
+        background: none;
+    }
+    color: ${base.color.frame};
+    border-color: transparent;
+    & :is(small, .note, .own, .leads) {
+        color: ${start.onWhite.quiet};
+        opacity: 1;
+    }
+`;
+
 const Row = styled.button`
-    ${dockRow}
-    min-height: 48px;
-    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: var(--row, ${start.panel.row});
+    margin: 0;
+    padding: 8px ${start.panel.reach}px;
+    border: 0;
+    border-radius: ${base.radius.card}px;
+    background: none;
     color: inherit;
     font: inherit;
-    font-weight: ${base.font.weight.medium};
+    letter-spacing: inherit;
+    text-align: left;
     text-decoration: none;
     cursor: pointer;
+    outline: none;
+    /* A hairline between two of them, never beside the white one. */
+    position: relative;
+    & + &::before {
+        content: "";
+        position: absolute;
+        left: ${start.panel.reach}px;
+        right: ${start.panel.reach}px;
+        top: 0;
+        height: 1px;
+        background: ${base.color.line.subtle};
+    }
+    &:focus::before,
+    &:focus + &::before {
+        opacity: 0;
+    }
+    transition: color ${base.motion.fast}ms ease;
+    &:is(:focus:where(:not([data-touch] *)), [data-chosen]) {
+        ${white}
+    }
+    &[aria-disabled="true"] {
+        opacity: 0.55;
+        cursor: default;
+    }
     .label {
         flex: 1;
         min-width: 0;
@@ -124,88 +166,99 @@ const Row = styled.button`
         align-items: center;
         gap: 6px;
         min-width: 0;
-        color: ${base.color.secondary};
-        font-size: ${base.font.size.sm}px;
-        font-weight: ${base.font.weight.regular};
+        color: ${home.secondary};
+        font-size: 0.92em;
         text-align: right;
     }
-    /* A chevron for a finger or a mouse; the shortcut stands in its place. */
     .leads {
         flex: none;
         transform: rotate(-90deg);
         opacity: 0.64;
     }
+    .own {
+        color: ${home.secondary};
+    }
     .own ~ .leads {
         display: none;
-    }
-    .own {
-        color: ${base.color.secondary};
-    }
-    &:focus-visible :is(.note, .own),
-    html[data-input="gamepad"] &:focus :is(.note, .own) {
-        color: inherit;
     }
     /* On a controller, A presses the row in focus: that, not its own button. */
     html[data-input="gamepad"] &:focus .own[data-shortcut="pad"] {
         display: none;
     }
-    &[data-tone="quiet"] {
-        min-height: 40px;
-        color: ${base.color.secondary};
-        font-size: ${base.font.size.md}px;
-        font-weight: ${base.font.weight.regular};
+    &[data-tone="quiet"]:not(:focus) {
+        color: ${home.secondary};
     }
-    &[data-tone="notice"] {
-        margin-bottom: 4px;
-        border: 1px solid ${landing.color.lineStrong};
-        border-radius: ${base.radius.card}px;
+    /* A switch says which way it is, in the shape every switch has. */
+    .switch {
+        position: relative;
+        flex: none;
+        width: 38px;
+        height: 22px;
+        border-radius: 99px;
+        background: ${base.color.line.hover};
+        transition: background-color ${base.motion.standard}ms ease;
+        &::after {
+            content: "";
+            position: absolute;
+            left: 3px;
+            top: 3px;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: ${base.color.white};
+            transition: transform ${base.motion.standard}ms ${base.motion.ease};
+        }
     }
-    @media (max-width: 680px), (pointer: coarse) {
-        &[data-tone="quiet"] {
-            min-height: 44px;
+    &[aria-checked="true"] .switch {
+        background: ${base.color.white};
+        &::after {
+            background: ${base.color.frame};
+            transform: translateX(16px);
+        }
+    }
+    &:focus:where(:not([data-touch] *)) .switch {
+        background: ${start.onWhite.edge};
+    }
+    &[aria-checked="true"]:focus:where(:not([data-touch] *)) .switch {
+        background: ${base.color.frame};
+        &::after {
+            background: ${base.color.white};
         }
     }
 `;
 
 const Section = styled.section`
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
-    margin-top: 12px;
-    padding-top: 12px;
-    border-top: 1px solid ${base.color.line.subtle};
+    margin-top: 18px;
     &:first-child {
         margin-top: 0;
-        padding-top: 0;
-        border-top: 0;
     }
     > h3 {
         margin: 0;
-        padding: 2px 12px 4px;
-        color: ${base.color.muted};
-        font: ${base.font.weight.regular} ${base.font.size.micro}px / 1.5
-            ${base.font.mono};
-        letter-spacing: 0.02em;
+        padding: 2px ${start.panel.reach}px 6px;
+        color: ${home.secondary};
+        font: inherit;
+        font-size: 0.92em;
     }
 `;
 
 /** People, one to a line: their picture, their name, how they are. */
 export const People = styled.ul`
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
     margin: 0;
     padding: 0;
     list-style: none;
     li {
         display: flex;
         align-items: center;
-        gap: 10px;
-        min-height: 44px;
-        padding: 0 12px;
+        gap: 12px;
+        min-height: var(--row, ${start.panel.row});
+        padding: 0 ${start.panel.reach}px;
     }
     li[data-away] > :not(button) {
         opacity: 0.55;
+    }
+    .mic {
+        display: inline-flex;
+        color: ${home.secondary};
     }
     .who {
         flex: 1;
@@ -218,24 +271,33 @@ export const People = styled.ul`
         display: block;
         overflow: hidden;
         text-overflow: ellipsis;
-        line-height: 16px;
     }
     small {
-        color: ${base.color.secondary};
-        font-size: ${base.font.size.sm}px;
+        color: ${home.secondary};
+        font-size: 0.92em;
     }
     button {
-        ${dockRow}
-        width: auto;
         flex: none;
         min-height: 36px;
-        padding: 0 10px;
+        margin: 0;
+        padding: 0 14px;
+        border: 1px solid ${base.color.line.hover};
+        border-radius: 99px;
+        background: none;
+        color: ${home.detail};
         font: inherit;
-        font-size: ${base.font.size.sm}px;
+        font-size: 0.92em;
+        letter-spacing: inherit;
         cursor: pointer;
-    }
-    button:not(:focus-visible) {
-        color: ${base.color.secondary};
+        outline: none;
+        &[aria-disabled="true"] {
+            opacity: 0.55;
+            cursor: default;
+        }
+        transition: color ${base.motion.fast}ms ease;
+        &:is(:focus:where(:not([data-touch] *)), [data-chosen]) {
+            ${white}
+        }
     }
     @media (max-width: 680px), (pointer: coarse) {
         button {
@@ -247,8 +309,7 @@ export const People = styled.ul`
 /** A sentence between rows. */
 export const Words = styled.p`
     margin: 0;
-    padding: 2px 12px 8px;
-    color: ${base.color.secondary};
-    font-size: ${base.font.size.md}px;
-    line-height: 20px;
+    padding: 6px ${start.panel.reach}px 12px;
+    color: ${home.secondary};
+    line-height: 1.4;
 `;

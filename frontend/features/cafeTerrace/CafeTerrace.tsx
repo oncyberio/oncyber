@@ -18,8 +18,9 @@ import {
     waitForLobbyDestinationEntry,
 } from "@utils/lobbyDestinationBridge";
 import { WorldStars } from "@features/worlds/WorldStars";
-import LobbyChat, { type ConversationSocial } from "@features/lobby/LobbyChat";
-import { NativeChatBox } from "@components/_3DExhibit-v2/ui/Chat/NativeChatBox";
+import type { ConversationSocial } from "@features/lobby/LobbyChat";
+import OnScreenPeople from "@features/content-host/OnScreenPeople";
+import { usePins, type MenuPlace } from "@features/oncyber-menu/menuPlace";
 import { TOWNSFOLK_PREFIX } from "./townsfolk";
 import { useTownsfolk } from "./useTownsfolk";
 import { baseTokens } from "@styles/tokens";
@@ -44,6 +45,13 @@ const getGuestId = () =>
         globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2)
     }`);
 
+/** A place to sit with people: its social parts are on from the start. */
+const HERE: MenuPlace = {
+    id: "cafe-terrace",
+    kind: "hangout",
+    leaveLabel: "Back to lobby",
+};
+
 /**
  * Van Gogh's Café Terrace at Night as a place: the real Place du Forum in
  * Arles (OpenStreetMap footprints on IGN terrain), painted in his hand and
@@ -66,7 +74,7 @@ export default function CafeTerrace() {
     const [roomState, setRoomState] = useState<WorldRoomState | null>(null);
     const [chatOpen, setChatOpen] = useState(false);
     const chatInput = useRef<HTMLInputElement>(null);
-    const chatButton = useRef<HTMLButtonElement>(null);
+    const people = usePins(HERE)("people");
     // Arriving from the lobby waits for the visitor's own body.
     const avatarChosen = useRef<{ promise: Promise<void>; done(): void }>();
     if (!avatarChosen.current) {
@@ -230,6 +238,7 @@ export default function CafeTerrace() {
         };
     }, [identity, entered, ready]);
 
+    const active = ready && !error;
     const connected = roomState?.status === "connected";
     // The lobby's chat: the room, DMs to people in it, and DMs to the
     // townsfolk (who answer, and speak as they do).
@@ -293,37 +302,42 @@ export default function CafeTerrace() {
         ? "Offline"
         : "";
     const voice = roomState?.voiceState;
-    const actions = useMemo(
-        () => [
-            {
-                id: "easel",
-                label: easel ? "Step into the painting" : "Van Gogh’s view (V)",
-                icon: "eye",
-                active: easel,
-                onClick: () => {
-                    world.current?.showEasel(!easel);
-                    canvas.current?.focus();
-                },
+    const actions = [
+        {
+            id: "easel",
+            label: easel ? "Step into the painting" : "Van Gogh’s view (V)",
+            icon: "eye",
+            active: easel,
+            onClick: () => {
+                world.current?.showEasel(!easel);
+                canvas.current?.focus();
             },
-            {
-                id: "voice",
-                label:
-                    voice === "live"
-                        ? "Mute microphone"
-                        : voice === "connecting"
-                        ? "Connecting voice…"
-                        : "Talk to people nearby",
-                icon: voice === "live" ? "mic" : "mic-off",
-                active: voice === "live",
-                disabled: !connected,
-                onClick: () => {
-                    void room?.toggleVoice();
-                    canvas.current?.focus();
-                },
+        },
+        {
+            id: "voice",
+            label:
+                voice === "live"
+                    ? "Mute microphone"
+                    : voice === "connecting"
+                    ? "Connecting voice…"
+                    : "Talk to people nearby",
+            icon: voice === "live" ? "mic" : "mic-off",
+            active: voice === "live",
+            disabled: !connected,
+            onClick: () => {
+                void room?.toggleVoice();
+                canvas.current?.focus();
             },
-        ],
-        [easel, voice, connected, room]
-    );
+        },
+        {
+            id: "people",
+            label: "People",
+            icon: "users",
+            // It has no panel of its own: the menu's is the whole list.
+            active: people.on,
+            onClick: people.turn,
+        },
+    ];
 
     return (
         <Stage>
@@ -355,34 +369,51 @@ export default function CafeTerrace() {
             <p className="credit">
                 Map data © OpenStreetMap contributors · Elevation © IGN
             </p>
-            {!error && (
-                <ExperienceShell
-                    title={CAFE_TERRACE_TITLE}
-                    status={status}
-                    onExit={() => {
-                        // From a lobby trip, the lobby takes the visitor back.
-                        if (!requestLobbyDestinationBack())
-                            void router.push("/?lobby=1");
-                    }}
-                    exitLabel="Back to the lobby"
-                    actions={actions}
-                />
-            )}
-            {!error && ready && (
-                <NativeChatBox $hidden={easel} data-world-chat="cafe-terrace">
-                    <LobbyChat
-                        social={social}
-                        roomLabel="Café Terrace"
-                        spaceLabel="painting"
-                        open={chatOpen}
-                        onOpenChange={setChatOpen}
-                        inputRef={chatInput}
-                        buttonRef={chatButton}
-                        hidden={easel}
-                        directRequest={townsfolk.request}
+            <ExperienceShell
+                title={CAFE_TERRACE_TITLE}
+                status={error ? "3D unavailable" : status}
+                dockAway={!!error}
+                soundKey={!error}
+                onExit={() => {
+                    // From a lobby trip, the lobby takes the visitor back.
+                    if (!requestLobbyDestinationBack())
+                        void router.push("/?lobby=1");
+                }}
+                actions={active ? actions : []}
+                menu={{
+                    ...HERE,
+                    sound: !error,
+                    resume: () => !error && canvas.current?.focus(),
+                }}
+                chat={
+                    // At the easel there is the painting, and nothing else.
+                    active && !easel
+                        ? {
+                              social,
+                              roomLabel: "Café Terrace",
+                              spaceLabel: "painting",
+                              open: chatOpen,
+                              onOpenChange: setChatOpen,
+                              inputRef: chatInput,
+                              hidden: false,
+                              directRequest: townsfolk.request,
+                          }
+                        : undefined
+                }
+            >
+                {active && !easel && connected && (
+                    <OnScreenPeople
+                        on={people.on}
+                        people={social.players.filter(
+                            ({ id }) => !id.startsWith(TOWNSFOLK_PREFIX)
+                        )}
+                        onTakeOff={() => {
+                            people.turn();
+                            canvas.current?.focus();
+                        }}
                     />
-                </NativeChatBox>
-            )}
+                )}
+            </ExperienceShell>
             {/* One loading screen for every world: the host's stars until
                 the town has drawn (none on a trip: the lobby covers it). */}
             {!error && (
@@ -501,7 +532,8 @@ const Stage = styled.main`
     .veil {
         position: absolute;
         inset: 0;
-        z-index: 20000;
+        /* Beneath the Start corner, above the failed canvas. */
+        z-index: 10000;
         display: grid;
         place-content: center;
         gap: 10px;

@@ -10,7 +10,6 @@ export default function Interactive({
     close,
     isChatDisplayed,
     isChatActive,
-    sharedChrome = false,
 }) {
     const { value: isHelperHidden, setValue: setHelperHidden } =
         useLocalStorage({
@@ -22,7 +21,6 @@ export default function Interactive({
 
     return (
         <Container
-            data-shared-chrome={sharedChrome || undefined}
             isChatDisplayed={isChatDisplayed}
             isChatActive={isChatActive}
         >
@@ -69,10 +67,6 @@ const Container = styled.div<{
     isChatDisplayed: boolean;
     isChatActive: boolean;
 }>`
-    &[data-shared-chrome] #pause,
-    &[data-shared-chrome] #close-chat {
-        display: none;
-    }
     #close-chat {
         display: none;
     }

@@ -1,7 +1,8 @@
 /** @jest-environment jsdom */
-import React from "react";
+import "@features/content-host/menuVisitor.testSetup";
+import React, { act } from "react";
+import { useMenuPlace } from "@features/oncyber-menu/menuPlace";
 import { createRoot, type Root } from "react-dom/client";
-import { act } from "react-dom/test-utils";
 import { resetPadState } from "../../../games/runtime/src/pad";
 import ControllerHost from "./ControllerHost";
 import {
@@ -86,6 +87,7 @@ afterEach(() => {
     jest.restoreAllMocks();
     delete (navigator as any).getGamepads;
     act(() => setControllerPanelOpen(false));
+    act(closeOncyberMenu);
     resetPadState();
     pad.id = PS5;
 });
@@ -203,9 +205,11 @@ test.each([
     expect(document.activeElement).toBe(row("Resume"));
     // The buttons of this page, drawn as on the controller in hand.
     expect(
-        row("Resume").querySelector(`[aria-label="${select}"]`)
+        menu().querySelector(`.cursor [aria-label="${select}"]`)
     ).toBeTruthy();
-    expect(menu().querySelector(`header [aria-label="${back}"]`)).toBeTruthy();
+    expect(
+        menu().querySelector(`[data-menu-back] [aria-label="${back}"]`)
+    ).toBeTruthy();
     expect(playEffect).toHaveBeenCalled();
     press(1);
     expect(menu()).toBeNull();
@@ -222,17 +226,26 @@ test("the controller's settings are in the menu, with the way back", () => {
     render(<ControllerHost />);
     step();
     press(9);
-    // Its own button goes straight to a page of it.
-    press(3);
-    act(() => row("Controller").click());
+    // Controls is a main menu action, just below Invite friends.
+    press(13);
+    expect(document.activeElement).toBe(row("Invite friends"));
+    press(13);
+    expect(document.activeElement).toBe(row("Controls"));
+    press(0);
+    expect(menu().dataset.state).toBe("controls");
+    expect(document.activeElement).toBe(row("Controller"));
+    press(0);
     expect(menu()).toBeNull();
     expect(panel().textContent).toContain("Vibration");
     press(1);
     expect(panel()).toBeNull();
-    expect(menu().dataset.state).toBe("settings");
+    expect(menu().dataset.state).toBe("controls");
+    expect(document.activeElement).toBe(row("Controller"));
     press(1);
     expect(menu().dataset.state).toBe("menu");
-    expect(document.activeElement).toBe(row("Settings"));
+    expect(document.activeElement).toBe(row("Resume"));
+    press(1);
+    expect(menu()).toBeNull();
     leave();
 });
 
@@ -254,8 +267,15 @@ test("B returns to More when it opened the controller settings", () => {
 
 test("the menu leads to the lobby's own where the dock has no More", () => {
     const more = jest.fn();
-    const leave = claimPad({ menu: more });
-    render(<ControllerHost />);
+    const leave = claimPad();
+    function Lobby() {
+        useMenuPlace({
+            title: "Lobby",
+            tools: [{ id: "more", label: "More", onClick: more }],
+        });
+        return <ControllerHost />;
+    }
+    render(<Lobby />);
     step();
     press(9);
     expect(more).not.toHaveBeenCalled();
@@ -270,6 +290,12 @@ test("More, opened from the menu, gives the world back when B closes it", () => 
     function Dock() {
         const [open, setOpen] = React.useState(false);
         const more = React.useRef<HTMLButtonElement>(null);
+        useMenuPlace({
+            title: "Gallery",
+            tools: [
+                { id: "more", label: "More", onClick: () => setOpen(true) },
+            ],
+        });
         return (
             <>
                 <div className="experience-dock">
@@ -382,6 +408,16 @@ test("the d-pad crosses between a world's dock and chat, A opens and B returns",
         return (
             <>
                 <div className="experience-dock">
+                    <button id="emotes" />
+                </div>
+                <div data-chat-piece="">
+                    <button
+                        id="chat"
+                        data-chat-toggle=""
+                        ref={toggle}
+                        aria-expanded={open}
+                        onClick={() => setOpen(true)}
+                    />
                     <button id="mic" />
                 </div>
                 <section
@@ -395,13 +431,7 @@ test("the d-pad crosses between a world's dock and chat, A opens and B returns",
                         toggle.current.focus();
                     }}
                 >
-                    <button
-                        id="chat"
-                        data-chat-toggle=""
-                        ref={toggle}
-                        aria-expanded={open}
-                        onClick={() => setOpen(true)}
-                    />
+                    <button id="question" />
                     {open && <input autoFocus id="composer" />}
                 </section>
             </>
@@ -414,10 +444,17 @@ test("the d-pad crosses between a world's dock and chat, A opens and B returns",
                 <ControllerHost />
             </>
         );
+        // The microphone is to the right of the bubble within the same group.
+        document.getElementById("mic").getBoundingClientRect = () =>
+            ({ width: 10, height: 10, top: 0, left: 20 } as DOMRect);
         step();
         press(13);
-        expect(document.activeElement.id).toBe("mic");
+        expect(document.activeElement.id).toBe("emotes");
         press(14);
+        expect(document.activeElement.id).toBe("mic");
+        press(12);
+        expect(document.activeElement.id).toBe("question");
+        press(13);
         expect(document.activeElement.id).toBe("chat");
         press(0);
         expect(document.activeElement.id).toBe("composer");
@@ -425,6 +462,8 @@ test("the d-pad crosses between a world's dock and chat, A opens and B returns",
         expect(document.activeElement.id).toBe("chat");
         press(15);
         expect(document.activeElement.id).toBe("mic");
+        press(15);
+        expect(document.activeElement.id).toBe("emotes");
     } finally {
         leave();
     }
@@ -440,7 +479,7 @@ test("the page routes d-pad, A and B into a framed chat and keeps Start and its 
     try {
         render(
             <>
-                <div className="experience-dock">
+                <div data-chat-piece="">
                     <button id="mic" />
                 </div>
                 <iframe title="world" />
@@ -451,7 +490,8 @@ test("the page routes d-pad, A and B into a framed chat and keeps Start and its 
         press(13);
         expect(document.activeElement.id).toBe("mic");
         chat.mockClear();
-        press(14);
+        // From the page's mic up to the chat in the frame, then within it.
+        press(12);
         press(12);
         press(0);
         press(1);
@@ -485,4 +525,38 @@ test("a game keeps every button but Start", () => {
     press(3);
     expect(emotes).not.toHaveBeenCalled();
     leave();
+});
+
+test("a game's live action runs once on A and gives the controller back", () => {
+    const release = claimPad({ game: true });
+    const run = jest.fn();
+    const resume = jest.fn();
+    function Game() {
+        useMenuPlace({
+            game: true,
+            title: "Court",
+            resume,
+            rows: [{ id: "crew", label: "Pick a crew", run }],
+        });
+        return <ControllerHost />;
+    }
+    try {
+        render(<Game />);
+        step();
+        press(9);
+        expect(document.activeElement).toBe(row("Resume"));
+        press(13);
+        press(13);
+        expect(document.activeElement).toBe(row("Pick a crew"));
+        press(0);
+        expect(run).toHaveBeenCalledTimes(1);
+        expect(menu()).toBeNull();
+        expect(resume).toHaveBeenCalledTimes(1);
+        // The next press is the game's and cannot reopen a stale menu row.
+        press(0);
+        expect(menu()).toBeNull();
+        expect(run).toHaveBeenCalledTimes(1);
+    } finally {
+        release();
+    }
 });

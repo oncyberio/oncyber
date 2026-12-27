@@ -114,6 +114,11 @@ function items() {
         document.querySelectorAll<HTMLElement>("[data-account-item]")
     );
 }
+function closeButton() {
+    return document.querySelector<HTMLButtonElement>(
+        'dialog header button[aria-label="Close sidebar"]'
+    );
+}
 function key(element: HTMLElement, key: string) {
     const event = new KeyboardEvent("keydown", {
         key,
@@ -167,7 +172,18 @@ it("contains keyboard focus, supports Escape, and returns focus to the account t
     act(() => trigger().focus());
     key(trigger(), "ArrowUp");
     expect(document.activeElement).toBe(items()[5]);
-    const close = document.querySelector<HTMLButtonElement>(".close-account");
+    // The sidebar skips controls with no layout box. jsdom lays out none.
+    const controls = document.querySelectorAll<HTMLElement>(
+        "dialog button, dialog a"
+    );
+    controls.forEach((el) =>
+        jest
+            .spyOn(el, "getClientRects")
+            .mockReturnValue([
+                el.getBoundingClientRect(),
+            ] as unknown as DOMRectList)
+    );
+    const close = closeButton();
     key(document.activeElement as HTMLElement, "Tab");
     expect(document.activeElement).toBe(close);
     const back = new KeyboardEvent("keydown", {
@@ -433,6 +449,19 @@ it("opens friends from the account menu and closes it on account change", () => 
     expect(container.querySelector('[data-testid="account-modal"]')).toBeNull();
 });
 
+function languageButton() {
+    return document.querySelector<HTMLButtonElement>(
+        'dialog button[aria-controls$="-languages"]'
+    );
+}
+function languageOptions() {
+    return Array.from(
+        document.querySelectorAll<HTMLButtonElement>(
+            'dialog [role="group"] button[lang]'
+        )
+    );
+}
+
 it("changes the language from the profile sidebar", () => {
     const I18nProvider = require("@components/context/I18nContext").default;
     localStorage.clear();
@@ -447,22 +476,18 @@ it("changes the language from the profile sidebar", () => {
     );
     expect(container.querySelector(".language-switch")).toBeNull();
     open();
-    const row = document.querySelector<HTMLButtonElement>(".language-row");
+    const row = languageButton();
     expect(row.textContent).toContain("English");
     act(() => Simulate.click(row));
-    const options = () =>
-        Array.from(
-            document.querySelectorAll<HTMLButtonElement>(".language-option")
-        );
-    expect(options().map((option) => option.textContent)).toEqual([
+    expect(languageOptions().map((option) => option.textContent)).toEqual([
         "English",
         "Español",
         "日本語",
         "한국어",
         "中文",
     ]);
-    act(() => Simulate.click(options()[1]));
-    expect(options()[1].getAttribute("aria-pressed")).toBe("true");
+    act(() => Simulate.click(languageOptions()[1]));
+    expect(languageOptions()[1].getAttribute("aria-pressed")).toBe("true");
     expect(localStorage.getItem("i18n")).toBe("es");
     expect(document.documentElement.lang).toBe("es");
 });
@@ -489,16 +514,8 @@ it("stores a language picked from the sidebar even when it already shows", () =>
         )
     );
     open();
-    act(() =>
-        Simulate.click(
-            document.querySelector<HTMLButtonElement>(".language-row")
-        )
-    );
-    act(() =>
-        Simulate.click(
-            document.querySelector<HTMLButtonElement>(".language-option")
-        )
-    );
+    act(() => Simulate.click(languageButton()));
+    act(() => Simulate.click(languageOptions()[0]));
     expect(localStorage.getItem("i18n")).toBe("en");
 });
 
@@ -661,11 +678,7 @@ describe("commerce account controls", () => {
             expect(card.textContent).toContain("Balance");
             expect(value()).toBe("$4.18");
             expect(card.querySelector("button")).toBeNull();
-            act(() =>
-                document
-                    .querySelector<HTMLButtonElement>(".close-account")
-                    .click()
-            );
+            act(() => closeButton().click());
             expect(document.activeElement).toBe(profile);
             expect(container.querySelector("input")).toBe(draft);
             expect(draft.value).toBe("12");
@@ -950,7 +963,7 @@ describe("commerce account controls", () => {
                 "regulatory_tomato"
             );
             expect(
-                document.querySelector(".identity-name strong").textContent
+                document.querySelector("dialog .who strong").textContent
             ).toBe(label);
             let card = document.querySelector(".account-wallet");
             expect(card.nextElementSibling.tagName).toBe("NAV");
@@ -958,18 +971,19 @@ describe("commerce account controls", () => {
             expect(card.querySelector(".wallet-copy")).not.toBeNull();
             expect(card.querySelector(".refresh-wallet")).not.toBeNull();
             expect(card.textContent).toContain("$0.00");
-            const edit = document.querySelector<HTMLButtonElement>(
-                '.identity-name [aria-label="Edit profile"]'
-            );
-            act(() => edit.click());
+            const edit = () =>
+                document.querySelector<HTMLButtonElement>(
+                    'dialog .intro [aria-label="Edit profile"]'
+                );
+            act(() => edit().click());
             expect(document.querySelector(".inline-profile")).toBeTruthy();
             expect(document.querySelector(".account-wallet")).toBeNull();
-            act(() => Simulate.click(edit, { detail: 2 }));
-            expect(document.querySelector(".inline-profile")).toBeTruthy();
+            expect(edit()).toBeNull();
+            expect(document.querySelectorAll("dialog")).toHaveLength(1);
             expect(showModal).not.toHaveBeenCalled();
-            key(edit, "Escape");
+            key(document.querySelector(".inline-profile"), "Escape");
             expect(document.querySelector(".inline-profile")).toBeNull();
-            expect(document.activeElement).toBe(edit);
+            expect(document.activeElement).toBe(edit());
             card = document.querySelector(".account-wallet");
             expect(card).toBeTruthy();
             mockRead.mockResolvedValue({ ...payer, cents: 1234 });
@@ -1058,12 +1072,9 @@ it("opens the profile form directly over the wardrobe and returns there on done"
     expect(document.querySelector("dialog[open] h2").textContent).toBe(
         "Edit profile"
     );
-    expect(
-        document.querySelector(".profile-summary").closest("[hidden]")
-    ).toBeTruthy();
-    expect(
-        document.querySelector(".sidebar-footer").hasAttribute("hidden")
-    ).toBe(true);
+    expect(document.querySelector("dialog .intro")).toBeNull();
+    expect(items()).toHaveLength(0);
+    expect(document.querySelector('dialog [aria-label="Back"]')).toBeNull();
     act(() => mockModalProps.at(-1).onDone());
     expect(close).toHaveBeenCalledTimes(1);
     expect(showModal).not.toHaveBeenCalled();

@@ -212,12 +212,21 @@ export const sidebarRows = css`
         color: var(--oc-muted);
         font-size: ${base.font.size.sm}px;
     }
+    /* A row that has nothing after its words. */
+    .option > span:last-child:not([class]) {
+        flex: 1;
+        color: inherit;
+        font-size: inherit;
+    }
     .option.more {
         color: var(--oc-secondary);
     }
     .option:is(:hover, :focus-visible):not([aria-disabled]) {
         background: var(--oc-surface);
         color: var(--oc-ink);
+    }
+    .option[aria-current="page"] {
+        background: var(--oc-surface);
     }
     .option[aria-disabled] {
         cursor: not-allowed;

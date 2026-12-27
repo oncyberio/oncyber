@@ -62,7 +62,6 @@ import MobileControls from "@3ui/MobileControls";
 
 import dynamic from "next/dynamic";
 
-const HelpModal = dynamic(() => import("@components/_3DExhibit-v2/ui/Help"));
 
 const ControlPanel = dynamic(() => import("../ui/ControlPanel"));
 
@@ -81,8 +80,6 @@ const CinematicTweakPane = dynamic(() =>
 const EditWorldMenu = dynamic(() => import("@features/studio/EditWorldMenu"), {
     ssr: false,
 });
-
-import useModal from "@components/modals/useModal";
 
 import { formatLocation, icaseEq } from "@utils/js";
 import { bindArtworkHover } from "@utils/artworks/hoverInput";
@@ -175,7 +172,6 @@ function Exhibit3DDisplay_Child(props) {
 
     const [isInteractionVisible, toggleIntercation] = useState(false);
 
-    const { isShowing: isShowingHelp, toggle: toggleHelp } = useModal();
 
     const { gatingError, isChecking } = useGatingError();
 
@@ -475,7 +471,7 @@ function Exhibit3DDisplay_Child(props) {
                     }, 1250);
                 }
 
-                if (!isShowingHelp && !isArtworkInfoShown) {
+                if (!isArtworkInfoShown) {
                     if (CSS_CANVAS) {
                         enterInteractiveMode();
                     } else if (!IS_MULTIPLAYER) {
@@ -553,18 +549,6 @@ function Exhibit3DDisplay_Child(props) {
 
         if (props.isScreenshotMode && e.key === "c") {
             world.current.takeScreenshot();
-        }
-
-        if (isPointerlock && (e.key === "h" || e.key === "H")) {
-            toggleHelp();
-
-            if (!isShowingHelp) {
-                document.exitPointerLock();
-            } else {
-                enterPointerLock();
-            }
-
-            return;
         }
 
         if (e.key === "x" || e.key === "X") {
@@ -1391,7 +1375,6 @@ function Exhibit3DDisplay_Child(props) {
         !IS_MOBILE &&
         isPlaying &&
         !isPointerlock &&
-        !isShowingHelp &&
         !isArtworkInfoShown;
 
     const isPreviewEmbed = router.query.embedp != null;
@@ -1575,15 +1558,6 @@ function Exhibit3DDisplay_Child(props) {
                                     <EditWorldMenu />
                                 </div>
                             )}
-
-                        {!DEBUG ? (
-                            <HelpModal
-                                isShowing={isShowingHelp}
-                                toggle={() => {
-                                    toggleHelp();
-                                }}
-                            />
-                        ) : null}
 
                         {!DEBUG ? (
                             <Menu

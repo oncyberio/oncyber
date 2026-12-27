@@ -1,6 +1,11 @@
 import { forwardRef, type ButtonHTMLAttributes } from "react";
-import styled, { css } from "styled-components";
+import styled from "styled-components";
 import { useCyberTranslation } from "@components/context/I18nContext";
+import {
+    clearGlass,
+    noGlass,
+    useBentGlass,
+} from "@features/content-host/clearGlass";
 import PersonPortrait from "@features/lobby/PersonPortrait";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
 import { chatBadge, type ChatPresence } from "./chatPresence";
@@ -12,7 +17,11 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
     unread?: boolean;
 };
 
-/** The same left edge in both states. Hosts own placement and focus. */
+/**
+ * Home's chat, with Oncyber's mark. Over a world that is the menu's, and the
+ * chat is a speech bubble (./ChatBubble). The same left edge in both states.
+ * Hosts own placement and focus.
+ */
 export const ChatButton = forwardRef<HTMLButtonElement, Props>(
     function ChatButton(
         { open, presence, home, unread, children, ...props },
@@ -26,10 +35,11 @@ export const ChatButton = forwardRef<HTMLButtonElement, Props>(
                 ? t(home ? "{count} online" : "{count} here", { count })
                 : "";
         const badge = presence && chatBadge(presence);
+        const glass = useBentGlass(ref);
         return (
             <Toggle
                 type="button"
-                ref={ref}
+                ref={glass}
                 data-chat-toggle=""
                 aria-expanded={open}
                 title={title ? label + " · " + title : label}
@@ -73,25 +83,12 @@ export const ChatButton = forwardRef<HTMLButtonElement, Props>(
     }
 );
 
-export const chatGlass = css`
-    background: ${lobby.chat.tint};
-    border: 0;
-    box-shadow: ${lobby.chat.rim};
-    -webkit-backdrop-filter: blur(10px) saturate(1.3);
-    backdrop-filter: blur(10px) saturate(1.3);
-    &:is(html[data-lean-ui] *) {
-        backdrop-filter: none;
-        -webkit-backdrop-filter: none;
-    }
-    @media (prefers-reduced-transparency: reduce), (pointer: coarse) {
-        backdrop-filter: none;
-        -webkit-backdrop-filter: none;
-    }
-`;
+/** What the bar that opens out of the button is made of too. */
+export const chatGlass = clearGlass;
 
 const Toggle = styled.button`
     &&[data-chat-toggle] {
-        ${chatGlass}
+        ${clearGlass}
         --disc: ${lobby.chat.disc}px;
         @media (max-width: 680px), (pointer: coarse) {
             --disc: ${lobby.chat.touchDisc}px;
@@ -160,10 +157,7 @@ const Toggle = styled.button`
             }
         }
         &[aria-expanded="true"] {
-            background: none;
-            box-shadow: none;
-            backdrop-filter: none;
-            -webkit-backdrop-filter: none;
+            ${noGlass}
             .chat-symbol img {
                 opacity: 0;
                 transform: scale(0.65);
@@ -200,42 +194,8 @@ const Toggle = styled.button`
             border-radius: 50%;
             background: ${lobby.color.live};
         }
-        /* In a six-control phone dock, attach the portraits to the rim. */
-        &:is([data-dock-action], .dock-button) {
-            justify-content: center;
-            .chat-symbol {
-                flex: none;
-            }
-            .chat-faces,
-            .chat-total {
-                position: absolute;
-                right: -3px;
-                top: -6px;
-                padding: 0;
-            }
-            .chat-faces:has(+ .chat-total) {
-                padding: 0;
-            }
-            .chat-faces > span {
-                width: 16px !important;
-                height: 16px !important;
-            }
-            .chat-total {
-                top: auto;
-                bottom: -1px;
-                border-radius: 12px;
-                line-height: 15px;
-                font-size: 10px;
-                padding-inline: 4px;
-                background: ${base.color.frame};
-            }
-            &[aria-expanded="true"] {
-                ${chatGlass}
-            }
-        }
         @media (prefers-reduced-motion: reduce) {
-            .chat-symbol img,
-            .chat-symbol .chat-cross {
+            .chat-symbol > * {
                 transition: none;
             }
         }

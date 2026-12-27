@@ -397,6 +397,10 @@ const Editor = styled.div`
         outline: none;
         border-color: ${base.color.line.selected};
     }
+    /* The field around it lights up instead. */
+    &&& .handle input:focus-visible {
+        outline: none;
+    }
     button:focus-visible {
         outline: ${base.focus.width}px solid ${base.color.white};
         outline-offset: ${base.focus.offsetLoose}px;

@@ -548,6 +548,8 @@ function ContentDocument({
             </Stage>
             <ExperienceShell
                 title={title}
+                // It isn't ours: what it is stays in sight.
+                titleStays
                 onExit={leave}
                 onHome={leaveHome}
                 status={

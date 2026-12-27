@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import "./menuVisitor.testSetup";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import ExperienceShell from "./ExperienceShell";
@@ -13,7 +14,8 @@ let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let lockedElement: Element | null;
 let originalLock: PropertyDescriptor | undefined;
-const hint = () => container.querySelector('[role="status"]');
+const hint = () =>
+    container.querySelector('[role="status"][data-game-overlay$="-hint"]');
 const render = () => act(() => root.render(<PointerLockHint />));
 const changeLock = (element: Element | null) => {
     lockedElement = element;

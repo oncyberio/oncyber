@@ -1,11 +1,12 @@
 import { css } from "styled-components";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
-
-/** Only collapse actions while chat and controls share the tablet row. */
-export const nativeCompactControlsQuery =
-    "(min-width: 681px) and (max-width: 1100px)";
+import { startScreen as start } from "@styles/tokens/startScreen";
+import { clearGlass, noGlass, tintedGlass } from "./clearGlass";
 
 export const nativePhoneControlsQuery = "(max-width: 680px)";
+
+/** Up to here an open chat and a panel in the middle don't both fit. */
+export const sharedRowQuery = "(max-width: 1100px)";
 
 /** A phone's top-bar gutters, the same in the lobby and in spaces. */
 export const phoneHeaderLeft = `max(${lobby.header.phoneGutter}px, env(safe-area-inset-left, 0px))`;
@@ -20,57 +21,78 @@ export const nativeChatBottom =
     "max(20px, calc(env(safe-area-inset-bottom) + 8px))";
 
 /**
+ * The chat's bubble, and the bar it opens into, are larger than the round
+ * buttons. They reach out around their middle, so the whole row stays on one
+ * line, under the menu's button in the corner above.
+ */
+const around = (start.bubble.size - start.button.size) / 2;
+export const chatLeft = `max(${
+    start.button.left - around
+}px, env(safe-area-inset-left))`;
+export const chatPhoneLeft = `max(${
+    start.button.phoneLeft - around
+}px, env(safe-area-inset-left))`;
+export const chatBottom = `calc(${nativeChatBottom} - ${around}px)`;
+
+/**
  * Just above the dock, where an open panel, a notice and a game's result
  * sit (their bottom): never on the dock's buttons.
  */
 export const aboveDockBottom =
     "max(82px, calc(env(safe-area-inset-bottom) + 74px))";
 
-/**
- * A dock button on a phone held upright: six share the width between the
- * gutters, each up to the phone size.
- */
-export const phoneDockButtonSize = `min(
-    ${lobby.control.dockPhoneMax}px,
-    calc(
-        (
-                100vw - max(16px, env(safe-area-inset-left)) -
-                    max(16px, env(safe-area-inset-right)) - 5 *
-                    ${lobby.control.dockPhoneGap}px
-            ) / 6
-    )
-)`;
-
-/** Align the phone composer and toolbar with the same safe-area gutters. */
+/** On a phone the open chat has the whole row, between the same gutters. */
 export const nativePhoneRow = css`
-    left: max(16px, env(safe-area-inset-left));
+    left: ${chatPhoneLeft};
     right: max(16px, env(safe-area-inset-right));
     width: auto;
     max-width: none;
 `;
 
+/**
+ * The conversation's column in every place: on the line of the buttons, from
+ * the left edge to short of what may stand in the middle.
+ */
+export const conversationColumn = css`
+    left: ${chatLeft};
+    bottom: ${chatBottom};
+    width: ${lobby.chat.width}px;
+    max-width: calc(50vw - ${24 + start.button.size / 2 + 18}px);
+    /* Sideways, the joystick sits right above the closed chat (Joystick). */
+    @media ${nativePhoneLandscapeQuery} {
+        &:not(:has(.lobby-chat[data-open])) {
+            width: ${lobby.chat.phoneLandscapeWidth}px;
+        }
+    }
+`;
+
+/**
+ * How far the message bar reaches when it opens out of the chat's bubble:
+ * on a phone up to the microphone, which stands at its end.
+ */
+export const chatBar = css`
+    --chat-bar: min(
+        ${lobby.chat.width}px,
+        calc(50vw - ${24 + start.button.size / 2 + 18}px)
+    );
+    @media ${nativePhoneControlsQuery} {
+        --chat-bar: calc(
+            100vw -
+                ${2 * start.button.phoneLeft -
+                around +
+                start.beside +
+                start.button.size}px
+        );
+    }
+`;
+
 /** Native chat shares the dock baseline, including the inline phone composer. */
 export const nativeChatPlacement = css`
     position: fixed;
-    left: max(24px, env(safe-area-inset-left));
-    bottom: max(20px, calc(env(safe-area-inset-bottom) + 8px));
-    width: ${lobby.chat.width}px;
-    max-width: calc(50vw - 180px);
     z-index: 10000;
-    @media ${nativeCompactControlsQuery} {
-        max-width: calc(
-            100vw - max(24px, env(safe-area-inset-left)) -
-                max(24px, env(safe-area-inset-right)) - 208px
-        );
-    }
-    @media (max-width: 680px) {
+    ${conversationColumn}
+    @media ${nativePhoneControlsQuery} {
         ${nativePhoneRow}
-        bottom: max(20px, calc(env(safe-area-inset-bottom) + 8px));
-    }
-    /* Sideways, the joystick sits right above the composer (Joystick.tsx). */
-    @media ${nativePhoneLandscapeQuery} {
-        width: ${lobby.chat.phoneLandscapeWidth}px;
-        max-width: none;
     }
 `;
 
@@ -113,29 +135,67 @@ export const experienceControl = css`
     }
 `;
 
-/** A dock button: the same control, as a circle. */
-export const experienceDockControl = css`
-    ${experienceControl}
-    border-radius: ${lobby.control.dockRadius};
-    @media (max-width: 680px) {
-        width: ${lobby.control.dockTouchSize}px;
-        height: ${lobby.control.dockTouchSize}px;
+/** While what it opens is there: white, like what is chosen in the menu. */
+const chosen = css`
+    ${noGlass}
+    background: ${base.color.white};
+    color: ${base.color.paperInk};
+    text-shadow: none;
+    /* The icons are black pictures, turned white over a world. */
+    img.experience-icon {
+        filter: none;
     }
 `;
 
 /**
- * The label over a dock button, in the button's own material so the two
- * read as one thing.
+ * A round button over the world: the menu's, and what the visitor put on.
+ * Under a mouse it stays glass, and the light goes along (./glassTouch).
  */
+export const experienceDockControl = css`
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: ${start.button.size}px;
+    height: ${start.button.size}px;
+    margin: 0;
+    padding: 0;
+    border-radius: ${lobby.control.dockRadius};
+    color: ${base.color.white};
+    cursor: pointer;
+    ${clearGlass}
+    transition: color ${base.motion.fast}ms ease,
+        background-color ${base.motion.fast}ms ease;
+    .experience-icon {
+        translate: var(--ride, none);
+    }
+    /* The menu covers its own button. */
+    &:is([aria-pressed="true"], [aria-expanded="true"]):not(
+            .experience-menu-button
+        ) {
+        ${chosen}
+    }
+    &:focus-visible {
+        outline: ${base.focus.width}px solid ${base.color.white};
+        outline-offset: ${base.focus.offsetLoose}px;
+    }
+    &:disabled {
+        opacity: 0.42;
+        cursor: default;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        transition: none;
+    }
+`;
+
+/** The label over a dock button. */
 export const experienceDockLabel = css`
-    padding: 5px 10px;
-    border: 1px solid ${lobby.control.border};
+    padding: 6px 11px;
     border-radius: 999px;
-    background: ${lobby.control.background};
-    color: ${lobby.color.controlInk};
+    ${tintedGlass}
+    color: ${base.color.white};
     font-size: ${base.font.size.sm}px;
     line-height: 16px;
-    text-shadow: ${lobby.glass.textShadow};
     white-space: nowrap;
     pointer-events: none;
 `;

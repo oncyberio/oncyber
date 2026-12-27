@@ -7,7 +7,6 @@ import {
     useState,
 } from "react";
 import Link from "@components/InAppLink";
-import { nodeEnv } from "@env";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
 import { commerceTokens } from "@styles/tokens/commerce";
 import type { WalletActivity } from "@features/games/commerce/mainnet/WalletActivity";
@@ -26,16 +25,14 @@ import { UserContext } from "@components/context/UserContext";
 import CyberloopMark from "./CyberloopMark";
 import Icon from "./Icon";
 import AccountSidebar from "./AccountSidebar";
-import {
-    manageAtCounter,
-    useAccountWallet,
-} from "@features/games/commerce/accountWallet";
+import { manageAtCounter } from "@features/games/commerce/accountWallet";
 import ProfilePortrait from "@ui/components/ProfilePortrait";
 import { blueAction, compactActionSizing } from "@styles/brand";
 import { showError, showModal } from "@components/Dialogs";
 import { amplitude_logAnalyticsEvent } from "@utils/analytics";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { useHomeName } from "../console/useHomeName";
+import { useAccountSummary } from "./useAccountSummary";
 
 const ConnectModal = dynamic(() => import("@ui/components/ConnectWallet"), {
     ssr: false,
@@ -58,16 +55,6 @@ const AccountDashboard = dynamic(
     () => import("@components/modals/AccountDashboard"),
     { ssr: false }
 );
-
-// A repeatable ticket number for display only. It grants no access, can
-// collide, and never goes into the profile, a payment or a room identifier.
-function unnamedTicket(account: string) {
-    const seed = "oncyber-display/" + account.toLowerCase();
-    let hash = 2166136261;
-    for (let i = 0; i < seed.length; i++)
-        hash = Math.imul(hash ^ seed.charCodeAt(i), 16777619);
-    return "NoName #" + String((hash >>> 0) % 10000).padStart(4, "0");
-}
 
 export default function Header({
     menu,
@@ -97,17 +84,9 @@ export default function Header({
     /** Fallback for guests and members without a saved profile picture. */
     consolePortrait?: string;
 }) {
-    const {
-        user,
-        userData,
-        authenticated,
-        isAnonymous,
-        logout,
-        walletConnection,
-        isSignedIn,
-    } = useContext(UserContext);
+    const { user, userData, logout, walletConnection, isSignedIn } =
+        useContext(UserContext);
     const { t } = useCyberTranslation();
-    const username = userData?.username?.replace(/^@/, "");
 
     const wallet = userData?.walletId || user?.id || "";
     const accountDetail =
@@ -128,7 +107,13 @@ export default function Header({
     const openingFocus = useRef<"first" | "last">("first");
     const accountMenuId = useId();
     const accountButtonId = `${accountMenuId}-trigger`;
-    const signedIn = !!(user?.id && authenticated && !isAnonymous);
+    const {
+        signedIn,
+        name: accountName,
+        unnamed: guestLabel,
+        wallet: preview,
+        balance: summary,
+    } = useAccountSummary(accountOpen);
     const homeName = useHomeName(!!consolePortrait);
     const homeLabel = consolePortrait && (
         <bdi className="home-name" title={signedIn ? homeName : undefined}>
@@ -137,27 +122,6 @@ export default function Header({
     );
 
     const [managing, setManaging] = useState<string>();
-    const preview = useAccountWallet(
-        signedIn && isSignedIn ? String(user.id) : undefined,
-        accountOpen
-    );
-    // This reported placeholder is presentation only. Do not hide other
-    // underscored names or write a replacement to the profile.
-    const guestLabel =
-        nodeEnv.GAME_COMMERCE &&
-        signedIn &&
-        (!username || username.toLowerCase() === "regulatory_tomato");
-    const accountName = guestLabel
-        ? unnamedTicket(String(user.id))
-        : username
-        ? `@${username}`
-        : t("My account");
-    const summary = preview?.mainnet
-        ? preview.amount ??
-          (preview.spendable ? `${preview.spendable} ${t("available")}` : "")
-        : preview?.amount
-        ? `${t("Test")} ${preview.amount}`
-        : "";
     const detail = preview?.address ?? accountDetail;
     const accountLabel = consolePortrait
         ? `${homeName} — ${t("Account menu")}`
@@ -206,35 +170,39 @@ export default function Header({
                 data-game-overlay={immersive ? "header" : undefined}
                 data-game-overlay-edge={immersive ? "top" : undefined}
             >
-                {!consolePortrait && (
-                    <div className="browse-menu">{!immersive && menu}</div>
+                {!consolePortrait && !immersive && (
+                    <div className="browse-menu">{menu}</div>
                 )}
-                <Link
-                    href="/"
-                    className="brand"
-                    aria-label={t("Oncyber home")}
-                    onClick={
-                        onHome
-                            ? (event) => {
-                                  event.preventDefault();
-                                  onHome();
-                              }
-                            : undefined
-                    }
-                >
-                    {consolePortrait ? (
-                        <img src="/brand/oncyber-original.svg" alt="" />
-                    ) : (
-                        <CyberloopMark scrollLinked />
-                    )}
-                    {!consolePortrait && (
-                        <img
-                            className="wordmark"
-                            src="/brand/oncyber-wordmark-white.png"
-                            alt="Oncyber"
-                        />
-                    )}
-                </Link>
+                {/* In a world the mark is the menu's button, and the way
+                    out is in the menu. */}
+                {!immersive && (
+                    <Link
+                        href="/"
+                        className="brand"
+                        aria-label={t("Oncyber home")}
+                        onClick={
+                            onHome
+                                ? (event) => {
+                                      event.preventDefault();
+                                      onHome();
+                                  }
+                                : undefined
+                        }
+                    >
+                        {consolePortrait ? (
+                            <img src="/brand/oncyber-original.svg" alt="" />
+                        ) : (
+                            <CyberloopMark scrollLinked />
+                        )}
+                        {!consolePortrait && (
+                            <img
+                                className="wordmark"
+                                src="/brand/oncyber-wordmark-white.png"
+                                alt="Oncyber"
+                            />
+                        )}
+                    </Link>
+                )}
                 {consolePortrait && <div className="browse-menu">{menu}</div>}
                 <div
                     className="account-actions"
@@ -438,6 +406,11 @@ export default function Header({
             {signedIn && friendsOpen && (
                 <FriendsPanel
                     key={user.id}
+                    onBack={() => {
+                        openingFocus.current = "first";
+                        setFriendsOpen(false);
+                        setAccountOpen(true);
+                    }}
                     onClose={() => setFriendsOpen(false)}
                 />
             )}
@@ -526,6 +499,7 @@ const Container = styled.header`
         position: relative;
         display: flex;
         align-items: center;
+        grid-column: 3;
         justify-self: end;
         gap: 24px;
     }

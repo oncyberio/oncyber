@@ -1,4 +1,11 @@
-import React, { ReactNode, useEffect, useId, useRef, useState } from "react";
+import React, {
+    ReactNode,
+    useEffect,
+    useId,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from "react";
 import { createPortal } from "react-dom";
 import styled from "styled-components";
 import { PadOr } from "@features/controller/PadGlyph";
@@ -19,7 +26,15 @@ import {
 const CONTROLS =
     'button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]';
 
+/**
+ * The last sidebar that went, and when. One that comes right after it, at
+ * the same side, stands in its place: it doesn't slide in once more.
+ */
+let last = { side: "", at: -Infinity };
+const SWAP_MS = 60;
+
 type Props = {
+    id?: string;
     /** Turn it off to play the way out, which ends with `onClose`. */
     open?: boolean;
     title: ReactNode;
@@ -28,6 +43,11 @@ type Props = {
     side?: "left" | "right";
     /** Dims the page. Off when the page beside it is part of what is shown. */
     shade?: boolean;
+    /**
+     * Opened from an open payment, which is in the browser's top layer. It
+     * goes there too, to be over it, and has its size.
+     */
+    overCheckout?: boolean;
     /** Shows Back beside the title. Escape goes back too, before it closes. */
     onBack?: () => void;
     onClose: () => void;
@@ -45,18 +65,20 @@ type Props = {
  * appear above it.
  */
 export default function Sidebar({
+    id,
     open = true,
     title,
     note,
     side = "right",
     shade = true,
+    overCheckout = false,
     onBack,
     onClose,
     children,
     ...marks
 }: Props) {
     const { t } = useCyberTranslation();
-    const id = useId();
+    const titleId = useId();
     const surface = useRef<HTMLDialogElement>(null);
     const [closing, setClosing] = useState(false);
     const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -83,8 +105,17 @@ export default function Sidebar({
         close: () => escape.current(),
     }));
 
+    useLayoutEffect(() => {
+        if (last.side === side && performance.now() - last.at < SWAP_MS)
+            surface.current.dataset.inPlace = "";
+        return () => {
+            last = { side, at: performance.now() };
+        };
+    }, []);
+
     useEffect(() => {
         const previous = document.activeElement as HTMLElement;
+        if (overCheckout) surface.current.showModal();
         const overflow = document.body.style.overflow;
         const closeWindow = openWindow(stacked);
         document.exitPointerLock?.();
@@ -132,13 +163,19 @@ export default function Sidebar({
     return createPortal(
         <Surface
             {...marks}
+            id={id}
             $side={side}
-            $shade={shade}
+            $shade={shade && !overCheckout}
             ref={surface}
-            open
+            open={!overCheckout}
             aria-modal="true"
-            aria-labelledby={id}
+            aria-labelledby={titleId}
+            data-checkout={overCheckout || undefined}
             data-closing={closing || undefined}
+            onCancel={(event) => {
+                event.preventDefault();
+                escape.current();
+            }}
             onKeyDown={onKeyDown}
             onPointerDown={(event) => {
                 if (event.target === event.currentTarget) dismiss();
@@ -157,7 +194,7 @@ export default function Sidebar({
                             </PadOr>
                         </button>
                     )}
-                    <h2 id={id}>{title}</h2>
+                    <h2 id={titleId}>{title}</h2>
                     {note && <small>{note}</small>}
                     <button
                         type="button"
@@ -215,6 +252,17 @@ const Surface = styled.dialog<{ $side: "left" | "right"; $shade: boolean }>`
     .sidebar-scroll {
         ${sidebarScroll}
         padding: 8px 16px 24px;
+    }
+    &[data-in-place]:not([data-closing]),
+    &[data-in-place]:not([data-closing]) > aside {
+        animation: none;
+    }
+    &[data-checkout] {
+        padding: var(--checkout-edge);
+        > aside {
+            width: var(--checkout-width);
+            border-radius: var(--checkout-radius);
+        }
     }
     @media (max-width: ${base.breakpoint.phone}px) {
         /* The smallest phone keeps a title and its note on one line. */

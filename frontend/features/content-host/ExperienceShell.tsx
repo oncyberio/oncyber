@@ -8,47 +8,53 @@ import React, {
 } from "react";
 import { flushSync } from "react-dom";
 import { useMediaQuery } from "@components/hooks/useMediaQuery";
-import { ChatButton } from "@features/social/ChatButton";
+import ChatPiece from "@features/social/ChatPiece";
 import { chatPresence, type ChatPresence } from "@features/social/chatPresence";
 import LobbyChat, { roomLiveCount } from "@features/lobby/LobbyChat";
 import LobbyConversationSurface from "@features/lobby/LobbyConversationSurface";
 import styled from "styled-components";
 import dynamic from "next/dynamic";
-import Icon from "@features/landing-carousel/components/Icon";
-import ConnectionStatus, {
+import {
+    connectionStatusLabel,
     type ConnectionStatusProps,
 } from "@ui/components/ConnectionStatus";
 import InlineError from "@ui/components/InlineError";
-import ExperienceControlIcon, {
-    experienceControlIconAsset,
-} from "@ui/components/ExperienceControlIcon";
 import { brandFoundation } from "@styles/brand";
-import { baseTokens, lobbyTokens } from "@styles/tokens";
-import { goToLobby, goToPreviousExperience } from "@utils/experienceNavigation";
+import { lobbyTokens } from "@styles/tokens";
+import { goToLobby } from "@utils/experienceNavigation";
 import { returnWithParty } from "@features/party/partyLine";
 import { isLobbyDestination } from "@utils/lobbyDestinationBridge";
 import { useIsWorldDocument } from "@features/worlds/worldDocument";
 import { useWorldDock } from "@features/worlds/useWorldDock";
-import { isTypingTarget } from "@features/games/contract/gameInput";
-import Shortcut, {
+import {
     useShortcutDevice,
     type ShortcutProps,
 } from "@features/controller/Shortcut";
-import MenuButton from "@features/oncyber-menu/MenuButton";
-import { useMenuPlace, type MenuPlace } from "@features/oncyber-menu/menuPlace";
+import {
+    useMenuPlace,
+    useOncyberMenuOpen,
+    type MenuPlace,
+} from "@features/oncyber-menu/menuPlace";
+import { OnlyTheMenu } from "@features/oncyber-menu/onlyTheMenu";
+import Pinned from "@features/oncyber-menu/Pinned";
 import { useWorldMenu } from "@features/oncyber-menu/worldMenu";
 import type { WalletActivity } from "@features/games/commerce/mainnet/WalletActivity";
 import {
     aboveDockBottom,
     experienceControl,
-    experienceDockControl,
-    experienceDockLabel,
-    nativeCompactControlsQuery,
     nativePhoneControlsQuery,
     phoneHeaderLeft,
     phoneHeaderRight,
 } from "./experienceChrome";
+import ExperienceIcon from "./ExperienceIcon";
 import PointerLockHint, { usePointerLocked } from "./PointerLockHint";
+import {
+    useActionShortcuts,
+    useWorldControls,
+    WorldCorner,
+    WorldDock,
+    worldDockStyles,
+} from "./WorldControls";
 import {
     subscribeSoundHint,
     soundHintState,
@@ -56,6 +62,9 @@ import {
 } from "@features/sound/soundHint";
 import SoundTooltip from "@features/sound/SoundTooltip";
 import { watchMuteSoundKey } from "@features/sound/soundKey";
+
+export { ExperienceIcon };
+
 // The site's header, with its account menu. It is drawn by the page: in a
 // framed world it is never rendered, and so never fetched.
 const Header = dynamic(
@@ -73,6 +82,8 @@ export interface ExperienceShellAction {
     label: string;
     icon?: string;
     presence?: ChatPresence;
+    /** Something new came in, for the chat's button. */
+    unread?: boolean;
     active?: boolean;
     expanded?: boolean;
     controls?: string;
@@ -96,17 +107,6 @@ export interface ExperienceShellAction {
     buttonRef?: React.Ref<HTMLButtonElement>;
 }
 
-/** What an action's label says: its chord with Control, else its own keys. */
-const actionKeys = ({ shortcut, keys }: ExperienceShellAction) =>
-    shortcut
-        ? {
-              ...keys,
-              // Control on a Mac too: with Command some letters are the
-              // system's own (⌘M puts the window away).
-              keyboard: `Control+${shortcut.replace(/^(Key|Digit)/, "")}`,
-          }
-        : keys;
-
 /**
  * Why the last dock action did not go through, said just above the dock
  * (docs/feedback.md). `onRetry` when running it again can help.
@@ -121,21 +121,20 @@ export interface ExperienceShellNotice {
 /** A world supplies its room connection. The lobby owns the conversation UI. */
 export type ExperienceShellChat = Omit<
     React.ComponentProps<typeof LobbyChat>,
-    "buttonRef"
+    "buttonRef" | "lead" | "onUnread"
 >;
 
 export interface ExperienceShellProps {
     title: string;
     onExit(): void;
     /**
-     * Opens the 2D main page, for the back button of a visitor who did not
-     * come from the lobby. `onExit` when omitted.
+     * Opens the 2D main page, for a visitor who leaves and did not come
+     * from the lobby. `onExit` when omitted.
      */
     onHome?(): void;
-    exitLabel?: string;
     /**
-     * Runs the back button instead of the usual way back, for a page that
-     * has its own (a game asks its frame for a last picture first).
+     * Leaves instead of the usual way out, for a page that has its own (a
+     * game asks its frame for a last picture first).
      */
     onBack?(): void;
     /** A line about the place itself, such as "Ready to enter". */
@@ -149,7 +148,15 @@ export interface ExperienceShellProps {
         ConnectionStatusProps,
         "state" | "count" | "reason" | "action" | "label"
     >;
+    /**
+     * What the place's own buttons do. The Start screen has all of them.
+     * Over the world stand the menu's button, the chat with the microphone
+     * and what is pinned there (features/oncyber-menu/onScreen). None yet
+     * means the world isn't in: the menu's button says which one is coming.
+     */
     actions?: ExperienceShellAction[];
+    /** It goes on saying the place's name, for content not ours. */
+    titleStays?: boolean;
     /** A failure of one of `actions`, shown above the dock. */
     notice?: ExperienceShellNotice;
     chat?: ExperienceShellChat;
@@ -170,9 +177,9 @@ export interface ExperienceShellProps {
      * shown as `data-state` for browser tests and agents to wait on.
      */
     connectionState?: string;
-    /** Makes the top-left title open the space info sidebar for this space. */
+    /** The menu's "About this place" opens the info sidebar of this space. */
     spaceId?: string;
-    /** Runs when the title opens the sidebar (e.g. to close other panels). */
+    /** Runs when that sidebar opens (e.g. to close other panels). */
     onTitleClick?(): void;
     /** Native scenes: invite mouse users to click in and look around. */
     lookHint?: boolean;
@@ -193,44 +200,16 @@ export interface ExperienceShellProps {
     ) => void | Promise<void>;
 }
 
-export function ExperienceIcon({
-    name,
-    size,
-}: {
-    name: string;
-    size?: number;
-}) {
-    if (experienceControlIconAsset(name))
-        return (
-            <ExperienceControlIcon
-                name={name}
-                size={size}
-                className="experience-icon"
-            />
-        );
-    return (
-        <img
-            className="experience-icon"
-            src={`/icons/${name}.svg`}
-            alt=""
-            aria-hidden="true"
-            width={size ?? 18}
-            height={size ?? 18}
-            draggable={false}
-        />
-    );
-}
-
 /** Trusted host UI. Renderers own their scene and lifecycle; this owns no engine. */
 export default function ExperienceShell({
     title,
     onExit,
     onHome,
-    exitLabel = "Back to previous world",
     onBack,
     status,
     connection,
     actions = [],
+    titleStays = false,
     notice,
     chat,
     children,
@@ -249,8 +228,12 @@ export default function ExperienceShell({
 }: ExperienceShellProps) {
     const locked = usePointerLocked();
     const [infoOpen, setInfoOpen] = useState(false);
-    // Inside the site's frame the page draws the header, the title and
-    // Back; the world keeps only its own controls (features/worlds).
+    const openInfo = () => {
+        onTitleClick?.();
+        setInfoOpen(true);
+    };
+    // Inside the site's frame the page draws what stands over the world;
+    // the world keeps only what opens inside it (features/worlds).
     const framedWorld = useIsWorldDocument();
     const leaveForLobby = () => {
         returnWithParty("lobby");
@@ -260,6 +243,45 @@ export default function ExperienceShell({
         returnWithParty("home");
         (onHome ?? onExit)();
     };
+    // None of it is there while the world is still on its way.
+    const inside = actions.length > 0;
+    /** The menu's button says where the visitor is, and how it stands. */
+    const says = !inside || titleStays;
+    const phone = useMediaQuery(nativePhoneControlsQuery);
+    const chatId = useId();
+    const chatButton = useRef<HTMLButtonElement>(null);
+    const switcher = useRef<HTMLButtonElement>(null);
+    const [unread, setUnread] = useState(false);
+    const chatOpen = !!chat && chat.open && !chat.hidden;
+    if (chat && !framedWorld)
+        actions = [
+            {
+                id: "chat",
+                label: chatOpen ? "Close chat" : "Open chat",
+                icon: "message-circle",
+                presence: chatPresence(
+                    chat.social,
+                    roomLiveCount(chat.social),
+                    3
+                ),
+                unread,
+                // From the world: with the chat open, Enter sends.
+                keys: chatOpen ? undefined : { keyboard: "Enter" },
+                expanded: chatOpen,
+                controls: chatId,
+                buttonRef: chatButton,
+                onClick: () => {
+                    document.exitPointerLock?.();
+                    // Commit before focusing so iOS opens its keyboard in
+                    // this tap.
+                    flushSync(() => chat.onOpenChange(!chatOpen));
+                    if (chatOpen) chat.returnFocusRef?.current?.focus();
+                    else chat.inputRef.current?.focus();
+                },
+            },
+            ...actions,
+        ];
+    const alone = connection?.state === "connected" && connection.count < 2;
     const place: MenuPlace = {
         title,
         sound: true,
@@ -271,63 +293,24 @@ export default function ExperienceShell({
                 : isLobbyDestination()
                 ? leaveForLobby()
                 : leaveForHome(),
+        about: spaceId ? openInfo : undefined,
+        tools: actions,
         ...menu,
     };
+    const standing =
+        status ??
+        (connection?.state && !alone
+            ? connection.label ??
+              connectionStatusLabel(connection.state, connection.count)
+            : undefined);
+    place.line ??= standing;
+    // What of it all stands over the world, beside the menu's own button.
+    const { piece, beside, shown } = useWorldControls(place, actions);
+    place.piece = piece;
     useMenuPlace(framedWorld ? null : place);
-    useWorldMenu(framedWorld);
-    // On a phone the chat is a dock button, as in the lobby and spaces:
-    // closed, its lines sit above the dock and the composer is away; open,
-    // the composer takes the dock's row beside the mic and close buttons.
-    const phone = useMediaQuery(nativePhoneControlsQuery);
-    const foldChat = phone && !!chat && !framedWorld;
-    const phoneChatOpen = foldChat && chat.open && !chat.hidden;
-    const chatId = useId();
-    const chatButton = useRef<HTMLButtonElement>(null);
-    const switcher = useRef<HTMLButtonElement>(null);
-    if (foldChat)
-        actions = withPhoneChat(actions, {
-            open: phoneChatOpen,
-            presence: chatPresence(chat.social, roomLiveCount(chat.social)),
-            controls: chatId,
-            buttonRef: chatButton,
-            onClick: () => {
-                document.exitPointerLock?.();
-                // Commit before focusing so iOS opens its keyboard in this tap.
-                flushSync(() => chat.onOpenChange(!phoneChatOpen));
-                if (!phoneChatOpen) chat.inputRef.current?.focus();
-            },
-        });
-    // The dock's shortcuts: Cmd or Ctrl with an action's key. Never a key
-    // on its own, and never while the visitor types.
-    const shortcuts = useRef(actions);
-    shortcuts.current = actions;
-    useEffect(() => {
-        const onMac = /Mac|iPhone|iPad/.test(navigator.platform);
-        const key = (event: KeyboardEvent) => {
-            if (
-                // Control on a Mac, as the tooltip says: Command with some
-                // letters is the system's (⌘M minimizes the window).
-                !(onMac ? event.ctrlKey && !event.metaKey : event.ctrlKey) ||
-                event.altKey ||
-                event.repeat ||
-                event.isComposing ||
-                event.defaultPrevented ||
-                isTypingTarget(event.target)
-            )
-                return;
-            const action = shortcuts.current.find(
-                (candidate) => candidate.shortcut === event.code
-            );
-            if (!action || action.disabled || action.concealed) return;
-            // Only the advertised chord may turn on a microphone.
-            if (action.id === "voice" && (event.shiftKey || event.metaKey))
-                return;
-            event.preventDefault();
-            action.onClick();
-        };
-        window.addEventListener("keydown", key);
-        return () => window.removeEventListener("keydown", key);
-    }, []);
+    const underMenu = useWorldMenu(framedWorld);
+    const menuOpen = useOncyberMenuOpen() || underMenu;
+    useActionShortcuts(actions);
     // Framed, the dock: its buttons are drawn by the page, in this place,
     // and a press comes back here. The world's own stays laid out, unseen,
     // so what opens from a button still opens beside it.
@@ -336,12 +319,17 @@ export default function ExperienceShell({
         soundHintState,
         () => null
     );
-    useWorldDock(framedWorld ? actions : null, connection, localSound);
-    const soundButton = actions.find((action) => action.id === "sound");
+    useWorldDock(
+        framedWorld ? [...actions, ...shown] : null,
+        connection,
+        localSound,
+        place.kind
+    );
+    const soundButton = actions.find(({ id }) => id === "sound");
     const hiddenHints =
+        menuOpen ||
         checkoutOpen ||
-        !!chat?.open ||
-        actions.some((action) => action.expanded) ||
+        actions.some(({ expanded }) => expanded) ||
         dockAway ||
         !!notice?.message;
     const soundNow = localSound ?? framedSound;
@@ -352,7 +340,7 @@ export default function ExperienceShell({
         !phone &&
         // The first hint is about a key: only for who has keys.
         (typed || soundNow?.kind !== "hint") &&
-        actions.length &&
+        inside &&
         !soundButton?.concealed &&
         !soundButton?.disabled
             ? soundNow
@@ -364,89 +352,48 @@ export default function ExperienceShell({
     return (
         <Shell
             data-experience-chrome
-            data-phone-chat-open={phoneChatOpen || undefined}
+            data-inside={inside || undefined}
+            data-chat-open={!!piece.chat?.expanded || undefined}
             aria-label="Oncyber world controls"
             // A camera lock can outlive the frame's input switch. The
             // profile must stay visible while the host owns checkout.
             data-pointer-locked={(locked && !checkoutOpen) || undefined}
+            data-checkout={checkoutOpen || undefined}
             data-wallet-activity={!!walletActivity || undefined}
         >
             <ImmersiveViewportStyle />
+            {/* Out of sight and still at work: its account and sign-in panels
+                are the ones the menu opens. */}
             {showHeader && !framedWorld && (
                 <Header
                     menu={null}
                     search={null}
                     immersive
                     walletActivity={walletActivity}
-                    onHome={leaveForLobby}
                     onConnected={onConnected}
                 />
             )}
-            <div
-                className="experience-place"
-                data-game-overlay="place"
-                data-game-overlay-edge="top"
+            {!framedWorld && (
+                <WorldCorner
+                    keyboard={place.keyboard}
+                    title={says ? title : undefined}
+                    line={says ? standing : undefined}
+                    offline={
+                        inside && connection?.state === "offline"
+                            ? connection
+                            : undefined
+                    }
+                />
+            )}
+            <p
+                className="experience-state"
+                role="status"
+                data-machine={connectionState && "space-connection"}
+                data-state={connectionState}
                 style={framedWorld ? { display: "none" } : undefined}
             >
-                <button
-                    type="button"
-                    className="experience-back"
-                    aria-label={exitLabel}
-                    onClick={() =>
-                        onBack
-                            ? onBack()
-                            : // Back to the 3D lobby only for a visitor who
-                              // came from it; otherwise to the 2D main page.
-                              goToPreviousExperience(
-                                  leaveForLobby,
-                                  leaveForHome,
-                                  () => returnWithParty("home")
-                              )
-                    }
-                >
-                    <Icon name="back" size={17} />
-                </button>
-                <MenuButton keyboard={place.keyboard} />
-                <div
-                    className="experience-title"
-                    data-machine={connectionState && "space-connection"}
-                    data-state={connectionState}
-                >
-                    {spaceId ? (
-                        <button
-                            type="button"
-                            className="experience-title-button"
-                            title={title}
-                            aria-haspopup="dialog"
-                            aria-expanded={infoOpen}
-                            aria-label={`${title}, world info`}
-                            onClick={() => {
-                                onTitleClick?.();
-                                setInfoOpen(true);
-                            }}
-                        >
-                            <span className="experience-title-text">
-                                {title}
-                            </span>
-                            <span
-                                className="experience-title-info"
-                                aria-hidden="true"
-                            >
-                                <ExperienceIcon name="info" size={14} />
-                            </span>
-                        </button>
-                    ) : (
-                        <span title={title}>{title}</span>
-                    )}
-                    {status ? (
-                        <small role="status">{status}</small>
-                    ) : (
-                        connection?.state && (
-                            <ConnectionStatus {...connection} />
-                        )
-                    )}
-                </div>
-            </div>
+                {[title, says && standing].filter(Boolean).join(", ")}
+            </p>
             {infoOpen && spaceId && (
                 <SpaceInfoSidebar
                     id="space-info"
@@ -459,28 +406,23 @@ export default function ExperienceShell({
                 <LobbyConversationSurface
                     id={chatId}
                     className="experience-chat"
-                    data-phone-chat={
-                        foldChat
-                            ? phoneChatOpen
-                                ? "open"
-                                : "closed"
-                            : undefined
-                    }
                     data-hidden={chat.hidden || undefined}
                     data-game-overlay="chat"
                     data-game-overlay-edge="bottom"
-                    data-game-overlay-box={
-                        chat.open || foldChat
-                            ? ".chat-composer"
-                            : "[data-chat-toggle]"
-                    }
+                    data-game-overlay-box=".chat-composer"
                 >
                     <LobbyChat
                         {...chat}
-                        dockToggle={foldChat}
                         buttonRef={switcher}
+                        lead
+                        onUnread={setUnread}
                     />
                 </LobbyConversationSurface>
+            )}
+            {underMenu && <OnlyTheMenu />}
+            {!framedWorld && !dockAway && <ChatPiece {...piece} />}
+            {!framedWorld && !dockAway && (
+                <Pinned place={place} ready={inside} />
             )}
             {notice?.message && (
                 <div className="experience-notice">
@@ -491,113 +433,11 @@ export default function ExperienceShell({
                     />
                 </div>
             )}
-            {actions.length > 0 && (
-                <div
-                    className="experience-dock"
-                    data-game-overlay="dock"
-                    data-game-overlay-edge="bottom"
-                    role="toolbar"
-                    aria-label="World actions"
-                    aria-hidden={framedWorld || dockAway || undefined}
-                    style={
-                        framedWorld || dockAway
-                            ? { visibility: "hidden", pointerEvents: "none" }
-                            : undefined
-                    }
-                >
-                    {actions.map((action) => (
-                        <div
-                            className="experience-dock-item"
-                            key={action.id}
-                            data-experience-action={action.id}
-                            aria-hidden={action.concealed || undefined}
-                        >
-                            {action === soundButton && sound ? (
-                                <SoundTooltip state={sound} />
-                            ) : (
-                                <span
-                                    className="experience-tooltip"
-                                    aria-hidden="true"
-                                >
-                                    {action.label}
-                                    <Shortcut {...actionKeys(action)} />
-                                </span>
-                            )}
-                            {action.id === "chat" ? (
-                                <ChatButton
-                                    ref={action.buttonRef}
-                                    presence={action.presence}
-                                    open={!!action.expanded}
-                                    data-dock-action="chat"
-                                    aria-keyshortcuts={
-                                        actionKeys(action)?.keyboard
-                                    }
-                                    aria-controls={action.controls}
-                                    disabled={
-                                        action.disabled || action.concealed
-                                    }
-                                    onClick={action.onClick}
-                                />
-                            ) : (
-                                <button
-                                    type="button"
-                                    ref={action.buttonRef}
-                                    aria-label={action.label}
-                                    data-dock-action={action.id}
-                                    aria-keyshortcuts={
-                                        actionKeys(action)?.keyboard
-                                    }
-                                    aria-pressed={
-                                        action.expanded == null
-                                            ? action.active
-                                            : undefined
-                                    }
-                                    aria-expanded={action.expanded}
-                                    aria-controls={action.controls}
-                                    disabled={
-                                        action.disabled || action.concealed
-                                    }
-                                    tabIndex={action.concealed ? -1 : undefined}
-                                    onClick={action.onClick}
-                                >
-                                    {action.icon ? (
-                                        <ExperienceIcon name={action.icon} />
-                                    ) : (
-                                        <span aria-hidden="true">
-                                            {action.label.slice(0, 1)}
-                                        </span>
-                                    )}
-                                    {/* Only a live mic gets a dot (green);
-                                    off or waiting shows none (Rayan,
-                                    2026-12-19). */}
-                                    {action.micStatus === "live" && (
-                                        <span
-                                            aria-hidden="true"
-                                            data-mic-status={action.micStatus}
-                                        />
-                                    )}
-                                </button>
-                            )}
-                            {action.badge != null && (
-                                <span
-                                    className="experience-badge"
-                                    aria-hidden="true"
-                                >
-                                    <span
-                                        className="experience-badge-dot"
-                                        data-offline={
-                                            typeof action.badge !== "number" ||
-                                            undefined
-                                        }
-                                    />
-                                    {action.badge}
-                                </span>
-                            )}
-                        </div>
-                    ))}
-                    {!soundButton && sound && <SoundTooltip state={sound} />}
-                </div>
+            {/* Framed, the page draws it: the world only keeps the room. */}
+            {inside && (
+                <WorldDock beside={beside} away={dockAway || framedWorld} />
             )}
+            {sound && <SoundTooltip state={sound} />}
             <PointerLockHint
                 locked={locked}
                 lookHint={lookHint}
@@ -605,38 +445,6 @@ export default function ExperienceShell({
             />
             {children}
         </Shell>
-    );
-}
-
-/**
- * The dock with the chat folded into it on a phone: chat first, and while it's open every other button steps aside.
- */
-export function withPhoneChat(
-    actions: ExperienceShellAction[],
-    chat: {
-        open: boolean;
-        presence?: ChatPresence;
-        controls: string;
-        buttonRef: React.Ref<HTMLButtonElement>;
-        onClick(): void;
-    }
-): ExperienceShellAction[] {
-    const button: ExperienceShellAction = {
-        id: "chat",
-        presence: chat.presence,
-        label: chat.open ? "Close chat" : "Open chat",
-        icon: chat.open ? "x" : "message-circle",
-        // From the world: with the chat open, Enter sends.
-        keys: chat.open ? undefined : { keyboard: "Enter" },
-        expanded: chat.open,
-        controls: chat.controls,
-        buttonRef: chat.buttonRef,
-        onClick: chat.onClick,
-    };
-    return [button, ...actions].map((action) =>
-        chat.open && !["voice", "chat"].includes(action.id)
-            ? { ...action, concealed: true }
-            : action
     );
 }
 
@@ -700,33 +508,25 @@ const Shell = styled.div`
     pointer-events: none;
     color: #e8e9ec;
     --landing-header-height: ${lobbyTokens.header.experienceHeight}px;
-    --dock-label-gap: 12px;
     --accent: #d3ec42;
     > header {
         margin: 0 ${lobbyTokens.header.experienceGutter}px;
         pointer-events: none;
     }
-    /* While looking around, the top bar steps aside until Esc. */
-    > header,
-    .experience-place {
+    /* In a world the menu has the account. It is here for a purchase, also
+       for one that settles while the game still owns the pointer. */
+    > header {
         transition: opacity 180ms ease, transform 180ms ease;
+        @media (prefers-reduced-motion: reduce) {
+            transition: none;
+        }
     }
-    /* A repeat purchase can settle while the game still owns the pointer. */
-    &[data-pointer-locked]:not([data-wallet-activity]) > header,
-    &[data-pointer-locked][data-wallet-activity] > header .brand,
-    &[data-pointer-locked] .experience-place {
+    &:not([data-wallet-activity]):not([data-checkout]) > header {
         opacity: 0;
         transform: translateY(-8px);
         visibility: hidden;
         pointer-events: none;
     }
-    @media (prefers-reduced-motion: reduce) {
-        > header,
-        .experience-place {
-            transition: none;
-        }
-    }
-    > header .brand,
     > header .account-actions {
         pointer-events: auto;
     }
@@ -739,126 +539,16 @@ const Shell = styled.div`
         outline: 2px solid #e8e9ec;
         outline-offset: 3px;
     }
-    .experience-icon {
-        display: block;
-        flex-shrink: 0;
-    }
-    img.experience-icon {
-        filter: invert(1);
-    }
-    .experience-place {
+    ${worldDockStyles}
+    /* Said, not drawn: where the visitor is and how it stands. */
+    .experience-state {
         position: absolute;
-        top: 24px;
-        left: 24px;
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        max-width: calc(50% - 110px);
-        pointer-events: auto;
-    }
-    .experience-back,
-    .experience-menu > button {
-        ${experienceControl}
-    }
-    .experience-menu {
-        position: relative;
-        .pad-glyph {
-            display: inline-flex;
-            font-size: 24px;
-        }
-        .experience-tooltip {
-            top: calc(100% + 8px);
-            bottom: auto;
-            left: 0;
-            transform: none;
-        }
-    }
-    .experience-title {
-        min-width: 0;
-        font-size: 14px;
-        font-weight: 400;
-        /* Even line boxes stay on whole pixels beside the 40/44px controls. */
-        line-height: 20px;
-    }
-    .experience-title > span,
-    .experience-title-text {
-        display: block;
-        white-space: nowrap;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
         overflow: hidden;
-        text-overflow: ellipsis;
-    }
-    .experience-title-button {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-    }
-    .experience-title-text {
-        min-width: 0;
-    }
-    .experience-title-info {
-        display: grid;
-        place-items: center;
-        flex: 0 0 auto;
-        opacity: 0.6;
-        transition: opacity 0.15s;
-    }
-    .experience-title-info .experience-icon {
-        width: 14px;
-        height: 14px;
-    }
-    .experience-title-button:hover .experience-title-info,
-    .experience-title-button:focus-visible .experience-title-info {
-        opacity: 1;
-    }
-    .experience-title-button {
-        /* The negative margins keep the text aligned; give them back here. */
-        max-width: calc(100% + 12px);
-        margin: -2px -6px;
-        padding: 2px 6px;
-        border: 0;
-        border-radius: 6px;
-        background: transparent;
-        color: inherit;
-        font: inherit;
-        line-height: inherit;
-        text-align: left;
-        cursor: pointer;
-    }
-    .experience-title-button:hover {
-        background: #ffffff14;
-    }
-    .experience-title-button:focus-visible {
-        outline: 2px solid #e8e9ec;
-        outline-offset: 1px;
-    }
-    .experience-title small {
-        display: block;
-        margin-top: 4px;
-        color: #969aa3;
-        font-size: 11px;
-        line-height: 16px;
-    }
-    /* The shared connection line sits where the status line does. */
-    .experience-title .presence-status,
-    .experience-title .presence-reason {
-        line-height: 16px;
-    }
-    /* Lighter than elsewhere: this line sits straight on the world. */
-    .experience-title .presence-status {
-        color: ${lobbyTokens.color.tooltipInk};
-    }
-    .experience-dock {
-        position: absolute;
-        left: 50%;
-        bottom: max(20px, calc(env(safe-area-inset-bottom) + 8px));
-        transform: translateX(-50%);
-        display: flex;
-        gap: 8px;
-        max-width: calc(100% - 24px);
-        pointer-events: auto;
-    }
-    .experience-dock-item {
-        position: relative;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
     /* Above the dock, where the open panels sit. */
     .experience-notice {
@@ -874,158 +564,13 @@ const Shell = styled.div`
     .experience-notice > [role="alert"] {
         background: #14161be6;
     }
-    .experience-dock-item > button {
-        ${experienceDockControl}
-    }
-    .experience-tooltip {
-        &:not([data-sound-hint]) {
-            ${experienceDockLabel}
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-        }
-        position: absolute;
-        bottom: calc(100% + var(--dock-label-gap));
-        left: 50%;
-        transform: translateX(-50%);
-        opacity: 0;
-        visibility: hidden;
-    }
-    .experience-tooltip[data-sound-hint] {
-        opacity: 1;
-        visibility: visible;
-        @media (hover: none) and (pointer: coarse) {
-            display: none;
-        }
-    }
-    /* A neighbouring button's label takes precedence in this one row. */
-    .experience-dock:has(
-            .experience-dock-item:not([data-experience-action="sound"]):hover,
-            .experience-dock-item:not([data-experience-action="sound"])
-                :focus-visible
-        )
-        [data-sound-hint] {
-        visibility: hidden;
-    }
-    /* Show on hover or keyboard focus only (a clicked button keeps focus, so
-       :focus-within left labels stuck), and fade out after a few seconds. */
-    .experience-menu:hover .experience-tooltip,
-    .experience-menu:has(:focus-visible) .experience-tooltip,
-    .experience-dock-item:hover .experience-tooltip:not([data-sound-hint]),
-    .experience-dock-item:has(:focus-visible)
-        .experience-tooltip:not([data-sound-hint]) {
-        animation: experience-tooltip-life 2.6s ease forwards;
-    }
-    @keyframes experience-tooltip-life {
-        0% {
-            opacity: 0;
-            visibility: visible;
-        }
-        6%,
-        88% {
-            opacity: 1;
-            visibility: visible;
-        }
-        100% {
-            opacity: 0;
-            visibility: hidden;
-        }
-    }
-    /* An open panel stands on the dock, right where the labels appear, so
-       none shows underneath it (the lobby's dock does the same). */
-    .experience-dock:has([aria-expanded="true"]) .experience-tooltip {
-        animation: none;
-        opacity: 0;
-        visibility: hidden;
-    }
-    [data-experience-action="voice"] > button {
-        position: relative;
-    }
-    .experience-dock-item > button > [data-mic-status] {
-        position: absolute;
-        right: 0;
-        bottom: 0;
-        width: 9px;
-        height: 9px;
-        border-radius: 50%;
-        box-sizing: content-box;
-        border: 2px solid ${baseTokens.color.paperInk};
-        background: ${lobbyTokens.color.micOn};
-        pointer-events: none;
-    }
-    /* The lobby's count: a live dot and the number, under the button's
-       corner. */
-    .experience-badge {
-        position: absolute;
-        right: -5px;
-        bottom: -5px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 3px;
-        min-width: 20px;
-        height: 16px;
-        padding: 0 4px;
-        box-sizing: border-box;
-        color: #c2c5cc;
-        font-size: 9px;
-        font-variant-numeric: tabular-nums;
-        line-height: 1;
-        background: #14161b;
-        border: 1px solid #ffffff18;
-        border-radius: 6px;
-        pointer-events: none;
-    }
-    .experience-badge-dot {
-        width: 3px;
-        height: 3px;
-        border-radius: 50%;
-        background: #2cf8d5;
-    }
-    .experience-badge-dot[data-offline] {
-        background: #ff6161;
-    }
     /* The parent lobby puts its party conversation in this same spot. */
-    html[data-party-chat-open] & .experience-chat,
-    html[data-party-chat-open] & [data-experience-action="chat"] {
+    html[data-party-chat-open] & .experience-chat {
         display: none;
-    }
-    /* Keep the composer on the lobby baseline, even when the parent
-       replaces it with party chat. The compact dock sits to its right. */
-    @media ${nativeCompactControlsQuery} {
-        .experience-chat ~ .experience-dock,
-        .experience-chat ~ #game-more-options {
-            left: auto;
-            right: max(24px, env(safe-area-inset-right));
-            transform: none;
-        }
     }
     @media (max-width: 680px) {
         > header {
             margin: 0 ${phoneHeaderRight} 0 ${phoneHeaderLeft};
-        }
-        .experience-place {
-            top: 22px;
-            left: ${phoneHeaderLeft};
-            /* Stop short of the centred logo (about 40px wide). The menu
-               says the whole name. */
-            max-width: calc(50% - 38px);
-            gap: 6px;
-        }
-        .experience-title {
-            font-size: 12px;
-            line-height: 18px;
-        }
-        /* The count sits right under the title on phones (Rayan,
-           2026-12-03: the gap read as too much). */
-        .experience-title small,
-        .experience-title .presence-status,
-        .experience-title .presence-reason {
-            margin-top: 0;
-            line-height: 14px;
-        }
-        .experience-dock {
-            gap: 6px;
         }
     }
 `;

@@ -1,7 +1,12 @@
 import { chatPresence } from "@features/social/chatPresence";
+import { useChatUnread } from "@features/social/chatUnread";
 import { claimPad } from "@features/controller/pagePad";
 import { useWorldButton } from "@features/controller/useWorldButton";
-import { useOncyberMenuOpen } from "@features/oncyber-menu/menuPlace";
+import {
+    SPACE_EMOTE_KEYS,
+    useOncyberMenuOpen,
+    usePins,
+} from "@features/oncyber-menu/menuPlace";
 import { passwordRefusalMessage } from "@components/_3DExhibit-v2/utils/gating";
 import { goToExperience } from "@utils/experienceNavigation";
 import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
@@ -10,7 +15,6 @@ import {
     asksTravelChoice,
     clearTravelChoice,
 } from "@features/social/TravelChoice";
-import { phoneDockStyles } from "./phoneDock";
 import React, { useEffect, useRef, useState } from "react";
 import { useVrm } from "@components/context/VrmContext";
 import { worldDocument } from "@features/worlds/worldDocument";
@@ -39,10 +43,7 @@ import type { SpacePanel } from "@components/_3DExhibit-v2/ui/ControlPanel/conte
 import { EMOTES } from "@components/_3DExhibit-v2/three/factory/player/instanceavatarvrm/constants";
 import { showPrompt } from "@components/Dialogs";
 import { useMediaQuery } from "@components/hooks/useMediaQuery";
-import {
-    nativeCompactControlsQuery,
-    nativePhoneControlsQuery,
-} from "./experienceChrome";
+import { nativePhoneControlsQuery, sharedRowQuery } from "./experienceChrome";
 import AdminControlsPanel, { ADMIN_CONTROLS } from "./AdminControlsPanel";
 import EmotePanel from "@features/lobby/EmotePanel";
 import {
@@ -65,18 +66,20 @@ import {
 import SpaceTravelAll from "./SpaceTravelAll";
 import type { LobbyDestination } from "@features/lobby/sceneTypes";
 import NativeVisitorPanel, { nativePanelTitles } from "./NativeVisitorPanel";
+import SpaceOnScreenPeople from "./SpaceOnScreenPeople";
+import { spaceKind } from "./spaceKind";
 import {
     offersAiSidebar,
     setWorldScripts,
     useWorldScripts,
     WORLD_SCRIPTS_ENABLED,
 } from "@features/world-scripts/store";
-import { spacePeople } from "./spacePeople";
 import ExperienceShell, {
     ExperienceIcon,
     ExperienceShellAction,
     ExperienceShellProps,
 } from "./ExperienceShell";
+import { AboveDock } from "./WorldControls";
 
 /**
  * Why the visitor is offline, for each way a connection can end. The action
@@ -116,13 +119,17 @@ export default function NativeExperienceChrome({
     mobile = false,
     onEmote,
 }: {
-    exhibit: { id?: string; info?: { headline?: string } };
+    exhibit: {
+        id?: string;
+        info?: { headline?: string; room?: string; tags?: string[] };
+    };
     children?: React.ReactNode;
     mobile?: boolean;
     onEmote?: (index: number, name: string) => Promise<void> | void;
 }) {
     const router = useRouter();
-    const compactControls = useMediaQuery(nativeCompactControlsQuery);
+    // Where an open chat and a panel in the middle don't both fit.
+    const narrow = useMediaQuery(sharedRowQuery);
     const phoneControls = useMediaQuery(nativePhoneControlsQuery);
     const world = useWorld();
     const {
@@ -184,11 +191,8 @@ export default function NativeExperienceChrome({
     const restoreSearchFocus = useRef(false);
     const emoteButton = useRef<HTMLButtonElement>(null);
     const avatarButton = useRef<HTMLButtonElement>(null);
-    const peopleButton = useRef<HTMLButtonElement>(null);
     const moreButton = useRef<HTMLButtonElement>(null);
-    const phoneChatOpen = phoneControls && chat.isMobileChatOpen;
     const chatButton = useRef<HTMLButtonElement>(null);
-    const emoteReturnFocus = compactControls ? moreButton : emoteButton;
     const emotePanel = useRef<HTMLElement>(null);
     const restoreEmoteFocus = useRef(false);
     const morePanel = useRef<HTMLDivElement>(null);
@@ -199,18 +203,17 @@ export default function NativeExperienceChrome({
     useEffect(() => {
         if (!emotesOpen && restoreEmoteFocus.current) {
             restoreEmoteFocus.current = false;
-            emoteReturnFocus.current?.focus();
+            emoteButton.current?.focus();
         }
-    }, [emotesOpen, emoteReturnFocus]);
-    const closePhoneChat = () => {
-        if (!phoneControls) return;
-        chat.setIsMobileChatOpen(false);
+    }, [emotesOpen]);
+    const makeRoom = () => {
+        if (!narrow) return;
+        chat.setIsChatOpen(false);
         chat.setIsTyping(false);
     };
     useEffect(() => {
-        if (!phoneChatOpen) return;
-        dispatchSpacePanel({ type: "close" });
-    }, [phoneChatOpen]);
+        if (narrow && chat.isChatOpen) dispatchSpacePanel({ type: "close" });
+    }, [narrow, chat.isChatOpen]);
     const menuOpen = useOncyberMenuOpen();
     useEffect(() => {
         if (menuOpen) dispatchSpacePanel({ type: "close" });
@@ -221,7 +224,7 @@ export default function NativeExperienceChrome({
     // studio, or by the page around a framed world.
     useEffect(() => {
         if (!worldScripts.panelOpen) return;
-        closePhoneChat();
+        makeRoom();
         dispatchSpacePanel({ type: "close" });
     }, [worldScripts.panelOpen]);
     // Search, opened by a moderator to choose where everyone goes.
@@ -234,7 +237,7 @@ export default function NativeExperienceChrome({
         setSearchForEveryone(true);
     };
     const openSearch = () => {
-        closePhoneChat();
+        makeRoom();
         document.exitPointerLock?.();
         setSearchMounted(true);
         dispatchSpacePanel({ type: "open", panel: "search" });
@@ -298,13 +301,14 @@ export default function NativeExperienceChrome({
                 destination: everyone,
                 forEveryone: searchForEveryone,
             })
-        )
+        ) {
             return askTravelChoice({
                 destination: everyone,
                 others: travelOthers,
                 onEveryone: () => travelEveryone(destination, everyone),
                 onAlone: () => travelAlone(destination),
             });
+        }
         travelAlone(destination);
     };
     useEffect(() => {
@@ -326,11 +330,7 @@ export default function NativeExperienceChrome({
         if (!peopleOpen) return;
         const dismiss = (event: PointerEvent) => {
             const target = event.target as Element | null;
-            if (
-                target?.closest?.("#lobby-people") ||
-                peopleButton.current?.contains(target) ||
-                moreButton.current?.contains(target)
-            )
+            if (target?.closest?.("#lobby-people, [data-people-on-screen]"))
                 return;
             setPeopleOpen(false);
         };
@@ -357,6 +357,14 @@ export default function NativeExperienceChrome({
     }, []);
     const multiplayer = selectedMode === Mode.MULTIPLAYER;
     const canModerate = multiplayer && room.isMod;
+    const chatOpen = !!chat.isChatOpen;
+    const unread = useChatUnread();
+    const place = {
+        id: exhibit.id ?? "",
+        kind: spaceKind(exhibit.info),
+        emoteKeys: SPACE_EMOTE_KEYS,
+    };
+    const pin = usePins(place);
     // U also opens the visitor list for non-moderators. Only the queue
     // is restricted. Each row updates its actions when the role changes.
     const hideQueue = currentTab === "voiceRequests" && !canModerate;
@@ -445,7 +453,7 @@ export default function NativeExperienceChrome({
         []
     );
     const toggleTab = (panel: Exclude<SpacePanel, "">) => {
-        closePhoneChat();
+        makeRoom();
         document.exitPointerLock?.();
         // In the site's frame the avatar picker is the page's: it holds
         // the account whose avatars are listed and where the choice is
@@ -499,6 +507,10 @@ export default function NativeExperienceChrome({
             document.removeEventListener("pointerdown", dismiss);
         };
     }, [emotesOpen, moreOpen]);
+    const togglePeople = () => {
+        makeRoom();
+        setPeopleOpen(!peopleOpen);
+    };
     const actions: ExperienceShellAction[] = [
         {
             id: "voice",
@@ -532,7 +544,7 @@ export default function NativeExperienceChrome({
                     void voice.toggleMuted();
             },
         },
-        ...(phoneControls && multiplayer
+        ...(multiplayer
             ? [
                   {
                       id: "chat",
@@ -549,12 +561,14 @@ export default function NativeExperienceChrome({
                                       ? "offline"
                                       : "connected",
                           },
-                          room.numOfUsers || 0
+                          room.numOfUsers || 0,
+                          3
                       ),
-                      label: phoneChatOpen ? "Close chat" : "Open chat",
-                      icon: phoneChatOpen ? "x" : "message-circle",
-                      keys: phoneChatOpen ? undefined : { keyboard: "Enter" },
-                      expanded: !!phoneChatOpen,
+                      unread,
+                      label: chatOpen ? "Close chat" : "Open chat",
+                      icon: "message-circle",
+                      keys: chatOpen ? undefined : { keyboard: "Enter" },
+                      expanded: chatOpen,
                       controls: "native-room-chat",
                       disabled: chat.active === false,
                       buttonRef: chatButton,
@@ -562,12 +576,12 @@ export default function NativeExperienceChrome({
                           document.exitPointerLock?.();
                           // Commit before focusing so iOS opens its keyboard in this tap.
                           flushSync(() => {
-                              dispatchSpacePanel({ type: "close" });
+                              if (narrow) dispatchSpacePanel({ type: "close" });
                               chat.setIsChatDisplayed(true);
-                              chat.setIsMobileChatOpen(!phoneChatOpen);
-                              if (phoneChatOpen) chat.setIsTyping(false);
+                              chat.setIsChatOpen(!chatOpen);
+                              if (chatOpen) chat.setIsTyping(false);
                           });
-                          if (!phoneChatOpen)
+                          if (!chatOpen)
                               document
                                   .querySelector<HTMLInputElement>(
                                       ".chat-container input"
@@ -596,7 +610,7 @@ export default function NativeExperienceChrome({
             keys: { pad: emotesPad },
             buttonRef: emoteButton,
             onClick: () => {
-                closePhoneChat();
+                makeRoom();
                 document.exitPointerLock?.();
                 dispatchSpacePanel({ type: "toggle", panel: "emotes" });
             },
@@ -604,13 +618,12 @@ export default function NativeExperienceChrome({
         ...(multiplayer
             ? [
                   {
+                      // Who is here, and everything there is to do with
+                      // them. A pin keeps the list alone on the screen.
                       id: "people",
                       label: "People",
                       icon: "users",
-                      active: peopleOpen,
                       expanded: peopleOpen,
-                      controls: "lobby-people",
-                      buttonRef: peopleButton,
                       // Agrees with the line under the title: a count only
                       // while connected, a dash as in the lobby otherwise.
                       badge: !presence
@@ -618,7 +631,7 @@ export default function NativeExperienceChrome({
                           : presence.state === "connected"
                           ? presence.count
                           : "—",
-                      onClick: () => toggleTab("people"),
+                      onClick: togglePeople,
                   },
               ]
             : []),
@@ -653,6 +666,21 @@ export default function NativeExperienceChrome({
                   },
               ]
             : []),
+        // These two are only ever in the Start screen.
+        {
+            id: "settings",
+            label: "Space settings",
+            onClick: () => toggleTab("settings"),
+        },
+        ...(canModerate
+            ? [
+                  {
+                      id: "admin",
+                      label: ADMIN_CONTROLS,
+                      onClick: () => toggleTab("admin"),
+                  },
+              ]
+            : []),
         {
             id: "more",
             label: phoneControls && moreOpen ? "Close More" : "More",
@@ -662,70 +690,35 @@ export default function NativeExperienceChrome({
             controls: "native-more-options",
             buttonRef: moreButton,
             onClick: () => {
-                closePhoneChat();
+                makeRoom();
                 document.exitPointerLock?.();
                 dispatchSpacePanel({ type: "toggle", panel: "more" });
             },
         },
     ];
-    const secondaryActions = actions.filter(
-        (action) =>
-            (compactControls && ["avatar", "emotes"].includes(action.id)) ||
-            (phoneControls && action.id === "people")
-    );
-    const dockActions = actions
-        .filter((action) => !secondaryActions.includes(action))
-        .sort(
-            (left, right) =>
-                Number(right.id === "chat") - Number(left.id === "chat")
-        )
-        .map((action) => ({
-            ...action,
-            concealed: phoneChatOpen && !["voice", "chat"].includes(action.id),
-        }));
     return (
         <NativeChromeFrame
             data-machine="space-panel"
             data-state={spacePanel || "none"}
-            data-compact-controls={compactControls || undefined}
-            data-phone-chat-open={phoneChatOpen || undefined}
-            data-emotes-open={emotesOpen || undefined}
-            data-search-open={searchOpen || undefined}
             data-avatars-open={avatarsOpen || undefined}
         >
             <ExperienceShell
                 title={exhibit.info?.headline || "Untitled world"}
                 spaceId={exhibit.id}
                 onTitleClick={() => {
-                    closePhoneChat();
+                    makeRoom();
                     dispatchSpacePanel({ type: "close" });
                 }}
                 onExit={() => void router.push("/")}
-                menu={{
-                    settingsRows: [
-                        {
-                            id: "space-settings",
-                            label: "Space settings",
-                            run: () => toggleTab("settings"),
-                        },
-                    ],
-                    ...(multiplayer
-                        ? {
-                              people: spacePeople(
-                                  chat.admins,
-                                  chat.users,
-                                  room.sessionId
-                              ).filter((person) => !person.isLocal),
-                              openPeople: () => setPeopleOpen(true),
-                          }
-                        : {}),
-                }}
+                menu={place}
                 connection={presence}
                 connectionState={connection}
                 onConnected={onConnect}
                 lookHint
                 notice={notice ? { message: notice } : undefined}
-                actions={dockActions.map((action) => ({
+                // Search and the avatar picker own the bottom of the screen.
+                dockAway={searchOpen || avatarsOpen}
+                actions={actions.map((action) => ({
                     ...action,
                     // Any other step replaces the old message.
                     onClick: () => {
@@ -816,13 +809,14 @@ export default function NativeExperienceChrome({
                 {/* Someone picked in the space: the person sidebar. */}
                 {currentTab === "profile-explore" && children}
                 {emotesOpen && (
-                    <EmotePanelPosition>
+                    <AboveDock>
                         <EmotePanel
                             id="native-emotes"
+                            pin={pin("emotes")}
                             mobile={phoneControls}
                             items={EMOTES}
                             panelRef={emotePanel}
-                            returnFocusRef={emoteReturnFocus}
+                            returnFocusRef={emoteButton}
                             onClose={closeEmotes}
                             onStop={() => {
                                 world.current?.playEmote(-1);
@@ -841,36 +835,30 @@ export default function NativeExperienceChrome({
                                 closeEmotes();
                             }}
                         />
-                    </EmotePanelPosition>
+                    </AboveDock>
                 )}
                 {avatarsOpen && (
                     <SpaceAvatarPicker
                         onClose={() => {
                             setAvatarsOpen(false);
                             requestAnimationFrame(() =>
-                                (compactControls
-                                    ? moreButton
-                                    : avatarButton
-                                ).current?.focus()
+                                avatarButton.current?.focus()
                             );
                         }}
+                    />
+                )}
+                {multiplayer && (
+                    <SpaceOnScreenPeople
+                        on={pin("people").on}
+                        onOpen={togglePeople}
+                        onTakeOff={pin("people").turn}
                     />
                 )}
                 {peopleOpen && (
                     <SpacePeoplePanel
                         status={connection}
-                        returnFocusRef={
-                            phoneControls ? moreButton : peopleButton
-                        }
+                        pin={pin("people")}
                         onClose={() => setPeopleOpen(false)}
-                        onBack={
-                            phoneControls
-                                ? () => {
-                                      focusOnReturn("People");
-                                      setMoreOpen(true);
-                                  }
-                                : undefined
-                        }
                         onTravelAll={openSearchForEveryone}
                     />
                 )}
@@ -929,13 +917,6 @@ export default function NativeExperienceChrome({
                                 ]}
                             />
                             <MoreGroup name="This space" tone="main">
-                                {secondaryActions.map((action) => (
-                                    <MoreAction
-                                        key={action.id}
-                                        label={action.label}
-                                        onClick={action.onClick}
-                                    />
-                                ))}
                                 {!mobile && (
                                     <MoreAction
                                         label="Space controls"
@@ -1036,22 +1017,6 @@ export default function NativeExperienceChrome({
                                 )}
                             </MoreGroup>
                             <MoreGroup tone="quiet">
-                                {multiplayer && !phoneControls && (
-                                    <MoreAction
-                                        icon="message-circle"
-                                        label={
-                                            chat.isChatDisplayed
-                                                ? "Hide chat"
-                                                : "Show chat"
-                                        }
-                                        onClick={() => {
-                                            chat.setIsChatDisplayed(
-                                                !chat.isChatDisplayed
-                                            );
-                                            setMoreOpen(false);
-                                        }}
-                                    />
-                                )}
                                 <MoreAction
                                     icon="send"
                                     label="Send feedback"
@@ -1068,28 +1033,6 @@ export default function NativeExperienceChrome({
 
 const NativeChromeFrame = styled.div`
     display: contents;
-    &[data-compact-controls] .experience-dock,
-    &[data-compact-controls] #native-more-options,
-    &[data-compact-controls] [data-native-utility-panel] {
-        left: auto;
-        right: max(24px, env(safe-area-inset-right));
-        transform: none;
-    }
-    ${phoneDockStyles}
-    @media (max-width: 680px) {
-        &[data-compact-controls] #native-more-options,
-        &[data-compact-controls] [data-native-utility-panel] {
-            left: 50%;
-            right: auto;
-            transform: translateX(-50%);
-        }
-    }
-    @media (min-width: 681px) {
-        &[data-emotes-open] .experience-dock {
-            visibility: hidden;
-            pointer-events: none;
-        }
-    }
     /* A utility panel (settings, people in this space, ...) stands on the
        dock too, though no dock button is marked as open for it. */
     &:has([data-native-utility-panel]) .experience-tooltip {
@@ -1098,12 +1041,7 @@ const NativeChromeFrame = styled.div`
         visibility: hidden;
     }
     /* The avatar picker owns the bottom of the screen, as in the lobby. */
-    &[data-avatars-open] .experience-dock,
     &[data-avatars-open] .experience-notice {
-        visibility: hidden;
-        pointer-events: none;
-    }
-    &[data-search-open] .experience-dock {
         visibility: hidden;
         pointer-events: none;
     }
@@ -1125,23 +1063,10 @@ const SearchPanelPosition = styled.div`
 // restores normal controls.
 const HideSearchObstructions = createGlobalStyle`
     .chat-container,
-    [data-world-tips],
+    [data-game-overlay="movement"],
     .mobile-joystick,
     .jump-btn {
         visibility: hidden;
         pointer-events: none;
-    }
-`;
-
-const EmotePanelPosition = styled.div`
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: max(20px, calc(env(safe-area-inset-bottom) + 8px));
-    @media ${nativeCompactControlsQuery} {
-        bottom: max(80px, calc(env(safe-area-inset-bottom) + 68px));
-    }
-    @media (max-width: 680px) {
-        bottom: max(82px, calc(env(safe-area-inset-bottom) + 70px));
     }
 `;

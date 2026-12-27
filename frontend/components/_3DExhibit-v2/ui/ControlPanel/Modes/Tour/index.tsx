@@ -1,3 +1,5 @@
+import { oncyberMenuOpen } from "@features/controller/controllerStore";
+import { worldDocument } from "@features/worlds/worldDocument";
 import ProfileBtn from "../shared/ProfileBtn";
 import { usePanel } from "../../context/PanelProvider";
 import {
@@ -23,6 +25,8 @@ export default function TourPanel() {
     const { t } = useCyberTranslation();
 
     const intervalRef = useRef(null);
+    const pageMenu = useRef(false);
+    const covered = () => oncyberMenuOpen() || pageMenu.current;
 
     const world = useWorld();
 
@@ -30,9 +34,15 @@ export default function TourPanel() {
     // !TODO: How to handle artwork info and panel at the same time???
 
     useEffect(() => {
+        // In a framed visit it is the parent, not this document, that draws
+        // Start. Keep the current work in view while navigating its menu.
+        const stop = worldDocument()?.listen((kind, data) => {
+            if (kind === "menu-open") pageMenu.current = data?.open === true;
+        });
         handlePlay();
 
         function handleKeyDown(e) {
+            if (covered() || e.defaultPrevented) return;
             if (e.code === "ArrowLeft") {
                 handlePrev();
             } else if (e.code === "ArrowRight") {
@@ -43,6 +53,7 @@ export default function TourPanel() {
         window.addEventListener("keydown", handleKeyDown);
 
         return () => {
+            stop?.();
             window.removeEventListener("keydown", handleKeyDown);
 
             if (intervalRef.current) {
@@ -64,6 +75,7 @@ export default function TourPanel() {
         }
 
         intervalRef.current = setInterval(() => {
+            if (covered()) return;
             world.current.setState("EXPOSITION", { next: true });
         }, TRANSITION_INTERVAL);
 

@@ -16,18 +16,29 @@ import {
     storedLayout,
     storeLayout,
 } from "../../../games/runtime/src/padLink";
+import {
+    cleanControls,
+    type ControlGroup,
+} from "../../../games/runtime/src/controls";
 import { padHardware } from "./padHardware";
 
 /**
  * The page's own screens over a world, and the visitor's controller
- * choices. One screen at a time: the Oncyber menu (features/oncyber-menu),
- * the Controller panel it leads to, or the screen that changes buttons.
+ * choices. One screen at a time: the Oncyber menu (features/oncyber-menu)
+ * or the Controller panel it leads to. The screen that changes buttons
+ * stands over the menu, which is still there when it closes.
  */
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((listener) => listener());
 
 /** The Oncyber menu's pages; "menu" is the one it opens on. */
-export type OncyberMenuPage = "menu" | "party" | "friends" | "settings";
+export type OncyberMenuPage =
+    | "menu"
+    | "people"
+    | "party"
+    | "friends"
+    | "controls"
+    | "settings";
 let menu: OncyberMenuPage | null = null;
 /** Where the Controller panel was opened from: its way back leads there. */
 export type ControllerPanelOrigin = "more" | "menu";
@@ -165,6 +176,9 @@ function readWorldButtons() {
 export const worldButton = (name: string) =>
     padButtonNow(name, "", worldButtons.layout);
 
+/** The walking buttons, as they are now. */
+export const controllerWorldButtons = () => worldButtons;
+
 /** What the open screen changes. */
 export const remappedButtons = () =>
     remapping === "world" ? worldButtons : remapping ? gameButtons : null;
@@ -174,6 +188,17 @@ export function setRemappedButtons(layout: unknown) {
     const next = cleanLayout(layout, map);
     storeLayout(game, next);
     worldButtons = { ...worldButtons, layout: next };
+    tell();
+}
+
+let gameControls: ControlGroup[] | null = null;
+/** Everything the game on this page says a player can do, and with what. */
+export const controllerGameControls = () => gameControls;
+/** A game said it as it started. An older build never does. */
+export function offerGameControls(value: unknown) {
+    const next = cleanControls(value);
+    if (!next) return;
+    gameControls = next;
     tell();
 }
 
@@ -194,8 +219,9 @@ export function setGameButtons(layout: unknown) {
 }
 /** The game left the page. */
 export function clearGameButtons() {
-    if (!gameButtons && remapping !== "game") return;
+    if (!gameButtons && !gameControls && remapping !== "game") return;
     gameButtons = null;
+    gameControls = null;
     if (remapping === "game") remapping = null;
     tell();
 }
@@ -207,10 +233,7 @@ export function setControllerRemapOpen(
     if (next && of === "game" && !gameButtons) return;
     remapping = next ? of : null;
     // It takes the panel's place: the way out of it leads back to the world.
-    if (next) {
-        open = false;
-        menu = null;
-    }
+    if (next) open = false;
     tell();
 }
 export {

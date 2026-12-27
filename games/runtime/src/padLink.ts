@@ -1,3 +1,4 @@
+import { controlsOf } from "./controls.ts";
 import type { DeviceInput } from "./devices.ts";
 import {
     cleanLayout,
@@ -15,10 +16,11 @@ import {
  * `bindPageKeys` and `bindSessionKeys` make the link. See
  * docs/games/controllers.md.
  *
- * The message goes both ways. The game sends `{ map }`, what can be
- * changed, when it starts; `{ open: true }` to have the page show the
- * screen; `{ layout }` after a change on a screen of its own. The page sends
- * `{ layout }`, with `{ ask: true }` when it wants the map again, and
+ * The message goes both ways. The game sends `{ map, controls }`, what can
+ * be changed and everything a player can do (controls.ts), when it starts;
+ * `{ open: true }` to have the page show the screen; `{ layout }` after a
+ * change on a screen of its own. The page sends `{ layout }`, with
+ * `{ ask: true }` when it wants the map and the controls again, and
  * `{ closed: true }` when the player is done.
  */
 export const PAD_LAYOUT_MESSAGE = "pad-layout";
@@ -85,12 +87,20 @@ export function linkPadLayout(options: PadLinkOptions) {
             else storeLayout(options.game, next);
         },
     };
-    const offer = () => options.post({ map });
+    // Keys alone are worth showing too, with no button to move.
+    const controls = controlsOf(options.input);
+    const offer = () => {
+        if (map.groups.length || controls.length)
+            options.post({
+                ...(map.groups.length ? { map } : {}),
+                ...(controls.length ? { controls } : {}),
+            });
+    };
     if (map.groups.length) {
         link = mine;
         setPadLayout(storedLayout(options.game, map));
-        offer();
     }
+    offer();
     return {
         receive(data: any) {
             // A nested interface names no buttons, and still draws them.
@@ -102,7 +112,7 @@ export function linkPadLayout(options: PadLinkOptions) {
                 return closed?.();
             }
             setPadLayout(cleanLayout(data?.layout, known));
-            if (data?.ask === true && known) offer();
+            if (data?.ask === true) offer();
         },
         dispose() {
             if (link !== mine) return;

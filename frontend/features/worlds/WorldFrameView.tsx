@@ -31,6 +31,7 @@ import type { RoomIdentity } from "./roomRelay";
 import {
     readDock,
     readDockConnection,
+    readDockKind,
     readDockSound,
     VOICE_ACTION,
     type DockAction,
@@ -133,7 +134,8 @@ export default function WorldFrameView({
     onDock(
         actions: DockAction[],
         connection: DockConnection | null,
-        sound: ReturnType<typeof readDockSound>
+        sound: ReturnType<typeof readDockSound>,
+        kind: ReturnType<typeof readDockKind>
     ): void;
     /** The page's voice in the world's room; null while it is in none. */
     onVoice(voice: WorldVoiceView | null): void;
@@ -253,7 +255,7 @@ export default function WorldFrameView({
         [frame.world]
     );
     const voice = useRef<ReturnType<typeof hostWorldVoice> | null>(null);
-    const chatFocus = useRef<"toggle" | "open" | null>(null);
+    const chatFocused = useRef(false);
     useEffect(() => {
         const post = (kind: string, data: object) =>
             element.current?.contentWindow?.postMessage(
@@ -301,12 +303,11 @@ export default function WorldFrameView({
                 if (action === "focus") target.focus();
                 else if (
                     document.activeElement !== target ||
-                    !chatFocus.current
+                    !chatFocused.current
                 )
                     return false;
                 post("chat-pad", { action });
-                // Right blurs the closed toggle and returns to the page's dock.
-                return !(chatFocus.current === "toggle" && action === "right");
+                return true;
             },
             focus: () => element.current?.focus(),
             toggleVoice() {
@@ -346,7 +347,7 @@ export default function WorldFrameView({
             voice.current?.dispose();
             voice.current = null;
             controls.current = null;
-            chatFocus.current = null;
+            chatFocused.current = false;
         };
     }, [frame.world, doc]);
     const told = useRef<object | null>(null);
@@ -398,24 +399,24 @@ export default function WorldFrameView({
                 return setFramedWorldLock(event.data.locked === true);
             // A frame can report its own focus. Only the page reads presses.
             if (kind === "chat-focus") {
-                const state = event.data.state;
-                chatFocus.current =
-                    told.current && (state === "toggle" || state === "open")
-                        ? state
-                        : null;
+                chatFocused.current =
+                    !!told.current && event.data.focused === true;
                 return;
             }
-            if (kind === "menu")
+            if (kind === "menu") {
+                const { page } = event.data;
                 return askForMenu(
                     document,
                     performance.now(),
-                    event.data.page === "party" ? "party" : undefined
+                    page === "party" || page === "friends" ? page : undefined
                 );
+            }
             if (kind === "dock")
                 return handlers.current.onDock(
                     readDock(event.data),
                     readDockConnection(event.data),
-                    readDockSound(event.data)
+                    readDockSound(event.data),
+                    readDockKind(event.data)
                 );
             if (kind === "location")
                 return handlers.current.onLocation(

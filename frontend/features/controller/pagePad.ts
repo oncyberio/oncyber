@@ -21,8 +21,12 @@ import {
 
 const OVERLAYS =
     'dialog[open],[aria-modal="true"],[role="dialog"],[role="menu"],[role="listbox"],[data-controller-panel],#lobby-more,#native-more-options,#game-more-options,[data-native-utility-panel]';
-const DOCKS = ".lobby-dock,.experience-dock";
+/** What stands over a world (features/content-host/WorldControls.tsx). */
+const DOCK = ".experience-dock";
+const CHAT_PIECE = "[data-chat-piece]";
+const PEOPLE = "[data-people-on-screen]";
 export const WORLD_CHAT = '.lobby-chat[data-chat-place="world"]';
+const OVER_WORLD = [DOCK, CHAT_PIECE, PEOPLE, WORLD_CHAT].join();
 export type ChatPadAction = Direction | "focus" | "press" | "back";
 
 export function shown(
@@ -74,9 +78,7 @@ export function openOverlay(doc: Document = document): HTMLElement | null {
 
 export function focusedDock(doc: Document = document): HTMLElement | null {
     // Keep the game paused when focus moves from the dock into chat.
-    const dock = doc.activeElement?.closest<HTMLElement>(
-        `${DOCKS},${WORLD_CHAT}`
-    );
+    const dock = doc.activeElement?.closest<HTMLElement>(OVER_WORLD);
     return dock && shown(dock) ? dock : null;
 }
 
@@ -113,8 +115,6 @@ interface World {
     back?: () => boolean;
     /** A game reads the pad itself: the page keeps only Start. */
     game?: boolean;
-    /** Opens this world's own menu, where the dock has no More button. */
-    menu?: () => void;
     /** A framed gallery draws its chat inside the frame and the dock outside. */
     chat?: (action: ChatPadAction) => boolean;
 }
@@ -186,9 +186,18 @@ const asking = (doc: Document) =>
     );
 /** The Oncyber menu, or out of whichever of the page's screens is up. */
 function toggleMenu(doc: Document) {
-    if (controllerRemapOpen()) return setControllerRemapOpen(false);
+    if (controllerRemapOpen()) {
+        setControllerRemapOpen(false);
+        // Start goes back to the world, also from under this screen.
+        return closeOncyberMenu();
+    }
     if (controllerPanelShown()) return setControllerPanelOpen(false);
-    if (oncyberMenuOpen()) return closeOncyberMenu();
+    if (oncyberMenuOpen()) {
+        // The account or the friends can stand over it: those go first.
+        const top = openOverlay(doc);
+        if (top && !top.matches(START_SCREEN)) return padBack(doc);
+        return closeOncyberMenu();
+    }
     if (!asking(doc)) openOncyberMenu();
 }
 /** Start, from the page's own reading or handed over by a game's frame. */
@@ -213,81 +222,84 @@ export function pressMenuKey(doc: Document = document) {
 export function askForMenu(
     doc: Document = document,
     now = performance.now(),
-    page?: "party"
+    page?: "party" | "friends"
 ) {
     if (oncyberMenuOpen() || controllerPanelShown()) return;
     // Start again, just as this page's own reading of it closed the menu.
     if (now - startedAt < 300) return;
-    if (page === "party") {
+    if (page) {
         if (controllerRemapOpen() || asking(doc)) return;
         byStart = false;
-        return openOncyberMenu("party");
+        return openOncyberMenu(page);
     }
     if (startDown()) pressStart(doc, now);
     else pressMenuKey(doc);
 }
-/** The dock's More, where it is on the page and can be pressed. */
-const moreButton = (doc: Document) =>
-    Array.from(
-        doc.querySelectorAll<HTMLButtonElement>('[data-dock-action="more"]')
-    ).find((button) => shown(button) && !button.disabled);
-/** Whether this place has a menu of its own to lead to. */
-export const hasMore = (doc: Document = document) =>
-    !!moreButton(doc) || !!padWorld()?.menu;
-/** From the Oncyber menu to the place's own. */
-export function openMore(doc: Document = document) {
-    const button = moreButton(doc);
-    if (!button) return void padWorld()?.menu?.();
-    button.focus();
-    if (button.getAttribute("aria-expanded") !== "true") button.click();
+const START_SCREEN = "[data-oncyber-menu]";
+/** The Oncyber menu, while nothing stands over it. */
+export function startScreen(doc: Document = document): HTMLElement | null {
+    const top = openOverlay(doc);
+    return top?.matches(START_SCREEN) ? top : null;
 }
 /** Presses the open menu's row that this button is for. */
 export const pressMenuRow = (button: string, doc: Document = document) =>
     clickFirst([`[data-oncyber-menu] [data-menu-pad="${button}"]`], doc);
-export const pressDock = (id: string, doc: Document = document) =>
-    clickFirst([`[data-dock-action="${id}"]`], doc);
 
-function dockButton(doc: Document) {
-    for (const dock of Array.from(doc.querySelectorAll(DOCKS))) {
-        if (!shown(dock)) continue;
-        const button = Array.from(
-            dock.querySelectorAll<HTMLButtonElement>("button:not([disabled])")
-        ).find(shown);
-        if (button) return button;
-    }
+interface Tool {
+    id: string;
+    disabled?: boolean;
+    concealed?: boolean;
+    onClick(): void;
+}
+let toolsHere: () => readonly Tool[] = () => [];
+/** Everything this place can do (features/oncyber-menu/menuPlace.ts). */
+export const readTools = (read: typeof toolsHere) => {
+    toolsHere = read;
+};
+/**
+ * Does what a place's button does: with the button where it is on the
+ * screen, without it where that is only in the menu.
+ */
+export function pressDock(id: string, doc: Document = document) {
+    if (clickFirst([`[data-dock-action="${id}"]`], doc)) return true;
+    const tool = toolsHere().find((one) => one.id === id);
+    if (!tool || tool.disabled || tool.concealed) return false;
+    tool.onClick();
+    return true;
 }
 
-function chatButton(doc: Document) {
-    return Array.from(
-        doc.querySelectorAll<HTMLButtonElement>(
-            `${WORLD_CHAT} [data-chat-toggle][aria-expanded="false"]:enabled`
-        )
-    ).find(shown);
-}
+const reachable = (part: string, doc: Document) =>
+    Array.from(doc.querySelectorAll(part)).filter(shown).flatMap(focusables);
 
-/** Onto the dock, from the world. */
+/** Onto the menu's button, from the world. */
 export function focusDock(doc: Document = document) {
-    const button = dockButton(doc) ?? chatButton(doc);
+    const button = reachable(DOCK, doc)[0] ?? reachable(CHAT_PIECE, doc)[0];
     if (!button) return false;
     byStart = false;
     button.focus();
     return true;
 }
 
-/** The chat sits to the left of the dock, in a separate part of the page. */
+/** What stands beside each of them, by the direction it lies in. */
+const BESIDE: [string, Partial<Record<Direction, string>>][] = [
+    [DOCK, { left: CHAT_PIECE, right: PEOPLE }],
+    [CHAT_PIECE, { right: DOCK, up: WORLD_CHAT }],
+    [WORLD_CHAT, { right: DOCK, down: CHAT_PIECE }],
+    [PEOPLE, { left: DOCK, down: DOCK }],
+];
+/** From the end of one part over the world on to the next. */
 export function crossDock(direction: Direction, doc: Document = document) {
-    if (direction !== "left" && direction !== "right") return false;
     const from = focusedDock(doc);
-    if (!from) return false;
-    const inChat = from.matches(WORLD_CHAT);
-    if (inChat !== (direction === "right")) return false;
-    const next = inChat ? dockButton(doc) : chatButton(doc);
-    if (!next) {
-        // A folded phone button already belongs to this dock.
-        if (inChat || from.querySelector('[data-dock-action="chat"]'))
-            return false;
-        return !!padWorld()?.chat?.("focus");
-    }
+    const to =
+        from && BESIDE.find(([part]) => from.matches(part))?.[1][direction];
+    if (!to) return false;
+    const items = reachable(to, doc);
+    const next =
+        items[
+            direction === "left" || direction === "up" ? items.length - 1 : 0
+        ];
+    // A question above the chat's button, in a world that draws it itself.
+    if (!next) return to === WORLD_CHAT && !!padWorld()?.chat?.("focus");
     next.focus();
     return true;
 }
@@ -315,6 +327,13 @@ export function pressKey(key: string, doc: Document = document) {
         )
     );
     return free;
+}
+
+/** A step on a screen that answers the arrow keys. True when it led on. */
+export function pressArrow(direction: Direction, doc: Document = document) {
+    const at = doc.activeElement;
+    pressKey(KEYS[direction], doc);
+    return doc.activeElement !== at;
 }
 
 let byPad = false;

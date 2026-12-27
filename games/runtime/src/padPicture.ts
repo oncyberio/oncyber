@@ -400,6 +400,97 @@ function sidewaysJoyCon(family: PadFamily): string {
     ).join("")}</svg>`;
 }
 
+/** Beside the picture: what a button does, with a line from the button. */
+export interface PadLead {
+    side: "left" | "right";
+    /** How far down the picture it stands, from 0 to 1. */
+    down: number;
+    /** For padPicture's own svg, on the left mirrored by `padLeadLines`. */
+    line: string;
+}
+/**
+ * For each button, how far down its label stands and where its line starts:
+ * at the button's edge, around the ones beside it. In the millimetres of
+ * the picture, away from the middle on either side.
+ */
+type Leads = Record<string, [y: number, from: string]>;
+const PLAYSTATION_LEADS: Leads = {
+    "left-trigger": [-19.5, "M66-19.5"],
+    "left-bumper": [-4.5, "M68.6-4.5"],
+    "button-select": [7, "M36.6 7"],
+    "dpad-up": [19.1, "M59 19.1"],
+    "dpad-left": [31.5, "M70.4 31.5"],
+    "dpad-down": [43.9, "M59 43.9"],
+    "dpad-right": [56.4, "M43.7 37.8V52.9L47.2 56.4"],
+    "left-stick-press": [68.9, "M35 65.6L38.3 68.9"],
+    "left-stick": [81.4, "M30.5 69.5L42.4 81.4"],
+    "right-trigger": [-19.5, "M66-19.5"],
+    "right-bumper": [-4.5, "M68.6-4.5"],
+    "button-start": [7, "M36.6 7"],
+    "button-y": [19.1, "M60 19.1"],
+    "button-b": [31.5, "M72.4 31.5"],
+    "button-a": [43.9, "M60 43.9"],
+    "button-x": [56.4, "M42.6 38V52.8L46.2 56.4"],
+    "right-stick-press": [68.9, "M35 65.6L38.3 68.9"],
+    "right-stick": [81.4, "M30.5 69.5L42.4 81.4"],
+};
+const XBOX_LEADS: Leads = {
+    "left-trigger": [-19.5, "M63.6-19.5"],
+    "left-bumper": [-4.5, "M64.8-4.5"],
+    "button-select": [6.5, "M12 25V10L15.5 6.5"],
+    "left-stick": [18.1, "M55.9 21.1L58.9 18.1"],
+    "left-stick-press": [30, "M59.6 30"],
+    "dpad-up": [45.6, "M30.2 45.6"],
+    "dpad-left": [57.2, "M38.6 57.2"],
+    "dpad-down": [68.8, "M30 66L32.8 68.8"],
+    "dpad-right": [80.4, "M14.5 61V72L22.9 80.4"],
+    "right-trigger": [-19.5, "M63.6-19.5"],
+    "right-bumper": [-4.5, "M64.8-4.5"],
+    "button-start": [6.5, "M12 25V10L15.5 6.5"],
+    "button-y": [18.2, "M54 18.2"],
+    "button-b": [30, "M65.8 30"],
+    "button-a": [41.8, "M54 41.8"],
+    "button-x": [54, "M38 36.4V45L47 54"],
+    "right-stick-press": [67, "M33.5 63.5L37 67"],
+    "right-stick": [79.6, "M28.5 67.5L40.6 79.6"],
+};
+
+/**
+ * Where the label of each button stands beside its picture. None for
+ * Joy-Cons, whose buttons are too close together: list those.
+ */
+export function padLeads(family: PadFamily): Record<string, PadLead> | null {
+    if (family.startsWith("joy-con")) return null;
+    const table = family === "playstation" ? PLAYSTATION_LEADS : XBOX_LEADS;
+    const leads: Record<string, PadLead> = {};
+    for (const [name, [y, from]] of Object.entries(table)) {
+        // A and B are the other way round on a Nintendo pad.
+        const button =
+            family === "switch"
+                ? { "button-a": "button-b", "button-b": "button-a" }[name] ??
+                  name
+                : name;
+        leads[button] = {
+            side: /^(left|dpad|button-select)/.test(name) ? "left" : "right",
+            down: (y + 30) / 139,
+            line: `${from}H87`,
+        };
+    }
+    return leads;
+}
+
+/** The lines themselves, to go into padPicture's svg. */
+export function padLeadLines(leads: Record<string, PadLead>): string {
+    return Object.entries(leads)
+        .map(
+            ([button, { side, line }]) =>
+                `<path data-lead="${button}" d="${line}"${
+                    side === "left" ? ' transform="scale(-1 1)"' : ""
+                }/>`
+        )
+        .join("");
+}
+
 /** The same outline on the other side of the middle. Absolute paths only. */
 function leftOf(path: string): string {
     return path.replace(/([A-Z])([^A-Z]*)/g, (_, command, rest) => {

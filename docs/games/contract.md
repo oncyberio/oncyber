@@ -578,6 +578,30 @@ const settings = connectGameSettings({
     ([saved-data.md](saved-data.md)).
 -   Actions are not settings: "Take a photo" stays a menu action above.
 
+### What of Oncyber is on the screen
+
+A game has its screen to itself. Over it stand only two small things of
+Oncyber's, in every game and every space: its mark at the top left, which
+opens the menu, and the chat with the microphone at the bottom left, so
+people play together. Visitors open Controls from the main menu. They can pin People, Party or
+Settings beside the game. To show people and the party from the start, call
+
+```ts
+import { showOnScreen } from "@oncyber/game-runtime/screen";
+
+showOnScreen(["people", "party"]);
+```
+
+-   The game sends `screen` with `{ parts }`: any of `people`, `party`,
+    `settings` and `account` (name, picture and balance, for a
+    game that sells something). Names the page doesn't know are left out.
+    `[]`, like saying nothing, asks for nothing more.
+-   Say it once after `hello` and again whenever it changes.
+-   It is where a visitor starts, not a rule. What they pinned or took off
+    themselves stays that way in this game, also on their next visit.
+-   They stand over the frame's edges, so they are part of the
+    [safe area](safe-area.md).
+
 ## Versions
 
 `hello` carries the contract a build was made for (`CONTRACT_VERSION`), and

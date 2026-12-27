@@ -1,17 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useMediaQuery } from "@components/hooks/useMediaQuery";
-import { nativePhoneControlsQuery } from "@features/content-host/experienceChrome";
 import LobbyChat, { ConversationSocial } from "@features/lobby/LobbyChat";
 import { NativeChatBox as Container } from "./NativeChatBox";
-import SpaceVoiceRequests from "@features/content-host/SpaceVoiceRequests";
 import TravelChoiceNotice from "@features/social/TravelChoice";
+import { setChatUnread } from "@features/social/chatUnread";
 import { useMultiplayer } from "../../context/MultiplayerProvider";
 import { CHAT_TYPES } from "../../context/hooks/useChat";
 import { useWorld } from "../../hooks/useWorld";
 import { UPDATE_CHAT } from "../../three/factory/player/constants";
 import { nativeConversation } from "@utils/chat/nativeConversations";
 
-/** The native room owns identity and transport; the lobby supplies the shared view only. */
+/**
+ * The native room owns identity and transport; the lobby supplies the shared
+ * view only. The button that opens it stands in Oncyber's frame, with the
+ * microphone (features/social/ChatPiece).
+ */
 export default function Chat({
     exhibit,
     isMobile = false,
@@ -24,8 +26,7 @@ export default function Chat({
     const buttonRef = useRef<HTMLButtonElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const [open, setOpen] = useState(false);
-    const wasMobileOpen = useRef(false);
-    const phone = useMediaQuery(nativePhoneControlsQuery);
+    const wasOpen = useRef(false);
     const self = room.sessionId;
     const hidden = !!isFlyMode?.current && !isFlyModeChatDisplayed;
     const players = useMemo(
@@ -101,31 +102,28 @@ export default function Chat({
         // The native Enter shortcut already changes this flag. Keep engine movement
         // paused while either the search or message input owns focus.
         if (chat.isTyping) {
-            chat.setIsMobileChatOpen(true);
+            chat.setIsChatOpen(true);
             if (!containerRef.current?.contains(document.activeElement)) {
                 setOpen(true);
                 inputRef.current?.focus();
             }
         } else inputRef.current?.blur();
-    }, [chat.isTyping, chat.isMobileChatOpen]);
+    }, [chat.isTyping, chat.isChatOpen]);
     useEffect(() => {
-        if (chat.isMobileChatOpen) {
+        if (chat.isChatOpen) {
             setOpen(true);
-        } else if (wasMobileOpen.current) {
+        } else if (wasOpen.current) {
             setOpen(false);
+            // The keys are the world's again.
             inputRef.current?.blur();
-            document
-                .querySelector<HTMLButtonElement>(
-                    '[data-experience-action="chat"] > button'
-                )
-                ?.focus();
         }
-        wasMobileOpen.current = !!chat.isMobileChatOpen;
-    }, [chat.isMobileChatOpen]);
+        wasOpen.current = !!chat.isChatOpen;
+    }, [chat.isChatOpen]);
     useEffect(() => {
         chat.setChatMode("world");
         return () => chat.setIsTyping(false);
     }, [self]);
+    useEffect(() => () => setChatUnread(false), []);
     const Notice = chat.messages[0]?.Text;
     return (
         <Container
@@ -136,10 +134,8 @@ export default function Chat({
             data-game-overlay="chat"
             data-game-overlay-edge="bottom"
             // Only the composer is chrome; the lines above it float.
-            data-game-overlay-box={
-                open ? ".chat-composer" : "[data-chat-toggle]"
-            }
-            data-phone-chat-open={chat.isMobileChatOpen || undefined}
+            data-game-overlay-box=".chat-composer"
+            data-open={open || undefined}
             $hidden={hidden}
             onFocusCapture={(event) => {
                 if (!(event.target as Element).closest("[data-chat-toggle]"))
@@ -155,7 +151,8 @@ export default function Chat({
             <LobbyChat
                 social={social}
                 roomLabel="Room"
-                dockToggle={phone}
+                lead
+                onUnread={setChatUnread}
                 spaceLabel="room"
                 maxMessageLength={200}
                 disabledReason={
@@ -164,10 +161,8 @@ export default function Chat({
                 open={open}
                 onOpenChange={(value) => {
                     setOpen(value);
-                    if (!value) {
-                        chat.setIsTyping(false);
-                        chat.setIsMobileChatOpen(false);
-                    }
+                    chat.setIsChatOpen(value);
+                    if (!value) chat.setIsTyping(false);
                 }}
                 inputRef={inputRef}
                 buttonRef={buttonRef}
@@ -175,7 +170,6 @@ export default function Chat({
                 notices={
                     <>
                         <TravelChoiceNotice />
-                        <SpaceVoiceRequests />
                         {Notice && (
                             <div className="native-chat-notice" role="status">
                                 <Notice />

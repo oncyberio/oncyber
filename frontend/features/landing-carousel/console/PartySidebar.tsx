@@ -348,7 +348,7 @@ function Party({
 }
 
 /** Who is in, and an empty place for whoever comes next. */
-function Faces({
+export function Faces({
     people,
     full,
     welcoming,
@@ -407,7 +407,7 @@ function Connection({ social }: { social: SocialConnection }) {
 }
 
 /** One press starts a party when there is none, and copies its link. */
-function InviteLink({
+export function InviteLink({
     party,
     actions,
     full,
@@ -850,7 +850,8 @@ function LobbyPeople({
     );
 }
 
-const Body = styled.div`
+/** Also around the same parts elsewhere (features/party-ui/InviteSidebar). */
+export const Body = styled.div`
     ${sidebarRows}
     display: flex;
     flex-direction: column;

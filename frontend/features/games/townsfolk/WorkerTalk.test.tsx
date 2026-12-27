@@ -32,7 +32,6 @@ test("only a direct local turn goes to the worker, and leaving cancels a delayed
             blocked: false,
             account: "me",
             conversation: room,
-            showChat: jest.fn(),
             speaking: jest.fn(),
             roomMic: false,
             chatOpen: false,
@@ -178,7 +177,7 @@ test("only a direct local turn goes to the worker, and leaving cancels a delayed
 test("the entire in-world pill opens chat, even with dictation available", () => {
     const container = document.createElement("div");
     const root = createRoot(container);
-    const showChat = jest.fn();
+    let staff: ReturnType<typeof useWorkerTalk>;
     const counterRef = jest.fn();
     const previous = Object.getOwnPropertyDescriptor(
         window,
@@ -189,7 +188,7 @@ test("the entire in-world pill opens chat, even with dictation available", () =>
         value: class {},
     });
     function Page() {
-        return useWorkerTalk({
+        staff = useWorkerTalk({
             active: true,
             blocked: false,
             conversation: {
@@ -199,14 +198,14 @@ test("the entire in-world pill opens chat, even with dictation available", () =>
                 messages: [],
                 sendMessage: jest.fn(),
             },
-            showChat,
             counterRef,
             speaking: jest.fn(),
             roomMic: false,
             chatOpen: false,
             fromGame: (e) => e.source === window,
             post: jest.fn(),
-        }).node;
+        });
+        return staff.node;
     }
     function offer(talkWidth?: number, cast = "luna-gate", facing = true) {
         act(() => {
@@ -240,8 +239,12 @@ test("the entire in-world pill opens chat, even with dictation available", () =>
         offer(10000);
         expect(anchor.style.getPropertyValue("--talk-width")).toBe("14em");
         expect(anchor.querySelectorAll("button")).toHaveLength(1);
+        expect(staff.directRequest).toBeUndefined();
         act(() => talk.click());
-        expect(showChat).toHaveBeenCalledTimes(1);
+        expect(staff.directRequest).toEqual({
+            id: "townsfolk:luna-gate",
+            nonce: 1,
+        });
         expect(counterRef).not.toHaveBeenCalled();
         offer(6, "luna-chairs");
         expect(counterRef).toHaveBeenLastCalledWith(expect.any(HTMLDivElement));
@@ -277,7 +280,6 @@ test("Pip speaks a tour stop through the shared bubble, one line at a time", () 
                 messages: [],
                 sendMessage: jest.fn(),
             },
-            showChat: jest.fn(),
             speaking: jest.fn(),
             roomMic: false,
             chatOpen: false,
@@ -361,7 +363,6 @@ describe("published NPCs", () => {
     const npcs = [fern, { ...fern, id: "ash", name: "Ash", voice: true }];
     const post = jest.fn();
     const sendMessage = jest.fn(() => true);
-    const showChat = jest.fn();
     let host: HTMLDivElement;
     let root: ReturnType<typeof createRoot>;
     let staff: ReturnType<typeof useWorkerTalk>;
@@ -380,7 +381,6 @@ describe("published NPCs", () => {
                 messages: [],
                 sendMessage,
             },
-            showChat,
             speaking: jest.fn(),
             roomMic: false,
             chatOpen: false,
@@ -425,7 +425,6 @@ describe("published NPCs", () => {
         mockSay.mockReset();
         post.mockClear();
         sendMessage.mockClear();
-        showChat.mockClear();
         host = document.createElement("div");
         root = createRoot(host);
     });
@@ -441,7 +440,7 @@ describe("published NPCs", () => {
         offer("npc-unknown", { open: true });
         expect(staff.social.players).toEqual([]);
         offer("npc-fern", { open: true });
-        expect(showChat).not.toHaveBeenCalled();
+        expect(staff.directRequest).toBeUndefined();
         render();
         offer("npc-fern", {
             open: true,

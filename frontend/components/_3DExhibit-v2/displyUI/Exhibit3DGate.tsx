@@ -90,7 +90,7 @@ export default function Exhibit3DGate(props: any) {
     }, []);
 
     if (supported === null) return null;
-    if (!supported) return <WebGLNotSupported />;
+    if (!supported) return <WebGLNotSupported exhibit={props.exhibit} />;
 
     return <DisplayScene {...props} />;
 }

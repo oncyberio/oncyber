@@ -2,7 +2,6 @@ import { claimPad } from "@features/controller/pagePad";
 import { playArrival } from "@features/controller/travelHaptics";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import styled from "styled-components";
 import { nodeEnv } from "@env";
 import stand from "./commerce/lemonade.json";
 import { SocialCheckout } from "./commerce/social/SocialCheckout";
@@ -110,9 +109,8 @@ import { AVATAR_KIND, avatarMessage } from "@features/avatar-picker/pageAvatar";
 import { useGameSocial } from "./social/useGameSocial";
 import { CHAT_TEXT_MAX } from "./social/gameSocial";
 import ExperienceShell from "@features/content-host/ExperienceShell";
-import { phoneDockStyles } from "@features/content-host/phoneDock";
-import { nativePhoneControlsQuery } from "@features/content-host/experienceChrome";
-import { useMediaQuery } from "@components/hooks/useMediaQuery";
+import type { MenuPlace } from "@features/oncyber-menu/menuPlace";
+import { readParts, type Part } from "@features/oncyber-menu/onScreen";
 import { WorldStars } from "@features/worlds/WorldStars";
 import {
     GAME_CHAT_ATTRIBUTE,
@@ -296,6 +294,8 @@ export default function GamePage({
     const [menuItems, setMenuItems] = useState<GameMenuItem[]>([]);
     // What the game lets a visitor set, shown under Settings in More.
     const [gameSettings, setGameSettings] = useState<GameSetting[]>([]);
+    // What the game's maker wants on its screen, once it says so.
+    const [asked, setAsked] = useState<readonly Part[]>();
     // The page's shortcuts this game hands over: only those get a label.
     const [hands, setHands] = useState<readonly string[]>([]);
     const [ready, setReady] = useState(false);
@@ -507,8 +507,6 @@ export default function GamePage({
     // The postcard bridge lives for the whole frame visit.
     const checkoutActive = useRef(false);
     checkoutActive.current = checkoutBusy;
-    // More can put the chat away, as in a space.
-    const [chatShown, setChatShown] = useState(true);
     const chatInput = useRef<HTMLInputElement>(null);
     // The page's sound setting, for the dock's button.
     const [muted, setMuted] = useState(false);
@@ -911,6 +909,7 @@ export default function GamePage({
                     cancelPhoto.current?.();
                     setMenuItems([]);
                     setGameSettings([]);
+                    setAsked(undefined);
                 }
                 greeted = true;
                 dialect.current = message.dialect;
@@ -952,6 +951,13 @@ export default function GamePage({
                 if (!list) return;
                 setGameSettings(list);
                 post("settings-ready", { ids: list.map(({ id }) => id) });
+            } else if (
+                type === "screen" &&
+                greeted &&
+                !failed &&
+                message.dialect === "contract"
+            ) {
+                setAsked(readParts(event.data.parts));
             } else if (type === "ready" && !prepared && !failed) {
                 prepared = true;
                 watchdog.stop();
@@ -1337,8 +1343,14 @@ export default function GamePage({
         ? ` · ${areaName} (${roomState.voiceArea.count})`
         : "";
     const backToGame = () => frame.current?.focus();
-    // On a phone the chat is a dock button already (ExperienceShell).
-    const phone = useMediaQuery(nativePhoneControlsQuery);
+    const moderates = !!room && !!roomState?.moderator;
+    // A place everyone shares is one to be with people. In any other the
+    // screen is the game's (features/oncyber-menu/onScreen).
+    const here: MenuPlace = {
+        id: GAME,
+        kind: sharedRoom || game.together ? "hangout" : "game",
+        screen: asked,
+    };
     const credits = useGameCredits({
         game: ready && !error ? GAME : undefined,
         title: game.title,
@@ -1420,7 +1432,42 @@ export default function GamePage({
         );
         postGame.current("setting-change", { id, value });
     };
+    // Only a game nobody else is in stops: a shared place never does.
+    const menuPauses = ready && !sharedRoom && !game.together;
+    const selectRow = (id: string) => {
+        if (matches.select(id)) return;
+        if (
+            id !== "photo" ||
+            !menuItems.some(isGamePhoto) ||
+            dialect.current !== "contract" ||
+            typeof MessageChannel === "undefined" ||
+            typeof ImageBitmap === "undefined"
+        )
+            return postGame.current("menu-action", { id });
+        if (
+            !ready ||
+            error ||
+            departure.leaving ||
+            !frame.current?.contentWindow
+        )
+            return;
+        if (checkoutActive.current) return;
+        cancelPhoto.current?.();
+        const request = photoRequest(gameName);
+        cancelPhoto.current = request.cancel;
+        try {
+            send.current({ type: GAME + ":menu-action", id }, request.reply);
+        } catch {
+            request.cancel();
+            postGame.current("menu-action", { id });
+        }
+    };
+    const chooseAvatar = () => {
+        document.exitPointerLock?.();
+        avatarPicker.open();
+    };
     const dockPanels = useGameDockPanels({
+        here,
         users: roomLabel
             ? {
                   status: roomState?.status ?? "connecting",
@@ -1439,60 +1486,21 @@ export default function GamePage({
                   hearing: roomState?.voiceHeard
                       ? { people: roomState.voiceHeard, area: areaName }
                       : null,
-                  moderation:
-                      room && roomState?.moderator
-                          ? {
-                                summonAll: parkTravel.summonAll,
-                                mute: (id) => room.mute(id),
-                                remove: (id) => room.remove(id),
-                                travelAll: (destination) =>
-                                    room.broadcast(
-                                        travelAllCommand(destination)
-                                    ),
-                            }
-                          : null,
+                  moderation: moderates
+                      ? {
+                            summonAll: parkTravel.summonAll,
+                            mute: (id) => room.mute(id),
+                            remove: (id) => room.remove(id),
+                            travelAll: (destination) =>
+                                room.broadcast(travelAllCommand(destination)),
+                        }
+                      : null,
               }
             : undefined,
-        menu: {
-            items: [...matches.rows, ...menuItems],
-            select: (id) => {
-                if (matches.select(id)) return;
-                if (
-                    id !== "photo" ||
-                    !menuItems.some(isGamePhoto) ||
-                    dialect.current !== "contract" ||
-                    typeof MessageChannel === "undefined" ||
-                    typeof ImageBitmap === "undefined"
-                )
-                    return postGame.current("menu-action", { id });
-                if (
-                    !ready ||
-                    error ||
-                    departure.leaving ||
-                    !frame.current?.contentWindow
-                )
-                    return;
-                if (checkoutActive.current) return;
-                cancelPhoto.current?.();
-                const request = photoRequest(gameName);
-                cancelPhoto.current = request.cancel;
-                try {
-                    send.current(
-                        { type: GAME + ":menu-action", id },
-                        request.reply
-                    );
-                } catch {
-                    request.cancel();
-                    postGame.current("menu-action", { id });
-                }
-            },
-        },
+        menu: { items: [...matches.rows, ...menuItems], select: selectRow },
         settings: { items: gameSettings, change: changeSetting },
+        onAvatar: chooseAvatar,
         onCredits: credits.show,
-        chat:
-            ready && !error && roomLabel && !phone
-                ? { shown: chatShown, setShown: setChatShown }
-                : undefined,
         onClosed: backToGame,
         gameId: game.id,
     });
@@ -1545,10 +1553,7 @@ export default function GamePage({
             id: "avatar",
             label: "Avatars",
             icon: "user",
-            onClick: () => {
-                document.exitPointerLock?.();
-                avatarPicker.open();
-            },
+            onClick: chooseAvatar,
         },
         {
             id: "sound",
@@ -1561,11 +1566,10 @@ export default function GamePage({
                 backToGame();
             },
         },
-        // Search worlds and More, as a space has them.
+        // The people, Search worlds and More, as a space has them.
         ...dockPanels.actions,
     ];
-    const chatHidden =
-        (!chatShown && !phone) || !!dockPanels.panel || avatarPicker.isOpen;
+    const chatHidden = !!dockPanels.panel || avatarPicker.isOpen;
     useEffect(() => {
         if (chatHidden) setChatOpen(false);
     }, [chatHidden]);
@@ -1601,7 +1605,6 @@ export default function GamePage({
         speaking: setWorkerSpeaking,
         conversation: social.conversation,
         chatOpen: chatOpen && !chatHidden,
-        showChat: () => setChatShown(true),
     });
     const chat =
         ready && !error && (roomLabel || hasWorkers)
@@ -1610,7 +1613,11 @@ export default function GamePage({
                   directRequest: staff.directRequest,
                   onDirectChange: hasWorkers ? staff.onDirectChange : undefined,
                   open: chatOpen && !chatHidden,
-                  onOpenChange: setChatOpen,
+                  onOpenChange: (open: boolean) => {
+                      // Its button stays in reach under an open panel.
+                      if (open) dockPanels.close();
+                      setChatOpen(open);
+                  },
                   hidden: chatHidden,
                   spaceLabel: party ? "party" : "game",
                   maxMessageLength: CHAT_TEXT_MAX,
@@ -1907,98 +1914,100 @@ export default function GamePage({
             />
             {departure.offer}
             {!departure.leaving && (
-                <PhoneDock data-dock-panel={dockPanels.panel || undefined}>
-                    <ExperienceShell
-                        walletActivity={walletActivity}
-                        checkoutOpen={checkoutBusy}
-                        // M comes through the game's input layer here.
-                        soundKey={false}
-                        // The avatar picker owns the bottom of the screen
-                        // while it is open, as over a space.
-                        dockAway={avatarPicker.isOpen}
-                        title={gameName}
-                        onExit={() => leave.current()}
-                        // Back goes one step: out of the scene the visitor
-                        // is in, and out of the game from the game itself.
-                        onBack={() => {
-                            if (!scenes.current.back()) leave.current();
-                        }}
-                        exitLabel={sceneExitLabel(scene)}
-                        menu={{
-                            keyboard: hands.includes(GAME_MENU_KEY),
-                            resume: backToGame,
-                            ...(ready && !error
-                                ? {
-                                      // The page's own lines of the moment.
-                                      // The game's are in More, a row away.
-                                      rows: matches.rows.map((row) => ({
-                                          ...row,
-                                          run: () =>
-                                              void matches.select(row.id),
-                                      })),
-                                      settings: {
-                                          items: gameSettings,
-                                          change: changeSetting,
-                                      },
-                                      people: roomLabel
-                                          ? roomState?.contacts
-                                          : undefined,
-                                      openPeople: dockPanels.openPeople,
-                                  }
-                                : {}),
-                        }}
-                        status={
-                            error
-                                ? "Could not load"
-                                : loading.phase === "loading"
-                                ? "Loading…"
-                                : undefined
-                        }
-                        connection={
-                            roomLabel
-                                ? {
-                                      state: connected
-                                          ? "connected"
-                                          : replaced ||
-                                            roomState?.status === "error"
-                                          ? "offline"
-                                          : "connecting",
-                                      count: roomState?.players ?? 0,
-                                      label: connected
-                                          ? `${roomState.players} ${
-                                                party
-                                                    ? "in your party"
-                                                    : crowdLabel
-                                            }${areaLabel}`
-                                          : undefined,
-                                  }
-                                : undefined
-                        }
-                        actions={ready && !error ? actions : []}
-                        chat={chat}
-                        notice={
-                            replaced
-                                ? {
-                                      message:
-                                          "You joined this world elsewhere.",
-                                      actionLabel: "Play here",
-                                      onRetry: () => setDisplacedVisit(null),
-                                  }
-                                : removed
-                                ? {
-                                      message:
-                                          "A moderator removed you from this world.",
-                                  }
-                                : parkTravel.message
-                                ? { message: parkTravel.message }
-                                : voiceError && ready && !error
-                                ? { message: voiceError }
-                                : undefined
-                        }
-                    >
-                        {ready && !error && dockPanels.node}
-                    </ExperienceShell>
-                </PhoneDock>
+                <ExperienceShell
+                    walletActivity={walletActivity}
+                    checkoutOpen={checkoutBusy}
+                    // M comes through the game's input layer here.
+                    soundKey={false}
+                    // Search and the avatar picker own the bottom of
+                    // the screen while they are open, as over a space.
+                    dockAway={
+                        avatarPicker.isOpen || dockPanels.panel === "search"
+                    }
+                    title={gameName}
+                    onExit={() => leave.current()}
+                    // Back goes one step: out of the scene the visitor
+                    // is in, and out of the game from the game itself.
+                    onBack={() => {
+                        if (!scenes.current.back()) leave.current();
+                    }}
+                    menu={{
+                        ...here,
+                        game: true,
+                        leaveLabel: sceneExitLabel(scene),
+                        line: menuPauses
+                            ? playsInRoom && roomState?.players > 1
+                                ? "Live match"
+                                : "Paused"
+                            : undefined,
+                        keyboard: hands.includes(GAME_MENU_KEY),
+                        resume: backToGame,
+                        ...(ready && !error
+                            ? {
+                                  // The page's own lines of the moment,
+                                  // then the game's.
+                                  rows: [...matches.rows, ...menuItems].map(
+                                      ({ id, label }) => ({
+                                          id,
+                                          label,
+                                          run: () => selectRow(id),
+                                      })
+                                  ),
+                                  settings: {
+                                      items: gameSettings,
+                                      change: changeSetting,
+                                  },
+                              }
+                            : {}),
+                    }}
+                    status={
+                        error
+                            ? "Could not load"
+                            : loading.phase === "loading"
+                            ? "Loading…"
+                            : undefined
+                    }
+                    connection={
+                        roomLabel
+                            ? {
+                                  state: connected
+                                      ? "connected"
+                                      : replaced ||
+                                        roomState?.status === "error"
+                                      ? "offline"
+                                      : "connecting",
+                                  count: roomState?.players ?? 0,
+                                  label: connected
+                                      ? `${roomState.players} ${
+                                            party ? "in your party" : crowdLabel
+                                        }${areaLabel}`
+                                      : undefined,
+                              }
+                            : undefined
+                    }
+                    actions={ready && !error ? actions : []}
+                    chat={chat}
+                    notice={
+                        replaced
+                            ? {
+                                  message: "You joined this world elsewhere.",
+                                  actionLabel: "Play here",
+                                  onRetry: () => setDisplacedVisit(null),
+                              }
+                            : removed
+                            ? {
+                                  message:
+                                      "A moderator removed you from this world.",
+                              }
+                            : parkTravel.message
+                            ? { message: parkTravel.message }
+                            : voiceError && ready && !error
+                            ? { message: voiceError }
+                            : undefined
+                    }
+                >
+                    {ready && !error && dockPanels.node}
+                </ExperienceShell>
             )}
             {ready && !error && credits.panel}
             {parkTravel.summon && (
@@ -2021,7 +2030,7 @@ export default function GamePage({
                         partyMic?.mute ??
                         (roomLabel ? () => room?.muteVoice() : undefined)
                     }
-                    menuPauses={ready && !sharedRoom && !game.together}
+                    menuPauses={menuPauses}
                     onHands={setHands}
                     choosingAvatar={avatarPicker.isOpen}
                     tabToChat={
@@ -2055,7 +2064,6 @@ export default function GamePage({
                             )
                         )
                             return;
-                        setChatShown(true);
                         setChatOpen(true);
                     }}
                 />
@@ -2102,14 +2110,3 @@ export default function GamePage({
         </main>
     );
 }
-
-/** The dock over a game, on a phone, as over a space (phoneDock.ts). */
-const PhoneDock = styled.div`
-    display: contents;
-    ${phoneDockStyles}
-    /* Search owns the bottom of the screen, as in a space. */
-    &[data-dock-panel="search"] .experience-dock {
-        visibility: hidden;
-        pointer-events: none;
-    }
-`;

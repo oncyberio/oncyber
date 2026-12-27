@@ -20,9 +20,10 @@ import dynamic from "next/dynamic";
 import { flushSync } from "react-dom";
 import { useMediaQuery } from "@components/hooks/useMediaQuery";
 import {
+    aboveDockBottom,
     nativeChatBottom,
     nativePhoneControlsQuery,
-    phoneDockButtonSize,
+    sharedRowQuery,
 } from "@features/content-host/experienceChrome";
 import {
     DockMoreClose,
@@ -31,7 +32,23 @@ import {
     DockMoreTop,
     useMoreFocus,
 } from "@features/content-host/DockMorePanel";
-import { ExperienceIcon } from "@features/content-host/ExperienceShell";
+import type { ExperienceShellAction } from "@features/content-host/ExperienceShell";
+import {
+    AboveDock,
+    useActionShortcuts,
+    useWorldControls,
+    WorldCorner,
+    WorldDock,
+    worldDockStyles,
+} from "@features/content-host/WorldControls";
+import { useWorldButton } from "@features/controller/useWorldButton";
+import {
+    usePins,
+    useMenuPlace,
+    useOncyberMenuOpen,
+    type MenuPlace,
+} from "@features/oncyber-menu/menuPlace";
+import Pinned from "@features/oncyber-menu/Pinned";
 import {
     readFlashArtwork,
     type FlashArtwork,
@@ -41,7 +58,7 @@ const FlashPicker = dynamic(() => import("./FlashPicker"), { ssr: false });
 import { useSignInSheet } from "@ui/components/ConnectWallet/SignInSheetHost";
 import { nameTagProfile } from "./nameTagProfile";
 import { brandTokens } from "@styles/brand/tokens";
-import { lobbyTokens as lobby } from "@styles/tokens";
+import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
 import { UPDATE_USER_DATA, UserContext } from "@components/context/UserContext";
 import InAppLink from "@components/InAppLink";
 import InlineError from "@ui/components/InlineError";
@@ -58,21 +75,19 @@ import { readTransportStyle } from "./lobbyPreviewOptions";
 import AvatarCarousel from "./AvatarCarousel";
 import useLobbySocial, { lobbyDisplayName } from "./useLobbySocial";
 import { activeSpeech } from "./speechBubbles";
-import { ChatButton } from "@features/social/ChatButton";
+import ChatPiece from "@features/social/ChatPiece";
 import { chatPresence } from "@features/social/chatPresence";
 import LobbyChat, { roomLiveCount } from "./LobbyChat";
-import LobbyPlace from "./LobbyPlace";
 import LobbyArrivalStatus from "./LobbyArrivalStatus";
 import LobbyConversationSurface from "./LobbyConversationSurface";
-import { lobbyDockStyles } from "./lobbyDockStyles";
 import LobbyExplorePanel from "./LobbyExplorePanel";
+import LobbyOnScreenPeople from "./LobbyOnScreenPeople";
 import LobbyPeoplePanel from "./LobbyPeoplePanel";
 import { lobbyPanelSurface } from "./lobbyPanelStyles";
 import EmotePanel from "./EmotePanel";
 import LobbyGroupsModal from "./LobbyGroupsModal";
 import LobbyGroupNotices from "./LobbyGroupNotices";
 import { useLobbyMic } from "./useLobbyMic";
-import LobbyVoiceRequests from "./LobbyVoiceRequests";
 import { useLobbySocialHandoff } from "@features/games/social/lobbySocialHandoff";
 import LobbySummonNotice from "./LobbySummonNotice";
 import TravelChoiceNotice, {
@@ -88,7 +103,6 @@ import {
     travelDestinationOf,
 } from "@features/social/travelAll";
 import useLobbyGroupJourney from "./useLobbyGroupJourney";
-import { conversationStyles } from "./conversationStyles";
 import LobbyDockIcon from "./LobbyDockIcon";
 import { enterKeyTarget, ownsEnterKey } from "./lobbyEnterKey";
 import useLobbyJourney from "./useLobbyJourney";
@@ -110,6 +124,18 @@ const SpaceInfoSidebar = dynamic(
     () => import("@features/space-info/SpaceInfoSidebar"),
     { ssr: false }
 );
+
+/**
+ * Back to the button a panel was opened with, where that is on the screen,
+ * else to the room itself.
+ */
+const backTo = (button?: React.RefObject<HTMLElement>) =>
+    requestAnimationFrame(() =>
+        (
+            button?.current ??
+            document.querySelector<HTMLElement>(".lobby-scene canvas")
+        )?.focus({ preventScroll: true })
+    );
 
 /** Shown as a toast, and said once to screen readers, when the visitor's own
  * avatar file fails and the scene shows the default avatar instead. */
@@ -243,7 +269,7 @@ export default function Lobby({
     const controlsElement = useRef<HTMLDivElement>(null);
     const closeAvatars = useCallback(() => {
         setAvatarOpen(false);
-        requestAnimationFrame(() => avatarButton.current?.focus());
+        backTo(avatarButton);
     }, []);
     // The picker's choice becomes the saved avatar once it loads, so travel and
     // the destination space keep it instead of the previously saved one.
@@ -343,12 +369,9 @@ export default function Lobby({
     useEffect(() => {
         controlsElement.current?.toggleAttribute("inert", avatarOpen);
     }, [avatarOpen]);
-    // Phones fold the chat into a dock button and what doesn't fit into
-    // More, as spaces do (Rayan, 2026-12-04).
     const phoneControls = useMediaQuery(nativePhoneControlsQuery);
-    const [phoneChatChosen, setPhoneChatOpen] = useState(false);
-    const phoneChatOpen = phoneControls && phoneChatChosen;
-    // On every screen: it is where the controller is found.
+    // Where an open chat and a panel in the middle don't both fit.
+    const narrow = useMediaQuery(sharedRowQuery);
     const [moreOpen, setMoreOpen] = useState(false);
     const focusOnReturn = useMoreFocus(moreOpen, "lobby-more");
     const moreButton = useRef<HTMLButtonElement>(null);
@@ -362,13 +385,10 @@ export default function Lobby({
     /** The artwork whose Flash failed to load, for the error's Try again. */
     const [flashRetry, setFlashRetry] = useState<FlashArtwork | null>(null);
     const flashArtwork = useRef<FlashArtwork | null>(null);
-    const flashButton = useRef<HTMLButtonElement>(null);
     const closeFlash = useCallback(() => {
         setFlashOpen(false);
-        requestAnimationFrame(() =>
-            (phoneControls ? moreButton : flashButton).current?.focus()
-        );
-    }, [phoneControls]);
+        backTo(moreButton);
+    }, []);
     const [emotesOpen, setEmotesOpen] = useState(false);
     const [emote, setEmote] = useState({ index: -1, nonce: 0 });
     useEffect(() => {
@@ -402,17 +422,20 @@ export default function Lobby({
         userData?.walletId,
     ]);
     const [chatOpen, setChatOpen] = useState(false);
-    const [peopleOpen, setPeopleOpen] = useState(false);
+    const [unread, setUnread] = useState(false);
+    // The People panel, and where it was opened from.
+    const [peopleOpen, setPeopleOpen] = useState<false | "list" | "more">(
+        false
+    );
     const [exploreOpen, setExploreOpen] = useState(false);
     const [wallPreview, setWallPreview] = useState<LandingCard>();
     const wallPrompt = useRef<HTMLButtonElement>(null);
     const homeChooser = !!consoleGames;
     const [exploreMounted, setExploreMounted] = useState(false);
-    const dockBar = useRef<HTMLDivElement>(null);
     const restoreExploreFocus = useRef(false);
     const chatInput = useRef<HTMLInputElement>(null);
     const chatButton = useRef<HTMLButtonElement>(null);
-    const peopleButton = useRef<HTMLButtonElement>(null);
+    const chatSwitcher = useRef<HTMLButtonElement>(null);
     const exploreButton = useRef<HTMLButtonElement>(null);
     const emoteButton = useRef<HTMLButtonElement>(null);
     const lobbyElement = useRef<HTMLDivElement>(null);
@@ -525,11 +548,7 @@ export default function Lobby({
             setFlashError("");
             setEmote((value) => ({ index: -1, nonce: value.nonce + 1 }));
             setFlashOpen(false);
-            requestAnimationFrame(() =>
-                document
-                    .querySelector<HTMLCanvasElement>(".lobby-scene canvas")
-                    ?.focus({ preventScroll: true })
-            );
+            backTo();
         },
         [social.setFlash]
     );
@@ -989,84 +1008,62 @@ export default function Lobby({
     );
     const closeChat = useCallback(() => {
         setChatOpen(false);
-        chatButton.current?.focus();
+        void backTo();
     }, []);
     const closePeople = useCallback(() => {
         setPeopleOpen(false);
-        (phoneControls ? moreButton : peopleButton).current?.focus();
-    }, [phoneControls]);
-    const closePhoneChat = useCallback(() => {
-        setPhoneChatOpen(false);
-        setChatOpen(false);
-        chatInput.current?.blur();
+        backTo(moreButton);
     }, []);
-    const togglePhoneChat = () => {
-        if (phoneChatOpen) {
-            closePhoneChat();
-            return;
-        }
-        // Commit before focusing so iOS opens its keyboard in this tap.
-        flushSync(() => {
-            setAvatarOpen(false);
-            setEmotesOpen(false);
-            setExploreOpen(false);
-            setFlashOpen(false);
-            setPeopleOpen(false);
-            setMoreOpen(false);
-            setPhoneChatOpen(true);
-        });
-        chatInput.current?.focus();
-    };
-    const openFlash = () => {
-        setFlashOpen(true);
-        setFlashError("");
-        setAvatarOpen(false);
-        setEmotesOpen(false);
-        setExploreOpen(false);
-        setPeopleOpen(false);
-    };
-    const togglePeople = () => {
-        setFlashOpen(false);
-        setPeopleOpen((value) => !value);
-        setAvatarOpen(false);
-        setEmotesOpen(false);
-        setExploreOpen(false);
-    };
     const closeMore = useCallback(() => {
         setMoreOpen(false);
-        moreButton.current?.focus();
+        backTo();
     }, []);
-    // A conversation opened from elsewhere (a party, a person) shows the
-    // composer; any dock panel puts the chat and More away.
+    const closePanels = useCallback(() => {
+        setAvatarOpen(false);
+        setEmotesOpen(false);
+        setExploreOpen(false);
+        setFlashOpen(false);
+        setPeopleOpen(false);
+        setMoreOpen(false);
+    }, []);
+    // One at a time. Where the chat's bar doesn't fit beside a panel, it
+    // closes for one, and closes one as it opens.
+    const showPanel = (show: () => void) => {
+        document.exitPointerLock?.();
+        closePanels();
+        if (narrow) setChatOpen(false);
+        show();
+    };
     useEffect(() => {
-        if (chatOpen && phoneControls) setPhoneChatOpen(true);
-    }, [chatOpen, phoneControls]);
+        if (chatOpen && narrow) closePanels();
+    }, [chatOpen, narrow, closePanels]);
+    const menuOpen = useOncyberMenuOpen();
     useEffect(() => {
-        if (
-            avatarOpen ||
-            emotesOpen ||
-            exploreOpen ||
-            flashOpen ||
-            peopleOpen
-        ) {
-            setPhoneChatOpen(false);
-            setMoreOpen(false);
-        }
-    }, [avatarOpen, emotesOpen, exploreOpen, flashOpen, peopleOpen]);
+        if (menuOpen) closePanels();
+    }, [menuOpen, closePanels]);
+    const openFlash = () => {
+        setFlashError("");
+        showPanel(() => setFlashOpen(true));
+    };
+    const toggleChat = () => {
+        document.exitPointerLock?.();
+        // Commit before focusing so iOS opens its keyboard in this tap.
+        flushSync(() => setChatOpen(!chatOpen));
+        if (!chatOpen) chatInput.current?.focus();
+    };
+    const dock = () => lobbyElement.current?.querySelector(".experience-dock");
     useClickAway(
         moreOpen,
-        () => [document.getElementById("lobby-more"), dockBar.current],
+        () => [document.getElementById("lobby-more"), dock()],
         () => setMoreOpen(false)
     );
     const [openingHref, setOpeningHref] = useState<string>();
     const openExplore = useCallback((href?: string) => {
+        document.exitPointerLock?.();
+        closePanels();
         setOpeningHref(href);
         setExploreMounted(true);
         setExploreOpen(true);
-        setAvatarOpen(false);
-        setEmotesOpen(false);
-        setFlashOpen(false);
-        setPeopleOpen(false);
     }, []);
     const browseWall = homeChooser ? onExit : () => openExplore(featured?.href);
     // Explore, opened by an admin to choose where everyone goes.
@@ -1078,16 +1075,17 @@ export default function Lobby({
         restoreExploreFocus.current = true;
         setExploreOpen(false);
     }, []);
-    // A click away from an open dock panel closes it, as it does the avatar
-    // picker. The dock counts as part of the panel: its buttons switch
-    // panels themselves.
+    // A click away from an open panel closes it, as it does the avatar
+    // picker. The dock and the list of people count as part of it: their
+    // buttons switch panels themselves.
     useClickAway(
-        emotesOpen || peopleOpen || exploreOpen,
+        emotesOpen || !!peopleOpen || exploreOpen,
         () => [
             document.getElementById("lobby-emotes"),
             document.getElementById("lobby-people"),
             document.getElementById("lobby-explore"),
-            dockBar.current,
+            document.querySelector("[data-people-on-screen]"),
+            dock(),
         ],
         () => {
             setEmotesOpen(false);
@@ -1096,17 +1094,13 @@ export default function Lobby({
         }
     );
     useEffect(() => {
-        dockBar.current?.toggleAttribute(
-            "inert",
-            exploreOpen || emotesOpen || flashOpen
-        );
         if (exploreOpen) {
             setExploreMounted(true);
             return;
         }
         if (restoreExploreFocus.current) {
             restoreExploreFocus.current = false;
-            exploreButton.current?.focus();
+            backTo(exploreButton);
         }
         if (!exploreMounted) return;
         // The panel fades normally, but defer its React/DOM cleanup until the
@@ -1125,8 +1119,6 @@ export default function Lobby({
     }, [
         exploreOpen,
         exploreMounted,
-        emotesOpen,
-        flashOpen,
         journey.travel?.startedAt,
         journey.travel?.reducedMotion,
     ]);
@@ -1225,7 +1217,7 @@ export default function Lobby({
                 event.key === "Enter" &&
                 event.target instanceof Element &&
                 event.target.closest(
-                    '.lobby-chat button, [data-dock-action="chat"]'
+                    ".lobby-chat button, [data-chat-piece] button"
                 )
             )
                 return;
@@ -1302,7 +1294,6 @@ export default function Lobby({
                 else if (exploreOpen) closeExplore();
                 else if (moreOpen) closeMore();
                 else if (chatOpen) closeChat();
-                else if (phoneChatOpen) closePhoneChat();
                 else if (flash) stopFlash();
                 else if (journey.selected) cancelJourney();
                 else onExit();
@@ -1324,9 +1315,7 @@ export default function Lobby({
         exploreOpen,
         chatOpen,
         moreOpen,
-        phoneChatOpen,
         closeMore,
-        closePhoneChat,
         journey.phase,
         journey.selected,
         journey.enter,
@@ -1357,7 +1346,6 @@ export default function Lobby({
         !emotesOpen &&
         !moreOpen &&
         !flashOpen &&
-        !phoneChatOpen &&
         !chatOpen;
 
     // A controller: B calls a trip off, and never leaves the lobby itself.
@@ -1367,27 +1355,133 @@ export default function Lobby({
         cancelJourney();
         return true;
     };
-    const padMenu = useRef<() => void>(() => {});
-    padMenu.current = () => {
-        if (moreOpen) return closeMore();
-        // What else is open goes first, as Escape would have it.
-        setAvatarOpen(false);
-        setEmotesOpen(false);
-        setExploreOpen(false);
-        setFlashOpen(false);
-        setPeopleOpen(false);
-        setMoreOpen(true);
-    };
-    useEffect(
-        () =>
-            claimPad({
-                back: () => cancelTrip.current(),
-                menu: () => padMenu.current(),
-            }),
-        []
-    );
+    useEffect(() => claimPad({ back: () => cancelTrip.current() }), []);
 
     const mic = useLobbyMic(social);
+    /** The room is drawn: the visitor sees where they are. */
+    const inside = ready && !sceneError;
+    const place: MenuPlace = {
+        id: "lobby",
+        title: "Lobby",
+        kind: "hangout",
+        line:
+            social.status === "connected"
+                ? `${population} here`
+                : social.status === "connecting"
+                ? "Connecting…"
+                : "You’re offline",
+        sound: true,
+        keyboard: true,
+        about: () => setLobbyInfoOpen(true),
+        leave: onExit,
+        resume: () => void backTo(),
+    };
+    const pin = usePins(place);
+    const peoplePin = pin("people");
+    const togglePeople = () =>
+        peopleOpen
+            ? setPeopleOpen(false)
+            : showPanel(() => setPeopleOpen("list"));
+    const emotesPad = useWorldButton("button-y");
+    const searchPad = useWorldButton("button-select");
+    const actions: ExperienceShellAction[] = [
+        {
+            id: "chat",
+            label: chatOpen ? "Close chat" : "Open chat",
+            icon: "message-circle",
+            presence: chatPresence(social, roomLiveCount(social), 3),
+            unread,
+            keys: chatOpen ? undefined : { keyboard: "Enter" },
+            expanded: chatOpen,
+            controls: "lobby-chat-surface",
+            buttonRef: chatButton,
+            onClick: toggleChat,
+        },
+        {
+            id: "voice",
+            label: mic.label,
+            icon: mic.live ? "mic" : "mic-off",
+            active: mic.live,
+            shortcut: "KeyM",
+            disabled: mic.busy,
+            onClick: mic.toggle,
+        },
+        {
+            id: "avatar",
+            label: "Avatars",
+            icon: "user",
+            active: avatarOpen,
+            expanded: avatarOpen,
+            buttonRef: avatarButton,
+            onClick: () => {
+                stopFlash();
+                warmAvatarPictures();
+                showPanel(() => setAvatarOpen(true));
+            },
+        },
+        {
+            id: "emotes",
+            label: "Emotes",
+            icon: "smile",
+            active: emotesOpen,
+            expanded: emotesOpen,
+            controls: "lobby-emotes",
+            keys: { pad: emotesPad },
+            buttonRef: emoteButton,
+            onClick: () =>
+                emotesOpen
+                    ? setEmotesOpen(false)
+                    : showPanel(() => setEmotesOpen(true)),
+        },
+        {
+            // Who is here, and everything there is to do with them. The
+            // menu has the list itself, which a pin keeps on the screen.
+            id: "people",
+            label: "People",
+            icon: "users",
+            expanded: !!peopleOpen,
+            badge: social.status === "connected" ? population : "—",
+            onClick: togglePeople,
+        },
+        {
+            id: "search",
+            label: homeChooser ? "Choose a world on Home" : "Search worlds",
+            icon: "search",
+            active: exploreOpen,
+            expanded: homeChooser ? undefined : exploreOpen,
+            controls: homeChooser ? undefined : "lobby-explore",
+            keys: { pad: searchPad },
+            buttonRef: exploreButton,
+            onClick: homeChooser ? onExit : () => openExplore(),
+        },
+        {
+            id: "more",
+            label: moreOpen ? "Close More" : "More",
+            icon: moreOpen ? "x" : "dashboard",
+            active: moreOpen,
+            expanded: moreOpen,
+            controls: "lobby-more",
+            buttonRef: moreButton,
+            onClick: () =>
+                moreOpen ? closeMore() : showPanel(() => setMoreOpen(true)),
+        },
+    ];
+    // Search, Flash and the avatar picker have the bottom of the screen.
+    const dockAway = exploreMounted || flashOpen || avatarOpen;
+    const { piece, beside } = useWorldControls(place, actions);
+    place.tools = actions;
+    place.piece = piece;
+    /** The conversation makes way for what has its place. */
+    const chatAway =
+        exploreOpen ||
+        avatarOpen ||
+        flashOpen ||
+        (away && !groups.length && !invitations.length) ||
+        // There the panel stands where the lines are.
+        (narrow && (moreOpen || !!peopleOpen || emotesOpen));
+    // A world the visitor went into has a menu of its own.
+    useMenuPlace(away ? null : place);
+    useActionShortcuts(away || !inside ? [] : actions);
     const chatMic = (
         <button
             type="button"
@@ -1418,6 +1512,8 @@ export default function Lobby({
                 data-return-preparing={preparingReturn || undefined}
                 data-avatar-picker={avatarOpen || undefined}
                 data-ready={ready || !!sceneError || undefined}
+                data-inside={inside || undefined}
+                data-chat-open={chatOpen || undefined}
                 aria-hidden={entered || travelling || undefined}
             >
                 <div className="room" aria-label="Oncyber shared lobby">
@@ -1560,20 +1656,19 @@ export default function Lobby({
                         <button onClick={onExit}>Back to exploring</button>
                     </div>
                 )}
-                <LobbyPlace
-                    title="Lobby"
-                    onTitleClick={() => setLobbyInfoOpen(true)}
-                    titleExpanded={lobbyInfoOpen}
-                    presence={
-                        social.status === "connected"
-                            ? `${population} here`
-                            : social.status === "connecting"
-                            ? "Connecting…"
-                            : "You’re offline"
-                    }
-                    onBack={onExit}
-                    backLabel="Back to exploring"
-                />
+                {/* A world the visitor went into has a corner of its own. */}
+                {!away && !avatarOpen && (
+                    <WorldCorner
+                        title={inside ? undefined : place.title}
+                        offline={
+                            inside &&
+                            social.status !== "connected" &&
+                            social.status !== "connecting"
+                                ? { state: "offline" }
+                                : undefined
+                        }
+                    />
+                )}
                 {(lobbyInfoOpen || pickedProfile) && (
                     <SpaceInfoSidebar
                         key={pickedProfile?.id || profileId || "lobby"}
@@ -1632,9 +1727,7 @@ export default function Lobby({
                         undefined
                     }
                     data-visible={ready || !!sceneError || undefined}
-                    data-search={
-                        exploreMounted || emotesOpen || flashOpen || undefined
-                    }
+                    data-search={exploreMounted || flashOpen || undefined}
                 >
                     {sharedCard && !away && !exploreOpen && !avatarOpen && (
                         <div role="status" className="party-preview">
@@ -1680,7 +1773,10 @@ export default function Lobby({
                                                 social.status === "connected"
                                                     ? `People · ${population}`
                                                     : "People",
-                                            onClick: togglePeople,
+                                            onClick: () =>
+                                                showPanel(() =>
+                                                    setPeopleOpen("more")
+                                                ),
                                         },
                                         {
                                             art: "flash",
@@ -1692,270 +1788,52 @@ export default function Lobby({
                             </DockMoreBody>
                         </DockMorePanel>
                     )}
-                    <div
-                        className="lobby-dock"
-                        data-phone-chat-open={phoneChatOpen || undefined}
-                        data-explore={
-                            exploreOpen || emotesOpen || flashOpen || undefined
-                        }
-                        role="group"
-                        aria-label="Lobby controls"
-                    >
-                        <div
-                            className="dock-bar"
-                            ref={dockBar}
-                            aria-hidden={
-                                exploreOpen ||
-                                emotesOpen ||
-                                flashOpen ||
-                                undefined
-                            }
-                        >
-                            {phoneControls && (
-                                <div className="dock-item">
-                                    <span>{mic.label}</span>
-                                    <button
-                                        className="dock-button"
-                                        aria-label={mic.label}
-                                        aria-pressed={mic.pressed}
-                                        disabled={mic.busy}
-                                        onClick={mic.toggle}
-                                    >
-                                        <LobbyDockIcon
-                                            name={mic.live ? "mic" : "mic-off"}
-                                        />
-                                    </button>
-                                </div>
-                            )}
-                            {phoneControls && (
-                                <div
-                                    className="dock-item"
-                                    style={{ order: -1 }}
-                                >
-                                    <ChatButton
-                                        className="dock-button"
-                                        data-dock-action="chat"
-                                        open={phoneChatOpen}
-                                        presence={chatPresence(
-                                            social,
-                                            roomLiveCount(social)
-                                        )}
-                                        aria-controls="lobby-chat-surface"
-                                        onClick={togglePhoneChat}
-                                    />
-                                </div>
-                            )}
-                            <div
-                                className="dock-item dock-secondary"
-                                aria-hidden={phoneChatOpen || undefined}
-                            >
-                                <span>Avatars</span>
-                                <button
-                                    className="dock-button"
-                                    ref={avatarButton}
-                                    aria-label="Choose avatar"
-                                    aria-expanded={avatarOpen}
-                                    onPointerEnter={warmAvatarPictures}
-                                    onFocus={warmAvatarPictures}
-                                    onClick={() => {
-                                        setFlashOpen(false);
-                                        stopFlash();
-                                        setAvatarOpen((value) => !value);
-                                        setEmotesOpen(false);
-                                        setExploreOpen(false);
-                                        setPeopleOpen(false);
-                                    }}
-                                >
-                                    <LobbyDockIcon name="avatar" />
-                                </button>
-                            </div>
-                            <div
-                                className="dock-item dock-secondary"
-                                aria-hidden={phoneChatOpen || undefined}
-                            >
-                                <span>Animations · 1–9</span>
-                                <button
-                                    className="dock-button"
-                                    ref={emoteButton}
-                                    data-dock-action="emotes"
-                                    aria-label="Emotes"
-                                    aria-expanded={emotesOpen}
-                                    aria-controls="lobby-emotes"
-                                    onClick={() => {
-                                        setFlashOpen(false);
-                                        setEmotesOpen((value) => !value);
-                                        setAvatarOpen(false);
-                                        setExploreOpen(false);
-                                        setPeopleOpen(false);
-                                    }}
-                                >
-                                    <LobbyDockIcon name="emotes" />
-                                </button>
-                            </div>
-                            {!phoneControls && (
-                                <>
-                                    <div className="dock-item">
-                                        <span>Flash</span>
-                                        <button
-                                            className="dock-button"
-                                            ref={flashButton}
-                                            aria-label="Flash"
-                                            aria-pressed={!!flash}
-                                            aria-expanded={flashOpen}
-                                            aria-controls="lobby-flash-picker"
-                                            onClick={openFlash}
-                                        >
-                                            <LobbyDockIcon name="flash" />
-                                        </button>
-                                    </div>
-                                    <div className="dock-item">
-                                        <span>People</span>
-                                        <button
-                                            ref={peopleButton}
-                                            className="dock-button"
-                                            aria-label="People in this lobby"
-                                            aria-pressed={peopleOpen}
-                                            aria-expanded={peopleOpen}
-                                            aria-controls="lobby-people"
-                                            onClick={togglePeople}
-                                        >
-                                            <LobbyDockIcon name="people" />
-                                        </button>
-                                        <div
-                                            className="text-right-subtract-panel"
-                                            aria-hidden="true"
-                                        >
-                                            <div
-                                                className={`dot${
-                                                    social.status === "offline"
-                                                        ? " red"
-                                                        : ""
-                                                }`}
-                                            />
-                                            <span>
-                                                {social.status === "connected"
-                                                    ? population
-                                                    : "—"}
-                                            </span>
-                                        </div>
-                                    </div>
-                                </>
-                            )}
-                            <div
-                                className="dock-item"
-                                aria-hidden={phoneChatOpen || undefined}
-                            >
-                                <span>
-                                    {homeChooser
-                                        ? "Choose a world on Home"
-                                        : "Search worlds"}
+                    {inside && !away && (
+                        <WorldDock
+                            label="Lobby controls"
+                            beside={beside}
+                            away={dockAway}
+                        />
+                    )}
+                    {!flashOpen &&
+                        !exploreOpen &&
+                        !emotesOpen &&
+                        (flash || flashError) && (
+                            <div className="flash-status">
+                                <span role={flashError ? "alert" : "status"}>
+                                    {flashError ||
+                                        (flashStatus === "loading"
+                                            ? "Preparing Flash…"
+                                            : flash.title)}
                                 </span>
-                                <button
-                                    ref={exploreButton}
-                                    className="dock-button"
-                                    data-dock-action="search"
-                                    aria-label={
-                                        homeChooser
-                                            ? "Choose a world on Home"
-                                            : "Search worlds"
-                                    }
-                                    aria-pressed={
-                                        homeChooser ? undefined : exploreOpen
-                                    }
-                                    aria-expanded={
-                                        homeChooser ? undefined : exploreOpen
-                                    }
-                                    aria-controls={
-                                        homeChooser
-                                            ? undefined
-                                            : "lobby-explore"
-                                    }
-                                    onClick={
-                                        homeChooser
-                                            ? onExit
-                                            : () => openExplore()
-                                    }
-                                >
-                                    <Icon name="search" size={22} />
-                                </button>
-                            </div>
-                            <div
-                                className="dock-item"
-                                aria-hidden={phoneChatOpen || undefined}
-                            >
-                                <span>More</span>
-                                <button
-                                    ref={moreButton}
-                                    data-dock-action="more"
-                                    className="dock-button"
-                                    aria-label={
-                                        moreOpen ? "Close More" : "More"
-                                    }
-                                    aria-expanded={moreOpen}
-                                    aria-controls="lobby-more"
-                                    onClick={() => {
-                                        setPhoneChatOpen(false);
-                                        setMoreOpen((value) => !value);
-                                    }}
-                                >
-                                    <ExperienceIcon
-                                        name={moreOpen ? "x" : "dashboard"}
-                                        size={22}
-                                    />
-                                </button>
-                            </div>
-                        </div>
-                        {flashOpen && (
-                            <FlashPicker
-                                onSelect={selectFlash}
-                                onClose={closeFlash}
-                                returnFocusRef={
-                                    phoneControls ? moreButton : flashButton
-                                }
-                                showing={!!flash}
-                                onStop={() => stopFlash()}
-                            />
-                        )}
-                        {!flashOpen &&
-                            !exploreOpen &&
-                            !emotesOpen &&
-                            (flash || flashError) && (
-                                <div className="flash-status">
-                                    <span
-                                        role={flashError ? "alert" : "status"}
+                                {flash && (
+                                    <button onClick={() => stopFlash()}>
+                                        Stop Flash
+                                    </button>
+                                )}
+                                {flashError && flashRetry && (
+                                    <button
+                                        onClick={() => selectFlash(flashRetry)}
                                     >
-                                        {flashError ||
-                                            (flashStatus === "loading"
-                                                ? "Preparing Flash…"
-                                                : flash.title)}
-                                    </span>
-                                    {flash && (
-                                        <button onClick={() => stopFlash()}>
-                                            Stop Flash
-                                        </button>
-                                    )}
-                                    {flashError && flashRetry && (
-                                        <button
-                                            onClick={() =>
-                                                selectFlash(flashRetry)
-                                            }
-                                        >
-                                            Try again
-                                        </button>
-                                    )}
-                                    {flashError && (
-                                        <button
-                                            aria-label="Dismiss Flash error"
-                                            onClick={() => setFlashError("")}
-                                        >
-                                            Dismiss
-                                        </button>
-                                    )}
-                                </div>
-                            )}
-                        {emotesOpen && (
+                                        Try again
+                                    </button>
+                                )}
+                                {flashError && (
+                                    <button
+                                        aria-label="Dismiss Flash error"
+                                        onClick={() => setFlashError("")}
+                                    >
+                                        Dismiss
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    {emotesOpen && (
+                        <AboveDock>
                             <EmotePanel
                                 id="lobby-emotes"
+                                pin={pin("emotes")}
+                                mobile={phoneControls}
                                 items={EMOTES}
                                 returnFocusRef={emoteButton}
                                 onClose={() => setEmotesOpen(false)}
@@ -1974,6 +1852,17 @@ export default function Lobby({
                                     }));
                                     setEmotesOpen(false);
                                 }}
+                            />
+                        </AboveDock>
+                    )}
+                    <div className="lobby-panels">
+                        {flashOpen && (
+                            <FlashPicker
+                                onSelect={selectFlash}
+                                onClose={closeFlash}
+                                returnFocusRef={moreButton}
+                                showing={!!flash}
+                                onStop={() => stopFlash()}
                             />
                         )}
                         {exploreMounted && (
@@ -2080,8 +1969,24 @@ export default function Lobby({
                             on voice · Listen
                         </VoiceLivePill>
                     )}
+                {inside && !away && !avatarOpen && (
+                    <LobbyOnScreenPeople
+                        on={peoplePin.on}
+                        players={social.players}
+                        population={population}
+                        stage={social.stage}
+                        live={social.voiceState === "live"}
+                        onAdmin={social.adminAction}
+                        onOpen={togglePeople}
+                        onTakeOff={() => {
+                            peoplePin.turn();
+                            backTo();
+                        }}
+                    />
+                )}
                 {peopleOpen && (
                     <LobbyPeoplePanel
+                        pin={peoplePin}
                         players={peoplePlayers}
                         sort={{
                             nearby: peopleNearby,
@@ -2102,16 +2007,14 @@ export default function Lobby({
                         status={social.status}
                         onClose={closePeople}
                         onBack={
-                            phoneControls
+                            // From the list there is no More to go back to.
+                            peopleOpen === "more"
                                 ? () => {
                                       focusOnReturn("People");
                                       setPeopleOpen(false);
                                       setMoreOpen(true);
                                   }
                                 : undefined
-                        }
-                        returnFocusRef={
-                            phoneControls ? moreButton : peopleButton
                         }
                         voice={
                             social.stage && {
@@ -2289,34 +2192,12 @@ export default function Lobby({
             <LobbyConversationSurface
                 ref={socialElement}
                 id="lobby-chat-surface"
-                data-phone-chat={
-                    phoneControls && !away
-                        ? phoneChatOpen
-                            ? "open"
-                            : "closed"
-                        : undefined
-                }
                 data-game-overlay="party-chat"
                 data-search={exploreOpen || undefined}
                 data-entered={away || undefined}
-                data-people={peopleOpen || undefined}
                 data-collapsed={(away && !destinationGroupsOpen) || undefined}
-                data-hidden={
-                    exploreOpen ||
-                    avatarOpen ||
-                    flashOpen ||
-                    /* The More sheet sits where the chat lines are. */
-                    moreOpen ||
-                    (away && !groups.length && !invitations.length) ||
-                    undefined
-                }
-                aria-hidden={
-                    exploreOpen ||
-                    avatarOpen ||
-                    flashOpen ||
-                    (away && !groups.length && !invitations.length) ||
-                    undefined
-                }
+                data-hidden={chatAway || undefined}
+                aria-hidden={chatAway || undefined}
             >
                 {away && (
                     <div className="destination-party">
@@ -2342,22 +2223,15 @@ export default function Lobby({
                     </div>
                 )}
                 <LobbyChat
-                    beside={!phoneControls && !away ? chatMic : undefined}
                     social={social}
                     open={chatOpen}
-                    dockToggle={phoneControls && !away}
-                    onOpenChange={(value) => {
-                        setChatOpen(value);
-                        if (!value && phoneControls) setPhoneChatOpen(false);
-                    }}
+                    onOpenChange={setChatOpen}
                     inputRef={chatInput}
-                    buttonRef={chatButton}
-                    hidden={
-                        exploreOpen ||
-                        avatarOpen ||
-                        flashOpen ||
-                        (away && !destinationGroupsOpen)
-                    }
+                    buttonRef={chatSwitcher}
+                    // Over a world it is the party's, with its own button.
+                    lead={!away}
+                    onUnread={setUnread}
+                    hidden={chatAway || (away && !destinationGroupsOpen)}
                     disabledReason={
                         away && !selectedGroup ? "Choose a party to chat" : ""
                     }
@@ -2397,17 +2271,6 @@ export default function Lobby({
                                 onGo={travelAll.go}
                                 onStay={travelAll.stay}
                             />
-                            <LobbyVoiceRequests
-                                stage={social.stage}
-                                onAdmin={social.adminAction}
-                                onShowAll={() => {
-                                    setFlashOpen(false);
-                                    setPeopleOpen(true);
-                                    setAvatarOpen(false);
-                                    setEmotesOpen(false);
-                                    setExploreOpen(false);
-                                }}
-                            />
                             {social.groupsSupported && (
                                 <LobbyGroupNotices
                                     groups={groups}
@@ -2430,6 +2293,8 @@ export default function Lobby({
                     onRetry={groupError ? groupRetry?.run : undefined}
                 />
             </LobbyConversationSurface>
+            {inside && !away && !dockAway && <ChatPiece {...piece} />}
+            {!away && !dockAway && <Pinned place={place} ready={inside} />}
             {groupModal && social.groupsSupported && (
                 <LobbyGroupsModal
                     key={groupModal.groupId || groupModal.joinCode || "create"}
@@ -2466,11 +2331,6 @@ const LobbySurface = styled.div`
     z-index: 4;
     &[data-travelling] {
         z-index: 20;
-    }
-    /* A dock icon drawn from a file (the phone's chat and close buttons)
-       is dark ink; light it like the rest of the dock, as spaces do. */
-    .dock-button img.experience-icon {
-        filter: invert(1);
     }
     &[data-entered],
     &[data-revealing],
@@ -2585,9 +2445,9 @@ const LobbySurface = styled.div`
         ${lobbyPanelSurface}
         position: absolute;
         pointer-events: none;
-        top: calc(88px + env(safe-area-inset-top));
-        left: max(16px, env(safe-area-inset-left));
-        max-width: 80vw;
+        top: max(24px, env(safe-area-inset-top));
+        left: max(24px, env(safe-area-inset-left));
+        max-width: min(80vw, 420px);
         display: flex;
         align-items: center;
         gap: 8px;
@@ -2638,35 +2498,21 @@ const LobbySurface = styled.div`
     .lobby-controls[data-search] {
         z-index: 6;
     }
-    .lobby-dock {
-        --lobby-dock-width: 264px;
-        --lobby-dock-height: 40px;
+    ${worldDockStyles}
+    /* Search and Flash have the bottom row to themselves. */
+    .lobby-panels {
         position: absolute;
         left: 50%;
-        bottom: max(20px, calc(env(safe-area-inset-bottom) + 8px));
-        width: var(--lobby-dock-width);
-        height: var(--lobby-dock-height);
-        max-width: calc(100% - 32px);
+        bottom: ${nativeChatBottom};
+        width: min(356px, calc(100% - 32px));
+        height: ${lobby.control.size}px;
         transform: translateX(-50%);
-        transition: width 240ms cubic-bezier(0.22, 0.75, 0.2, 1),
-            height 240ms cubic-bezier(0.22, 0.75, 0.2, 1);
-        pointer-events: auto;
+        pointer-events: none;
     }
-    .lobby-dock[data-explore] {
-        width: 356px;
-        height: var(--lobby-dock-height);
-    }
-    /* Panels stay centered even when the compact toolbar sits on the right.
-       Keep this anchor through the search panel's closing animation. */
-    .lobby-controls[data-search] .lobby-dock {
-        left: 50%;
-        right: auto;
-        transform: translateX(-50%);
-    }
-    /* A sheet over the dock (search, Flash, emotes, More) hides the
-       phone's move pad, which would show through it. */
+    /* A panel (search, Flash, emotes, More) hides the phone's move pad,
+       which would show through it. */
     &:has(.lobby-controls[data-search]) .lobby-scene-thumbpad,
-    &:has(#lobby-more) .lobby-scene-thumbpad {
+    &:has(#lobby-emotes, #lobby-more) .lobby-scene-thumbpad {
         visibility: hidden;
     }
     &[data-avatar-picker] .lobby-controls {
@@ -2674,26 +2520,9 @@ const LobbySurface = styled.div`
         visibility: hidden;
         pointer-events: none;
     }
-    .dock-bar {
-        position: absolute;
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-        opacity: 1;
-        transform: scale(1);
-        transition: opacity 180ms ease,
-            transform 240ms cubic-bezier(0.22, 0.75, 0.2, 1);
-    }
-    .lobby-dock[data-explore] .dock-bar {
-        opacity: 0;
-        transform: scale(0.92);
-        pointer-events: none;
-    }
     .flash-status {
         position: absolute;
-        bottom: calc(100% + 18px);
+        bottom: ${aboveDockBottom};
         left: 50%;
         transform: translateX(-50%);
         display: flex;
@@ -2727,53 +2556,10 @@ const LobbySurface = styled.div`
         outline: 2px solid #3975ff;
         outline-offset: 3px;
     }
-    ${lobbyDockStyles}
-    .text-right-subtract-panel {
-        position: absolute;
-        right: -5px;
-        bottom: -5px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 3px;
-        min-width: 20px;
-        height: 16px;
-        padding: 0 4px;
-        border: 1px solid #ffffff18;
-        border-radius: 6px;
-        background: #14161b;
-        color: #c2c5cc;
-        font-size: 9px;
-        font-variant-numeric: tabular-nums;
-        line-height: 1;
-        pointer-events: none;
-    }
-    .text-right-subtract-panel .dot {
-        width: 3px;
-        height: 3px;
-        border-radius: 50%;
-        background: #2cf8d5;
-    }
-    .text-right-subtract-panel .dot.red {
-        background: #ff6161;
-    }
-    .lobby-chat {
-        position: absolute;
-        left: 24px;
-        bottom: max(20px, calc(env(safe-area-inset-bottom) + 8px));
-        width: 340px;
-        max-width: calc(50vw - 170px);
-        max-height: 50vh;
-        display: flex;
-        flex-direction: column;
-        justify-content: flex-end;
-        pointer-events: auto;
-    }
-    ${conversationStyles}
     .native-panel {
         position: absolute;
         z-index: 6;
-        bottom: max(82px, calc(env(safe-area-inset-bottom) + 74px));
+        bottom: ${aboveDockBottom};
         left: 50%;
         transform: translateX(-50%);
         width: 390px;
@@ -2890,7 +2676,7 @@ const LobbySurface = styled.div`
         position: absolute;
         z-index: 5;
         left: 50%;
-        bottom: 82px;
+        bottom: ${aboveDockBottom};
         transform: translateX(-50%);
         max-width: calc(100% - 40px);
         width: max-content;
@@ -2920,160 +2706,10 @@ const LobbySurface = styled.div`
             transform: rotate(360deg);
         }
     }
-    @media (max-width: 850px) {
-        .dock-secondary {
-            display: none;
-        }
-        .lobby-dock {
-            --lobby-dock-width: 184px;
-            left: auto;
-            right: 16px;
-            transform: none;
-        }
-        .dock-bar {
-            gap: 6px;
-        }
-        .lobby-chat {
-            width: min(340px, calc(100% - 32px));
-            max-width: calc(100% - 32px);
-            left: 16px;
-            bottom: max(80px, calc(env(safe-area-inset-bottom) + 72px));
-        }
-        .native-panel {
-            bottom: max(146px, calc(env(safe-area-inset-bottom) + 138px));
-        }
-        .connection-notice {
-            bottom: 144px;
-        }
-        .voice-notice {
-            bottom: 190px;
-        }
-    }
-    @media (max-width: 680px) {
-        .lobby-dock {
-            --lobby-dock-width: 170px;
-            --lobby-dock-height: 38px;
-        }
-    }
-    @media (max-width: 550px) {
-        .lobby-dock {
-            /* Search replaces chat, so it can use the bottom composer row. */
-            --explore-bottom: calc(
-                max(20px, env(safe-area-inset-bottom) + 8px) -
-                    max(76px, env(safe-area-inset-bottom) + 68px)
-            );
-            --lobby-dock-width: 170px;
-            left: 50%;
-            right: auto;
-            bottom: max(76px, calc(env(safe-area-inset-bottom) + 68px));
-            transform: translateX(-50%);
-        }
-        .chat-log {
-            max-height: 32vh;
-        }
-        .dock-bar {
-            gap: 6px;
-        }
-        .dock-button {
-            width: 38px;
-            height: 38px;
-        }
-        .dock-item > span {
-            display: none;
-        }
-        .chat-composer {
-            height: ${lobby.chat.phoneComposerHeight}px;
-        }
-        .chat-input-bar input {
-            font-size: 16px;
-        }
-    }
-    @media (max-width: 360px) {
-        .dock-bar {
-            gap: 4px;
-        }
-    }
-    /* Phones: the same dock as in spaces. Chat is a button that opens the
-       composer beside it, and Flash and People live under More. */
-    @media ${nativePhoneControlsQuery} {
-        .lobby-dock {
-            --explore-bottom: 0px;
-            bottom: ${nativeChatBottom};
-        }
-        .lobby-dock[data-phone-chat-open] {
-            left: max(16px, env(safe-area-inset-left));
-            right: auto;
-            width: auto;
-            height: ${lobby.control.dockTouchSize}px;
-            transform: none;
-        }
-        .lobby-dock[data-phone-chat-open] .dock-bar {
-            justify-content: flex-start;
-            gap: 8px;
-        }
-        .lobby-dock[data-phone-chat-open] .dock-item[aria-hidden="true"] {
-            display: none;
-        }
-    }
-    /* Held upright, its six buttons share the width with room between. */
-    @media (max-width: 680px) and (orientation: portrait) {
-        .lobby-dock {
-            --lobby-dock-width: calc(
-                100vw - max(16px, env(safe-area-inset-left)) -
-                    max(16px, env(safe-area-inset-right))
-            );
-            left: 50%;
-            right: auto;
-            transform: translateX(-50%);
-        }
-        .lobby-dock:not([data-explore]):not([data-phone-chat-open]) {
-            height: ${phoneDockButtonSize};
-        }
-        .dock-secondary {
-            display: flex;
-        }
-        .lobby-dock:not([data-phone-chat-open]) .dock-bar {
-            gap: ${lobby.control.dockPhoneGap}px;
-        }
-        .lobby-dock:not([data-phone-chat-open]) .dock-button {
-            width: ${phoneDockButtonSize};
-            height: ${phoneDockButtonSize};
-        }
-        .lobby-dock:not([data-phone-chat-open]) .dock-button .lobby-dock-icon,
-        .lobby-dock:not([data-phone-chat-open]) .dock-button > svg,
-        .lobby-dock:not([data-phone-chat-open]) .dock-button .experience-icon {
-            width: ${lobby.control.dockPhoneIcon}px !important;
-            height: ${lobby.control.dockPhoneIcon}px !important;
-        }
-        .lobby-dock[data-phone-chat-open] {
-            transform: none;
-        }
-    }
-    /* With the chat open the dock steps aside at the touch size. */
-    @media ${nativePhoneControlsQuery} {
-        .lobby-dock[data-phone-chat-open] .dock-button {
-            width: ${lobby.control.dockTouchSize}px;
-            height: ${lobby.control.dockTouchSize}px;
-        }
-    }
     @media (prefers-reduced-motion: reduce) {
-        .lobby-chat[data-view-phase] .chat-view {
-            opacity: 1;
-            transform: none;
-            transition: none;
-        }
         .room,
         .lobby-controls,
-        .lobby-dock,
-        .dock-bar,
-        .chat-input-bar,
-        .chat-people-toggle,
-        .dock-item > span,
-        .chat-shortcut,
-        .lobby-dock-icon,
-        .panel-heading button,
-        .cancel-journey,
-        .dock-button {
+        .cancel-journey {
             transition: none;
         }
         .loader {
@@ -3087,7 +2723,7 @@ const VoiceLivePill = styled.button`
     position: absolute;
     z-index: 21;
     left: 50%;
-    bottom: max(82px, calc(env(safe-area-inset-bottom) + 74px));
+    bottom: ${aboveDockBottom};
     transform: translateX(-50%);
     display: flex;
     align-items: center;
@@ -3113,9 +2749,6 @@ const VoiceLivePill = styled.button`
     &:focus-visible {
         outline: 2px solid var(--oc-accent, #2567ff);
         outline-offset: 2px;
-    }
-    @media (max-width: 850px) {
-        bottom: max(146px, calc(env(safe-area-inset-bottom) + 138px));
     }
 `;
 

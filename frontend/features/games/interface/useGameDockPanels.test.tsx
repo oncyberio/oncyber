@@ -5,6 +5,9 @@ import { useGameDockPanels } from "./useGameDockPanels";
 import { gamePauseHeld } from "../contract/gamePause";
 import { goToExperience } from "@utils/experienceNavigation";
 
+jest.mock("@components/context/UserContext", () => ({
+    UserContext: require("react").createContext({ isSignedIn: false }),
+}));
 jest.mock("next/router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@features/lobby/LobbyExplorePanel", () => ({
     __esModule: true,
@@ -37,12 +40,11 @@ jest.mock("@utils/lobbyDestinationBridge", () => ({
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let dock: ReturnType<typeof useGameDockPanels>;
-const setShown = jest.fn();
+const here = { id: "sample", kind: "game" as const };
+const action = (id: string) => dock.actions.find((item) => item.id === id);
 
-function Harness({ withChat = true }: { withChat?: boolean }) {
-    dock = useGameDockPanels({
-        chat: withChat ? { shown: true, setShown } : undefined,
-    });
+function Harness() {
+    dock = useGameDockPanels({ here });
     return dock.node;
 }
 
@@ -62,22 +64,18 @@ test("the dock gains Search worlds and More, as in a space", () => {
     act(() => root.render(<Harness />));
     expect(dock.actions.map((action) => action.id)).toEqual(["search", "more"]);
     expect(dock.panel).toBeNull();
-    act(() => dock.actions[0].onClick());
+    act(() => action("search").onClick());
     expect(dock.panel).toBe("search");
     expect(
         container.querySelector('[data-testid="search"][data-active]')
     ).not.toBeNull();
     expect(gamePauseHeld()).toBe(false);
-    act(() => dock.actions[1].onClick());
+    act(() => action("more").onClick());
     expect(dock.panel).toBe("more");
     expect(gamePauseHeld()).toBe(false);
-    expect(dock.actions[1].label).toBe("Close More");
+    expect(action("more").label).toBe("Close More");
     expect(container.textContent).toContain("Copy link");
-    const hide = container.querySelector<HTMLButtonElement>(
-        'button[aria-label="Hide chat"]'
-    );
-    act(() => hide.click());
-    expect(setShown).toHaveBeenCalledWith(false);
+    act(() => action("more").onClick());
     expect(dock.panel).toBeNull();
     expect(gamePauseHeld()).toBe(false);
 });
@@ -90,7 +88,7 @@ test("curators enter Admin controls before changing a staff pick and can back ou
     });
     global.fetch = request;
     function Curator() {
-        dock = useGameDockPanels({ gameId: "sample" });
+        dock = useGameDockPanels({ here, gameId: "sample" });
         return dock.node;
     }
     const button = (label: string) =>
@@ -100,7 +98,7 @@ test("curators enter Admin controls before changing a staff pick and can back ou
     try {
         act(() => root.render(<Curator />));
         await act(async () => {
-            dock.actions[1].onClick();
+            action("more").onClick();
         });
         expect(button("Add to staff picks")).toBeNull();
         act(() => button("Admin controls").click());
@@ -114,10 +112,14 @@ test("curators enter Admin controls before changing a staff pick and can back ou
     }
 });
 
-test("More has no chat row where the game has no chat", () => {
-    act(() => root.render(<Harness withChat={false} />));
-    act(() => dock.actions[1].onClick());
-    expect(container.textContent).not.toContain("Hide chat");
+test("Chat replaces More without a second visibility toggle", () => {
+    act(() => root.render(<Harness />));
+    act(() => action("more").onClick());
+    expect(dock.panel).toBe("more");
+    expect(container.textContent).not.toMatch(/(Hide|Show) chat/);
+    act(() => dock.close());
+    expect(dock.panel).toBeNull();
+    expect(gamePauseHeld()).toBe(false);
 });
 
 test("the game's group leaves page rows intact and sends the choice after closing", () => {
@@ -126,6 +128,7 @@ test("the game's group leaves page rows intact and sends the choice after closin
     const credits = jest.fn();
     function Game() {
         dock = useGameDockPanels({
+            here,
             onClosed: closed,
             onCredits: credits,
             menu: { items: [{ id: "map", label: "Park map" }], select },
@@ -134,7 +137,7 @@ test("the game's group leaves page rows intact and sends the choice after closin
     }
     act(() => root.render(<Game />));
     expect(container.textContent).toBe("");
-    act(() => dock.actions[1].onClick());
+    act(() => action("more").onClick());
     const map = container.querySelector<HTMLButtonElement>(
         '[role="group"] button'
     );
@@ -157,7 +160,7 @@ test("the game's group leaves page rows intact and sends the choice after closin
     expect(closed).toHaveBeenCalledTimes(1);
     expect(dock.panel).toBeNull();
 
-    act(() => dock.actions[1].onClick());
+    act(() => action("more").onClick());
     act(() =>
         container
             .querySelector<HTMLButtonElement>('button[aria-label="Credits"]')
@@ -196,13 +199,14 @@ test("a game's settings are the first row of More and open the page's own panel"
     ] as const;
     function Game({ list = items as any }) {
         dock = useGameDockPanels({
+            here,
             onClosed: closed,
             settings: { items: list, change },
         });
         return dock.node;
     }
     act(() => root.render(<Game />));
-    act(() => dock.actions[1].onClick());
+    act(() => action("more").onClick());
     const first = container.querySelector<HTMLButtonElement>(
         ".more-actions button"
     );
@@ -271,7 +275,7 @@ test("a game's settings are the first row of More and open the page's own panel"
     );
     act(() => root.render(<Game list={[]} />));
     expect(dock.panel).toBeNull();
-    act(() => dock.actions[1].onClick());
+    act(() => action("more").onClick());
     expect(container.querySelector('button[aria-label="Settings"]')).toBeNull();
 });
 
@@ -295,6 +299,7 @@ const usersList = () =>
 test("People opens the People panel a space has, and follows the room", () => {
     function Room({ alone = false }) {
         dock = useGameDockPanels({
+            here,
             users: {
                 self,
                 status: "connected",
@@ -305,7 +310,14 @@ test("People opens the People panel a space has, and follows the room", () => {
         return dock.node;
     }
     act(() => root.render(<Room />));
-    act(() => dock.actions[1].onClick());
+    act(() => action("people").onClick());
+    expect(dock.panel).toBe("people");
+    expect(action("people").expanded).toBe(true);
+    expect(button("Back to More")).toBeNull();
+    act(() => action("people").onClick());
+    expect(dock.panel).toBeNull();
+
+    act(() => action("more").onClick());
     act(() => usersList().click());
     expect(dock.panel).toBe("people");
     expect(container.querySelector("#lobby-people")).not.toBeNull();
@@ -340,6 +352,7 @@ test("a moderator mutes and removes from a person's menu, never another moderato
     const other = { id: "mod-2", name: "Grace", avatar: "", mod: true };
     function Room() {
         dock = useGameDockPanels({
+            here,
             users: {
                 self,
                 status: "connected",
@@ -351,7 +364,7 @@ test("a moderator mutes and removes from a person's menu, never another moderato
         return dock.node;
     }
     act(() => root.render(<Room />));
-    act(() => dock.actions[1].onClick());
+    act(() => action("more").onClick());
     act(() => usersList().click());
     expect(button("Manage Grace")).toBeNull();
     act(() => button("Manage Ada").click());
@@ -372,6 +385,7 @@ test("a moderator takes everyone to the world they choose in Search", () => {
     };
     function Room() {
         dock = useGameDockPanels({
+            here,
             users: {
                 self,
                 status: "connected",
@@ -383,7 +397,7 @@ test("a moderator takes everyone to the world they choose in Search", () => {
         return dock.node;
     }
     act(() => root.render(<Room />));
-    act(() => dock.actions[1].onClick());
+    act(() => action("more").onClick());
     act(() => usersList().click());
     act(() => button("Manage Rayan").click());
     act(() => menuItem("Take everyone to another world").click());
@@ -405,7 +419,7 @@ test("a moderator takes everyone to the world they choose in Search", () => {
         expect.any(Function)
     );
     // Search opened the ordinary way is a visit of one's own again.
-    act(() => dock.actions[0].onClick());
+    act(() => action("search").onClick());
     expect(
         container.querySelector<HTMLElement>('[data-testid="search"]').dataset
             .heading
@@ -424,6 +438,7 @@ test("park visitors find Go to them and only moderators can bring everyone", () 
     };
     function Room({ admin = false }) {
         dock = useGameDockPanels({
+            here,
             users: {
                 self,
                 status: "connected",
@@ -436,7 +451,7 @@ test("park visitors find Go to them and only moderators can bring everyone", () 
         return dock.node;
     }
     function open() {
-        act(() => dock.actions[1].onClick());
+        act(() => action("more").onClick());
         act(() => usersList().click());
     }
     act(() => root.render(<Room />));

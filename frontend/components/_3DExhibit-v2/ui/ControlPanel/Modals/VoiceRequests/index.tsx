@@ -5,7 +5,7 @@ import {
 import { UserContext } from "@components/context/UserContext";
 import PersonPortrait from "@features/lobby/PersonPortrait";
 import Icon from "@features/landing-carousel/components/Icon";
-import { voiceRequestView } from "@features/content-host/SpaceVoiceRequests";
+import { voiceRequestView } from "@features/content-host/spacePeople";
 import { dockMetrics } from "@features/content-host/dockPanelStyles";
 import { baseTokens as base } from "@styles/tokens";
 import { useContext, useEffect } from "react";

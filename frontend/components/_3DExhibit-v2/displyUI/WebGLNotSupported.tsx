@@ -1,11 +1,21 @@
+import dynamic from "next/dynamic";
 import styled from "styled-components";
+
+// Keep the fallback out of the engine’s startup path.
+const VisitorMenu = dynamic(
+    () => import("@features/content-host/VisitorMenu"),
+    {
+        ssr: false,
+    }
+);
 
 // Shown instead of white-screening when the device/browser can't create a WebGL
 // context. ~12% of users hit this (low-end Android, Linux driver blocklists,
 // hardware-acceleration off, in-app webviews).
-export default function WebGLNotSupported() {
+export default function WebGLNotSupported({ exhibit }) {
     return (
         <Wrap>
+            <VisitorMenu exhibit={exhibit} unavailable />
             <Card>
                 <h2>3D isn&apos;t available here</h2>
                 <p>

@@ -48,3 +48,25 @@ export function spacePeople(
         (a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)
     );
 }
+
+type VoiceRequest = {
+    reason?: string;
+    user?: {
+        sessionId?: string;
+        userData?: { avatar?: string; username?: string; walletId?: string };
+    };
+};
+
+const shortWallet = (wallet = "") =>
+    wallet.length > 10 ? `${wallet.slice(0, 4)}…${wallet.slice(-4)}` : wallet;
+
+/** Who is asking and for what, in the lobby's words. */
+export function voiceRequestView(request: VoiceRequest) {
+    const data = request?.user?.userData || {};
+    return {
+        sessionId: request?.user?.sessionId || "",
+        name: data.username || shortWallet(data.walletId) || "Someone",
+        avatar: data.avatar || "",
+        sharing: !!request?.reason && request.reason !== "mic",
+    };
+}

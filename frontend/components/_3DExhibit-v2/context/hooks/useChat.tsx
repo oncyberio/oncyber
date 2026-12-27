@@ -242,8 +242,8 @@ export interface ChatReturn {
         sessionId: string;
     }) => Message;
     isChatDisplayed: boolean;
-    isMobileChatOpen: boolean;
-    setIsMobileChatOpen: Dispatch<SetStateAction<boolean>>;
+    isChatOpen: boolean;
+    setIsChatOpen: Dispatch<SetStateAction<boolean>>;
     setIsChatDisplayed: Dispatch<SetStateAction<boolean>>;
     active: boolean;
     isChatDisabled: boolean;
@@ -289,8 +289,8 @@ export default function useChat({ MultiplayerService, userId }): ChatReturn {
     const [loading, setLoading] = useState(true);
 
     const [isChatDisplayed, setIsChatDisplayed] = useState(true);
-    // The phone composer replaces the action row only when explicitly opened.
-    const [isMobileChatOpen, setIsMobileChatOpen] = useState(false);
+    // The bar to write in. Closed, the lines still come in over the world.
+    const [isChatOpen, setIsChatOpen] = useState(false);
 
     const [isChatDisabled, setIsChatDisabled] = useState(false);
 
@@ -911,8 +911,8 @@ export default function useChat({ MultiplayerService, userId }): ChatReturn {
         setLoading,
         isChatDisplayed,
         setIsChatDisplayed,
-        isMobileChatOpen,
-        setIsMobileChatOpen,
+        isChatOpen,
+        setIsChatOpen,
         active,
         isChatDisabled,
         messageIndex,

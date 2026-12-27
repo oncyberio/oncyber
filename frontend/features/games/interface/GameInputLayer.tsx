@@ -29,9 +29,11 @@ import {
 import {
     clearGameButtons,
     controllerGameButtons,
+    controllerGameControls,
     controllerPanelShown,
     controllerRemapOpen,
     offerGameButtons,
+    offerGameControls,
     setControllerRemapOpen,
     setGameButtons,
     subscribeControllerSettings,
@@ -276,6 +278,7 @@ export default function GameInputLayer({
             }
             if (kind === "pad-layout") {
                 if (data.map) offerGameButtons(game, data.map);
+                if (data.controls) offerGameControls(data.controls);
                 if (data.layout) setGameButtons(data.layout);
                 if (data.open === true) setControllerRemapOpen(true);
                 return;
@@ -286,7 +289,8 @@ export default function GameInputLayer({
                 told = START;
                 tellHaptics();
                 // Its offer came before this page was listening.
-                if (!controllerGameButtons()) tellLayout(true);
+                if (!controllerGameButtons() || !controllerGameControls())
+                    tellLayout(true);
                 // None, until this build says so. An older one never will.
                 hands.current?.([]);
                 host.sync();

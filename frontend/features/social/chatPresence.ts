@@ -33,7 +33,9 @@ export interface ChatPresence {
 
 export function chatPresence(
     social: Pick<ConversationSocial, "players" | "sessionId" | "status">,
-    count: number
+    count: number,
+    /** How many faces there is room for. */
+    most = 2
 ): ChatPresence {
     if (social.status !== "connected" || count < 2)
         return { count: 0, faces: [] };
@@ -45,7 +47,7 @@ export function chatPresence(
         const avatar = chatPortrait(p);
         if (!avatar) continue;
         faces.push({ id: p.id, name: p.name, avatar });
-        if (faces.length === Math.min(2, count - 1)) break;
+        if (faces.length === Math.min(most, count - 1)) break;
     }
     return { count, faces };
 }

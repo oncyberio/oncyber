@@ -12,7 +12,7 @@ import {
 } from "@styles/tokens";
 import { PanelClose } from "@features/content-host/PanelClose";
 import { panelIconInk } from "@features/lobby/lobbyPanelStyles";
-import { ExperienceIcon } from "@features/content-host/ExperienceShell";
+import ExperienceIcon from "@features/content-host/ExperienceIcon";
 import {
     buttonLabel,
     connectedPads,
@@ -70,7 +70,11 @@ function legend(): PadHint[] {
         ["Back", "menu-back"],
     ];
     if (padWorld()?.game)
-        return [["Menu", "button-start"], ["Bottom bar", "dpad-down"], ...menu];
+        return [
+            ["Menu", "button-start"],
+            ["Chat and microphone", "dpad-down"],
+            ...menu,
+        ];
     if (padWorld())
         return [
             ["Walk", "left-stick"],
@@ -79,7 +83,7 @@ function legend(): PadHint[] {
             ["Jump", worldButton("button-a")],
             ["Emotes", worldButton("button-y")],
             ["Search worlds", worldButton("button-select")],
-            ["Bottom bar", "dpad"],
+            ["Chat and microphone", "dpad"],
             ["Menu", "button-start"],
         ];
     if (landingGrid())
@@ -176,7 +180,7 @@ function Panel() {
     useDockPlacement(shade, fromMore);
     const back = () => {
         if (!connected && preferences) return setPreferences(false);
-        if (origin === "menu") return openOncyberMenu("settings");
+        if (origin === "menu") return openOncyberMenu("controls");
         close();
         if (fromMore) pressDock("more");
     };
@@ -229,7 +233,7 @@ function Panel() {
                                     ? "Back to controller setup"
                                     : fromMore
                                     ? "Back to More"
-                                    : "Back to Settings"
+                                    : "Back to Controls"
                             }
                             onClick={back}
                         >

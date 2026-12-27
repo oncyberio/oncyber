@@ -31,6 +31,8 @@ export interface PadRow {
     shared?: boolean;
     /** Shown, and stays where it is: a stick, or a button the game keeps. */
     fixed?: boolean;
+    /** What a player runs with: the action `run`, on R2 or R1. */
+    run?: boolean;
 }
 export interface PadGroup {
     /** The binding's `group`; "" in a game without groups. */
@@ -142,7 +144,11 @@ export function padMap(
                 if (binding.hold) row.hold = true;
                 if (note) row.note ??= note;
                 if (!isButton(button) || kept.has(button)) row.fixed = true;
-                else if (pages.length && !group) row.shared = true;
+                else {
+                    if (pages.length && !group) row.shared = true;
+                    if (RUNS.test(action) && RUN_SIDES.includes(button))
+                        row.run = true;
+                }
             }
         }
         return {
@@ -247,6 +253,88 @@ export function swapButtons(
     return next;
 }
 
+const RUNS = /^(run|sprint)$/;
+/** Where a game has it: under the right hand's trigger, or its bumper. */
+export const RUN_SIDES = ["right-trigger", "right-bumper"];
+
+/**
+ * The row a player runs with, when it can go from one side to the other. A
+ * map from an older build doesn't say which row that is; its label does.
+ */
+export function runRow(map: PadMap): string | undefined {
+    const [first] = map.groups;
+    const rows = (first?.rows ?? []).filter(
+        (row) =>
+            !row.fixed &&
+            (row.shared || map.groups.length === 1) &&
+            RUN_SIDES.includes(row.button)
+    );
+    const row =
+        rows.find(({ run }) => run) ??
+        rows.find(({ label }) => /^(run|sprint)\b/i.test(label));
+    return RUN_SIDES.every((name) => row && movable(first).includes(name))
+        ? row?.button
+        : undefined;
+}
+
+/** The side running is on, or undefined where the player put it elsewhere. */
+export function runSide(map: PadMap, layout: PadLayout): string | undefined {
+    const name = runRow(map);
+    const now = name && padButtonNow(name, map.groups[0].id, layout);
+    return RUN_SIDES.find((side) => side === now);
+}
+
+/** The layout with running on that side, and what was there on the other. */
+export function runOn(map: PadMap, layout: PadLayout, side: string) {
+    const name = runRow(map);
+    if (!name) return layout;
+    const { id } = map.groups[0];
+    return swapButtons(map, layout, id, padButtonNow(name, id, layout), side);
+}
+
+/**
+ * The layouts a player chooses from: the game's own, by its name for it or
+ * as "Default", then the others. The side running is on is a choice of its
+ * own (`runOn`), so a layout that only moves that isn't one of them.
+ */
+export function padChoices(map: PadMap): PadPreset[] {
+    const named = map.presets.some(({ layout }) => sameLayout(layout, {}));
+    const choices: PadPreset[] = [];
+    for (const one of named
+        ? map.presets
+        : [{ label: "Default", layout: {} }, ...map.presets])
+        if (choiceOf(map, choices, one.layout) < 0) choices.push(one);
+    return choices;
+}
+
+/** Which choice a layout is, on either side; -1 for the player's own. */
+export function choiceOf(
+    map: PadMap,
+    choices: readonly PadPreset[],
+    layout: PadLayout
+): number {
+    return choices.findIndex(
+        (one) =>
+            sameLayout(one.layout, layout) ||
+            (!!runRow(map) &&
+                RUN_SIDES.some((side) =>
+                    sameLayout(runOn(map, one.layout, side), layout)
+                ))
+    );
+}
+
+/** Another choice, with running left on the side the player put it. */
+export function chooseLayout(
+    map: PadMap,
+    choices: readonly PadPreset[],
+    layout: PadLayout,
+    choice: PadPreset
+): PadLayout {
+    const side = runSide(map, layout);
+    const moved = !choices.some((one) => sameLayout(one.layout, layout));
+    return side && moved ? runOn(map, choice.layout, side) : choice.layout;
+}
+
 export function sameLayout(a: PadLayout, b: PadLayout): boolean {
     const flat = (layout: PadLayout) =>
         Object.entries(layout)
@@ -316,6 +404,7 @@ export function cleanMap(value: any): PadMap | null {
                 ...(row.hold === true ? { hold: true } : {}),
                 ...(text(row.note) ? { note: text(row.note, 160) } : {}),
                 ...(row.shared === true ? { shared: true } : {}),
+                ...(row.run === true ? { run: true } : {}),
                 ...(row.fixed === true || !isButton(row.button)
                     ? { fixed: true }
                     : {}),

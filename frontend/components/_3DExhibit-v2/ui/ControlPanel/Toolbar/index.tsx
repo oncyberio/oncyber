@@ -24,7 +24,7 @@ const Feedback = dynamic(() => import("../Modals/Feedback"));
 
 const Extra = dynamic(() => import("../Modals/Extra"));
 
-const PersonSidebar = dynamic(() => import("../Profile/PersonSidebar"));
+const PersonSidebar = dynamic(() => import("../Profile/PersonSidebar.tsx"));
 
 const AudioSharing = dynamic(() => import("../Modals/AudioSharing"));
 

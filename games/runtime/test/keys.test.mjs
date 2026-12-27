@@ -45,7 +45,12 @@ function fakeFrame() {
         };
     };
     const posted = [];
-    const parent = { postMessage: (message) => posted.push(message) };
+    // What the keys do, once at the start, for the page's Controls list.
+    const told = [];
+    const parent = {
+        postMessage: (message) =>
+            (message.controls ? told : posted).push(message),
+    };
     const document = Object.assign(make(), {
         pointerLockElement: null,
         exits: 0,
@@ -71,7 +76,7 @@ function fakeFrame() {
         return event;
     };
     const page = (data) => window.fire("message", { source: parent, data });
-    return { window, document, posted, key, page };
+    return { window, document, posted, told, key, page };
 }
 
 test("the page and the runtime reserve the same keys", async () => {
@@ -291,6 +296,13 @@ test("declared keys become actions; reserved keys go to the page", () => {
         action: (n, v) => actions.push([n, v]),
         window: f.window,
     });
+    assert.deepEqual(
+        f.told[0].controls[0].rows.map(({ label, keys }) => [label, keys]),
+        [
+            ["Up", ["KeyW", "ArrowUp"]],
+            ["Hit", ["Space"]],
+        ],
+    );
     assert.equal(f.key("keydown", "KeyW").prevented, true);
     f.key("keydown", "KeyW", { repeat: true });
     f.key("keyup", "KeyW");

@@ -1,3 +1,4 @@
+import VisitorMenu from "@features/content-host/VisitorMenu";
 import NativeExperienceChrome from "@features/content-host/NativeExperienceChrome";
 import { UserContext } from "@components/context/UserContext";
 import {
@@ -239,13 +240,11 @@ export default function DesktopControlPanel({
                 <ModeMenu exhibit={exhibit} />
             ) : null}
 
-            {isInteractive && !isModeMenuOpen ? (
+            {/* A visitor gets the shared hint over the menu's button. */}
+            {isInteractive &&
+            !isModeMenuOpen &&
+            (worldMode === "edit" || isFlyMode.current) ? (
                 <Interactive
-                    sharedChrome={
-                        worldMode !== "edit" &&
-                        selectedMode !== Mode.VIRTUAL_TOUR &&
-                        !isFlyMode.current
-                    }
                     pause={pause}
                     close={handleChatClose}
                     isChatActive={isChatActive}
@@ -340,24 +339,30 @@ export default function DesktopControlPanel({
                         />
                     </NativeExperienceChrome>
                 ) : (
-                    <div
-                        className="panel-container"
-                        onMouseLeave={onMouseLeave}
-                    >
-                        <Toolbar
-                            worldMode={worldMode}
-                            switchMode={switchMode}
-                            sceneContainer={sceneContainer}
-                            onFlyMode={handleToggleFlyMode}
-                        />
-                        {selectedMode === Mode.MULTIPLAYER ? (
-                            <MultiPanel />
-                        ) : selectedMode === Mode.SOLO ? (
-                            <SoloPanel />
-                        ) : selectedMode === Mode.VIRTUAL_TOUR ? (
-                            <TourPanel />
-                        ) : null}
-                    </div>
+                    <>
+                        {worldMode !== "edit" && (
+                            <VisitorMenu exhibit={exhibit} />
+                        )}
+                        <div
+                            className="panel-container"
+                            data-on-screen={worldMode !== "edit" || undefined}
+                            onMouseLeave={onMouseLeave}
+                        >
+                            <Toolbar
+                                worldMode={worldMode}
+                                switchMode={switchMode}
+                                sceneContainer={sceneContainer}
+                                onFlyMode={handleToggleFlyMode}
+                            />
+                            {selectedMode === Mode.MULTIPLAYER ? (
+                                <MultiPanel />
+                            ) : selectedMode === Mode.SOLO ? (
+                                <SoloPanel />
+                            ) : selectedMode === Mode.VIRTUAL_TOUR ? (
+                                <TourPanel />
+                            ) : null}
+                        </div>
+                    </>
                 ))}
         </Container>
     );

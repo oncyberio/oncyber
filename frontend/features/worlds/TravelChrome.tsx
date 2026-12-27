@@ -1,20 +1,17 @@
 /**
  * What the page around a framed world shows while its visitor travels to
  * another world: the last frame of the world they left, under the page's
- * own dock and a chat box in its usual place. The frame changes beneath;
- * Oncyber's interface never leaves the screen, so the trip reads as one
- * avatar going somewhere, not as one page closing and another opening.
+ * own buttons in their usual places. The frame changes beneath; Oncyber's
+ * interface never leaves the screen, so the trip reads as one avatar going
+ * somewhere, not as one page closing and another opening.
  */
 import { useLayoutEffect, useRef } from "react";
 import styled from "styled-components";
 import { baseTokens, lobbyTokens } from "@styles/tokens";
-import { useCyberTranslation } from "@components/context/I18nContext";
-import { ChatButton } from "@features/social/ChatButton";
 import { aboveDockBottom } from "@features/content-host/experienceChrome";
-import { NativeChatBox } from "@components/_3DExhibit-v2/ui/Chat/NativeChatBox";
 import type { WorldTravel } from "@utils/nativeWorldTravel";
 
-/** Under the page's shell (z-index 10010) and the chat box, over the frame. */
+/** Under the page's shell (z-index 10010), over the frame. */
 const COVER_Z = 5;
 
 /** The departure's last frame, held over the frame while the next world loads. */
@@ -66,22 +63,3 @@ const Cover = styled.div`
         }
     }
 `;
-
-/** Hold the button's place without taking a draft between two rooms. */
-export function TravelChat() {
-    const { t } = useCyberTranslation();
-    return (
-        <NativeChatBox
-            $hidden={false}
-            data-world-travel="chat"
-            style={{ pointerEvents: "none" }}
-        >
-            <ChatButton
-                open={false}
-                disabled
-                aria-label={t("Chat")}
-                title={t("Connecting…")}
-            />
-        </NativeChatBox>
-    );
-}

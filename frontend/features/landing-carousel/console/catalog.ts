@@ -1,3 +1,4 @@
+import { spaceKind } from "@features/content-host/spaceKind";
 import type { LandingCard } from "../types";
 
 /** Home's games by the name in their address. Joga3000 keeps its first one. */
@@ -57,27 +58,9 @@ export function isGame(card: LandingCard) {
 
 // Studio's existing destination slugs. Keep the original cards so ownership,
 // opening state and the Studio action are shared across both shelves.
-const socialRooms = new Set([
-    "loft",
-    "cyberwarehouse",
-    "oncyberspace_01",
-    "icebreakerlounge",
-    "livenest",
-    "theloftbywondervault",
-    "thepenthouse",
-    "atarixeveryrealmretrogamedenpod",
-    "atarixeveryrealmbarloungepod",
-    "theflathouse",
-    "rockhouse",
-    "ride_airyhouse",
-]);
-
 export function templateShelves(cards: LandingCard[]) {
     const hangouts = cards.filter(
-        (card) =>
-            socialRooms.has(card.room) ||
-            card.tags.includes("hangout") ||
-            card.id === "template-blank"
+        (card) => spaceKind(card) === "hangout" || card.id === "template-blank"
     );
     // Feature a free, ready-to-use space first. Otherwise keep Studio's order
     // (owned and free before collectibles), including any uploaded templates.

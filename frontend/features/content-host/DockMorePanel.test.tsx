@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import "./menuVisitor.testSetup";
 import React, { act } from "react";
 import NativeVisitorPanel from "./NativeVisitorPanel";
 import { createRoot } from "react-dom/client";
@@ -60,9 +61,14 @@ afterEach(() => {
     jest.clearAllMocks();
 });
 
-test.each(["experience-dock", "lobby-dock"])(
+test.each(["world", "lobby"])(
     "More follows the height of the %s until it closes",
-    (dockClass) => {
+    (where) => {
+        const dockClass = "experience-dock";
+        const host =
+            where === "world"
+                ? { "data-experience-chrome": "" }
+                : { id: "lobby-controls" };
         const original = window.ResizeObserver;
         const observe = jest.fn();
         const disconnect = jest.fn();
@@ -101,7 +107,7 @@ test.each(["experience-dock", "lobby-dock"])(
             // Settings in games has an extra display:contents wrapper.
             act(() =>
                 root.render(
-                    <div data-experience-chrome>
+                    <div {...host}>
                         <div className={dockClass} />
                         <div style={{ display: "contents" }}>
                             <NativeVisitorPanel

@@ -1,11 +1,9 @@
 /** @jest-environment jsdom */
+import "./menuVisitor.testSetup";
 import React, { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import NativeExperienceChrome from "./NativeExperienceChrome";
-import {
-    nativeCompactControlsQuery,
-    nativePhoneControlsQuery,
-} from "./experienceChrome";
+import { sharedRowQuery, nativePhoneControlsQuery } from "./experienceChrome";
 import { useMultiplayer } from "@components/_3DExhibit-v2/context/MultiplayerProvider";
 import { usePanel } from "@components/_3DExhibit-v2/ui/ControlPanel/context/PanelProvider";
 import {
@@ -22,9 +20,14 @@ import {
     setControllerRemapOpen,
     setRemappedButtons,
 } from "@features/controller/controllerStore";
+import { pressDock } from "@features/controller/pagePad";
+import { putOnScreen, forgetOnScreen } from "@features/oncyber-menu/onScreen";
 import { menuPlace } from "@features/oncyber-menu/menuPlace";
 import { resetPadState } from "../../../games/runtime/src/pad";
 
+jest.mock("@components/_3DExhibit-v2/context/hooks/useVoice", () => ({
+    AdminVoiceCommand: { MUTE_MIC: "mute" },
+}));
 jest.mock("@components/hooks/useMediaQuery", () => ({
     useMediaQuery: jest.fn(),
 }));
@@ -134,9 +137,9 @@ function Harness(props: ChromeProps) {
             })
         )
     );
-    const [phoneOpen, setPhoneOpen] = useState(social.chat.isMobileChatOpen);
-    social.chat.isMobileChatOpen = phoneOpen;
-    social.chat.setIsMobileChatOpen.mockImplementation(setPhoneOpen);
+    const [phoneOpen, setPhoneOpen] = useState(social.chat.isChatOpen);
+    social.chat.isChatOpen = phoneOpen;
+    social.chat.setIsChatOpen.mockImplementation(setPhoneOpen);
     return (
         <NativeExperienceChrome
             exhibit={{ info: { headline: "Gallery" } }}
@@ -153,6 +156,17 @@ const button = (label: string) =>
 const click = (label: string) => {
     expect(button(label)).not.toBeNull();
     act(() => button(label).click());
+};
+// Use the same tool dispatch as a controller when an action has moved
+// into Start. Expanded and pinned actions also have a real button.
+const tool = (id: string) => menuPlace()?.tools?.find((one) => one.id === id);
+const activate = (id: string) => {
+    act(() => {
+        expect(pressDock(id)).toBe(true);
+    });
+};
+const pin = (part: "emotes" | "people") => {
+    act(() => putOnScreen(part, { place: "", kind: "gallery" }, true));
 };
 const more = () => container.querySelector('[aria-label="More options"]');
 // What the notice slot above the dock says, if anything.
@@ -204,8 +218,8 @@ beforeEach(() => {
         chat: {
             admins: ["admin"],
             isChatDisplayed: false,
-            isMobileChatOpen: false,
-            setIsMobileChatOpen: jest.fn(),
+            isChatOpen: false,
+            setIsChatOpen: jest.fn(),
             setIsTyping: jest.fn(),
             setIsChatDisplayed: jest.fn(),
         },
@@ -230,6 +244,8 @@ beforeEach(() => {
 afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    localStorage.removeItem("oncyber:on-screen");
+    forgetOnScreen();
     window.matchMedia = matchMedia;
     if (mediaDevices)
         Object.defineProperty(navigator, "mediaDevices", mediaDevices);
@@ -246,27 +262,41 @@ test("the Oncyber menu over a space: its settings, who is here, and nothing left
     social.room.sessionId = "me";
     render();
     expect(menuPlace()).toMatchObject({ title: "Gallery", keyboard: true });
-    expect(menuPlace().people.map(({ name }) => name)).toEqual(["ada"]);
-    const settings = menuPlace().settingsRows[0];
-    expect(settings.label).toBe("Space settings");
-    act(() => settings.run());
+    expect(tool("people")).toMatchObject({ badge: 2, expanded: false });
+    expect(container.querySelector("[data-people-on-screen]")).toBeNull();
+    pin("people");
+    expect(
+        [
+            ...container.querySelectorAll(
+                "[data-people-on-screen] li .people-name"
+            ),
+        ].map((item) => item.textContent)
+    ).toEqual(["You", "ada"]);
+    expect(tool("settings").label).toBe("Space settings");
+    activate("settings");
     expect(panel.spacePanel).toBe("settings");
     // The menu opened again: the panel makes way.
     act(() => openOncyberMenu());
     expect(panel.spacePanel).toBe("");
     act(() => closeOncyberMenu());
-    act(() => menuPlace().openPeople());
-    expect(button("People").getAttribute("aria-expanded")).toBe("true");
-
-    // On your own there are no people to show.
+    act(() =>
+        container
+            .querySelector<HTMLButtonElement>(
+                "[data-people-on-screen] h2 button"
+            )
+            .click()
+    );
+    expect(tool("people").expanded).toBe(true);
+    expect(panel.spacePanel).toBe("people");
+    // On your own there are no people to show, even if pinned.
     panel.selectedMode = 1;
     render();
-    expect(menuPlace().people).toBeUndefined();
-    expect(menuPlace().openPeople).toBeUndefined();
+    expect(container.querySelector("[data-people-on-screen]")).toBeNull();
+    expect(tool("people")).toBeUndefined();
 });
 
 test("on a controller the dock says which button opens what, wherever the visitor moved it", () => {
-    const button = { pressed: true, value: 1 };
+    const pressed = { pressed: true, value: 1 };
     (navigator as any).getGamepads = () => [
         {
             id: "Xbox Wireless Controller (Vendor: 045e)",
@@ -274,7 +304,7 @@ test("on a controller the dock says which button opens what, wherever the visito
             mapping: "standard",
             connected: true,
             axes: [0, 0, 0, 0],
-            buttons: Array.from({ length: 17 }, () => button),
+            buttons: Array.from({ length: 17 }, () => pressed),
         },
     ];
     const label = (action: string) =>
@@ -286,6 +316,10 @@ test("on a controller the dock says which button opens what, wherever the visito
     try {
         render();
         act(() => void window.dispatchEvent(new Event("gamepadconnected")));
+        expect(tool("search").keys.pad).toBe("button-select");
+        expect(button("Emotes")).toBeNull();
+        pin("emotes");
+        activate("search");
         expect([label("emotes"), label("search"), label("more")]).toEqual([
             "Y",
             "View",
@@ -367,7 +401,9 @@ test("restricted native voice preserves moderator permission and lets a pending 
     render();
     expect(button("Request sent · Cancel").disabled).toBe(false);
     expect(
-        button("Request sent · Cancel").querySelector(".experience-icon")
+        button("Request sent · Cancel").querySelector(
+            ".chat-mic-mark .experience-control-icon"
+        )
     ).not.toBeNull();
     click("Request sent · Cancel");
     expect(social.voice.cancelVoicePermissionRequest).toHaveBeenCalledTimes(1);
@@ -410,9 +446,9 @@ test("solo voice explains its availability without connecting or requesting a mi
     expect(social.voice.toggleMuted).not.toHaveBeenCalled();
     expect(social.voice.requestVoicePermission).not.toHaveBeenCalled();
     expect(social.changeMode).not.toHaveBeenCalled();
-    click("Avatars");
+    activate("avatar");
     expect(panel.spacePanel).toBe("avatars");
-    click("More");
+    activate("more");
     expect(button("Show chat")).toBeNull();
     expect(button("Explore spaces")).toBeNull();
     click("Settings");
@@ -439,12 +475,12 @@ describe("in the site's frame, the avatar picker is the page's", () => {
 
     test("Avatars asks the page for its picker and draws none here", () => {
         render();
-        click("Avatars");
+        activate("avatar");
         // ... saying what it has on, so the picker opens on it.
         expect(mockFramed.send).toHaveBeenCalledWith("avatar-picker", {
             avatarId: "square",
         });
-        expect(button("Avatars").getAttribute("aria-pressed")).not.toBe("true");
+        expect(tool("avatar").expanded).toBe(false);
     });
 
     test("the avatar chosen there is worn here; nothing else is", () => {
@@ -469,7 +505,7 @@ describe("in the site's frame, the avatar picker is the page's", () => {
 
 test("More keeps the full avatar settings: uploads, size and profile", () => {
     render();
-    click("More");
+    activate("more");
     click("Avatar settings");
     expect(panel.setActiveProfileTab).toHaveBeenCalledWith("profile");
     expect(panel.currentTab).toBe("profile");
@@ -480,13 +516,16 @@ test.each([false, true])(
     "discovery stays in the main search action, with no duplicate in More (mobile=%s)",
     (mobile) => {
         render({ mobile });
-        expect(button("Search worlds")).not.toBeNull();
-        click("More");
+        expect(tool("search")).toMatchObject({
+            label: "Search worlds",
+            expanded: false,
+        });
+        activate("more");
         expect(more()).not.toBeNull();
         expect(button("More").getAttribute("aria-expanded")).toBe("true");
         expect(button("More").getAttribute("aria-controls")).toBe(more().id);
         expect(button("Explore spaces")).toBeNull();
-        click("Search worlds");
+        activate("search");
         expect(more()).toBeNull();
         expect(
             container
@@ -497,30 +536,24 @@ test.each([false, true])(
 );
 
 test.each([false, true])(
-    "tablet controls keep secondary actions usable in More and return animation focus there (mobile=%s)",
+    "tablet controls leave actions in Start and keep pinned Emotes accessible (mobile=%s)",
     async (mobile) => {
         (useMediaQuery as jest.Mock).mockImplementation(
-            (query) => query === nativeCompactControlsQuery
+            (query) => query === sharedRowQuery
         );
         render({ mobile });
-        const dock = container.querySelector('[role="toolbar"]');
-        expect(
-            [
-                ...dock.querySelectorAll(
-                    ".experience-dock-item:not([aria-hidden]) > button"
-                ),
-            ].map((button) => button.getAttribute("aria-label"))
-        ).toEqual(["Enable microphone", "People", "Search worlds", "More"]);
-        click("More");
-        expect(more().contains(button("Avatars"))).toBe(true);
-        click("Avatars");
+        expect(container.querySelector(".experience-dock")).toBeNull();
+        expect(button("Enable microphone")).not.toBeNull();
+        expect(tool("people")).toBeDefined();
+        activate("more");
+        expect(more().querySelector('[aria-label="Avatars"]')).toBeNull();
+        expect(more().querySelector('[aria-label="Emotes"]')).toBeNull();
+        activate("avatar");
         expect(panel.spacePanel).toBe("avatars");
         expect(more()).toBeNull();
-        click("More");
-        expect(more().contains(button("Emotes"))).toBe(true);
-        click("Emotes");
-        expect(more()).toBeNull();
+        activate("emotes");
         expect(panel.currentTab).toBe("");
+        click("Animations: Pin");
         await act(async () =>
             container
                 .querySelector<HTMLButtonElement>(
@@ -530,82 +563,69 @@ test.each([false, true])(
         );
         expect(world.playEmote).toHaveBeenCalledWith(1);
         expect(container.querySelector("#native-emotes")).toBeNull();
-        expect(document.activeElement).toBe(button("More"));
+        expect(document.activeElement).toBe(button("Emotes"));
     }
 );
 
+const phoneWidth = () =>
+    (useMediaQuery as jest.Mock).mockImplementation(
+        (query) =>
+            query === nativePhoneControlsQuery || query === sharedRowQuery
+    );
+
 test.each([false, true])(
-    "phone chat replaces secondary actions and restores them on close (mobile=%s)",
+    "phone chat shares one control with the microphone, leaving tools in Start (mobile=%s)",
     (mobile) => {
-        (useMediaQuery as jest.Mock).mockImplementation(
-            (query) => query === nativePhoneControlsQuery
-        );
+        phoneWidth();
         render({ mobile });
-        const dock = container.querySelector('[role="toolbar"]');
-        expect(
-            [
-                ...dock.querySelectorAll(
-                    ".experience-dock-item:not([aria-hidden]) > button"
-                ),
-            ].map((button) => button.getAttribute("aria-label"))
-        ).toEqual([
-            "Open chat, 2 here",
-            "Enable microphone",
-            "Avatars",
-            "Emotes",
-            "Search worlds",
-            "More",
-        ]);
+        const piece = container.querySelector("[data-chat-piece]");
+        const labels = () =>
+            [...piece.querySelectorAll("button")].map((one) =>
+                one.getAttribute("aria-label")
+            );
+        expect(labels()).toEqual(["Open chat, 2 here", "Enable microphone"]);
         click("Open chat, 2 here");
-        expect(
-            [
-                ...dock.querySelectorAll(
-                    ".experience-dock-item:not([aria-hidden]) > button"
-                ),
-            ].map((button) => button.getAttribute("aria-label"))
-        ).toEqual(["Close chat", "Enable microphone"]);
+        expect(labels()).toEqual(["Close chat", "Enable microphone"]);
         expect(social.chat.setIsChatDisplayed).toHaveBeenCalledWith(true);
-        expect(button("Avatars").disabled).toBe(true);
-        expect(button("Avatars").tabIndex).toBe(-1);
-        expect(
-            button("Avatars").closest('[aria-hidden="true"]')
-        ).not.toBeNull();
+        expect(button("Avatars")).toBeNull();
+        expect(button("More")).toBeNull();
         click("Enable microphone");
         expect(social.voice.toggleMuted).toHaveBeenCalledTimes(1);
         click("Close chat");
-        expect(social.chat.isMobileChatOpen).toBe(false);
+        expect(social.chat.isChatOpen).toBe(false);
         expect(social.chat.setIsTyping).toHaveBeenCalledWith(false);
-        expect(button("Search worlds")).not.toBeNull();
-        click("Avatars");
+        expect(labels()).toEqual(["Open chat, 2 here", "Enable microphone"]);
+        activate("avatar");
         expect(panel.spacePanel).toBe("avatars");
-        click("Emotes");
+        activate("emotes");
         expect(panel.currentTab).toBe("");
         key("Escape");
-        expect(document.activeElement).toBe(button("Emotes"));
-        click("More");
-        expect(more().contains(button("Avatars"))).toBe(false);
-        expect(more().contains(button("Emotes"))).toBe(false);
-        expect(more().contains(button("People"))).toBe(true);
+        expect(button("Close animations")).toBeNull();
+        activate("more");
+        expect(more()).not.toBeNull();
+        expect(button("Avatars")).toBeNull();
+        expect(button("Emotes")).toBeNull();
         expect(button("Show chat")).toBeNull();
+        expect(tool("people").badge).toBe(2);
     }
 );
 
-test("resizing while animations are open restores focus to the visible control", () => {
+test("resizing while animations are open restores focus to the pinned button", () => {
     render();
+    pin("emotes");
     click("Emotes");
-    (useMediaQuery as jest.Mock).mockImplementation(
-        (query) => query === nativeCompactControlsQuery
-    );
+    phoneWidth();
     render();
     expect(button("Emotes")).toBeNull();
+    expect(button("Close animations")).not.toBeNull();
     key("Escape");
     expect(container.querySelector("#native-emotes")).toBeNull();
-    expect(document.activeElement).toBe(button("More"));
+    expect(document.activeElement).toBe(button("Emotes"));
 });
 
 test("Settings uses the shared utility panel and returns to More", () => {
     render();
-    click("More");
+    activate("more");
     click("Settings");
     expect(panel.currentTab).toBe("settings");
     expect(more()).toBeNull();
@@ -633,7 +653,7 @@ test("Settings uses the shared utility panel and returns to More", () => {
 
 test("desktop Space controls retains the existing native dashboard", () => {
     render();
-    click("More");
+    activate("more");
     click("Space controls");
     expect(panel.currentTab).toBe("dashboard");
     expect(
@@ -644,19 +664,23 @@ test("desktop Space controls retains the existing native dashboard", () => {
     expect(more()).toBeNull();
 });
 
-test("More Escape and close restore the More trigger while outside pointerdown preserves target focus", () => {
+test("More Escape and close remove the temporary button while outside pointerdown preserves target focus", () => {
     render();
-    click("More");
+    activate("more");
     button("Settings").focus();
     expect(key("Escape", { isComposing: true }).defaultPrevented).toBe(false);
     expect(more()).not.toBeNull();
     expect(key("Escape").defaultPrevented).toBe(true);
     expect(more()).toBeNull();
-    expect(document.activeElement).toBe(button("More"));
-    click("More");
+    expect(button("More")).toBeNull();
+    expect(tool("more").expanded).toBe(false);
+    expect(document.activeElement).toBe(document.body);
+    activate("more");
     click("Close options");
-    expect(document.activeElement).toBe(button("More"));
-    click("More");
+    expect(button("More")).toBeNull();
+    expect(tool("more").expanded).toBe(false);
+    expect(document.activeElement).toBe(document.body);
+    activate("more");
     act(() =>
         more().dispatchEvent(new Event("pointerdown", { bubbles: true }))
     );
@@ -674,15 +698,16 @@ test("More Escape and close restore the More trigger while outside pointerdown p
 
 test("More and Emotes are mutually exclusive and emote Escape keeps its own focus target", () => {
     render();
+    pin("emotes");
     click("Emotes");
     expect(
         container.querySelector('section[aria-label="Animations"]')
     ).not.toBeNull();
-    click("More");
+    activate("more");
     expect(
         container.querySelector('section[aria-label="Animations"]')
     ).toBeNull();
-    click("Emotes");
+    activate("emotes");
     expect(more()).toBeNull();
     key("Escape");
     expect(document.activeElement).toBe(button("Emotes"));
@@ -691,30 +716,29 @@ test("More and Emotes are mutually exclusive and emote Escape keeps its own focu
 test("photo, chat, feedback and moderator requests preserve their native actions", () => {
     social.room.isMod = true;
     render();
-    click("More");
+    activate("more");
     click("Take a photo");
     expect(world.takeScreenshot).toHaveBeenCalledWith({
         color: null,
         download: true,
     });
     expect(more()).toBeNull();
-    click("More");
-    click("Show chat");
+    click("Open chat, 2 here");
     expect(social.chat.setIsChatDisplayed).toHaveBeenCalledWith(true);
-    social.chat.isChatDisplayed = true;
-    click("More");
-    click("Hide chat");
-    expect(social.chat.setIsChatDisplayed).toHaveBeenLastCalledWith(false);
-    click("More");
+    expect(social.chat.isChatOpen).toBe(true);
+    click("Close chat");
+    expect(social.chat.isChatOpen).toBe(false);
+    expect(social.chat.setIsTyping).toHaveBeenCalledWith(false);
+    activate("more");
     click("Admin controls");
     click("Requests to speak");
     expect(panel.currentTab).toBe("voiceRequests");
     // Admin controls live in More, so a closed panel can be opened again.
-    click("More");
+    activate("more");
     click("Admin controls");
     click("Moderate people");
     expect(panel.currentTab).toBe("users");
-    click("More");
+    activate("more");
     click("Send feedback");
     expect(panel.currentTab).toBe("feedback");
 });
@@ -723,7 +747,7 @@ test("moderator tools follow the live role and return focus as the queue changes
     social.room.isMod = true;
     social.voice.voiceRequests = [{}, {}];
     render();
-    click("More");
+    activate("more");
     expect(button("Moderate people")).toBeNull();
     expect(button("Requests to speak · 2")).toBeNull();
     click("Admin controls · 2");
@@ -749,7 +773,7 @@ test("moderator tools follow the live role and return focus as the queue changes
     render();
     expect(panel.currentTab).toBe("");
     expect(container.querySelector("[data-native-utility-panel]")).toBeNull();
-    click("More");
+    activate("more");
     expect(button("Moderate people")).toBeNull();
     expect(button("Requests to speak")).toBeNull();
     expect(button("Admin controls")).toBeNull();
@@ -767,7 +791,7 @@ test("admin tools close on role loss, and U never adds a detour through the shie
     render({ mobile: true });
     expect(panel.spacePanel).toBe("");
     expect(button("Moderate people")).toBeNull();
-    click("More");
+    activate("more");
     expect(button("Admin controls")).toBeNull();
 });
 
@@ -776,7 +800,7 @@ test("screen sharing retains the host permission flow and refuses duplicate pend
     social.voice.voiceState = { type: "disabled" };
     social.chat.admins = [];
     render();
-    click("More");
+    activate("more");
     click("Share screen or audio");
     // More closes and the dock says why, instead of a dialog.
     expect(more()).toBeNull();
@@ -786,7 +810,7 @@ test("screen sharing retains the host permission flow and refuses duplicate pend
     expect(showError).not.toHaveBeenCalled();
     expect(social.voice.requestVoicePermission).not.toHaveBeenCalled();
     social.chat.admins = ["admin"];
-    click("More");
+    activate("more");
     expect(notice()).toBeUndefined();
     click("Share screen or audio");
     expect(social.voice.requestVoicePermission).toHaveBeenCalledWith(
@@ -794,7 +818,7 @@ test("screen sharing retains the host permission flow and refuses duplicate pend
     );
     expect(more()).toBeNull();
     social.voice.voiceState = { type: "pending", reason: "broadcast" };
-    click("More");
+    activate("more");
     expect(button("Share screen or audio").disabled).toBe(true);
     click("Share screen or audio");
     expect(social.voice.requestVoicePermission).toHaveBeenCalledTimes(1);
@@ -803,15 +827,15 @@ test("screen sharing retains the host permission flow and refuses duplicate pend
 test("enabled sharing opens native configuration, chooses its display, and can be stopped", () => {
     allowScreenCapture();
     render();
-    click("More");
+    activate("more");
     click("Share screen or audio");
     expect(panel.currentTab).toBe("audioSharing");
     social.voice.voiceState.state.isPlaying = true;
     social.voice.voiceState.state.videoStreamState = { hasVideo: true };
-    click("More");
+    activate("more");
     click("Choose screen display");
     expect(panel.currentTab).toBe("select-media-placeholder");
-    click("More");
+    activate("more");
     click("Stop sharing");
     expect(social.voice.togglePlaying).toHaveBeenCalledWith(false);
     expect(more()).toBeNull();
@@ -820,7 +844,7 @@ test("enabled sharing opens native configuration, chooses its display, and can b
 test("mobile keeps photo while omitting duplicate discovery and unavailable desktop utilities", () => {
     allowScreenCapture();
     render({ mobile: true });
-    click("More");
+    activate("more");
     expect(button("Explore spaces")).toBeNull();
     expect(button("Take a photo")).not.toBeNull();
     expect(button("Space controls")).toBeNull();
@@ -830,6 +854,7 @@ test("mobile keeps photo while omitting duplicate discovery and unavailable desk
 
 test("animation cards preserve native indexes and return focus after selection", () => {
     render();
+    pin("emotes");
     click("Emotes");
     expect(button("Emotes").getAttribute("aria-controls")).toBe(
         "native-emotes"
@@ -855,7 +880,7 @@ test("native animation waits for third-person camera before playing", async () =
             })
     );
     render();
-    click("Emotes");
+    activate("emotes");
     const emote = container.querySelector<HTMLButtonElement>(
         '#native-emotes button[data-emote-name="WAVING"]'
     );
@@ -870,7 +895,7 @@ test("native animation waits for third-person camera before playing", async () =
 test("host-owned animation callback retains its index and original clip name", async () => {
     const onEmote = jest.fn().mockResolvedValue(undefined);
     render({ onEmote });
-    click("Emotes");
+    activate("emotes");
     await act(async () => {
         container
             .querySelector<HTMLButtonElement>(
@@ -886,7 +911,7 @@ test("host-owned animation callback retains its index and original clip name", a
 
 test("animation panel retains inside clicks and dismisses outside without stealing focus", () => {
     render();
-    click("Emotes");
+    activate("emotes");
     const animations = container.querySelector("#native-emotes");
     act(() =>
         animations.dispatchEvent(new Event("pointerdown", { bubbles: true }))
@@ -907,6 +932,7 @@ test("Stop animation stops the native avatar without changing camera or routing 
     const onEmote = jest.fn();
     panel.settings.camera = "first_person";
     render({ onEmote });
+    pin("emotes");
     click("Emotes");
     const stop = [...container.querySelectorAll("button")].find(
         (button) => button.textContent === "Stop animation"
@@ -923,14 +949,15 @@ test("Search worlds opens the lobby search panel, keeps it between opens and rou
     render();
     const search = () => container.querySelector("#lobby-explore");
     expect(search()).toBeNull();
-    click("Search worlds");
+    activate("search");
     expect(search().getAttribute("data-active")).toBe("true");
     expect(button("Search worlds").getAttribute("aria-expanded")).toBe("true");
     click("Close search");
     expect(search().getAttribute("data-active")).toBe("false");
-    expect(document.activeElement).toBe(button("Search worlds"));
-    click("Emotes");
-    click("Search worlds");
+    expect(button("Search worlds")).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+    activate("emotes");
+    activate("search");
     expect(container.querySelector("#native-emotes")).toBeNull();
     click("Open Museum");
     expect(mockPush).toHaveBeenCalledWith("/museum");
@@ -953,22 +980,22 @@ test("opening any panel closes whichever was open, so only one is ever open", ()
     social.chat.isChatDisplayed = true;
     render();
     expect(openPanels()).toEqual([]);
-    for (const [label, opened] of [
-        ["Avatars", "avatars"],
-        ["Emotes", "emotes"],
-        ["People", "people"],
-        ["More", "more"],
-        ["Search worlds", "search"],
-        ["Emotes", "emotes"],
-        ["More", "more"],
-        ["Avatars", "avatars"],
-        ["Search worlds", "search"],
-        ["People", "people"],
+    for (const [id, opened] of [
+        ["avatar", "avatars"],
+        ["emotes", "emotes"],
+        ["people", "people"],
+        ["more", "more"],
+        ["search", "search"],
+        ["emotes", "emotes"],
+        ["more", "more"],
+        ["avatar", "avatars"],
+        ["search", "search"],
+        ["people", "people"],
     ]) {
-        click(label);
+        activate(id);
         expect(openPanels()).toEqual([opened]);
     }
-    click("People");
+    activate("people");
     expect(openPanels()).toEqual([]);
     // Chat is not a panel: none of that hid it.
     expect(social.chat.setIsChatDisplayed).not.toHaveBeenCalled();
@@ -976,39 +1003,40 @@ test("opening any panel closes whichever was open, so only one is ever open", ()
 
 test("a panel opened from outside the dock also closes emotes, More and search", () => {
     render();
-    click("Emotes");
+    activate("emotes");
     // The U shortcut and the older panels write the tab directly.
     act(() =>
         panel.setCurrentTab((tab: string) => (tab === "users" ? "" : "users"))
     );
     expect(openPanels()).toEqual(["users"]);
-    click("More");
+    activate("more");
     act(() => panel.setCurrentTab("profile"));
     expect(openPanels()).toEqual(["profile"]);
-    click("Search worlds");
+    activate("search");
     act(() => panel.setCurrentTab("feedback"));
     expect(openPanels()).toEqual(["feedback"]);
-    expect(button("Search worlds").getAttribute("aria-expanded")).toBe("false");
+    expect(tool("search").expanded).toBe(false);
 });
 
-const corner = () => container.querySelector(".experience-title");
-const presence = () => corner().querySelector(".presence-status")?.textContent;
+const corner = () => container.querySelector(".experience-corner");
+const presence = () => menuPlace().line;
 const reason = () => corner().querySelector(".presence-reason")?.textContent;
-
-const peopleBadge = () =>
-    container.querySelector(".experience-badge")?.textContent;
+const peopleBadge = () => tool("people")?.badge;
 
 test.each([
     ["connecting", "Connecting…", undefined, "—"],
-    ["connected", "2 here", undefined, "2"],
+    ["connected", "2 here", undefined, 2],
     ["failed", "You’re offline", "Couldn’t connect.", "—"],
     ["lost", "You’re offline", "Connection lost.", "—"],
 ])(
-    "a multiplayer space that is %s says so under its title",
+    "a multiplayer space that is %s reports its status to Start and keeps recovery visible",
     (connection, shown, why, badge) => {
         social.connection = connection;
         render();
-        expect(corner().querySelector("span").textContent).toBe("Gallery");
+        expect(menuPlace().title).toBe("Gallery");
+        expect(corner().querySelector(".presence-status")?.textContent).toBe(
+            why ? shown : undefined
+        );
         expect(presence()).toBe(shown);
         expect(reason()).toBe(why);
         // The people button never shows a count the line does not.
@@ -1099,24 +1127,32 @@ test("a solo space, or one that has not tried to connect, says nothing about a c
         panel.selectedMode = 1;
         social.connection = connection;
         render();
-        expect(corner().textContent).toBe("Gallery");
+        expect(menuPlace().title).toBe("Gallery");
+        expect(presence()).toBeUndefined();
+        expect(corner().querySelector(".experience-offline")).toBeNull();
     }
     panel.selectedMode = 0;
     social.connection = "idle";
     render();
-    expect(corner().textContent).toBe("Gallery");
-    expect(peopleBadge()).toBe("2");
+    expect(menuPlace().title).toBe("Gallery");
+    expect(presence()).toBeUndefined();
+    expect(corner().querySelector(".experience-offline")).toBeNull();
+    expect(peopleBadge()).toBe(2);
     delete social.connection;
     render();
-    expect(corner().textContent).toBe("Gallery");
+    expect(menuPlace().title).toBe("Gallery");
+    expect(presence()).toBeUndefined();
+    expect(corner().querySelector(".experience-offline")).toBeNull();
 });
 
 test("the count follows the room without being announced, and is never below the visitor", () => {
     social.connection = "connected";
     social.room.numOfUsers = 0;
     render();
-    expect(presence()).toBe("1 here");
-    const spoken = corner().querySelector('[role="status"]');
+    // Alone, the line stays quiet while People still counts the visitor.
+    expect(presence()).toBeUndefined();
+    expect(peopleBadge()).toBe(1);
+    const spoken = container.querySelector('.experience-state[role="status"]');
     const announced: MutationRecord[] = [];
     const observer = new MutationObserver((records) =>
         announced.push(...records)
@@ -1133,17 +1169,18 @@ test("the count follows the room without being announced, and is never below the
     }
     announced.push(...observer.takeRecords());
     expect(announced).toEqual([]);
+    observer.disconnect();
     social.connection = "lost";
     render();
-    announced.push(...observer.takeRecords());
-    observer.disconnect();
-    expect(announced.length).toBeGreaterThan(0);
-    expect(spoken.textContent).toBe("You’re offline. Connection lost.");
+    expect(spoken.textContent).toBe("Gallery");
+    expect(corner().querySelector('[role="status"]').textContent).toBe(
+        "You’re offline. Connection lost."
+    );
 });
 
 test("older code clearing its tab leaves the dock's own panel open", () => {
     render();
-    click("More");
+    activate("more");
     act(() => panel.setCurrentTab(""));
     expect(openPanels()).toEqual(["more"]);
     act(() => panel.setCurrentTab("users"));
@@ -1170,8 +1207,8 @@ describe("the voice level readout", () => {
         // Declared once, at module level: the chunk is only fetched when
         // the stand-in above would render. (The others are the avatar
         // picker, the people panel, and the shell's world info sidebar and
-        // site header.)
-        expect(mockLoaders).toHaveLength(5);
+        // site header, plus the two pinnable Start panels.)
+        expect(mockLoaders).toHaveLength(7);
     });
 
     test.each(["?voiceDebug", "?voiceDebug=0.42", "?x=1&voiceDebug=-58"])(
@@ -1195,24 +1232,22 @@ describe("the voice level readout", () => {
 });
 
 test("phone panels are mutually exclusive with chat and keep their dock close toggle", () => {
-    (useMediaQuery as jest.Mock).mockImplementation(
-        (query) => query === nativePhoneControlsQuery
-    );
+    phoneWidth();
     render();
-    click("Emotes");
+    activate("emotes");
     expect(
         button("Close animations").closest('[role="toolbar"]')
     ).not.toBeNull();
     expect(container.querySelector(".phone-animation-grid")).not.toBeNull();
-    act(() => social.chat.setIsMobileChatOpen(true));
+    act(() => social.chat.setIsChatOpen(true));
     expect(container.querySelector("#native-emotes")).toBeNull();
     click("Close chat");
-    click("Avatars");
+    activate("avatar");
     expect(button("Close avatars")).not.toBeNull();
-    click("Open chat, 2 here");
-    expect(panel.currentTab).toBe("");
+    activate("chat");
+    expect(panel.spacePanel).toBe("");
     click("Close chat");
-    click("More");
+    activate("more");
     expect(button("Close More")).not.toBeNull();
     click("Close More");
     expect(more()).toBeNull();

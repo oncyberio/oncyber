@@ -899,7 +899,7 @@ const Panel = styled.section`
     position: absolute;
     z-index: 6;
     left: 50%;
-    bottom: var(--explore-bottom, 0px);
+    bottom: 0;
     width: min(
         960px,
         calc(

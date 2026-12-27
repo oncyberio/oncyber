@@ -349,6 +349,15 @@ can retrieve the source or manage versions. See `docs/games/versions.md`.
     toggle, a choice or a range and apply `onChange`. The page draws the
     controls in the site's interface. Don't build a settings panel of
     your own; keep one only as the fallback until `onReady`.
+-   Give every action in `runtime.input` a `label` people understand. The
+    page's Controls list is made from them, for a keyboard, a controller
+    or a finger, whichever is in use, so don't draw a help screen.
+-   Your game has the screen to itself: over it stand only Oncyber's mark
+    at the top left, which opens the menu, and the chat with the
+    microphone at the bottom left. When it needs more from the start, say
+    so with `showOnScreen(["people", "party"])` from
+    `@oncyber/game-runtime/screen`. Controls always opens from the main menu. See
+    `docs/games/contract.md`.
 
 ## What Oncyber does, so you never build it
 
@@ -418,7 +427,7 @@ everyone's avatar: read its source before those pages.
 | Buttons on screen       | The buttons that work now, drawn for the pad in hand, hidden for a keyboard; set them on entering each mini game | `@oncyber/game-runtime/pad-hints`, `@oncyber/game-runtime/pad-glyphs` | `docs/games/controllers.md` |
 | Controls on buttons     | `<button data-control="restart">`: the key and the controller button of that action press it, and it shows the one in hand | `@oncyber/game-runtime/ui-controls` | `docs/games/controllers.md` |
 | Hold to leave           | `"hold": 1000` beside a controller button in `game.json`: leaving takes a second without letting go, shown round the button's border; keys still act at once | `@oncyber/game-runtime/pad-hold` | `docs/games/controllers.md` |
-| Players change buttons  | Nothing: every game gets the screen, by controller, mouse or touch. Give each action a `label` in `game.json`, and a `group` where a part of the game has its own buttons (without one it is on every page); `padPresets` offers layouts; `openPadRemap()` opens it from your menu | `@oncyber/game-runtime/pad-remap` | `docs/games/controllers.md` |
+| Players change buttons  | Nothing: every game gets the screen. Give each action a `label` in `game.json`, and a `group` where a part of the game has buttons of its own; `padPresets` offers layouts to flip through; `run` or `sprint` on R1 or R2 changes its side in one press; `openPadRemap()` opens it | `@oncyber/game-runtime/pad-remap` | `docs/games/controllers.md` |
 | Controller camera       | `lookStick`: stick up looks up, gentle near the middle, obeys the visitor's Invert look        | `@oncyber/game-runtime/pad` | `docs/games/controllers.md` |
 | Two on one computer     | `"local": 2` in `game.json` → `party`: a friend with a second controller is a roster member with `with`; read each with `context.player(id)`. Without it every controller drives the visitor | `@oncyber/game-runtime/players`, `@oncyber/game-runtime/roster` | `docs/games/controllers.md` |
 | Trigger feel and light  | PlayStation 5 triggers that push back, and the light bar, when the visitor allows it          | `@oncyber/game-runtime/pad-effects` | `docs/games/controllers.md`                     |

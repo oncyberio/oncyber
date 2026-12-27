@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import "./menuVisitor.testSetup";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import ControllerHost from "@features/controller/ControllerHost";
@@ -16,6 +17,8 @@ import { returnWithParty } from "@features/party/partyLine";
 // menu itself has tests of its own (features/oncyber-menu).
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
+// These checks exercise the active place, independent of the recommendations feed.
+jest.mock("@features/oncyber-menu/StartPlaces", () => () => null);
 jest.mock("@features/landing-carousel/components/Header", () => ({
     __esModule: true,
     default: () => <header />,
@@ -62,9 +65,7 @@ const button = (name: string) =>
 const press = (name: string) => act(() => button(name).click());
 /** The shortcut drawn beside a button's label, or null for none. */
 const drawn = (name: string) => {
-    const cap = button(name).parentElement.querySelector(
-        ".experience-tooltip [data-shortcut]"
-    );
+    const cap = button(name).parentElement.querySelector("[data-shortcut]");
     return (
         cap?.querySelector("svg")?.getAttribute("aria-label") ??
         cap?.textContent ??
@@ -128,24 +129,24 @@ afterEach(() => {
 });
 
 describe("the menu's button", () => {
-    test("stands beside the way back, and opens the menu over this place", () => {
+    test("opens this place’s menu from the corner without a second Back button", () => {
         show();
         const menu = button("Menu");
-        expect(
-            button("Back to previous world").compareDocumentPosition(menu) &
-                Node.DOCUMENT_POSITION_FOLLOWING
-        ).toBeTruthy();
+        expect(button("Back to previous world")).toBeNull();
+        expect(menu.closest(".experience-corner")).not.toBeNull();
         expect(menu.getAttribute("aria-expanded")).toBe("false");
         press("Menu");
         expect(menu.getAttribute("aria-expanded")).toBe("true");
         expect(
-            document.querySelector("[data-oncyber-menu] h2").textContent
+            document.querySelector("[data-oncyber-menu] .status").textContent
         ).toBe("Glass Garden");
     });
 
     test("isn't there on a page that has no menu", () => {
         show({}, false);
-        expect(button("Back to previous world")).toBeTruthy();
+        expect(document.querySelector(".experience-state").textContent).toBe(
+            "Glass Garden"
+        );
         expect(button("Menu")).toBeNull();
     });
 
@@ -173,28 +174,79 @@ describe("the menu's button", () => {
         expect(button("Menu").hasAttribute("aria-keyshortcuts")).toBe(false);
     });
 
+    test("O reopens the current game menu with fresh actions after returning focus", () => {
+        const game = document.body.appendChild(
+            document.createElement("iframe")
+        );
+        const resume = jest.fn(() => game.focus());
+        const pick = jest.fn();
+        const restart = jest.fn();
+        const visit = (id: string, label: string, run: () => void) => {
+            show({
+                menu: {
+                    game: true,
+                    keyboard: true,
+                    resume,
+                    rows: [{ id, label, run }],
+                },
+            });
+        };
+        const key = (repeat = false) =>
+            act(() => {
+                document.activeElement.dispatchEvent(
+                    new KeyboardEvent("keydown", {
+                        code: "KeyO",
+                        key: "o",
+                        bubbles: true,
+                        cancelable: true,
+                        repeat,
+                    })
+                );
+            });
+        const row = (id: string) =>
+            document.querySelector<HTMLButtonElement>(
+                `[data-oncyber-menu] [data-menu-row="row:${id}"]`
+            );
+        visit("crew", "Pick a crew", pick);
+        key();
+        expect(row("crew").textContent).toBe("Pick a crew");
+        act(() => row("crew").click());
+        expect(pick).toHaveBeenCalledTimes(1);
+        expect(oncyberMenuOpen()).toBe(false);
+        expect(document.activeElement).toBe(game);
+        key(true);
+        expect(oncyberMenuOpen()).toBe(false);
+        visit("restart", "Start the match again", restart);
+        key();
+        expect(row("crew")).toBeNull();
+        expect(row("restart").textContent).toBe("Start the match again");
+        key();
+        expect(oncyberMenuOpen()).toBe(false);
+        expect(document.activeElement).toBe(game);
+        expect(resume).toHaveBeenCalledTimes(2);
+        expect(restart).not.toHaveBeenCalled();
+    });
+
     test.each([
         [PS5, "Options"],
         [XBOX, "Menu"],
     ])("is the controller's own Start button in hand: %s", (id, name) => {
         show();
         hold(id);
-        expect(
-            button("Menu").querySelector("svg").getAttribute("aria-label")
-        ).toBe(name);
-        // Its picture is the shortcut: none is written beside it.
-        expect(drawn("Menu")).toBeNull();
+        expect(drawn("Menu")).toBe(name);
+        expect(button("Menu").querySelector("img").getAttribute("src")).toBe(
+            "/brand/oncyber-original.svg"
+        );
     });
 });
 
 describe("the way out of the menu", () => {
     const leave = () => {
         press("Menu");
-        const row = [
-            ...document.querySelectorAll<HTMLElement>(
-                "[data-oncyber-menu] button"
-            ),
-        ].find((one) => one.textContent.startsWith("Back to Home"));
+        const row = document.querySelector<HTMLButtonElement>(
+            '[data-oncyber-menu] [data-menu-row="leave"]'
+        );
+        expect(row.textContent).toMatch(/^Leave/);
         act(() => row.click());
         expect(oncyberMenuOpen()).toBe(false);
     };
@@ -219,20 +271,18 @@ describe("the way out of the menu", () => {
 
 describe("the dock's labels", () => {
     test("draw the shortcut that works on the device in hand", () => {
-        show();
-        expect(
-            ["Emotes", "Turn sound off", "Microphone", "More"].map(drawn)
-        ).toEqual([null, "M", "Ctrl+M", null]);
-        expect(button("Turn sound off").getAttribute("aria-keyshortcuts")).toBe(
-            "M"
-        );
+        show({ menu: { kind: "hangout" } });
+        expect(["Emotes", "Microphone"].map(drawn)).toEqual([null, "Ctrl+M"]);
         expect(button("Microphone").getAttribute("aria-keyshortcuts")).toBe(
             "Control+M"
         );
+        press("Menu");
+        const sound = document.querySelector('[data-tool="sound"]');
+        expect(sound.getAttribute("aria-keyshortcuts")).toBe("M");
+        expect(sound.getAttribute("aria-checked")).toBe("true");
+        act(() => closeOncyberMenu());
         hold(XBOX);
-        expect(
-            ["Emotes", "Turn sound off", "Microphone", "More"].map(drawn)
-        ).toEqual(["Y", null, null, null]);
+        expect(["Emotes", "Microphone"].map(drawn)).toEqual(["Y", null]);
     });
 
     test("the first hint about M is for whoever has keys", () => {
@@ -242,12 +292,8 @@ describe("the dock's labels", () => {
         expect(hint().textContent).toContain("Mute Sound");
         hold(PS5);
         expect(hint()).toBeNull();
-        // The button's own label is back in its place.
-        expect(
-            button("Turn sound off").parentElement.querySelector(
-                ".experience-tooltip"
-            ).textContent
-        ).toBe("Turn sound off");
+        expect(drawn("Menu")).toBe("Options");
+        expect(button("Turn sound off")).toBeNull();
         localStorage.clear();
     });
 

@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import { useDockPlacement } from "@features/content-host/useDockPlacement";
+import type { Pinning } from "@features/oncyber-menu/menuPlace";
+import Pin from "@features/oncyber-menu/Pin";
 import PersonPortrait from "./PersonPortrait";
 import Icon from "../landing-carousel/components/Icon";
 import {
@@ -48,6 +50,8 @@ type Props = {
     status: string;
     onClose(): void;
     onBack?(): void;
+    /** Keeps the list alone on the screen (features/oncyber-menu/Pin). */
+    pin?: Pinning;
     returnFocusRef?: { current: HTMLElement | null };
     voice?: LobbyVoiceControls | null;
     /** Lets you add people to your party from the list. */
@@ -441,6 +445,7 @@ export default function LobbyPeoplePanel({
     status,
     onClose,
     onBack,
+    pin,
     returnFocusRef,
     voice,
     party,
@@ -632,6 +637,7 @@ export default function LobbyPeoplePanel({
                         </span>
                     )}
                 </h2>
+                {pin && <Pin pin={pin} of="People" />}
                 <button
                     ref={close}
                     type="button"

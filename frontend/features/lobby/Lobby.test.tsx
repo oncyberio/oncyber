@@ -2,7 +2,18 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import Lobby from "./Lobby";
+import {
+    closeOncyberMenu,
+    hostOncyberMenu,
+    openOncyberMenu,
+} from "@features/controller/controllerStore";
 import { padWorld, pressDock } from "@features/controller/pagePad";
+import { menuPlace, placeOf } from "@features/oncyber-menu/menuPlace";
+import {
+    forgetOnScreen,
+    putOnScreen,
+    onScreen,
+} from "@features/oncyber-menu/onScreen";
 import LobbyRenderer from "./LobbyRenderer";
 import FlashPicker from "./FlashPicker";
 import useLobbySocial from "./useLobbySocial";
@@ -90,7 +101,11 @@ jest.mock("./FlashPicker", () => ({
 }));
 jest.mock("./LobbyRenderer", () => ({
     __esModule: true,
-    default: jest.fn(() => <div data-testid="scene" />),
+    default: jest.fn(() => (
+        <div data-testid="scene" className="lobby-scene">
+            <canvas tabIndex={0} />
+        </div>
+    )),
 }));
 jest.mock("./avatarSelection", () => ({
     resolveLobbyAvatar: jest.fn(() => new Promise(() => {})),
@@ -147,6 +162,13 @@ const click = (target: Element) =>
     act(() => {
         target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
+/** The room is drawn: the menu's button and the chat's stand over it. */
+const arrive = () =>
+    act(() => (LobbyRenderer as jest.Mock).mock.calls.at(-1)[0].onReady());
+/** What the lobby can do without a button on the screen is in the menu. */
+const tool = (id: string) => menuPlace().tools.find((one) => one.id === id);
+const press = (id: string) => act(() => tool(id).onClick());
+const room = () => container.querySelector(".lobby-scene canvas");
 
 beforeEach(() => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -201,6 +223,8 @@ afterEach(() => {
     container.remove();
     window.history.replaceState(null, "", "/");
     window.sessionStorage.clear();
+    window.localStorage.clear();
+    forgetOnScreen();
     jest.clearAllMocks();
     jest.useRealTimers();
     if (originalCrypto) Object.defineProperty(window, "crypto", originalCrypto);
@@ -287,10 +311,11 @@ test("controller search returns to the Home chooser without selecting a world", 
             />
         )
     );
-    const search = button("Choose a world on Home");
-    expect(search.hasAttribute("aria-expanded")).toBe(false);
-    expect(search.hasAttribute("aria-controls")).toBe(false);
-    search.getBoundingClientRect = () => ({ width: 44, height: 44 } as DOMRect);
+    expect(tool("search")).toMatchObject({
+        label: "Choose a world on Home",
+        expanded: undefined,
+        controls: undefined,
+    });
     expect(padWorld()).toBeDefined();
     act(() => {
         expect(pressDock("search")).toBe(true);
@@ -302,33 +327,31 @@ test("controller search returns to the Home chooser without selecting a world", 
     expect(padWorld()).toBeUndefined();
 });
 
-test("the main search control replaces the dock and restores focus after close", () => {
+test("search has the bottom of the screen, and gives the room back after", () => {
     jest.useFakeTimers();
     render();
-    const trigger = button("Search worlds");
-    const dock = container.querySelector(".lobby-dock");
-    const controls = dock.querySelector(".dock-bar");
+    arrive();
+    const dock = container.querySelector(".experience-dock");
+    const piece = () => container.querySelector("[data-chat-piece]");
+    expect(piece()).not.toBeNull();
     expect(container.querySelector("#lobby-explore")).toBeNull();
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    click(trigger);
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(tool("search").expanded).toBe(false);
+    press("search");
+    expect(tool("search").expanded).toBe(true);
     const panel = container.querySelector("#lobby-explore");
-    expect(panel.parentElement).toBe(dock);
     expect(panel.getAttribute("data-active")).toBe("true");
-    expect(dock.hasAttribute("data-explore")).toBe(true);
-    expect(controls.hasAttribute("inert")).toBe(true);
-    expect(controls.getAttribute("aria-hidden")).toBe("true");
+    expect(dock.getAttribute("aria-hidden")).toBe("true");
+    expect(piece()).toBeNull();
     click(button("Close search"));
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(tool("search").expanded).toBe(false);
     expect(panel.getAttribute("data-active")).toBe("false");
-    expect(dock.hasAttribute("data-explore")).toBe(false);
-    expect(controls.hasAttribute("inert")).toBe(false);
-    expect(controls.getAttribute("aria-hidden")).not.toBe("true");
-    expect(document.activeElement).toBe(trigger);
     act(() => jest.advanceTimersByTime(239));
+    expect(document.activeElement).toBe(room());
     expect(container.querySelector("#lobby-explore")).toBe(panel);
     act(() => jest.advanceTimersByTime(1));
     expect(container.querySelector("#lobby-explore")).toBeNull();
+    expect(dock.hasAttribute("aria-hidden")).toBe(false);
+    expect(piece()).not.toBeNull();
 });
 
 test.each([false, true])(
@@ -358,7 +381,7 @@ test.each([false, true])(
         };
         expect(history).not.toBeNull();
         expectChatPreserved(false);
-        click(button("Search worlds"));
+        press("search");
         expectChatPreserved(true);
         click(button("Close search"));
         // Controls return immediately, even while the search rail fades away.
@@ -380,7 +403,7 @@ test("search keeps connection notices clear through closing and retains voice er
     expect(voiceNotice.textContent).toContain(social.voiceError);
     expect(voiceNotice.hasAttribute("data-search")).toBe(false);
 
-    click(button("Search worlds"));
+    press("search");
     expect(container.querySelector(".connection-notice")).toBeNull();
     expect(container.querySelector(".voice-notice")).toBe(voiceNotice);
     expect(voiceNotice.hasAttribute("data-search")).toBe(true);
@@ -400,24 +423,21 @@ test("search keeps connection notices clear through closing and retains voice er
 test("reopening search during its close animation cancels the pending unmount", () => {
     jest.useFakeTimers();
     render();
-    click(button("Search worlds"));
+    press("search");
     const panel = container.querySelector("#lobby-explore");
     click(button("Close search"));
     act(() => jest.advanceTimersByTime(120));
-    click(button("Search worlds"));
+    press("search");
     expect(container.querySelector("#lobby-explore")).toBe(panel);
     expect(panel.getAttribute("data-active")).toBe("true");
     act(() => jest.advanceTimersByTime(240));
     expect(container.querySelector("#lobby-explore")).toBe(panel);
-    expect(container.querySelector(".dock-bar").hasAttribute("inert")).toBe(
-        true
-    );
 });
 
 test("portal transport waits for Enter before loading and walking in cuts into the prepared room", () => {
     window.history.replaceState(null, "", "/?lobby=1&travel=portal");
     render();
-    click(button("Search worlds"));
+    press("search");
     click(container.querySelector(".destination"));
     const scene = () => (LobbyRenderer as jest.Mock).mock.calls.at(-1)[0];
     expect(journey.select).not.toHaveBeenCalled();
@@ -465,7 +485,7 @@ test("portal transport waits for Enter before loading and walking in cuts into t
 
 test("without a portal option, choosing a solo space travels straight away", () => {
     render();
-    click(button("Search worlds"));
+    press("search");
     click(container.querySelector(".destination"));
     expect(journey.go).toHaveBeenCalledTimes(1);
     const scene = (LobbyRenderer as jest.Mock).mock.calls.at(-1)[0];
@@ -475,7 +495,7 @@ test("without a portal option, choosing a solo space travels straight away", () 
 test("Escape or Close dismisses the portal without travelling", () => {
     window.history.replaceState(null, "", "/?lobby=1&travel=portal");
     render();
-    click(button("Search worlds"));
+    press("search");
     click(container.querySelector(".destination"));
     const scene = () => (LobbyRenderer as jest.Mock).mock.calls.at(-1)[0];
     expect(scene().portal).toBeTruthy();
@@ -497,20 +517,38 @@ test("the explicit ready/Enter control remains available to the prepared flow", 
     expect(journey.go).not.toHaveBeenCalled();
 });
 
-test("closing the people list returns focus to its trigger", () => {
+test("People opens from More, and Escape or its cross gives the room back", () => {
+    jest.useFakeTimers();
     render();
-    click(button("People in this lobby"));
-    expect(container.querySelector("#lobby-people")).not.toBeNull();
-    click(button("Close people"));
-    expect(document.activeElement).toBe(button("People in this lobby"));
+    arrive();
+    const close = [
+        () => click(button("Close people")),
+        () =>
+            act(
+                () =>
+                    void window.dispatchEvent(
+                        new KeyboardEvent("keydown", { key: "Escape" })
+                    )
+            ),
+    ];
+    for (const way of close) {
+        press("more");
+        click(button("People · 1"));
+        expect(container.querySelector("#lobby-more")).toBeNull();
+        expect(container.querySelector("#lobby-people")).not.toBeNull();
+        (document.activeElement as HTMLElement).blur();
+        way();
+        act(() => jest.advanceTimersByTime(20));
+        expect(container.querySelector("#lobby-people")).toBeNull();
+        expect(document.activeElement).toBe(room());
+    }
 });
 
 test("Enter on a focused dock button goes to the chat, not the button", () => {
     render();
-    click(button("People in this lobby"));
-    click(button("Close people"));
-    const trigger = button("People in this lobby");
-    expect(document.activeElement).toBe(trigger);
+    arrive();
+    const trigger = button("Emotes");
+    act(() => trigger.focus());
     const enter = new KeyboardEvent("keydown", {
         key: "Enter",
         bubbles: true,
@@ -520,24 +558,10 @@ test("Enter on a focused dock button goes to the chat, not the button", () => {
         trigger.dispatchEvent(enter);
     });
     expect(enter.defaultPrevented).toBe(true);
-    expect(container.querySelector("#lobby-people")).toBeNull();
+    expect(container.querySelector("#lobby-emotes")).toBeNull();
     expect(document.activeElement).toBe(
         container.querySelector('input[aria-label="Message the lobby"]')
     );
-});
-
-test("Escape closes People when its native control holds focus", () => {
-    render();
-    const trigger = button("People in this lobby");
-    act(() => trigger.focus());
-    click(trigger);
-    act(() => {
-        trigger.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
-        );
-    });
-    expect(container.querySelector("#lobby-people")).toBeNull();
-    expect(document.activeElement).toBe(trigger);
 });
 
 test("preparation blocks iframe autoplay until destination admission succeeds", () => {
@@ -634,11 +658,11 @@ test("the avatar picker covers an open chat and hands it back as it was", () => 
     const surface = input.closest(".lobby-chat").parentElement;
     expect(container.querySelector("#lobby-chat-log")).not.toBeNull();
 
-    click(button("Choose avatar"));
+    press("avatar");
     expect(surface.hasAttribute("data-hidden")).toBe(true);
 
-    // Like every other dock panel, closing it leaves chat where it was.
-    click(button("Choose avatar"));
+    // Like every other panel, closing it leaves the chat where it was.
+    click(button("Close avatars"));
     expect(surface.hasAttribute("data-hidden")).toBe(false);
     expect(container.querySelector("#lobby-chat-log")).not.toBeNull();
     expect(
@@ -650,7 +674,7 @@ test("the avatar picker covers an open chat and hands it back as it was", () => 
 
 test("avatar picker and destination entry preserve the movement connection lifecycle", () => {
     render();
-    click(button("Choose avatar"));
+    press("avatar");
     let scene = (LobbyRenderer as jest.Mock).mock.calls.at(-1)[0];
     expect(scene.avatarPreview).toBe(true);
     expect(scene.advanceMovement).toBe(social.advanceMovement);
@@ -955,17 +979,35 @@ test("native gallery entry without any group keeps the extra host chat surface h
     expect(surface.getAttribute("aria-hidden")).toBe("true");
 });
 
-test("shared place chrome keeps lobby navigation and presence connected", () => {
+test("in the room its name, how many are here and the way out are the menu's", () => {
     const onExit = jest.fn();
     social.population = 4;
     act(() =>
         root.render(<Lobby cards={cards} onExit={onExit} onReady={jest.fn()} />)
     );
-    expect(container.querySelector(".lobby-place").textContent).toBe(
-        "Lobby4 here"
-    );
-    click(button("Back to exploring"));
-    expect(onExit).toHaveBeenCalledTimes(1);
+    let leave: () => void;
+    act(() => {
+        leave = hostOncyberMenu();
+    });
+    try {
+        const title = () => button("Menu").querySelector(".name").textContent;
+        expect(title()).toBe("Lobby");
+        expect(container.querySelector(".experience-dock")).toBeNull();
+        act(() => menuPlace().leave());
+        expect(onExit).toHaveBeenCalledTimes(1);
+        arrive();
+        expect(title()).toBe("Menu");
+        expect(container.querySelector(".experience-dock")).not.toBeNull();
+        expect(menuPlace()).toMatchObject({
+            title: "Lobby",
+            kind: "hangout",
+            line: "4 here",
+        });
+        act(() => menuPlace().leave());
+        expect(onExit).toHaveBeenCalledTimes(2);
+    } finally {
+        act(() => leave());
+    }
     expect(journey.go).not.toHaveBeenCalled();
 });
 
@@ -1003,7 +1045,7 @@ test("publishes the parent clock and loading phase to a destination without remo
 test("defers the closed search tree cleanup until after the opening camera movement", () => {
     jest.useFakeTimers();
     render();
-    click(button("Search worlds"));
+    press("search");
     const panel = container.querySelector("#lobby-explore");
     journey = {
         ...journey,
@@ -1028,6 +1070,7 @@ const latestScene = () => (LobbyRenderer as jest.Mock).mock.calls.at(-1)[0];
 const latestFlashPicker = () => (FlashPicker as jest.Mock).mock.calls.at(-1)[0];
 let flashNonce = 0;
 async function openFlash() {
+    press("more");
     await act(async () => click(button("Flash")));
     expect(container.querySelector("#lobby-flash-picker")).not.toBeNull();
 }
@@ -1040,16 +1083,14 @@ function chooseFlash() {
     return latestScene().flash;
 }
 
-test("Flash opens in the dock, restores focus on close and publishes only after the scene is ready", async () => {
+test("Flash opens from More, restores focus on close and publishes only after the scene is ready", async () => {
     jest.useFakeTimers();
     render(true);
-    const trigger = button("Flash");
+    arrive();
+    const dock = container.querySelector(".experience-dock");
     await openFlash();
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(container.querySelector(".dock-bar").hasAttribute("inert")).toBe(
-        true
-    );
-    expect(latestFlashPicker().returnFocusRef.current).toBe(trigger);
+    expect(container.querySelector("#lobby-more")).toBeNull();
+    expect(dock.getAttribute("aria-hidden")).toBe("true");
     const conversation = container.querySelector(
         '[aria-label="Lobby chat"]'
     ).parentElement;
@@ -1057,12 +1098,10 @@ test("Flash opens in the dock, restores focus on close and publishes only after 
     expect(conversation.hasAttribute("inert")).toBe(true);
     click(button("Close Flash"));
     act(() => jest.advanceTimersByTime(20));
-    expect(document.activeElement).toBe(trigger);
+    expect(document.activeElement).toBe(room());
     expect(conversation.hasAttribute("data-hidden")).toBe(false);
     expect(conversation.hasAttribute("inert")).toBe(false);
-    expect(container.querySelector(".dock-bar").hasAttribute("inert")).toBe(
-        false
-    );
+    expect(dock.hasAttribute("aria-hidden")).toBe(false);
 
     await openFlash();
     const selected = chooseFlash();
@@ -1555,45 +1594,38 @@ test("a visitor with no party leaves the hosted world to travel on its own", () 
     expect(hosted.documentElement.hasAttribute("data-lobby-party")).toBe(false);
 });
 
-test("on phones chat is a dock button and Flash and People sit under More", () => {
-    (useMediaQuery as jest.Mock).mockImplementation(
-        (query: string) => query === "(max-width: 680px)"
-    );
+test("on a phone the open chat has the whole row, and closes for a panel", () => {
+    (useMediaQuery as jest.Mock).mockReturnValue(true);
     render();
-    const surface = container.querySelector("#lobby-chat-surface");
-    expect(surface.getAttribute("data-phone-chat")).toBe("closed");
-    expect(button("Flash")).toBeNull();
-    expect(button("People in this lobby")).toBeNull();
-
+    arrive();
+    const surface = container.querySelector("[data-lobby-surface]");
     click(button("Open chat"));
-    expect(surface.getAttribute("data-phone-chat")).toBe("open");
+    expect(surface.hasAttribute("data-chat-open")).toBe(true);
     expect(document.activeElement).toBe(
         container.querySelector('input[aria-label="Message the lobby"]')
     );
-    expect(
-        container
-            .querySelector(".lobby-dock")
-            .hasAttribute("data-phone-chat-open")
-    ).toBe(true);
     click(button("Close chat"));
-    expect(surface.getAttribute("data-phone-chat")).toBe("closed");
+    expect(surface.hasAttribute("data-chat-open")).toBe(false);
 
-    click(button("More"));
-    expect(container.querySelector("#lobby-more")).not.toBeNull();
+    click(button("Open chat"));
+    press("more");
+    expect(surface.hasAttribute("data-chat-open")).toBe(false);
     click(button("People · 1"));
     click(button("Back to More"));
     expect(document.activeElement).toBe(button("People · 1"));
     click(button("People · 1"));
     expect(container.querySelector("#lobby-more")).toBeNull();
     expect(container.querySelector("#lobby-people")).not.toBeNull();
-    click(button("Close people"));
-    expect(document.activeElement).toBe(button("More"));
+    // And the other way round.
+    click(button("Open chat"));
+    expect(container.querySelector("#lobby-people")).toBeNull();
 });
 
-test("Enter on the compact chat control preserves native keyboard activation", () => {
+test("Enter on the chat's button is the button's own", () => {
     render();
+    arrive();
     const toggle = container.querySelector<HTMLButtonElement>(
-        ".lobby-chat [data-chat-toggle]"
+        "[data-chat-piece] [data-chat-toggle]"
     );
     act(() => toggle.focus());
     const enter = new KeyboardEvent("keydown", {
@@ -1612,10 +1644,11 @@ test("Enter on the compact chat control preserves native keyboard activation", (
     );
 });
 
-test("desktop mic sits beside chat, never sends text and respects requests to speak", () => {
+test("the microphone is one piece with the chat, never sends text and respects requests to speak", () => {
     render();
+    arrive();
     const mic = container.querySelector<HTMLButtonElement>(
-        ".chat-composer > [data-lobby-mic]"
+        '[data-chat-piece] [data-dock-action="voice"]'
     );
     expect(mic.type).toBe("button");
     click(mic);
@@ -1636,4 +1669,80 @@ test("desktop mic sits beside chat, never sends text and respects requests to sp
     expect(social.requestVoice).toHaveBeenCalledWith(false);
     expect(social.listen).toHaveBeenCalledTimes(1);
     expect(social.toggleVoice).toHaveBeenCalledTimes(1);
+});
+
+test("chat stays beside its microphone while emotes are unpinned and pinned again", () => {
+    social.voiceState = "live";
+    render();
+    arrive();
+    const here = placeOf(menuPlace());
+    expect(onScreen("emotes", here)).toBe(true);
+    expect(onScreen("people", here)).toBe(false);
+    expect(button("Hide chat")).toBeNull();
+    expect(button("Open chat")).not.toBeNull();
+    click(button("Hide emotes"));
+    expect(button("Emotes")).toBeNull();
+    expect(onScreen("emotes", here)).toBe(false);
+    expect(button("Mute microphone")).not.toBeNull();
+    expect(social.toggleVoice).not.toHaveBeenCalled();
+    act(() => putOnScreen("emotes", here, true));
+    expect(button("Emotes")).not.toBeNull();
+    act(
+        () =>
+            void window.dispatchEvent(
+                new KeyboardEvent("keydown", { key: "Enter" })
+            )
+    );
+    expect(button("Close chat")).not.toBeNull();
+    expect(social.toggleVoice).not.toHaveBeenCalled();
+});
+
+test("an admin can pin the people list, whose heading opens the rest", () => {
+    render();
+    arrive();
+    const list = () => container.querySelector("[data-people-on-screen]");
+    expect(list()).toBeNull();
+    social.stage = {
+        spatial: true,
+        role: "admin",
+        requested: false,
+        muted: false,
+        speakers: [],
+        requests: [],
+        mutedPeople: [],
+    };
+    social.adminAction = jest.fn(async () => "");
+    render();
+    expect(list()).toBeNull();
+    const here = placeOf(menuPlace());
+    act(() => putOnScreen("people", here, true));
+    expect(list()).not.toBeNull();
+    const heading = list().querySelector<HTMLButtonElement>("h2 button");
+    click(heading);
+    expect(container.querySelector("#lobby-people")).not.toBeNull();
+    // Opened from the list, there is no More to go back to.
+    expect(button("Back to More")).toBeNull();
+    click(heading);
+    expect(container.querySelector("#lobby-people")).toBeNull();
+    click(button("Hide people"));
+    expect(list()).toBeNull();
+    expect(onScreen("people", here)).toBe(false);
+    press("people");
+    expect(container.querySelector("#lobby-people")).not.toBeNull();
+    expect(list()).toBeNull();
+});
+
+test("the menu closes what is open in the room", () => {
+    const leave = hostOncyberMenu();
+    try {
+        render();
+        arrive();
+        press("more");
+        expect(container.querySelector("#lobby-more")).not.toBeNull();
+        act(() => openOncyberMenu());
+        expect(container.querySelector("#lobby-more")).toBeNull();
+    } finally {
+        act(() => closeOncyberMenu());
+        act(() => leave());
+    }
 });

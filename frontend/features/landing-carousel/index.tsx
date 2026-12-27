@@ -35,11 +35,6 @@ import ImmersiveViewportStyle from "@features/content-host/ImmersiveViewportStyl
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import styled from "styled-components";
-import {
-    nativePhoneControlsQuery,
-    phoneHeaderLeft,
-    phoneHeaderRight,
-} from "@features/content-host/experienceChrome";
 import { ActionButton } from "@styles/brand";
 import EmptyState from "@ui/components/EmptyState";
 import ExperienceControlIcon from "@ui/components/ExperienceControlIcon";
@@ -1485,27 +1480,16 @@ const LobbyPage = styled(Page)`
         transform: translateY(24px) scale(0.985);
         pointer-events: none;
     }
-    &[data-in-lobby] > header {
-        pointer-events: none;
-    }
-    &[data-in-lobby] > header .brand,
-    &[data-in-lobby] > header .account-actions {
-        pointer-events: auto;
-    }
     > header {
-        transition: margin 900ms cubic-bezier(0.2, 0.8, 0.2, 1);
+        transition: opacity 180ms ease, visibility 180ms;
     }
-    > header .brand,
-    > header .account-actions {
-        transition: filter 1000ms ease,
-            transform 900ms cubic-bezier(0.2, 0.8, 0.2, 1);
-    }
+    /* In the lobby, as in every world, the way out and the account are the
+       menu's. The header is out of sight and still at work: its account and
+       sign-in panels are the ones the menu opens. */
     &[data-in-lobby] > header {
-        margin: 0 24px;
-    }
-    &[data-in-lobby] > header .brand,
-    &[data-in-lobby] > header .account-actions {
-        transform: translateY(calc(48px - 15.3svh));
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
     }
     [data-lobby-surface] {
         transition: opacity 650ms ease;
@@ -1517,30 +1501,8 @@ const LobbyPage = styled(Page)`
     &[data-lobby-closing] [data-lobby-surface] * {
         pointer-events: none;
     }
-    /* The lobby shares the landing’s dark canvas; keep the white identity. */
-    &[data-lobby-ready] > header .account-detail {
-        color: #969aa3;
-    }
-    @media (max-width: 700px) {
-        &[data-in-lobby] > header {
-            margin: 0 20px;
-        }
-        &[data-in-lobby] > header .brand,
-        &[data-in-lobby] > header .account-actions {
-            transform: translateY(
-                calc(44px - var(--landing-header-height) / 2)
-            );
-        }
-    }
-    /* A phone: the same slim gutters as a space's top bar. */
-    @media ${nativePhoneControlsQuery} {
-        &[data-in-lobby] > header {
-            margin: 0 ${phoneHeaderRight} 0 ${phoneHeaderLeft};
-        }
-    }
     @media (prefers-reduced-motion: reduce) {
-        > main,
-        > header .brand {
+        > main {
             transition: none;
             transform: none !important;
         }

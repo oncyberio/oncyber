@@ -1,7 +1,13 @@
-import { chatGlass } from "@features/social/ChatButton";
+import {
+    clearGlass,
+    noGlass,
+    tintedGlass,
+} from "@features/content-host/clearGlass";
+import { chatBar } from "@features/content-host/experienceChrome";
 import { css } from "styled-components";
 import { brandTokens } from "@styles/brand/tokens";
 import { baseTokens as base, lobbyTokens as lobby } from "@styles/tokens";
+import { startScreen as start } from "@styles/tokens/startScreen";
 import { CHAT_VIEW_MOTION } from "./useChatViewTransition";
 
 /** Shared conversation presentation for the lobby and native galleries. Placement stays with the host. */
@@ -710,6 +716,24 @@ export const conversationStyles = css`
                 font-weight: 400;
             }
         }
+        .chat-invite {
+            align-self: center;
+            margin: 0 0 0 auto;
+            padding: 5px 11px;
+            border-radius: 99px;
+            ${tintedGlass}
+            color: ${base.color.white};
+            font: ${base.font.weight.medium} ${base.font.size.sm}px / 16px
+                var(--oc-font);
+            cursor: pointer;
+            @media (hover: hover) {
+                &:hover {
+                    background: ${base.color.white};
+                    color: ${base.color.paperInk};
+                    text-shadow: none;
+                }
+            }
+        }
         .chat-line {
             color: ${base.color.white};
             font-weight: ${base.font.weight.medium};
@@ -777,29 +801,56 @@ export const conversationStyles = css`
         }
     }
     .lobby-chat:not([data-chat-place="home"]) {
-        --disc: ${lobby.chat.disc}px;
-        @media (max-width: 680px), (pointer: coarse) {
-            --disc: ${lobby.chat.touchDisc}px;
+        --disc: ${start.bubble.size}px;
+        ${chatBar}
+        .chat-room-label {
+            max-width: var(--chat-bar);
+            box-sizing: border-box;
         }
         .chat-composer {
-            ${chatGlass}
-            position:relative;
-            padding: 0 5px 0 0;
-            width: min(100%, ${lobby.chat.bar}px);
+            ${clearGlass}
+            position: relative;
+            padding: 0 ${(start.bubble.size - start.bar.send) / 2}px 0 0;
+            width: min(100%, var(--chat-bar));
             height: var(--disc);
             border-radius: 99px;
-            transition: width 220ms ${base.motion.ease};
+            transition: width ${start.move}ms ${start.easeOut};
             pointer-events: auto;
+        }
+        /* What is in it comes once there is room. */
+        &[data-open] .chat-composer > :not([data-chat-toggle], .glass-light) {
+            animation: chat-part-in ${start.glideMs}ms ${start.bar.partMs}ms
+                ease backwards;
+            @keyframes chat-part-in {
+                from {
+                    opacity: 0;
+                }
+            }
+        }
+        /* The host's bubble stands where the bar starts: it opens out from
+           under it, one piece of glass for both. */
+        &[data-lead] .chat-composer {
+            padding-left: var(--disc);
+        }
+        .chat-empty {
+            color: ${lobby.color.controlInk};
+            text-shadow: ${lobby.chat.textShadow};
+        }
+        .chat-input-glyph,
+        .chat-input-glyph .lobby-dock-icon {
+            width: ${start.bar.icon}px;
+            height: ${start.bar.icon}px;
+        }
+        .chat-send {
+            width: ${start.bar.send}px;
+            height: ${start.bar.send}px;
         }
         &:not([data-open]) .chat-composer {
             width: max-content;
             padding: 0;
-            box-shadow: none;
-            background: none;
-            backdrop-filter: none;
-            -webkit-backdrop-filter: none;
+            ${noGlass}
             /* Programmatic focus on Enter still opens the same input. */
-            > :not([data-chat-toggle]):not([data-lobby-mic]) {
+            > :not([data-chat-toggle]) {
                 position: absolute;
                 opacity: 0;
                 pointer-events: none;
@@ -810,15 +861,84 @@ export const conversationStyles = css`
                 border: 0;
             }
         }
-        @media (max-width: 680px) {
-            .chat-composer {
-                width: min(100%, ${lobby.chat.touchBar}px);
-                padding-left: 6px;
+        /* The shadow behind the lines comes out of the screen's corner, as
+           the bubble's does, so it has no side to be seen. */
+        .chat-view-viewport {
+            overflow: visible;
+        }
+        .chat-view:not(:empty)::before {
+            inset: -72px -120px calc(-44px - var(--disc)) -60px;
+            background: ${start.shade.lines};
+            -webkit-mask-image: none;
+            mask-image: none;
+        }
+        /* The words over it rise out of it, and sink back into it. */
+        .chat-room-label,
+        .chat-group-heading,
+        .chat-thread-heading,
+        .chat-picker,
+        .chat-log:not(.chat-feed),
+        .chat-view:not(:empty)::before {
+            animation: chat-view-in ${start.move}ms ${start.easeOut} backwards;
+        }
+        .chat-room-label,
+        .chat-group-heading,
+        .chat-thread-heading {
+            animation-delay: ${start.stepMs * 2}ms;
+        }
+        /* Lines that could be read already don't come again. */
+        &[data-fed] .chat-log,
+        &[data-fed] .chat-view::before {
+            animation: none;
+        }
+        @keyframes chat-view-in {
+            from {
+                opacity: 0;
+                transform: translateY(14px);
             }
         }
+        > .chat-view[data-leaving] {
+            pointer-events: none;
+            transition: none;
+            animation: chat-view-out ${start.goMs}ms ${start.easeIn} forwards;
+            &::before,
+            * {
+                animation: none !important;
+            }
+        }
+        .chat-view-viewport:has(.chat-feed) ~ .chat-view[data-leaving] {
+            &::before,
+            .chat-log {
+                visibility: hidden;
+            }
+        }
+        @keyframes chat-view-out {
+            to {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+        }
+        /* Closed, its row stays, empty, and the lines keep their place. It
+           is glass until it has gone back into the bubble. */
+        &[data-lead]:not([data-open]) .chat-composer {
+            width: var(--disc);
+            pointer-events: none;
+            transition: width ${start.move}ms ${start.easeOut},
+                opacity ${start.bar.partMs}ms ${start.bar.backMs}ms;
+            ${clearGlass}
+            opacity: 0;
+        }
         @media (prefers-reduced-motion: reduce) {
-            .chat-composer {
+            .chat-composer,
+            &[data-lead]:not([data-open]) .chat-composer {
                 transition: none;
+                > * {
+                    animation: none;
+                }
+            }
+            .chat-view::before,
+            .chat-view > * {
+                animation: none !important;
             }
         }
     }

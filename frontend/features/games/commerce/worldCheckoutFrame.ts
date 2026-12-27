@@ -33,10 +33,6 @@ export function worldCheckoutFrame(dialog: string, panel: string) {
                 --checkout-radius: 0px;
             }
         }
-        /* A centred wordmark would be bisected by the edge of the sheet. */
-        @media (max-width: 960px) {
-            ${open} ${worldHeader} > .brand { visibility: hidden; }
-        }
         /* Pointer lock normally translates the header. A transform would
            make the fixed background relative to its inset margins. */
         ${open} ${worldHeader} {

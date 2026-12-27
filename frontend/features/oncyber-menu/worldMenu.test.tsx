@@ -77,7 +77,7 @@ describe("the world's side", () => {
         expect(heard).toBeNull();
     });
 
-    test("the page can navigate visible chat but hears only its focus state", async () => {
+    test("the page can navigate the chat but hears only whether it has the focus", async () => {
         jest.spyOn(
             Element.prototype,
             "getBoundingClientRect"
@@ -89,29 +89,32 @@ describe("the world's side", () => {
                 top: 0,
             } as DOMRect;
         });
+        // The chat's button is the page's own, so a closed chat only has
+        // what it asks: here, whether to come along on a trip.
         document.body.insertAdjacentHTML(
             "beforeend",
             `
             <section class="lobby-chat" data-chat-place="world">
-                <button data-chat-toggle>Chat</button>
-                <div class="chat-input-bar"><input id="message" value="private"></div>
+                <button id="go">Go too</button>
+                <div class="chat-input-bar" hidden><input id="message" value="private"></div>
             </section>
             <button id="outside"></button>
         `
         );
         const chat = document.querySelector("section");
-        const toggle = chat.querySelector("button");
+        const go = document.getElementById("go");
         const input = chat.querySelector("input");
-        toggle.onclick = () => {
-            chat.setAttribute("data-open", "");
-            chat.setAttribute("data-controller-panel", "");
-            input.focus();
+        input.disabled = true;
+        const open = (on: boolean) => {
+            chat.toggleAttribute("data-open", on);
+            chat.toggleAttribute("data-controller-panel", on);
+            input.disabled = !on;
         };
+        go.onclick = jest.fn();
         chat.onkeydown = (event) => {
             if (event.key !== "Escape") return;
-            chat.removeAttribute("data-open");
-            chat.removeAttribute("data-controller-panel");
-            toggle.focus();
+            input.blur();
+            open(false);
         };
         act(() => root.render(<World />));
         const pad = async (action: string) => {
@@ -128,23 +131,30 @@ describe("the world's side", () => {
         expect(document.activeElement).toBe(outside);
         outside.removeAttribute("aria-modal");
         await pad("focus");
-        expect(document.activeElement).toBe(toggle);
+        expect(document.activeElement).toBe(go);
         await pad("click");
-        expect(document.activeElement).toBe(toggle);
+        expect(go.onclick).not.toHaveBeenCalled();
         await pad("press");
+        expect(go.onclick).toHaveBeenCalledTimes(1);
+        // Past its end: the page has the controller again.
+        await pad("down");
+        expect(document.activeElement).toBe(document.body);
+        // Open, it is a panel: only B leaves it.
+        open(true);
+        input.focus();
+        await pad("right");
         expect(document.activeElement).toBe(input);
         await pad("left");
-        expect(document.activeElement).toBe(toggle);
+        expect(document.activeElement).toBe(go);
         await pad("right");
         expect(document.activeElement).toBe(input);
         await pad("back");
-        expect(document.activeElement).toBe(toggle);
-        await pad("right");
         expect(document.activeElement).toBe(document.body);
+        expect(chat.hasAttribute("data-open")).toBe(false);
         expect(said).toEqual(
-            ["toggle", "open", "toggle", null].map((state) => [
+            [true, false, true, false].map((focused) => [
                 "chat-focus",
-                { state },
+                { focused },
             ])
         );
     });

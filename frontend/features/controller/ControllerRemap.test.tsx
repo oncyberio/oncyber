@@ -52,14 +52,26 @@ const press = (...order: number[]) =>
             step();
         }
     });
-const [CROSS, CIRCLE, R1, UP, DOWN, RIGHT] = [0, 1, 5, 12, 13, 15];
+const [CROSS, CIRCLE, R1, L2, R2, UP, DOWN, LEFT, RIGHT] = [
+    0, 1, 5, 6, 7, 12, 13, 14, 15,
+];
 const shadow = () => document.querySelector("[data-pad-remap]")?.shadowRoot;
 const row = (name: string) =>
     [...shadow()!.querySelectorAll<HTMLElement>(".row")].find((one) =>
         one.querySelector(".what")!.textContent!.startsWith(name)
     )!;
-const on = (name: string) =>
-    row(name).querySelector("svg")!.getAttribute("aria-label");
+const label = (one: Element | null) =>
+    one!.querySelector("svg")!.getAttribute("aria-label");
+const on = (name: string) => label(row(name));
+/** The layout on top, and what is said to differ in it. */
+const layout = () =>
+    shadow()!.querySelector(".name span:not([data-gone])")!.textContent;
+const differs = () =>
+    [...shadow()!.querySelectorAll(".keys small span")].map(
+        (one) => `${one.lastChild!.textContent} ${label(one)}`
+    );
+/** The side running is on. */
+const runsOn = () => label(shadow()!.querySelector(".run [data-on]"));
 const open = (id = "Wireless Controller (Vendor: 054c)") => {
     pad.id = id;
     act(() => {
@@ -103,13 +115,14 @@ test("nothing opens until a game says which buttons it uses", () => {
 test("pick a row, pick another: the two swap and are kept for the game", () => {
     open();
     expect(on("Shoot")).toBe("Circle");
-    press(CROSS, DOWN, CROSS);
+    // Past the layout, running and what is on R2.
+    press(DOWN, DOWN, DOWN, CROSS, DOWN, CROSS);
     expect(on("Shoot")).toBe("Cross");
     expect(on("Pass")).toBe("Circle");
     expect(row("Shoot").hasAttribute("data-at")).toBe(true);
     expect(localStorage.getItem("oncyber:pad-layout:ball")).toContain("attack");
     // The other group has its own.
-    press(RIGHT);
+    press(R1);
     expect(on("Tackle")).toBe("Circle");
     // The next visit starts with it.
     act(() => clearGameButtons());
@@ -117,10 +130,13 @@ test("pick a row, pick another: the two swap and are kept for the game", () => {
     expect(controllerGameButtons()!.layout.attack["button-b"]).toBe("button-a");
 });
 
-test("or press the button wanted; Circle first cancels, then closes", () => {
+test("or press the button wanted; Circle first lets go, then closes", () => {
     open();
-    press(CROSS, CIRCLE);
-    expect(controllerRemapOpen()).toBe(true);
+    press(DOWN, DOWN, DOWN, CROSS);
+    expect(row("Shoot").hasAttribute("data-picked")).toBe(true);
+    press(CIRCLE);
+    expect(shadow()!.querySelector("[data-picked]")).toBeNull();
+    expect(on("Shoot")).toBe("Circle");
     press(CROSS, R1);
     expect(on("Shoot")).toBe("R1");
     press(CIRCLE);
@@ -133,23 +149,24 @@ test("or press the button wanted; Circle first cancels, then closes", () => {
     expect(ownsPad()).toBe(true);
 });
 
-test("Done is top right with the button that does it, or a cross", () => {
+test("the way back wears the button that does it", () => {
     open("Xbox Wireless Controller");
-    const done = () => shadow()!.querySelector<HTMLElement>("header .done")!;
-    expect(done().textContent).toContain("Done");
-    expect(done().querySelector("svg")!.getAttribute("aria-label")).toBe("B");
-    // While a row is picked, B lets go of it first.
-    press(CROSS);
-    expect(shadow()!.querySelector("[data-picking]")).not.toBeNull();
-    act(() => done().click());
+    const done = shadow()!.querySelector<HTMLElement>(".done")!;
+    expect(done.getAttribute("aria-label")).toBe("Done");
+    expect(label(done)).toBe("B");
+    act(() => done.click());
     expect(controllerRemapOpen()).toBe(false);
 });
 
 test("the lobby and spaces have buttons to change with no game about", () => {
     pad.id = "Xbox Wireless Controller";
     act(() => setControllerRemapOpen(true, "world"));
+    // Nothing to flip through: the one layout there is.
+    expect(layout()).toBe("Default");
+    expect(shadow()!.querySelector(".layout[data-one]")).not.toBeNull();
     expect(on("Jump")).toBe("A");
-    press(CROSS, R1);
+    act(() => row("Jump").click());
+    press(R1);
     expect(on("Jump")).toBe("RB");
     expect([worldButton("button-a"), worldButton("right-bumper")]).toEqual([
         "right-bumper",
@@ -171,17 +188,58 @@ test("the lobby and spaces have buttons to change with no game about", () => {
     expect(controllerRemapOpen()).toBe(true);
 });
 
-test("layouts: the game's own, the ones it offers, and the player's", () => {
+test("L2 and R2 flip the layout, which is in use at once", () => {
     open();
-    press(CROSS, R1, UP);
-    const layout = () => shadow()!.querySelector(".preset b")!.textContent;
-    expect(layout()).toBe("Custom");
-    press(RIGHT);
+    expect([layout(), ...differs()]).toEqual(["Default", "Shoot Circle"]);
+    press(R2);
+    expect([layout(), ...differs()]).toEqual(["Classic", "Shoot Square"]);
+    expect(on("Shoot")).toBe("Square");
+    expect(controllerGameButtons()!.layout.attack["button-b"]).toBe("button-x");
+    // Round again, from anywhere on the screen.
+    press(DOWN, DOWN, DOWN, R2);
+    expect(layout()).toBe("Default");
+    press(L2);
+    expect(layout()).toBe("Classic");
+    // On the name itself, left and right do the same.
+    press(UP, UP, UP, LEFT);
+    expect(layout()).toBe("Default");
+    const next = () =>
+        shadow()!.querySelector<HTMLElement>('[aria-label="Next layout"]')!;
+    act(() => next().click());
+    expect(layout()).toBe("Classic");
+});
+
+test("a picked action takes L2 and R2 like any other button", () => {
+    open();
+    press(DOWN, DOWN, DOWN, CROSS, L2);
+    expect([layout(), on("Shoot")]).toEqual(["Custom", "L2"]);
+});
+
+test("the player's own layout stays to flip back to", () => {
+    open();
+    press(DOWN, DOWN, DOWN, CROSS, R1);
+    expect([layout(), ...differs()]).toEqual(["Custom", "Shoot R1"]);
+    press(R2);
     expect([layout(), on("Shoot")]).toEqual(["Default", "Circle"]);
-    press(RIGHT);
-    expect([layout(), on("Shoot")]).toEqual(["Classic", "Square"]);
-    press(RIGHT);
+    press(CIRCLE);
+    act(() => void jest.runOnlyPendingTimers());
+    act(() => clearGameButtons());
+    open();
+    expect(layout()).toBe("Default");
+    press(L2);
     expect([layout(), on("Shoot")]).toEqual(["Custom", "R1"]);
+});
+
+test("running goes from R2 to R1 and back, in any layout", () => {
+    open();
+    expect(runsOn()).toBe("R2");
+    press(DOWN, RIGHT);
+    expect([runsOn(), on("Sprint")]).toEqual(["R1", "R1"]);
+    expect(layout()).toBe("Default");
+    press(R2);
+    expect([layout(), runsOn()]).toEqual(["Classic", "R1"]);
+    press(CROSS);
+    expect([layout(), runsOn()]).toEqual(["Classic", "R2"]);
 });
 
 test("a fixed row stays, and notes draw the button of now", () => {
@@ -189,12 +247,16 @@ test("a fixed row stays, and notes draw the button of now", () => {
     act(() => row("Pause").click());
     expect(shadow()!.querySelector("[data-picked]")).toBeNull();
     expect(shadow()!.querySelector(".says")!.textContent).toContain("stays");
-    press(R1);
     act(() => row("Shoot").click());
     press(R1);
-    expect(
-        row("Sprint").querySelector("em svg")!.getAttribute("aria-label")
-    ).toBe("R1");
+    // Down in the other column: what runs, with its note.
+    act(() => row("Sprint").click());
+    press(CIRCLE);
+    const note = shadow()!.querySelector(".says > span")!;
+    expect([note.textContent, label(note)]).toEqual([
+        expect.stringContaining("a burst"),
+        "R1",
+    ]);
 });
 
 test("an Xbox controller reads its own names; a mouse swaps too", () => {

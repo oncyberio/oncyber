@@ -5,6 +5,8 @@ import { readWorldFrame } from "./worldFrame";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
+// No rendering context in jsdom. Retain the real frame and loading state.
+jest.mock("./WorldStars", () => ({ WorldStars: () => null }));
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 // What a click began on this page before the world was framed.
@@ -285,12 +287,14 @@ test("the menu's key, pressed in the world, opens the page's menu over it", () =
     act(() => mockMenu.resume());
     expect(document.activeElement).toBe(element());
     // Its people are its own panel, opened from the page.
-    expect(mockMenu.openPeople).toBeUndefined();
+    const people = () =>
+        host.querySelector<HTMLButtonElement>('[data-action="people"]');
+    expect(people()).toBeNull();
     fromWorld({
         type: "oncyber:game:dock",
         actions: [{ id: "people", label: "People" }],
     });
-    act(() => mockMenu.openPeople());
+    act(() => people().click());
     expect(sent.at(-1).message).toMatchObject({
         type: "oncyber:game:dock-press",
         id: "people",
@@ -696,11 +700,12 @@ test("a trip from the world holds its last frame until the next world arrives", 
         expect(options.cover.width).toBe(4);
         const cover = document.querySelector('[data-world-travel="cover"]');
         expect(cover?.querySelector("canvas")).toBe(options.cover);
-        const chat = host.querySelector('[data-world-travel="chat"]');
-        expect(
-            chat.querySelector("[data-chat-toggle]:disabled")
-        ).not.toBeNull();
-        expect(chat.querySelector("input")).toBeNull();
+        const chat = host.querySelector<HTMLButtonElement>(
+            '[data-action="chat"]'
+        );
+        expect(chat.disabled).toBe(true);
+        expect(chat.dataset.count).toBeUndefined();
+        expect(host.querySelector("input")).toBeNull();
         expect(mockPush).toHaveBeenCalledWith("/second-space");
         // A page that never takes the trip up (a game) lets it go.
         await act(async () => {
@@ -952,29 +957,30 @@ describe("the one dock", () => {
         expect(chat("press")).toBe(false);
         expect(chat("focus")).toBe(true);
         expect(document.activeElement).toBe(element());
-        const focused = { type: "oncyber:game:chat-focus", state: "open" };
+        const focused = { type: "oncyber:game:chat-focus", focused: true };
         fromWorld(focused, "https://elsewhere.example");
         fromWorld(focused, frame.world, window);
         expect(chat("press")).toBe(false);
-        fromWorld({ ...focused, state: "other" });
+        fromWorld({ ...focused, focused: "yes" });
         expect(chat("press")).toBe(false);
         fromWorld(focused);
         expect(sent).toHaveLength(1);
         expect(chat("right")).toBe(true);
         expect(chat("press")).toBe(true);
-        fromWorld({ ...focused, state: "toggle" });
-        expect(chat("right")).toBe(false);
         action("voice").focus();
         expect(chat("press")).toBe(false);
+        act(() => element().focus());
+        fromWorld({ ...focused, focused: false });
+        expect(chat("press")).toBe(false);
         expect(sent).toEqual(
-            ["focus", "right", "press", "right"].map((action) => ({
+            ["focus", "right", "press"].map((action) => ({
                 message: { type: "oncyber:game:chat-pad", action },
                 target: frame.world,
             }))
         );
     });
 
-    test("phone chat stays first and waits for the next room before accepting messages", async () => {
+    test("phone chat stays beside voice and waits for the next room before accepting messages", async () => {
         const phone = (expanded: boolean, count: number) =>
             fromWorld({
                 type: "oncyber:game:dock",
@@ -989,25 +995,27 @@ describe("the one dock", () => {
                 connection: { state: "connected", count },
             });
         const chat = () => action("chat");
-        const wrapper = () => shell().parentElement;
+        const mic = () => action("voice");
         phone(false, 5);
-        expect(shell().firstElementChild).toBe(chat());
+        expect(chat().parentElement).toBe(mic().parentElement);
         expect(chat().dataset.count).toBe("5");
-        expect(wrapper().hasAttribute("data-phone-chat-open")).toBe(false);
+        expect(chat().getAttribute("aria-expanded")).toBe("false");
         act(() => chat().click());
         expect(sent.at(-1).message).toEqual({
             type: "oncyber:game:dock-press",
             id: "chat",
         });
         phone(true, 5);
-        expect(wrapper().hasAttribute("data-phone-chat-open")).toBe(true);
-        expect(shell().firstElementChild).toBe(chat());
+        expect(chat().getAttribute("aria-expanded")).toBe("true");
+        expect(chat().parentElement).toBe(mic().parentElement);
         const waiting = () => {
             expect(host.querySelector('[data-world-travel="chat"]')).toBeNull();
             expect(chat().disabled).toBe(true);
             expect(chat().getAttribute("aria-expanded")).toBe("false");
             expect(chat().dataset.count).toBeUndefined();
-            expect(wrapper().hasAttribute("data-phone-chat-open")).toBe(false);
+            const before = sent.length;
+            act(() => chat().click());
+            expect(sent).toHaveLength(before);
         };
         fromWorld({
             type: "oncyber:game:travel",
@@ -1130,9 +1138,7 @@ describe("the one dock", () => {
             fromWorld({ type: "oncyber:game:dock", actions: [] });
             expect(action("emotes")).not.toBeNull();
             expect(
-                host.querySelector(
-                    '[data-world-travel="chat"] [data-chat-toggle]:disabled'
-                )
+                host.querySelector('[data-action="chat"]:disabled')
             ).not.toBeNull();
             // the next room's voice: on again once its rules allow it
             await joinRoom();

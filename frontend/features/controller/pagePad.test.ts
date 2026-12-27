@@ -15,11 +15,10 @@ import {
     askForMenu,
     chooseMainAction,
     claimPad,
+    crossDock,
     focusedDock,
-    hasMore,
     noteWalking,
     focusDock,
-    openMore,
     openOverlay,
     ownsPad,
     padBack,
@@ -27,9 +26,11 @@ import {
     padPress,
     padWalks,
     padWorld,
+    pressDock,
     pressMenuKey,
     pressedByPad,
     pressStart,
+    readTools,
     setPadAround,
     wrapFocus,
 } from "./pagePad";
@@ -49,7 +50,7 @@ afterEach(() => {
 });
 
 test("walking stops under a panel, and A stops jumping on the dock", () => {
-    document.body.innerHTML = `<div class="lobby-dock"><button data-dock-action="more">More</button></div>`;
+    document.body.innerHTML = `<div class="experience-dock"><button>Menu</button></div>`;
     expect(padWalks()).toBe(true);
     expect(padJumps()).toBe(true);
     focusDock();
@@ -61,22 +62,53 @@ test("walking stops under a panel, and A stops jumping on the dock", () => {
     expect(padWalks()).toBe(false);
 });
 
-test("a game with just chat can hand over the pad and keep it there while typing", () => {
+test("the d-pad goes along what stands over a world, left to right", () => {
     document.body.innerHTML = `
-        <section class="lobby-chat" data-chat-place="world">
-            <button data-chat-toggle aria-expanded="false"></button>
-            <input>
-        </section>`;
-    const chat = document.querySelector("section");
-    const toggle = document.querySelector("button");
-    toggle.style.visibility = "hidden";
-    expect(focusDock()).toBe(false);
-    toggle.style.visibility = "visible";
-    expect(focusDock()).toBe(true);
-    expect(document.activeElement).toBe(toggle);
+        <div data-chat-piece>
+            <button id="chat"></button><button id="mic"></button>
+            <button data-pad-skip id="cross"></button>
+        </div>
+        <div class="experience-dock"><button id="menu"></button></div>
+        <div data-people-on-screen><button id="yes"></button></div>
+        <section class="lobby-chat" data-chat-place="world"></section>`;
+    const at = () => document.activeElement.id;
+    expect(crossDock("left")).toBe(false);
+    focusDock();
+    expect(at()).toBe("menu");
+    expect(crossDock("up")).toBe(false);
+    expect(crossDock("left")).toBe(true);
+    expect(at()).toBe("mic");
     expect(padJumps()).toBe(false);
-    toggle.setAttribute("aria-expanded", "true");
-    chat.setAttribute("data-controller-panel", "");
+    // Nothing is asked: up is back to the world.
+    expect(crossDock("up")).toBe(false);
+    // A world in a frame draws what is asked itself.
+    const chat = jest.fn(() => true);
+    const leave = claimPad({ chat });
+    expect(crossDock("up")).toBe(true);
+    expect(chat).toHaveBeenCalledWith("focus");
+    leave();
+    document.querySelector("section").innerHTML = `<button id="go"></button>`;
+    expect(crossDock("up")).toBe(true);
+    expect(at()).toBe("go");
+    expect(crossDock("down")).toBe(true);
+    expect(at()).toBe("chat");
+    crossDock("right");
+    crossDock("right");
+    expect(at()).toBe("yes");
+    crossDock("down");
+    expect(at()).toBe("menu");
+    // The menu's button gone, there is still the chat's.
+    document.querySelector(".experience-dock").remove();
+    expect(focusDock()).toBe(true);
+    expect(at()).toBe("chat");
+});
+
+test("an open chat keeps the pad while typing", () => {
+    document.body.innerHTML = `
+        <section class="lobby-chat" data-chat-place="world"
+            data-controller-panel><input></section>`;
+    const chat = document.querySelector("section");
+    expect(focusDock()).toBe(false);
     document.querySelector("input").focus();
     expect(focusedDock()).toBe(chat);
     expect(openOverlay()).toBe(chat);
@@ -215,26 +247,24 @@ test("a dialog that wants its own answer keeps the menu closed", () => {
     closeOncyberMenu();
 });
 
-test("from the menu to More: the dock's own, or the world's where it has none", () => {
-    expect(hasMore()).toBe(false);
+test("a place's tool works with its button, or without one on the screen", () => {
+    const tool = { id: "emotes", onClick: jest.fn() };
+    let tools: { id: string; concealed?: boolean; onClick(): void }[] = [];
+    readTools(() => tools);
+    expect(pressDock("emotes")).toBe(false);
+    tools = [tool];
+    expect(pressDock("emotes")).toBe(true);
+    expect(tool.onClick).toHaveBeenCalledTimes(1);
+    tools = [{ ...tool, concealed: true }];
+    expect(pressDock("emotes")).toBe(false);
     const click = jest.fn();
-    document.body.innerHTML = `<button data-dock-action="more"></button>`;
-    const more = document.querySelector("button")!;
-    more.addEventListener("click", click);
-    expect(hasMore()).toBe(true);
-    openMore();
+    document.body.innerHTML = `<button data-dock-action="emotes"></button>`;
+    document.querySelector("button").addEventListener("click", click);
+    tools = [tool];
+    expect(pressDock("emotes")).toBe(true);
     expect(click).toHaveBeenCalledTimes(1);
-    // Open already, under the menu: it stays.
-    more.setAttribute("aria-expanded", "true");
-    openMore();
-    expect(click).toHaveBeenCalledTimes(1);
-    document.body.innerHTML = "";
-    const menu = jest.fn();
-    const leave = claimPad({ menu });
-    expect(hasMore()).toBe(true);
-    openMore();
-    expect(menu).toHaveBeenCalledTimes(1);
-    leave();
+    expect(tool.onClick).toHaveBeenCalledTimes(1);
+    readTools(() => []);
 });
 
 test("the last world to claim the controller has it until it leaves", () => {

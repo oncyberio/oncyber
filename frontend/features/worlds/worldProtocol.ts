@@ -41,8 +41,7 @@ export const WORLD_TO_PAGE = {
     "pointer-lock": "the pointer is, or is no longer, locked to the world",
     dock: "the buttons the world has for the page's dock (./worldDock.ts)",
     menu: "open the Oncyber menu or its Party page from chat (features/oncyber-menu/worldMenu.ts)",
-    "chat-focus":
-        "which chat control has focus: the closed button, the open chat, or neither",
+    "chat-focus": "whether something in the world's chat has the focus",
     ask: "a question only the page can answer: rpc, api, moderator (./accountRelay.ts)",
 } as const;
 

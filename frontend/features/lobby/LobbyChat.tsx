@@ -1,5 +1,6 @@
 import React, {
     useEffect,
+    useLayoutEffect,
     useMemo,
     useRef,
     useState,
@@ -17,7 +18,9 @@ import {
     useIsWorldDocument,
     worldDocument,
 } from "@features/worlds/worldDocument";
-import { ChatButton } from "@features/social/ChatButton";
+import { bendGlass } from "@features/content-host/clearGlass";
+import { leaveBehind } from "@features/oncyber-menu/leaveBehind";
+import { ChatBubble } from "@features/social/ChatBubble";
 import { chatPresence, chatPortrait } from "@features/social/chatPresence";
 import Icon from "../landing-carousel/components/Icon";
 import { useKeyboardLift } from "@utils/browser/keyboardLift";
@@ -154,6 +157,30 @@ function Portrait({ name, avatar }: { name: string; avatar?: string }) {
     );
 }
 
+/**
+ * The first of what the open chat shows, so that all of it is still there
+ * when it closes: it goes back down into the bar.
+ */
+function GoesWithIt({ view }: { view: React.RefObject<HTMLElement> }) {
+    useLayoutEffect(() => {
+        const node = view.current;
+        const chat = node?.closest<HTMLElement>(".lobby-chat");
+        return () => {
+            const from = node?.getBoundingClientRect();
+            const copy = leaveBehind(node, chat ?? undefined);
+            const box = copy?.offsetParent?.getBoundingClientRect();
+            if (!box) return;
+            // From the bottom up, where the bar stays as it is.
+            copy.style.position = "absolute";
+            copy.style.left = `${from.left - box.left}px`;
+            copy.style.bottom = `${box.bottom - from.bottom}px`;
+            copy.style.width = `${from.width}px`;
+            copy.style.height = `${from.height}px`;
+        };
+    }, [view]);
+    return null;
+}
+
 export default function LobbyChat({
     social,
     open,
@@ -174,15 +201,21 @@ export default function LobbyChat({
     onDirectChange,
     directActions,
     layout = "world",
-    dockToggle = false,
-    beside,
+    lead,
+    onUnread,
     onReading,
 }: {
     social: ConversationSocial;
-    /** Home owns its toggle, and a folded phone dock owns the mobile one. */
+    /** Home owns its toggle. */
     layout?: "home" | "world";
-    dockToggle?: boolean;
-    beside?: React.ReactNode;
+    /**
+     * The host draws the chat's round button where the bar starts, and the
+     * bar opens out from under it (features/social/ChatPiece). Left out, the
+     * chat draws its own.
+     */
+    lead?: boolean;
+    /** Something came in that wasn't seen, for a host that draws the button. */
+    onUnread?: (unread: boolean) => void;
     /**
      * Open this conversation when `nonce` changes: a person (or character),
      * a party as `group:<id>`, or the room itself with null.
@@ -239,6 +272,10 @@ export default function LobbyChat({
     const [atBottom, setAtBottom] = useState(true);
     const [pageVisible, setPageVisible] = useState(true);
     const [unread, setUnread] = useState<Set<string>>(new Set());
+    const anyUnread = unread.size > 0;
+    useEffect(() => {
+        onUnread?.(anyUnread);
+    }, [onUnread, anyUnread]);
     const seen = useRef(new Set<string>());
     const session = social.visit ?? social.sessionId;
     const previousSession = useRef(session);
@@ -379,6 +416,15 @@ export default function LobbyChat({
         layout === "world" &&
         !groupConversations &&
         (framed || (hosted && line?.supported));
+    /** Nobody to write to here: the way to change that. */
+    const canInvite = layout === "world" && (framed || hosted);
+    /** To what the page itself has, also from a world inside its frame. */
+    const toMenu = (page: "party" | "friends") => {
+        cancel();
+        onOpenChange(false);
+        if (framed) worldDocument()?.send("menu", { page });
+        else openOncyberMenu(page);
+    };
     const canChooseConversation =
         contacts.length > 0 ||
         !!groupConversations ||
@@ -439,6 +485,14 @@ export default function LobbyChat({
         const timer = setTimeout(() => setExpired(latestPublic), 5000);
         return () => clearTimeout(timer);
     }, [latestPublic]);
+    /** The last lines, for a moment over a chat that is closed. */
+    const feeding = feedMessages.length > 0 && latestPublic !== expired;
+    // Whether they were there to be read just before it opened.
+    const fed = useRef(false);
+    useLayoutEffect(() => {
+        if (!open) fed.current = feeding;
+    });
+    const viewRef = useRef<HTMLDivElement>(null);
     const previewId =
         highlightedContact === GLOBAL ||
         matches.some((person) => person.id === highlightedContact)
@@ -757,11 +811,7 @@ export default function LobbyChat({
         choose(contact);
     }, [directRequest?.nonce, contacts, switching, hidden]);
     useEffect(() => {
-        shown.current =
-            !hidden &&
-            (open ||
-                pickerOpen ||
-                (feedMessages.length > 0 && latestPublic !== expired));
+        shown.current = !hidden && (open || pickerOpen || feeding);
     });
     // Never switch a draft to another recipient. Check the latest roster
     // again after the fade, without restarting the delay on each update.
@@ -819,15 +869,11 @@ export default function LobbyChat({
         focusInput.current = false;
         focusPicker.current = false;
         onOpenChange(false);
+        // Over a world, the keys are the world's again.
+        if (lead && !returnFocusRef) return inputRef.current?.blur();
         (
             returnFocusRef?.current ??
-            (toggle.current?.offsetWidth
-                ? toggle.current
-                : dockToggle
-                ? document.querySelector<HTMLButtonElement>(
-                      "[data-dock-action=chat]"
-                  )
-                : buttonRef.current)
+            (toggle.current?.offsetWidth ? toggle.current : buttonRef.current)
         )?.focus();
     };
     const showPeople = (focusContacts = false) => {
@@ -1221,6 +1267,7 @@ export default function LobbyChat({
         <section
             className="lobby-chat"
             data-chat-place={layout}
+            data-lead={lead || undefined}
             data-controller-panel={
                 layout !== "home" && open && !hidden ? "" : undefined
             }
@@ -1230,6 +1277,7 @@ export default function LobbyChat({
             } chat`}
             data-view-phase={phase}
             data-open={open || pickerOpen || undefined}
+            data-fed={(open && fed.current) || undefined}
             aria-busy={phase !== "idle" || undefined}
             onClickCapture={(event) => {
                 if (switching) {
@@ -1257,7 +1305,8 @@ export default function LobbyChat({
             }}
         >
             <div className="chat-view-viewport">
-                <div className="chat-view">
+                <div className="chat-view" ref={viewRef}>
+                    {open && layout !== "home" && <GoesWithIt view={viewRef} />}
                     {notices}
                     {open && !recipient && !pickerOpen && (
                         <div className="chat-room-label">
@@ -1277,6 +1326,15 @@ export default function LobbyChat({
                                               { count: liveHere }
                                           )}
                                 </small>
+                            )}
+                            {canInvite && liveHere < 2 && (
+                                <button
+                                    type="button"
+                                    className="chat-invite"
+                                    onClick={() => toMenu("friends")}
+                                >
+                                    {t("Invite friends")}
+                                </button>
                             )}
                         </div>
                     )}
@@ -1380,7 +1438,7 @@ export default function LobbyChat({
                             )}
                         </div>
                     )}
-                    {feedMessages.length > 0 && latestPublic !== expired && (
+                    {feeding && (
                         <div
                             className="chat-log chat-feed"
                             role="log"
@@ -1425,15 +1483,7 @@ export default function LobbyChat({
                                     }}
                                     onClick={
                                         groupConversations?.onCreate ??
-                                        (() => {
-                                            cancel();
-                                            onOpenChange(false);
-                                            if (framed)
-                                                worldDocument()?.send("menu", {
-                                                    page: "party",
-                                                });
-                                            else openOncyberMenu("party");
-                                        })
+                                        (() => toMenu("party"))
                                     }
                                 >
                                     <Icon name="plus" size={16} />
@@ -1461,6 +1511,7 @@ export default function LobbyChat({
                 </p>
             )}
             <form
+                ref={bendGlass}
                 className="chat-composer"
                 data-mode={pickerOpen ? "search" : "message"}
                 onSubmit={(event) => {
@@ -1468,12 +1519,15 @@ export default function LobbyChat({
                     send();
                 }}
             >
-                {layout !== "home" && !dockToggle && (
-                    <ChatButton
+                {layout !== "home" && !lead && (
+                    <ChatBubble
                         ref={toggle}
                         open={open || pickerOpen}
-                        presence={chatPresence(social, liveHere)}
-                        unread={unread.size > 0}
+                        faces={chatPresence(social, liveHere, 3).faces}
+                        unread={anyUnread}
+                        aria-label={t(
+                            open || pickerOpen ? "Close chat" : "Open chat"
+                        )}
                         onClick={() => {
                             if (open || pickerOpen) {
                                 cancel();
@@ -1706,7 +1760,6 @@ export default function LobbyChat({
                         Tab
                     </kbd>
                 )}
-                {beside}
             </form>
         </section>
     );

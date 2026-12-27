@@ -45,17 +45,17 @@ never stops a publish.
 
 ## Players choose their own buttons
 
-Every game gets this, with no code: with a controller connected, Oncyber's
-Controller panel has "Change this game's buttons". The player picks a row,
-picks another, and the two swap; or picks a row and presses the button they
-want. It shows the controller in their hands, PlayStation, Xbox or Joy-Con, and is
+Every game gets this, with no code: Oncyber's menu has Controls, and there
+"Change buttons". The controller in the player's hands is drawn large,
+PlayStation, Xbox or Joy-Con, with every action beside its button. The player
+picks an action and presses the button they want it on, and the two swap. It is
 kept for that game. Two buttons always swap, so no action is ever left
 without one. Start, the d-pad's page button and the sticks stay put.
 
-The screen comes in and out softly, and Circle, B or **Done** at the top right
-goes straight back to the game: nothing it was opened from is left on screen.
-The lobby and the spaces have the same screen for their own buttons, one layout
-for all of them.
+The screen opens over the menu. Circle, B or the way back at the top left
+returns to Controls, and Start goes straight back to the game. The lobby and
+the spaces have the same screen for their own buttons, one layout for all of
+them.
 
 **Keep using game.json's names.** `button-a` in the game is always the
 button you gave that action; the SDK reads it, and draws it, where the
@@ -95,18 +95,30 @@ hints.set([{ button: "button-b", label: "Shoot", group: "attack" }]);
 ```
 
 To offer ready-made layouts, name the buttons that differ; the other half of
-each swap follows. One that moves nothing gives the game's own layout its
-name, "Default" without it. "Custom" appears once the player swaps a row:
+each swap follows. The player flips through them with L2 and R2, LT and RT,
+or the arrows beside the name. The one on the screen is in use, and what
+differs is written under it, so two or three with a short name are enough.
+One that moves nothing gives the game's own layout its name, "Default"
+without it. "Custom" joins them once the player moves a single button:
 
 ```js
 bindSessionKeys(session, {
     // ...
     padPresets: [
         { label: "Classic" },
-        { label: "Swapped", buttons: { sprint: "right-bumper" } },
+        {
+            label: "Alternate",
+            buttons: { shoot: "button-x", tackle: "button-x" },
+        },
     ],
 });
 ```
+
+Running needs no layout. An action named `run` or `sprint` on
+`right-trigger` or `right-bumper`, on every page, has a switch beside those
+buttons, and one press takes it to the other of the two. What was there
+comes back in its place. The layout stays the one that was chosen, and
+another layout leaves running on the side the player likes.
 
 A game may open the screen from its own menu. On Oncyber the page shows it
 over the paused game; opened on its own, the game shows the same one:

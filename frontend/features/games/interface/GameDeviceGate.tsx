@@ -1,12 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
-import {
-    failLobbyDestination,
-    requestLobbyDestinationBack,
-} from "@utils/lobbyDestinationBridge";
+import { failLobbyDestination } from "@utils/lobbyDestinationBridge";
 import type { GameEntry } from "../catalog";
 import { deviceNotice, gameOnDevice } from "./gameDevices";
 import { gameDevice, type VisitorDevice } from "../health/gameHealth";
-import { ActionButton, GameNotice } from "./gameControls";
+import GameUnavailable from "./GameUnavailable";
+import { GameNotice } from "./gameControls";
 
 /**
  * Renders the game only on a device it supports (gameDevices.ts). The
@@ -31,7 +29,7 @@ export default function GameDeviceGate({
                 `${game.id}-device`,
                 false
             );
-    }, [blocked]);
+    }, [blocked, device, game.id, game.title]);
 
     if (device !== null && !blocked) return <>{children}</>;
     return (
@@ -42,28 +40,15 @@ export default function GameDeviceGate({
             style={{ position: "fixed" }}
         >
             {blocked && (
-                <div role="status">
-                    <h1 style={{ margin: 0, fontWeight: 500, fontSize: 28 }}>
-                        {deviceNotice(game.title, device)}
-                    </h1>
-                    <p style={{ margin: "14px 0 22px", opacity: 0.8 }}>
-                        {game.devices.includes("desktop")
-                            ? "You can play it on a computer."
-                            : "You can play it on a phone."}
-                    </p>
-                    <ActionButton
-                        as="a"
-                        $variant="white"
-                        $shape="pill"
-                        href="/?lobby=1"
-                        onClick={(event) => {
-                            if (requestLobbyDestinationBack())
-                                event.preventDefault();
-                        }}
-                    >
-                        Back to lobby
-                    </ActionButton>
-                </div>
+                <GameUnavailable
+                    game={game.id}
+                    title={game.title}
+                    heading={deviceNotice(game.title, device)}
+                >
+                    {game.devices.includes("desktop")
+                        ? "You can play it on a computer."
+                        : "You can play it on a phone."}
+                </GameUnavailable>
             )}
         </GameNotice>
     );

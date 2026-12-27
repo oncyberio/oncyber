@@ -9,9 +9,8 @@ import {
 } from "@features/content-host/experienceChrome";
 
 /**
- * Where a space's chat sits and how it looks. Its own file so the page
- * around a framed world can draw the same box while the world travels
- * (features/worlds/TravelChrome) without loading the engine.
+ * Where a space's chat sits and how it looks: the lobby's conversation, on
+ * the line of Oncyber's buttons.
  */
 export const NativeChatBox = styled.div<{ $hidden: boolean }>`
     ${brandFoundation}
@@ -52,7 +51,8 @@ export const NativeChatBox = styled.div<{ $hidden: boolean }>`
         transition: opacity 180ms ease,
             transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s,
             ${keyboardLiftTransition};
-        &:not([data-phone-chat-open]):not([data-world-travel]) {
+        /* A phone's thumb steers where the lines would be. */
+        &:not([data-open]) {
             opacity: 0;
             visibility: hidden;
             pointer-events: none;
@@ -62,13 +62,9 @@ export const NativeChatBox = styled.div<{ $hidden: boolean }>`
         }
         @media (prefers-reduced-motion: reduce) {
             &,
-            &:not([data-phone-chat-open]):not([data-world-travel]) {
+            &:not([data-open]) {
                 transition: none;
             }
-        }
-        .lobby-chat[data-chat-place="world"] .chat-composer {
-            margin-left: 104px;
-            width: min(${lobbyTokens.chat.touchBar}px, calc(100% - 104px));
         }
     }
     .native-chat-notice {

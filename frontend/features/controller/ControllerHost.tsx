@@ -18,6 +18,7 @@ import ControllerPanel from "./ControllerPanel";
 import ControllerRemap from "./ControllerRemap";
 import {
     controllerPanelOpen,
+    controllerRemapOpen,
     hostOncyberMenu,
     oncyberMenuOpen,
     restoreControllerSettings,
@@ -50,12 +51,14 @@ import {
     padBack,
     padPress,
     padWorld,
+    pressArrow,
     pressDock,
     pressKey,
     pressMenuRow,
     pressStart,
     shown,
     startDown,
+    startScreen,
 } from "./pagePad";
 
 const blur = () => (document.activeElement as HTMLElement | null)?.blur?.();
@@ -84,6 +87,8 @@ export function startPagePad() {
             }
         }
         if (top && lastDevice() === "gamepad") chooseMainAction(top);
+        // The Start screen has its own way through its parts (onDirection).
+        if (top && top === startScreen()) return null;
         if (top) return top;
         const dock =
             focusedDock() ??
@@ -135,20 +140,37 @@ export function startPagePad() {
         },
         onDirection(direction) {
             if (!ownsPad()) return;
+            if (startScreen())
+                return void (pressArrow(direction) && rumble("tap"));
             const world = padWorld();
-            if (world?.game) return;
+            if (openOverlay() || world?.game) return;
             const moved = world
                 ? world.chat?.(direction) || focusDock()
                 : moveOnGrid(direction);
             if (moved) void rumble("tap");
         },
         onButton(name) {
+            // The screen that changes buttons reads every one but this.
+            if (name === "button-start" && controllerRemapOpen())
+                return pressStart();
             if (!ownsPad()) return;
             if (name === "button-start") return pressStart();
-            if (oncyberMenuOpen()) {
-                if (pressMenuRow(name)) void rumble("select");
+            const menu = startScreen();
+            if (menu) {
+                const at = document.activeElement as HTMLElement;
+                if (name === "button-b") {
+                    // Its first page tells a press from a hold by itself.
+                    if (menu.matches("[data-hold-back]")) return;
+                    void rumble("back");
+                    pressKey("Escape");
+                } else if (name === "button-a") {
+                    if (!menu.contains(at)) return;
+                    void rumble("select");
+                    padPress(at);
+                } else if (pressMenuRow(name)) void rumble("select");
                 return;
             }
+            if (oncyberMenuOpen()) return;
             const world = padWorld();
             if (openOverlay() || world?.game) return;
             if (world) {

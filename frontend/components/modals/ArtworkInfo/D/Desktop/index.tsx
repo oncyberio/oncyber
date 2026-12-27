@@ -178,7 +178,7 @@ const Container = styled.div`
 const HideWorldControls = createGlobalStyle`
     [data-experience-chrome],
     .chat-container,
-    [data-world-tips],
+    [data-game-overlay="movement"],
     .mobile-joystick,
     .jump-btn {
         display: none !important;

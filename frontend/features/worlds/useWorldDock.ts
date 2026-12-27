@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { SoundHintState } from "@features/sound/soundHint";
+import type { PlaceKind } from "@features/oncyber-menu/onScreen";
 import { worldDocument } from "./worldDocument";
 import { CONNECTION_ACTION, dockMessage, type DockAction } from "./worldDock";
 
@@ -12,20 +13,21 @@ interface ShellConnection {
 }
 
 /**
- * In a framed world, hands the dock and the connection line to the page:
+ * In a framed world, hands the buttons and the connection line to the page:
  * they are drawn there (./worldDock) and a press comes back to run here.
  * `actions` is null where the world draws its own.
  */
 export function useWorldDock(
     actions: (DockAction & { onClick(): void })[] | null,
     connection?: ShellConnection | null,
-    sound?: SoundHintState
+    sound?: SoundHintState,
+    kind?: PlaceKind
 ) {
     const latest = useRef({ actions, connection });
     latest.current = { actions, connection };
     const said = actions
         ? JSON.stringify({
-              ...dockMessage(actions, connection),
+              ...dockMessage(actions, connection, kind),
               sound: sound ?? undefined,
           })
         : "";

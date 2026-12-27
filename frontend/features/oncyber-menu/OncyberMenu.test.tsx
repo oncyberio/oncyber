@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import "@features/content-host/menuVisitor.testSetup";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import Router from "next/router";
@@ -36,17 +37,23 @@ let mockTrip = false;
 jest.mock("@utils/lobbyDestinationBridge", () => ({
     isLobbyDestination: () => mockTrip,
 }));
-jest.mock(
-    "@features/social/FriendsPanel",
-    () =>
-        function FriendsPanel({ onClose }: { onClose(): void }) {
-            return (
-                <div role="dialog" aria-modal="true" data-friends-panel="">
-                    <button onClick={onClose}>Close friends</button>
-                </div>
-            );
-        }
-);
+jest.mock("@features/games/discovery/useGameActivity", () => ({
+    useGameActivity: () => null,
+}));
+jest.mock("@features/landing-carousel/data", () => ({
+    fetchLandingFeed: async () => ({
+        cards: [
+            {
+                id: "kite-hall",
+                title: "Kite Hall",
+                href: "/kite-hall",
+                room: "white-cube",
+                imageUrls: ["/kite-cover.jpg"],
+                tags: [],
+            },
+        ],
+    }),
+}));
 
 const person = (id: string, more: Partial<PartyPerson> = {}): PartyPerson => ({
     id,
@@ -108,16 +115,24 @@ const show = () =>
         )
     );
 const menu = () => document.querySelector<HTMLElement>("[data-oncyber-menu]");
-const rows = () =>
-    [...menu().querySelectorAll<HTMLElement>(".pages :is(button, a)")].map(
-        (one) => one.querySelector(".label")?.textContent ?? one.textContent
-    );
-const row = (label: string) =>
-    [...menu().querySelectorAll<HTMLElement>("button, a")].find(
+const words = () => [
+    ...menu().querySelectorAll<HTMLElement>(
+        '[data-zone="words"] [data-menu-row]'
+    ),
+];
+const rows = () => words().map((one) => one.firstElementChild.textContent);
+const sidebar = () =>
+    document.querySelector<HTMLDialogElement>("dialog[data-invite-friends]");
+const row = (label: string) => {
+    const root = sidebar() ?? menu();
+    return [...root.querySelectorAll<HTMLElement>("button, a")].find(
         (one) =>
-            one.querySelector(".label")?.textContent === label ||
-            one.getAttribute("aria-label") === label
+            one.getAttribute("aria-label") === label ||
+            one.querySelector(".label, .name, :scope > span:not(.icon)")
+                ?.textContent === label ||
+            one.textContent === label
     );
+};
 const press = (label: string) => act(async () => row(label).click());
 const key = async (code: string, init: KeyboardEventInit = {}) => {
     const event = new KeyboardEvent("keydown", {
@@ -128,7 +143,17 @@ const key = async (code: string, init: KeyboardEventInit = {}) => {
         ...init,
     });
     await act(async () => {
-        (document.activeElement ?? document.body).dispatchEvent(event);
+        const target = document.activeElement ?? document.body;
+        target.dispatchEvent(event);
+        // A tap of Escape resumes on release. A hold can leave the place.
+        if (code === "Escape" && !init.repeat)
+            target.dispatchEvent(
+                new KeyboardEvent("keyup", {
+                    key: code,
+                    code,
+                    bubbles: true,
+                })
+            );
     });
     return event;
 };
@@ -138,6 +163,13 @@ const open = (page?: Parameters<typeof openOncyberMenu>[0]) =>
 let written: string[];
 let writeText: jest.Mock;
 const fetched = jest.fn();
+const oldFetch = globalThis.fetch;
+const oldMatchMedia = window.matchMedia;
+const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+const clipboardItem = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "ClipboardItem"
+);
 beforeEach(() => {
     mockLine = null;
     mockTrip = false;
@@ -157,6 +189,12 @@ beforeEach(() => {
             return { ...box, right: 80, bottom: top + 8 } as DOMRect;
         }
     );
+    jest.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([
+        {},
+    ] as any);
+    window.matchMedia = jest.fn((query: string) => ({
+        matches: query.includes("prefers-reduced-motion"),
+    })) as any;
     written = [];
     writeText = jest.fn(async (text: string) => void written.push(text));
     Object.defineProperty(navigator, "clipboard", {
@@ -179,6 +217,13 @@ afterEach(() => {
     jest.clearAllMocks();
     soundStore().set({ muted: false });
     resetPadState();
+    globalThis.fetch = oldFetch;
+    window.matchMedia = oldMatchMedia;
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+    if (clipboardItem)
+        Object.defineProperty(globalThis, "ClipboardItem", clipboardItem);
+    else Reflect.deleteProperty(globalThis, "ClipboardItem");
 });
 
 describe("opening and closing", () => {
@@ -189,7 +234,7 @@ describe("opening and closing", () => {
         expect(event.defaultPrevented).toBe(true);
         expect(menu().getAttribute("aria-label")).toBe("Oncyber menu");
         expect(menu().dataset.state).toBe("menu");
-        expect(menu().querySelector("h2").textContent).toBe("Kite Race");
+        expect(menu().querySelector(".status").textContent).toBe("Kite Race");
         expect(document.activeElement).toBe(row("Resume"));
         await key("KeyO");
         expect(menu()).toBeNull();
@@ -219,39 +264,62 @@ describe("opening and closing", () => {
         expect(menu()).toBeNull();
     });
 
-    test("over the lobby and Home, read from the page itself", async () => {
+    test("recognizes Home from its page and uses the lobby’s own way back", async () => {
         place = null;
         show();
         const world = document.body.appendChild(document.createElement("div"));
         world.innerHTML = `<div data-machine="home-console"></div>`;
         await key("KeyO");
-        expect(rows()).toEqual(["Resume", "Friends", "Settings"]);
+        expect(rows()).toEqual(["Home", "Friends", "Controls"]);
+        expect(menu().querySelector(".tiles")).toBeNull();
         await key("Escape");
-        world.innerHTML = `<div class="lobby-place"><button class="back-button"></button></div>`;
+        world.remove();
         const back = jest.fn();
-        world.querySelector("button").addEventListener("click", back);
+        place = {
+            title: "Lobby",
+            keyboard: true,
+            leave: back,
+            leaveLabel: "Back to Home",
+        };
+        show();
         await key("KeyO");
-        expect(menu().querySelector("h2").textContent).toBe("Lobby");
+        expect(menu().querySelector(".status").textContent).toBe("Lobby");
         await press("Back to Home");
         expect(back).toHaveBeenCalledTimes(1);
         expect(menu()).toBeNull();
     });
 
-    test("a press beside it closes it; the way back is left to the world", async () => {
+    test("a press beside a panel only closes that panel", async () => {
+        show();
+        await open("controls");
+        await act(async () => menu().click());
+        expect(menu().dataset.state).toBe("menu");
+        expect(place.resume).not.toHaveBeenCalled();
+        await press("Close menu");
+        expect(menu()).toBeNull();
+        expect(place.resume).toHaveBeenCalledTimes(1);
+    });
+
+    test("focusing another place keeps the cover in its thumbnail until travel", async () => {
         show();
         await open();
-        const shade = menu().parentElement;
-        await act(async () => {
-            menu().dispatchEvent(
-                new MouseEvent("pointerdown", { bubbles: true })
-            );
-        });
-        expect(menu()).toBeTruthy();
-        await act(async () => {
-            shade.dispatchEvent(
-                new MouseEvent("pointerdown", { bubbles: true })
-            );
-        });
+        const card = row("Kite Hall");
+        expect(card.getAttribute("href")).toBe("/kite-hall");
+        await act(async () => card.focus());
+        expect(document.activeElement).toBe(card);
+        expect(menu().querySelector(".status").textContent).toBe("Kite Race");
+        expect(card.querySelector("img")).toBeTruthy();
+        expect(
+            [...menu().querySelectorAll("img")].filter((img) =>
+                img.src.includes("kite-cover")
+            )
+        ).toEqual([card.querySelector("img")]);
+        expect(goToExperience).not.toHaveBeenCalled();
+        await press("Kite Hall");
+        expect(goToExperience).toHaveBeenCalledWith(
+            "/kite-hall",
+            expect.any(Function)
+        );
         expect(menu()).toBeNull();
     });
 
@@ -281,23 +349,24 @@ describe("opening and closing", () => {
 });
 
 describe("its rows", () => {
-    test("Resume, Back to Home, Party, Friends, Settings, in that order", async () => {
+    test("Resume, Invite friends, Controls and Leave are the main words", async () => {
         mockLine = party();
         show();
         await open();
         expect(rows()).toEqual([
             "Resume",
-            "Back to Home",
-            "Party",
-            "Friends",
-            "Settings",
+            "Invite friends",
+            "Controls",
+            "Leave",
         ]);
+        expect(row("Settings")).toBeUndefined();
+        expect(row("Sound").dataset.tool).toBe("sound");
         await press("Resume");
         expect(menu()).toBeNull();
         expect(place.resume).toHaveBeenCalledTimes(1);
     });
 
-    test("Back to Home takes the place's own way out and stays in the party", async () => {
+    test("Leave takes the place's own way out and stays in the party", async () => {
         mockLine = party({ view: view([person("ada", { self: true })]) });
         show();
         await open();
@@ -312,7 +381,7 @@ describe("its rows", () => {
         mockTrip = true;
         show();
         await open();
-        expect(rows()[1]).toBe("Back to lobby");
+        expect(rows().at(-1)).toBe("Back to lobby");
     });
 
     test("off the map Home is still the way back", async () => {
@@ -323,52 +392,63 @@ describe("its rows", () => {
         expect(Router.push).toHaveBeenCalledWith("/");
     });
 
-    test("no Party where the site or the page has none", async () => {
-        show();
-        await open();
-        expect(row("Party")).toBeUndefined();
-        await key("KeyP");
-        expect(menu().dataset.state).toBe("menu");
+    test("without party support P opens Friends and the lobby link still works", async () => {
         mockLine = party({ supported: false });
         show();
-        expect(row("Party")).toBeUndefined();
-        // Asked for by name, it opens on what there is.
         await open("party");
         expect(menu().dataset.state).toBe("menu");
+        expect(row("Party")).toBeUndefined();
+        expect(row("Friends")).toBeTruthy();
+        await key("KeyP");
+        expect(sidebar()).toBeTruthy();
+        await press("Copy lobby link");
+        expect(written).toEqual([`${location.origin}/?lobby=1`]);
+        expect(mockLine.create).not.toHaveBeenCalled();
     });
 
-    test("letters, arrows and Escape", async () => {
-        mockLine = party();
+    test("the arrows reach a panel and Escape restores its opener", async () => {
+        mockLine = party({ view: view([person("ada", { self: true })]) });
+        place.settingsRows = [
+            { id: "space", label: "Space settings", run() {} },
+        ];
         show();
         await open();
         await key("ArrowDown");
-        expect(document.activeElement).toBe(row("Back to Home"));
-        await key("ArrowUp");
-        await key("ArrowUp");
-        // Round to the other end, never onto the cross in the corner.
-        expect(document.activeElement).toBe(row("Settings"));
+        expect(document.activeElement).toBe(row("Party"));
+        await key("ArrowRight");
+        expect(menu().dataset.state).toBe("party");
+        await key("ArrowLeft");
+        expect(document.activeElement).toBe(row("Party"));
+        await key("End");
+        expect(document.activeElement).toBe(row("Leave"));
         await key("Home");
         expect(document.activeElement).toBe(row("Resume"));
         for (const [code, page] of [
             ["KeyP", "party"],
-            ["KeyF", "friends"],
+            ["KeyC", "controls"],
             ["KeyS", "settings"],
         ]) {
+            const opener = document.activeElement;
             await key(code);
             expect(menu().dataset.state).toBe(page);
+            expect(
+                menu()
+                    .querySelector('[data-zone="words"]')
+                    .hasAttribute("inert")
+            ).toBe(true);
             await key("Escape");
             expect(menu().dataset.state).toBe("menu");
-            expect(document.activeElement).toBe(
-                menu().querySelector(`[data-menu-row="${page}"]`)
-            );
+            expect(document.activeElement).toBe(opener);
         }
-        // A key held down does its one thing once.
         await key("Escape", { repeat: true });
         expect(menu()).toBeTruthy();
     });
 
-    test("every shortcut a row names is one that works", async () => {
+    test("Start and Select resume and invite, Controls has C, leaving takes no single pad button", async () => {
         mockLine = party();
+        place.settingsRows = [
+            { id: "space", label: "Space settings", run() {} },
+        ];
         show();
         await open();
         const named = [
@@ -376,23 +456,17 @@ describe("its rows", () => {
         ];
         expect(
             named.map((one) => [
+                one.dataset.menuRow ?? one.dataset.tool,
                 one.getAttribute("aria-keyshortcuts"),
-                one.querySelector(".own").textContent,
+                one.dataset.menuPad,
             ])
         ).toEqual([
-            ["Escape", "Esc"],
-            ["H", "H"],
-            ["P", "P"],
-            ["F", "F"],
-            ["S", "S"],
-        ]);
-        // On a controller. Nothing leaves the place in one press.
-        expect(named.map((one) => one.dataset.menuPad)).toEqual([
-            "button-start",
-            undefined,
-            "button-select",
-            "button-x",
-            "button-y",
+            ["resume", "Escape", "button-start"],
+            ["party", "P", "button-select"],
+            ["controls", "C", undefined],
+            ["leave", "H", undefined],
+            ["sound", "M", undefined],
+            ["settings", "S", "button-y"],
         ]);
     });
 
@@ -425,12 +499,11 @@ describe("its rows", () => {
         const run = jest.fn();
         place.rows = [{ id: "stop", label: "Stop looking for players", run }];
         const more = jest.fn();
-        const dock = document.body.appendChild(document.createElement("div"));
-        dock.innerHTML = `<button data-dock-action="more"></button>`;
-        dock.querySelector("button").addEventListener("click", more);
+        place.tools = [{ id: "more", label: "More", onClick: more }];
         show();
         await open();
-        expect(rows().slice(-2)).toEqual(["Stop looking for players", "More"]);
+        expect(rows()).toContain("Stop looking for players");
+        expect(row("More").dataset.tool).toBe("more");
         await press("Stop looking for players");
         expect(run).toHaveBeenCalledTimes(1);
         expect(place.resume).toHaveBeenCalledTimes(1);
@@ -476,7 +549,7 @@ describe("the party", () => {
         mockLine = party({ view: three() });
         show();
         await open();
-        expect(row("Party").querySelector(".note").textContent).toContain("3");
+        expect(row("Party").querySelector(".faces").children).toHaveLength(3);
         await key("KeyP");
         expect(menu().querySelector("header small").textContent).toBe("3 of 8");
         expect(
@@ -488,7 +561,7 @@ describe("the party", () => {
             )
         ).toEqual(["Ada:Leader", "Bo:Ready", "Cy:Away"]);
         // Not on someone's "Make leader": a stray press would hand it over.
-        expect(document.activeElement).toBe(row("Copy invite link"));
+        expect(document.activeElement).toBe(row("Invite friends"));
         const ready = row("Ready");
         expect(ready.getAttribute("aria-checked")).toBe("false");
         await key("KeyR");
@@ -516,7 +589,7 @@ describe("the party", () => {
         show();
         expect(row("Ready")).toBeUndefined();
         expect(row("Make Bo the leader")).toBeUndefined();
-        expect(row("Copy invite link")).toBeTruthy();
+        expect(row("Invite friends")).toBeTruthy();
         expect(row("Leave party")).toBeTruthy();
     });
 
@@ -524,9 +597,11 @@ describe("the party", () => {
         mockLine = party({ view: three() });
         show();
         await open("party");
-        await key("KeyC");
+        await press("Invite friends");
+        expect(sidebar()).toBeTruthy();
+        await press("Copy invite link");
         expect(written).toEqual([`${location.origin}/?party=abc-123`]);
-        expect(row("Copy invite link").textContent).toContain("Copied");
+        expect(row("Link copied")).toBeTruthy();
     });
 
     test("a browser that won't copy shows the link", async () => {
@@ -534,8 +609,12 @@ describe("the party", () => {
         mockLine = party({ view: three() });
         show();
         await open("party");
+        await press("Invite friends");
         await press("Copy invite link");
-        const field = menu().querySelector("input");
+        const field = sidebar().querySelector("input");
+        expect(field.readOnly).toBe(true);
+        field.focus();
+        expect(field.selectionEnd).toBe(field.value.length);
         expect(field.value).toBe(`${location.origin}/?party=abc-123`);
         expect(document.activeElement).toBe(field);
     });
@@ -558,8 +637,10 @@ describe("the party", () => {
         await act(async () => openOncyberMenu("party"));
         show();
         await act(async () => {});
-        expect(row("Copy invite link")).toBeTruthy();
+        expect(row("Invite friends")).toBeTruthy();
         expect(menu().contains(document.activeElement)).toBe(true);
+        await press("Invite friends");
+        expect(row("Copy invite link")).toBeTruthy();
     });
 
     test("a party that can't be started says so beside the row", async () => {
@@ -588,12 +669,12 @@ describe("the party", () => {
         mockLine = party({ view: { ...three(), play } });
         show();
         await open();
-        const join = row("Join Hoops") as HTMLAnchorElement;
+        const join = row("Join your party") as HTMLAnchorElement;
         expect(join.getAttribute("href")).toBe(play.href);
-        expect(join.textContent).toContain("2 of your party");
+        expect(join.querySelector(".note").textContent).toBe("Hoops");
         // News, not where the menu starts.
         expect(document.activeElement).toBe(row("Resume"));
-        await press("Join Hoops");
+        await press("Join your party");
         expect(goToExperience).toHaveBeenCalledWith(
             play.href,
             expect.any(Function)
@@ -604,7 +685,7 @@ describe("the party", () => {
         });
         show();
         await open();
-        expect(row("Join Hoops")).toBeUndefined();
+        expect(row("Join your party")).toBeUndefined();
     });
 });
 
@@ -622,14 +703,20 @@ describe("friends", () => {
         mockLine = party({ invites });
         show();
         await open();
-        expect(row("Friends").textContent).toContain("1 invite");
-        await key("KeyF");
-        expect(document.activeElement).toBe(row("Join Bo"));
-        await press("Not now, Bo");
+        expect(row("Invite friends").querySelector(".count").textContent).toBe(
+            "1"
+        );
+        await key("KeyP");
+        expect(sidebar().textContent).toContain(
+            "Bo invited you to Bo's party."
+        );
+        expect(document.activeElement).toBe(row("Join party"));
+        await press("Not now");
         expect(mockLine.answer).toHaveBeenCalledWith("i1", false);
-        await press("Join Bo");
+        await press("Join party");
         expect(mockLine.answer).toHaveBeenCalledWith("i1", true);
-        expect(menu().dataset.state).toBe("party");
+        expect(menu().dataset.state).toBe("friends");
+        expect(place.resume).not.toHaveBeenCalled();
     });
 
     test("one press starts a party and copies its link, as Safari wants it", async () => {
@@ -646,11 +733,14 @@ describe("friends", () => {
         mockLine = party();
         show();
         await open("friends");
-        const copy = row("Copy invite link");
-        copy.click();
-        // Handed over in the press itself, before the party exists.
-        expect(write).toHaveBeenCalledTimes(1);
-        await act(async () => {});
+        expect(menu()).toBeNull();
+        const copy = row("Invite with a link");
+        await act(async () => {
+            copy.click();
+            // Handed over in the press itself, before the party exists.
+            expect(write).toHaveBeenCalledTimes(1);
+        });
+        expect(mockLine.create).toHaveBeenCalledTimes(1);
         mockLine = {
             ...mockLine,
             view: view([person("ada", { self: true, leader: true })]),
@@ -661,9 +751,8 @@ describe("friends", () => {
         });
         const blob = await items[0].data["text/plain"];
         expect(blob.size).toBe(`${location.origin}/?party=abc-123`.length);
-        expect(row("Copy invite link").textContent).toContain("Copied");
+        expect(row("Link copied")).toBeTruthy();
         expect(writeText).not.toHaveBeenCalled();
-        delete (globalThis as any).ClipboardItem;
     });
 
     test("the account's friends, and its own panel to manage them", async () => {
@@ -676,26 +765,49 @@ describe("friends", () => {
                     { uid: "2", name: "Mia", online: true },
                 ],
                 incoming: [{ uid: "3", name: "Lou" }],
+                outgoing: [],
+                blocked: [],
+                code: "FRIEND",
+                privacy: {
+                    presence: "friends",
+                    activity: "friends",
+                    friendRequests: "everyone",
+                },
             }),
         });
         show();
-        await open("friends");
+        await open();
+        await press("Friends");
+        expect(sidebar()).toBeTruthy();
         expect(JSON.parse(fetched.mock.calls[0][1].body)).toEqual({
             operation: "snapshot",
         });
         expect(
-            [...menu().querySelectorAll("li")].map((one) => one.textContent)
-        ).toEqual(["MiaOnline", "ZedOffline"]);
-        expect(row("Add and manage friends").textContent).toContain(
-            "1 request"
+            [...sidebar().querySelectorAll(".option.still")].map((one) => [
+                one.querySelector("bdi").textContent,
+                one.querySelector("small").textContent,
+            ])
+        ).toEqual([
+            ["Mia", "Online"],
+            ["Zed", "Offline"],
+        ]);
+        const manage = row("Friends and requests");
+        expect(manage.querySelector("small").textContent).toBe("1");
+        await act(async () => manage.click());
+        const panel = document.querySelector("dialog[data-friends]");
+        expect(sidebar()).toBeNull();
+        expect(panel.textContent).toContain("Lou");
+        await act(async () =>
+            panel
+                .querySelector<HTMLButtonElement>('[aria-label="Back"]')
+                .click()
         );
-        await press("Add and manage friends");
-        await act(async () => {});
-        const panel = document.querySelector("[data-friends-panel]");
-        expect(panel).toBeTruthy();
-        await act(async () => panel.querySelector("button").click());
-        expect(document.querySelector("[data-friends-panel]")).toBeNull();
+        expect(document.querySelector("dialog[data-friends]")).toBeNull();
+        expect(sidebar()).toBeTruthy();
         expect(menu().dataset.state).toBe("friends");
+        await key("Escape");
+        expect(sidebar()).toBeNull();
+        expect(menu().dataset.state).toBe("menu");
     });
 
     test.each([
@@ -709,7 +821,7 @@ describe("friends", () => {
         });
         show();
         await open("friends");
-        expect(menu().textContent).toContain(says);
+        expect(sidebar().textContent).toContain(says);
     });
 
     test("a site without friends doesn't speak of them; people here stay", async () => {
@@ -719,17 +831,17 @@ describe("friends", () => {
             json: async () => ({ error: "SOCIAL_NOT_CONFIGURED" }),
         });
         const openPeople = jest.fn();
-        place.people = Array.from({ length: 8 }, (_, at) => ({
-            id: `${at}`,
-            name: `Visitor ${at}`,
-        }));
-        place.openPeople = openPeople;
+        place.tools = [
+            { id: "people", label: "People", badge: 8, onClick: openPeople },
+        ];
         show();
-        await open("friends");
-        expect(menu().textContent).not.toContain("Your friends");
-        expect(menu().querySelectorAll("li")).toHaveLength(6);
-        expect(row("Everyone here").textContent).toContain("2 more");
-        await press("Everyone here");
+        await open();
+        await press("Friends");
+        expect(sidebar().textContent).not.toContain("Your friends");
+        await key("Escape");
+        expect(sidebar()).toBeNull();
+        expect(row("People").querySelector("small").textContent).toBe("8");
+        await press("People");
         expect(openPeople).toHaveBeenCalledTimes(1);
         expect(menu()).toBeNull();
     });
@@ -738,15 +850,16 @@ describe("friends", () => {
 describe("settings", () => {
     test("the sound, by its row and by M anywhere in the menu", async () => {
         show();
-        await open("settings");
+        await open();
         const sound = row("Sound");
         expect(sound.getAttribute("aria-checked")).toBe("true");
         await press("Sound");
         expect(soundStore().get().muted).toBe(true);
-        expect(row("Sound").getAttribute("aria-checked")).toBe("false");
+        expect(row("Sound off").getAttribute("aria-checked")).toBe("false");
         await key("KeyM");
         expect(soundStore().get().muted).toBe(false);
-        await key("Escape");
+        await key("KeyC");
+        expect(menu().dataset.state).toBe("controls");
         await key("KeyM");
         expect(soundStore().get().muted).toBe(true);
         // Home's own sounds aren't this switch's.
@@ -754,8 +867,9 @@ describe("settings", () => {
         show();
         await key("KeyM");
         expect(soundStore().get().muted).toBe(true);
-        await key("KeyS");
+        await key("Escape");
         expect(row("Sound")).toBeUndefined();
+        expect(row("Sound off")).toBeUndefined();
     });
 
     test("the game's own settings, drawn as More draws them", async () => {
@@ -779,7 +893,10 @@ describe("settings", () => {
         const run = jest.fn();
         place.settingsRows = [{ id: "space", label: "Space settings", run }];
         show();
-        await open("settings");
+        await open();
+        await press("Settings");
+        expect(menu().dataset.state).toBe("settings");
+        expect(menu().querySelector("[data-pin]")).toBeTruthy();
         const toggle = [...menu().querySelectorAll<HTMLElement>("button")].find(
             (one) => one.textContent === "Confetti"
         );
@@ -794,9 +911,12 @@ describe("settings", () => {
         expect(menu()).toBeNull();
     });
 
-    test("the controller: its guide with none connected, and the way back", async () => {
+    test("Controls opens the controller guide with none connected, and the way back", async () => {
         show();
-        await open("settings");
+        await open();
+        await key("KeyC");
+        expect(menu().dataset.state).toBe("controls");
+        expect(menu().querySelector("[data-pin]")).toBeNull();
         expect(row("Controller").textContent).toContain("Set one up");
         await press("Controller");
         const panel = () =>
@@ -804,11 +924,11 @@ describe("settings", () => {
         expect(oncyberMenuOpen()).toBe(false);
         expect(panel().querySelector("[data-controller-guide]")).toBeTruthy();
         const back = panel().querySelector<HTMLElement>(
-            '[aria-label="Back to Settings"]'
+            '[aria-label="Back to Controls"]'
         );
         await act(async () => back.click());
         expect(panel()).toBeNull();
-        expect(menu().dataset.state).toBe("settings");
+        expect(menu().dataset.state).toBe("controls");
         expect(place.resume).not.toHaveBeenCalled();
         // Closed instead, the world has the keyboard again.
         await press("Controller");

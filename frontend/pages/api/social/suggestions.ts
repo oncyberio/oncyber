@@ -4,7 +4,10 @@ import { canonicalAccountId } from "@utils/accountIdentity";
 import { isContentHostRequest } from "@utils/contentHostOrigin";
 import { auth } from "@utils/middlewares/authMiddleware";
 import { contactPolicy } from "@utils/socialPolicyServer";
-import { socialServiceHeaders, socialServiceUrl } from "@utils/socialService";
+import {
+    askFriends as friends,
+    type SocialIdentity as Identity,
+} from "@utils/socialService";
 
 // Only this account has opted into being suggested on Home. Never resolve a
 // visitor-supplied handle, a chat session ID or a display name from the room.
@@ -19,23 +22,6 @@ async function featured() {
         name: handle,
         avatar: /^(https:\/\/|\/(?!\/))/.test(avatar) ? avatar : "",
     };
-}
-
-type Identity = { uid: string; name: string };
-async function friends({ uid, name }: Identity, action: string, input = {}) {
-    const response = await fetch(socialServiceUrl("/internal/oncyber/social"), {
-        method: "POST",
-        headers: socialServiceHeaders(),
-        signal: AbortSignal.timeout(6000),
-        redirect: "error",
-        body: JSON.stringify({
-            identity: { uid, name },
-            operation: "/friends/" + action,
-            input,
-        }),
-    });
-    if (!response.ok) throw new Error("SOCIAL_UNAVAILABLE");
-    return response.json();
 }
 
 // The graph's snapshot also issues a friend code. Loading Home must be

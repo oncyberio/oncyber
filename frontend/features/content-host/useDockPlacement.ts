@@ -7,10 +7,10 @@ export function observeDockHeight(panel?: HTMLElement | null) {
     const host = panel.closest("[data-experience-chrome], #lobby-controls");
     const dock =
         (host ?? panel.parentElement)?.querySelector<HTMLElement>(
-            ":scope > .experience-dock, :scope > .lobby-dock"
+            ":scope > .experience-dock"
         ) ??
         panel.ownerDocument.querySelector<HTMLElement>(
-            "[data-experience-chrome] > .experience-dock, #lobby-controls[data-visible] > .lobby-dock"
+            ":is([data-experience-chrome], #lobby-controls) > .experience-dock"
         );
     if (!dock) return;
     if (!host) {

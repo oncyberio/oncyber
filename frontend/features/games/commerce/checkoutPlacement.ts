@@ -23,13 +23,9 @@ export const checkoutPlacement = css`
         ${landscapePanel} {
             --checkout-width: min(100vw, 624px);
         }
-        @media (max-width: 1440px) {
-            ${landscapePanel} ${worldHeader} > .brand {
-                visibility: hidden;
-            }
-        }
+        /* The menu's button, where the panel comes this far to the left. */
         @media (max-width: 800px) {
-            ${landscapePanel} [data-experience-chrome] > .experience-place {
+            ${landscapePanel} [data-experience-chrome] > .experience-corner {
                 visibility: hidden;
             }
         }
@@ -40,7 +36,7 @@ export const checkoutPlacement = css`
         }
         ${landscapePanel}
         [data-experience-chrome]
-            > .experience-place {
+            > .experience-corner {
             visibility: hidden;
         }
     }

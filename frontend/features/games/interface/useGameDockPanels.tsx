@@ -26,6 +26,7 @@ import AdminControlsPanel, {
     ADMIN_CONTROLS,
 } from "@features/content-host/AdminControlsPanel";
 import NativeVisitorPanel from "@features/content-host/NativeVisitorPanel";
+import OnScreenPeople from "@features/content-host/OnScreenPeople";
 import { goToExperience } from "@utils/experienceNavigation";
 import {
     askTravelChoice,
@@ -36,7 +37,11 @@ import { requestLobbyPartyTravel } from "@utils/lobbyDestinationBridge";
 import type { GameRoomState } from "../room/gameRoom";
 import type { GameMenuItem } from "../contract/gameMenu";
 import type { GameSetting, GameSettingValue } from "../contract/gameSettings";
-import { useOncyberMenuOpen } from "@features/oncyber-menu/menuPlace";
+import {
+    useOncyberMenuOpen,
+    usePins,
+    type MenuPlace,
+} from "@features/oncyber-menu/menuPlace";
 import GameSettingsList from "./GameSettingsList";
 import { gamePickId } from "./staffPickCards";
 
@@ -68,31 +73,33 @@ export type GameRoster = Pick<GameRoomState, "contacts" | "status"> & {
     } | null;
 };
 
-/**
- * Search worlds and More on a game's dock, as a space has them
- * (NativeExperienceChrome): the same search panel, and a More menu with
- * what fits a game. GameInputLayer holds controls while either is open.
- */
 // Cards stand together, before the rows, whatever order they came in.
 const picturesFirst = (items: GameMenuItem[]) => [
     ...items.filter(({ image }) => image),
     ...items.filter(({ image }) => !image),
 ];
 
+/**
+ * Search, More and the people over a game, as a space has them
+ * (NativeExperienceChrome): the same search panel, a More menu with what
+ * fits a game, and who is here. GameInputLayer holds controls while a panel
+ * is open; the list of people on the screen never stops the game.
+ */
 export function useGameDockPanels({
+    here,
     users,
-    chat,
     menu,
     settings,
+    onAvatar,
     onCredits,
     onClosed,
     gameId,
 }: {
+    /** The game, as what is on its screen knows it. */
+    here: MenuPlace;
     /** The game, for a curator's "Add to staff picks" (the landing's feed). */
     gameId?: string;
     users?: GameRoster;
-    /** Show or hide the chat from More; left out where there is none. */
-    chat?: { shown: boolean; setShown(shown: boolean): void };
     /** The game's own rows only. All other controls stay with the page. */
     menu?: { items: GameMenuItem[]; select(id: string): void };
     /**
@@ -103,12 +110,17 @@ export function useGameDockPanels({
         items: GameSetting[];
         change(id: string, value: GameSettingValue): void;
     };
+    /** Opens the avatar picker, from More. */
+    onAvatar?(): void;
     onCredits?(onBack?: () => void): void;
     /** Gives the game its focus back after a panel closes. */
     onClosed?(): void;
 }) {
     const router = useRouter();
     const [panel, setPanel] = useState<GameDockPanel>(null);
+    const pin = usePins(here)("people");
+    // From the list's heading there is no More to go back to.
+    const [fromList, setFromList] = useState(false);
     // Search stays mounted after the first open so the query survives.
     const [searchMounted, setSearchMounted] = useState(false);
     const [copied, setCopied] = useState(false);
@@ -280,7 +292,26 @@ export function useGameDockPanels({
               ]
             : [];
 
+    const openPeople = () => {
+        document.exitPointerLock?.();
+        setFromList(true);
+        setPanel("people");
+    };
     const actions: ExperienceShellAction[] = [
+        ...(users
+            ? [
+                  {
+                      // Who is here, and everything there is to do with
+                      // them. A pin keeps the list alone on the screen.
+                      id: "people",
+                      label: "People",
+                      icon: "users",
+                      expanded: panel === "people",
+                      onClick: () =>
+                          panel === "people" ? close("people") : openPeople(),
+                  },
+              ]
+            : []),
         {
             id: "search",
             label: "Search worlds",
@@ -324,11 +355,40 @@ export function useGameDockPanels({
                     />
                 </SearchPosition>
             )}
+            {users && !panel && (
+                <OnScreenPeople
+                    on={pin.on && people.length > 0}
+                    // The room doesn't say whose microphone is on.
+                    people={people.map((person) => ({ ...person, mic: null }))}
+                    onMute={
+                        moderation &&
+                        ((id) => {
+                            moderation.mute(id);
+                            onClosed?.();
+                        })
+                    }
+                    onRemove={
+                        moderation &&
+                        ((id) => {
+                            moderation.remove(id);
+                            onClosed?.();
+                        })
+                    }
+                    onOpen={openPeople}
+                    onTakeOff={() => {
+                        pin.turn();
+                        onClosed?.();
+                    }}
+                />
+            )}
             {panel === "people" && users && (
                 <div ref={peoplePanel} style={{ display: "contents" }}>
                     <LobbyPeoplePanel
                         place="world"
-                        onBack={() => backToMore("People")}
+                        pin={pin}
+                        onBack={
+                            fromList ? undefined : () => backToMore("People")
+                        }
                         players={people}
                         population={
                             users.status === "connected"
@@ -457,7 +517,22 @@ export function useGameDockPanels({
                                                                 .length + 1
                                                         }`
                                                       : "People",
-                                              onClick: () => setPanel("people"),
+                                              onClick: () => {
+                                                  setFromList(false);
+                                                  setPanel("people");
+                                              },
+                                          },
+                                      ]
+                                    : []),
+                                ...(onAvatar
+                                    ? [
+                                          {
+                                              art: "avatar" as const,
+                                              label: "Avatar",
+                                              onClick: () => {
+                                                  setPanel(null);
+                                                  onAvatar();
+                                              },
                                           },
                                       ]
                                     : []),
@@ -546,18 +621,6 @@ export function useGameDockPanels({
                                     }}
                                 />
                             )}
-                            {chat && (
-                                <DockMoreAction
-                                    icon="message-circle"
-                                    label={
-                                        chat.shown ? "Hide chat" : "Show chat"
-                                    }
-                                    onClick={() => {
-                                        chat.setShown(!chat.shown);
-                                        close("more");
-                                    }}
-                                />
-                            )}
                         </DockMoreGroup>
                     </DockMoreBody>
                 </DockMorePanel>
@@ -569,8 +632,8 @@ export function useGameDockPanels({
         panel,
         actions,
         node,
-        /** From the Oncyber menu, straight to who is here. */
-        openPeople: users ? () => setPanel("people") : undefined,
+        /** Something else opens in a panel's place: the chat. */
+        close: () => setPanel(null),
     };
 }
 
