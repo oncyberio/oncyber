@@ -222,6 +222,8 @@ const nextConfig = {
         NEXT_PUBLIC_MOMENT_TRIAL: sepoliaPilot ? "sepolia" : "",
         NEXT_PUBLIC_GAME_POSTCARD: commercePostcard ? "1" : "",
         NEXT_PUBLIC_GAME_CHECKOUT_HOST: tempoCheckoutHost(process.env) || "",
+        NEXT_PUBLIC_STUDIO_CREDIT_CHECKOUT:
+            require("./features/games/commerce/mainnet/creditHost").creditHost(process.env) ? "1" : "",
         NEXT_PUBLIC_GAME_TEMPO_ORIGIN: trustedTempoOrigin || "",
         NEXT_PUBLIC_GAME_TEMPO_EMBEDDED: tempoEmbedded ? "1" : "",
         NEXT_PUBLIC_GAME_TEMPO_SCREEN:

@@ -52,6 +52,13 @@ export interface EmbeddedTempo {
         beforeBroadcast: (payment: Payment) => void,
         allow: () => boolean
     ): Promise<Sent>;
+    /** A first-party creator pack. No game or postMessage bridge exposes this. */
+    buyCredits?(
+        order: import("@features/world-builder/credits").CreditOrder,
+        signal: AbortSignal,
+        beforeBroadcast: (payment: Payment) => void,
+        allow: () => boolean
+    ): Promise<Sent>;
     sendCashout(quote: CashoutQuote, signal: AbortSignal): Promise<Payment>;
     swap?(
         quote: PrivyFunding,

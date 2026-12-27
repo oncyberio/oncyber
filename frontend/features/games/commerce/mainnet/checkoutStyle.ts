@@ -7,6 +7,7 @@ import {
     landingTokens as landing,
 } from "@styles/tokens";
 import { commerceTokens as commerce } from "@styles/tokens/commerce";
+import { consoleCheckout } from "./consoleCheckout";
 import { checkoutPlacement } from "../checkoutPlacement";
 
 export const paidHold = commerce.paidHold;
@@ -901,5 +902,6 @@ export const Sheet = styled.dialog`
             display: none;
         }
     }
+    ${consoleCheckout}
     ${checkoutPlacement}
 `;

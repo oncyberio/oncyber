@@ -15,7 +15,7 @@ import {
 } from "./visitFunds";
 import type { LunaStorage } from "./lunaAllowance";
 import type { EmbeddedTempo } from "./embedded";
-import { relayRecipient, validRelayInput } from "./relayFunding";
+import { canFund, fundEmbedded, type DirectDeposit } from "./embeddedFunding";
 import { personalWallet, type PersonalState } from "./personal";
 import {
     localScreen,
@@ -44,8 +44,6 @@ import {
     type Payment,
     type Grant,
 } from "./terms";
-
-type DirectDeposit = { amount: string; source: string; owner: string };
 
 export interface BirdFundingAccess {
     walletFunding: boolean;
@@ -1856,44 +1854,6 @@ export function mainnetVisit(
                 show({ funding: true, deposit: undefined });
         });
     }
-    function canFund(wallet: EmbeddedTempo, direct?: DirectDeposit) {
-        return (
-            !!wallet &&
-            (direct
-                ? !!wallet.fundFromWallet &&
-                  !!state.walletFunding &&
-                  same(direct.owner, wallet.address) &&
-                  relayRecipient(wallet.address) &&
-                  validRelayInput(direct.amount) &&
-                  address(direct.source) &&
-                  !same(direct.source, wallet.address)
-                : !!wallet.addFunds)
-        );
-    }
-    async function fundEmbedded(
-        wallet: EmbeddedTempo,
-        signal: AbortSignal,
-        direct?: DirectDeposit
-    ): Promise<string | undefined> {
-        if (!direct) {
-            await wallet.addFunds(signal);
-            return;
-        }
-        try {
-            const transaction = await wallet.fundFromWallet(
-                signal,
-                direct.amount,
-                direct.source
-            );
-            if (!hash(transaction)) throw Error("pending");
-            return transaction;
-        } catch (error) {
-            if (error?.message === "account") throw Error("source-changed");
-            if (error?.message === "pending") throw Error("check-wallet");
-            if (error?.message === "unavailable") throw Error("wallet-review");
-            throw error;
-        }
-    }
     // Only the pinned park shares the cap. An observation still requires
     // a fresh, priced action on the host, even when a limit already exists.
     const parkFunds: ParkFunds = {
@@ -2065,7 +2025,7 @@ export function mainnetVisit(
                     if (signal.aborted) throw Error("inactive");
                     if (token.transfer) throw Error("busy");
                     if (submitted) throw Error("check-wallet");
-                    if (!canFund(wallet, direct))
+                    if (!canFund(wallet, direct, !!state.walletFunding))
                         throw Error(direct ? "invalid" : "funding-unavailable");
                     const task = (token.transfer = new AbortController());
                     const abort = () => task.abort();
@@ -2417,7 +2377,7 @@ export function mainnetVisit(
         addEmbeddedFunds(direct?: DirectDeposit) {
             const wallet = embedded;
             if (
-                !canFund(wallet, direct) ||
+                !canFund(wallet, direct, !!state.walletFunding) ||
                 !state.open ||
                 !state.funding ||
                 !same(wallet.address, state.owner) ||

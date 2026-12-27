@@ -666,6 +666,14 @@ export async function connectEmbedded(
                         if (typeof memo !== "string") throw Error("invalid");
                         return send(memo, abort, beforeBroadcast, allow, hold);
                     },
+                    async buyCredits(credits, abort, beforeBroadcast, allow) {
+                        if (
+                            typeof beforeBroadcast !== "function" ||
+                            typeof allow !== "function"
+                        )
+                            throw Error("invalid");
+                        return send({ credits }, abort, beforeBroadcast, allow);
+                    },
                     async photo(order, abort, beforeBroadcast, allow) {
                         if (
                             typeof beforeBroadcast !== "function" ||

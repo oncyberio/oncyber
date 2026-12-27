@@ -58,6 +58,7 @@ export function BirdFundingSheet({
     profile,
     item,
     brand,
+    consoleLayout,
     back,
     close,
 }: {
@@ -67,6 +68,7 @@ export function BirdFundingSheet({
     item?: PendingCheckout;
     /** Who sells what it is for, at the top. */
     brand?: ReactNode;
+    consoleLayout?: boolean;
     back: (preserveDraft: boolean, received?: bigint) => void;
     close: () => void;
 }) {
@@ -199,6 +201,7 @@ export function BirdFundingSheet({
             aria-label="Add funds"
             data-game-overlay="purchase"
             data-funding
+            data-console-checkout={consoleLayout || undefined}
             data-bridge={!!panel || undefined}
             onCancel={(e) => {
                 e.preventDefault();
@@ -255,6 +258,7 @@ export function BirdFundingSheet({
                                 key={panel?.actionKey}
                                 data-main-action
                                 $variant="white"
+                                $shape={consoleLayout ? "pill" : undefined}
                                 disabled={locked || panel?.disabled}
                                 onClick={(e) => {
                                     if (e.detail < 2)
