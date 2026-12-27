@@ -1,4 +1,5 @@
 import { ChatButton as FacesButton } from "@features/social/ChatButton";
+import MicGlass from "@features/social/MicGlass";
 import type { ChatPresence } from "@features/social/chatPresence";
 import { useId } from "react";
 import type { LobbyMic } from "@features/lobby/useLobbyMic";
@@ -376,6 +377,7 @@ export function Footer({
                             disabled={mic.busy}
                             onClick={mic.toggle}
                         >
+                            <MicGlass />
                             <ExperienceControlIcon
                                 name={mic.live ? "mic" : "mic-off"}
                                 size={23}

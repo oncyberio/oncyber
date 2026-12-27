@@ -4,6 +4,7 @@ import { gameIdOf, rankGames } from "@features/games/discovery/rankGames";
 import { isGame } from "@features/landing-carousel/console/catalog";
 import { fetchLandingFeed } from "@features/landing-carousel/data";
 import type { LandingCard } from "@features/landing-carousel/types";
+import { matchesSearchText, normalizeSearch } from "@utils/searchText";
 
 /** Where to go next, along the top of the Start screen. */
 export const PLACES = 5;
@@ -17,36 +18,50 @@ export interface PlacesFor {
     partyGame?: string;
     partySize: number;
     activity?: GamesActivity | null;
+    query?: string;
 }
 
 /**
  * Up to three games, ranked for this many people, then somewhere to meet
- * and galleries to look around. Never the place the visitor is in.
+ * and galleries to look around. Search the whole loaded shelf before
+ * limiting the default picks. Never include the current destination.
  */
 export function pickPlaces(
     cards: readonly LandingCard[],
-    { path, id, partyGame, partySize, activity }: PlacesFor
+    { path, id, partyGame, partySize, activity, query = "" }: PlacesFor
 ): LandingCard[] {
+    const terms = normalizeSearch(query);
     const seen = new Set<string>();
     const others = cards.filter((card) => {
         const at = card.href.split(/[?#]/)[0];
         const taken = at === path || (!!id && card.id === id) || seen.has(at);
         seen.add(at);
-        return !taken && (card.imageUrls.length > 0 || isGame(card));
+        if (taken || (!card.imageUrls.length && !isGame(card))) return false;
+        if (!terms) return true;
+        const names = [
+            card.title,
+            // "Joga 3000" and "Joga3000" both find the same game.
+            card.title.replace(/(\D)(\d)/g, "$1 $2"),
+            card.creator,
+            ...(card.artistNames ?? []),
+            ...(card.curatorNames ?? []),
+            ...(card.tags ?? []),
+        ];
+        return matchesSearchText(names.join(" "), terms);
     });
     const ranked = rankGames(others.filter(isGame), { partySize, activity });
     const theirs = ranked.filter((card) => gameIdOf(card) === partyGame);
     const games = [
         ...theirs,
         ...ranked.filter((card) => !theirs.includes(card)),
-    ].slice(0, GAMES);
+    ].slice(0, terms ? undefined : GAMES);
     const spaces = others.filter((card) => !isGame(card));
     const hangout = spaces.find((card) => spaceKind(card) === "hangout");
     return [
         ...games,
         ...(hangout ? [hangout] : []),
         ...spaces.filter((card) => card !== hangout),
-    ].slice(0, PLACES);
+    ].slice(0, terms ? undefined : PLACES);
 }
 
 const FRESH_MS = 5 * 60_000;

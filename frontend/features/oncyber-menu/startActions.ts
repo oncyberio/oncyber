@@ -1,6 +1,6 @@
 import type { OncyberMenuPage } from "@features/controller/controllerStore";
 import type { PartyLine } from "@features/party/partyLine";
-import type { MenuPlace } from "./menuPlace";
+import type { MenuPlace, MenuRow } from "./menuPlace";
 import type { Part } from "./onScreen";
 
 /**
@@ -88,6 +88,12 @@ const MOST_WORDS = 6;
 const tool = (place: MenuPlace | null, id: string) =>
     place?.tools?.find((one) => one.id === id && !one.concealed);
 
+// Some releases still offer their move guide under a legacy id. A separate
+// action such as "Try a trick" must stay available.
+const isGuide = ({ id, label }: MenuRow) =>
+    id === "controls" ||
+    /^(?:(?:tricks|moves)\s+(?:and|&)\s+)?controls$/i.test(label.trim());
+
 /** The big actions, the one most people come for first. */
 export function startWords({
     place,
@@ -102,15 +108,10 @@ export function startWords({
     const play = line?.view?.play;
     // A game can offer a guide that knows about its moves and bindings.
     // Older sports builds offered the same action under "tricks".
+    const rows = place?.rows ?? [];
     const guide = place?.game
-        ? place.rows?.find(
-              ({ id, label }) =>
-                  id === "controls" ||
-                  (id === "tricks" &&
-                      /^(Tricks|Moves) and controls$/.test(label))
-          )
+        ? rows.find(({ id }) => id === "controls") ?? rows.find(isGuide)
         : undefined;
-    const avatar = tool(place, "avatar");
     const admin = tool(place, "admin");
     // Off the map (docs, a profile) Home is still the way back.
     const leave = place ? place.leave : toHome;
@@ -151,8 +152,8 @@ export function startWords({
             run: () => go(party.page),
         },
         // What the game offers right now: stop looking, a rematch.
-        ...(place?.rows ?? [])
-            .filter((row) => row !== guide)
+        ...rows
+            .filter((row) => !guide || !isGuide(row))
             .map(({ id, label, run }) => ({
                 id: `row:${id}`,
                 label:
@@ -180,11 +181,6 @@ export function startWords({
             label: "About this place",
             run: () => onLeave(place.about),
         },
-        avatar && {
-            id: "avatar",
-            label: "Change avatar",
-            run: () => onLeave(avatar.onClick),
-        },
         admin && {
             id: "admin",
             label: "Admin controls",
@@ -198,11 +194,10 @@ export function startWords({
         },
     ];
     const all = words.filter(Boolean) as StartWord[];
-    // These two come back as tools. What a game asks is never dropped.
-    for (const id of ["avatar", "about"])
-        if (all.length > MOST_WORDS)
-            all.splice(0, all.length, ...all.filter((one) => one.id !== id));
-    return all;
+    // About can join Avatar in the tool row when the main list is long.
+    return all.length > MOST_WORDS
+        ? all.filter((one) => one.id !== "about")
+        : all;
 }
 
 /** Said elsewhere on this screen, or nothing to press in a menu. */
@@ -221,7 +216,7 @@ const APART: readonly string[] = [
 ];
 /** One word, and a line icon, for the tools places have most. */
 const SHORT: Record<string, Partial<Pick<StartTool, "label" | "icon">>> = {
-    avatar: { label: "Avatar", icon: "user" },
+    avatar: { label: "Avatar", icon: "summer" },
     ai: { label: "Build", icon: "wand" },
     more: { label: "More", icon: "more" },
 };

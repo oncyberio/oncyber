@@ -115,6 +115,17 @@ afterEach(() => {
     jest.clearAllMocks();
 });
 
+test("guest sign in stays in the corner when the bottom tools step away", () => {
+    render({ chat: makeChat() });
+    const signIn = container.querySelector("[data-start-account][data-guest]");
+    expect(signIn?.textContent).toBe("Sign in");
+    expect(signIn.querySelector(".glass")).not.toBeNull();
+    expect(signIn.querySelector("svg")).not.toBeNull();
+    render({ dockAway: true });
+    expect(container.querySelector("[data-start-account]")).toBe(signIn);
+    expect(container.querySelector("[data-chat-piece]")).toBeNull();
+});
+
 test("exposes only supplied runtime actions and preserves disabled/active state", () => {
     const actOnWorld = jest.fn();
     render({

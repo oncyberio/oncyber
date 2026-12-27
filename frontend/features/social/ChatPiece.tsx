@@ -16,6 +16,7 @@ import { startScreen as start } from "@styles/tokens/startScreen";
 import { useKeyboardLift } from "@utils/browser/keyboardLift";
 import ExperienceControlIcon from "@ui/components/ExperienceControlIcon";
 import { ChatBubble } from "./ChatBubble";
+import MicGlass from "./MicGlass";
 import type { ChatPresence } from "./chatPresence";
 import { useFriendsOnline } from "./friendsOnline";
 
@@ -116,6 +117,7 @@ export default function ChatPiece({
                             disabled={mic.disabled}
                             onClick={mic.onClick}
                         >
+                            <MicGlass />
                             <span className="chat-mic-mark">
                                 <ExperienceControlIcon
                                     name={live ? "mic" : "mic-off"}
@@ -227,6 +229,7 @@ const Bottom = styled.div`
     }
     .chat-mic {
         position: relative;
+        isolation: isolate;
         display: grid;
         place-items: center;
         box-sizing: border-box;
@@ -240,21 +243,14 @@ const Bottom = styled.div`
         background: none;
         cursor: pointer;
         touch-action: manipulation;
-        transition: background ${base.motion.fast}ms ease,
-            color ${base.motion.fast}ms ease;
+        transition: color ${base.motion.fast}ms ease;
         /* Around the drawing, which is a mask and would cut its shadow off. */
         .chat-mic-mark {
             filter: ${lobby.clear.bare};
         }
-        @media (hover: hover) {
-            &:hover:not(:disabled) {
-                background: ${base.color.line.default};
-            }
-        }
         /* Only a live microphone is in colour. */
         &[aria-pressed="true"] {
             color: ${start.mic.live};
-            background: ${start.mic.ground};
         }
         &:focus-visible {
             outline: ${base.focus.width}px solid currentColor;

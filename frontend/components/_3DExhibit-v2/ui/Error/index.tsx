@@ -1,3 +1,4 @@
+import { visitorNoticeLayout } from "./visitorNotice";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { RoundButton } from "@components/DesignSystem/buttons";
 import Duplicate from "@ui/icons/Duplicate";
@@ -49,7 +50,10 @@ export default function SpaceError({ worldState }: Props) {
 
     return (
         <ErrorScreen role="alert">
-            <Panel style={DIALOG_COLOR_SCHEMES.dark as React.CSSProperties}>
+            <Panel
+                data-visitor-notice=""
+                style={DIALOG_COLOR_SCHEMES.dark as React.CSSProperties}
+            >
                 <DialogMain>
                     <h1 className="title">{title}</h1>
                     <p className="content">{message}</p>
@@ -231,15 +235,13 @@ const ErrorScreen = styled.div`
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 24px;
+    ${visitorNoticeLayout}
     background: #000;
 `;
 
 const Panel = styled.div`
     width: 400px;
     max-width: 100%;
-    max-height: 100%;
-    overflow: auto;
     padding: 24px;
     ${dialogSurface}
 

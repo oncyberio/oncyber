@@ -291,18 +291,27 @@ export const worldDockStyles = css`
         display: flex;
         align-items: flex-start;
         gap: 10px;
+        flex-wrap: wrap;
         max-width: calc(100% - 48px);
         pointer-events: none;
+        > * {
+            max-width: 100%;
+        }
         @media (max-width: 680px) {
             top: max(${button.phoneTop}px, env(safe-area-inset-top));
             left: max(${button.phoneLeft}px, env(safe-area-inset-left));
-            max-width: calc(100% - 32px);
+            /* Leave a lane for the full translated sign-in button. */
+            max-width: calc(
+                100% - 156px -
+                    max(${button.phoneLeft}px, env(safe-area-inset-left)) -
+                    max(${button.phoneLeft}px, env(safe-area-inset-right))
+            );
         }
     }
     .experience-offline {
         box-sizing: border-box;
         min-height: ${button.size}px;
-        max-width: min(320px, 60vw);
+        max-width: min(320px, 100%);
         padding: 12px 16px;
         border-radius: ${button.size / 2}px;
         ${tintedGlass}

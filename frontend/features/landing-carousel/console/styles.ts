@@ -209,18 +209,6 @@ export const Shell = styled.div`
         .account-menu {
             min-width: var(--portrait);
         }
-        .home-name {
-            min-width: 0;
-            max-width: min(40vw, 16ch);
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-            font: ${base.font.weight.medium} ${base.font.size.body}px / 1.3
-                var(--oc-font);
-            letter-spacing: -0.015em;
-            color: ${ui.detail};
-        }
-        .account-actions > .sign-in,
         .account-profile {
             ${pillAction}
             display: flex;
@@ -229,7 +217,7 @@ export const Shell = styled.div`
             min-width: 0;
             min-height: max(44px, calc(var(--portrait) + 8px));
             margin: 0;
-            padding: 0 4px 0 12px;
+            padding: 0 4px;
             background: transparent;
             border: 0;
             box-shadow: none;
@@ -980,17 +968,14 @@ export const Shell = styled.div`
             margin-left: var(--chat-gap);
         }
         .social > [data-console-mic] {
+            position: relative;
+            isolation: isolate;
             flex: none;
             border-radius: 50%;
             width: 44px;
             height: 44px;
-            &:hover,
-            &:focus-visible {
-                background: ${line.soft};
-            }
             &[aria-pressed="true"] {
                 color: ${ui.active};
-                background: ${ui.glass};
             }
             &[aria-busy="true"] {
                 opacity: 0.55;
@@ -1388,8 +1373,10 @@ export const Shell = styled.div`
                 width: 24px;
                 height: 24px;
             }
-            .home-name {
-                font-size: ${base.font.size.md}px;
+            .account-actions > .sign-in {
+                font-size: ${base.font.size.body}px;
+                padding-inline: 10px 13px;
+                gap: 6px;
             }
         }
         .interface > footer {

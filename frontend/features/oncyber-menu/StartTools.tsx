@@ -4,6 +4,7 @@ import { bendGlass } from "@features/content-host/clearGlass";
 import ExperienceIcon from "@features/content-host/ExperienceIcon";
 import { PadGlyph, usePadInHand } from "@features/controller/PadGlyph";
 import Icon, { isIcon } from "@features/landing-carousel/components/Icon";
+import SummerIcon from "@features/landing-carousel/components/SummerIcon";
 import { startScreen } from "@styles/tokens/startScreen";
 import { glide } from "./glide";
 import type { StartPage, StartTool } from "./startActions";
@@ -90,6 +91,8 @@ export default function StartTools({
                                 {/* In hand, a controller's button for it. */}
                                 {family && keys?.pad ? (
                                     <PadGlyph name={keys.pad} family={family} />
+                                ) : icon === "summer" ? (
+                                    <SummerIcon size={startScreen.tool.icon} />
                                 ) : isIcon(icon) ? (
                                     <Icon
                                         name={icon}

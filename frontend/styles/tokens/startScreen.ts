@@ -18,9 +18,6 @@ export const startScreen = {
     /** A phone held upright stacks its places under the way back. */
     phoneHead: 74,
     phonePlaces: 58,
-    /** Sideways there is little height: both rows shrink. */
-    lowHead: 88,
-    lowFoot: 70,
     /** What is moving from one place to another on the screen. */
     move: 420,
     /**
@@ -56,9 +53,10 @@ export const startScreen = {
         account: cornerShade("100% 0%"),
     },
     word: {
-        /** The big actions: as large as the window gives them room for. */
-        size: "clamp(28px, min(max(4.25vw, min(7.5vw, 54px)), 7.45dvh), 110px)",
-        phoneSize: "min(11.8vw, 54px)",
+        /** Keep the type expressive on a short list and lighter on a long one. */
+        size: "clamp(26px, min(max(4vw, min(7vw, 50px)), 7.1dvh), 94px)",
+        phoneSize: "min(11vw, 48px)",
+        density: "clamp(0.72, 1.21 - var(--count) * 0.07, 1)",
         /** From one line to the next, in the size of the word. */
         step: 1.17,
         tracking: "-0.045em",
@@ -83,10 +81,10 @@ export const startScreen = {
         glow: "0 0 17px #ffffff8c",
     },
     panel: {
-        width: "clamp(300px, 27.5vw, 480px)",
+        width: "clamp(330px, 30vw, 504px)",
         row: "clamp(44px, 5.6dvh, 60px)",
-        /** Its middle, a little over the screen's. */
-        middle: "47.5%",
+        middle: "calc((100dvh + var(--head) - var(--foot)) / 2)",
+        inset: 12,
         /** How far a row's white reaches out beyond its words. */
         reach: 14,
     },
@@ -167,7 +165,6 @@ export const startScreen = {
         icon: 28,
         ink: landing.console.detail,
         live: landing.console.active,
-        ground: "#14141a59",
     },
     /** From the bubble to the microphone. */
     beside: 6,

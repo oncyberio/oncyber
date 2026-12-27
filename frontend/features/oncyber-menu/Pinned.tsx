@@ -25,8 +25,8 @@ const SettingsPage = dynamic(() => import("./SettingsPage"), { ssr: false });
 const nowhere = () => {};
 
 /**
- * Down the right side of a world: the visitor's own corner, where the place
- * has it, the people here, and the menu's panels that are pinned (./Pin),
+ * Down the right side of a world: the visitor's own corner, the people
+ * here, and the menu's panels that are pinned (./Pin),
  * each in its short form. It lies on the world without a box, never takes
  * the keyboard and never stops the game. A heading leads to its panel in the
  * menu, and the small cross takes a part off again.
@@ -89,16 +89,17 @@ export default function Pinned({
             onPointerDown={(event) => event.stopPropagation()}
             onWheel={(event) => event.stopPropagation()}
         >
-            {pin("account").on && (
-                <div
-                    className="corner"
-                    data-game-overlay="account"
-                    data-game-overlay-edge="top"
-                >
-                    <StartCorner over={place} />
-                </div>
-            )}
-            <div className="people" ref={people} />
+            <div
+                className="corner"
+                data-game-overlay="account"
+                data-game-overlay-edge="top"
+            >
+                <StartCorner
+                    over={place}
+                    details={place.game && pin("account").on}
+                />
+            </div>
+            <div className="people" ref={people} hidden={!ready} />
             {on("party") &&
                 line?.view &&
                 part("party", "Party", <PartyPage line={line} pinned />)}

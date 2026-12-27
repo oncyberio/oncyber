@@ -3,6 +3,8 @@ import "@features/content-host/menuVisitor.testSetup";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import Router from "next/router";
+import { Simulate } from "react-dom/test-utils";
+import { padPress, pressArrow, pressKey } from "@features/controller/pagePad";
 import type { PartyLine, PartyPerson } from "@features/party/partyLine";
 import { soundStore } from "@features/games/contract/gameAudio";
 import ControllerHost from "@features/controller/ControllerHost";
@@ -43,6 +45,14 @@ jest.mock("@features/games/discovery/useGameActivity", () => ({
 jest.mock("@features/landing-carousel/data", () => ({
     fetchLandingFeed: async () => ({
         cards: [
+            {
+                id: "hoop3000",
+                href: "/games/hoop3000",
+                title: "Hoop3000",
+                room: "game",
+                imageUrls: ["/court.jpg"],
+                tags: ["basketball"],
+            },
             {
                 id: "kite-hall",
                 title: "Kite Hall",
@@ -348,6 +358,158 @@ describe("opening and closing", () => {
     });
 });
 
+describe("finding places inside Start", () => {
+    const oldSearch = jest.fn();
+    const field = () =>
+        menu().querySelector<HTMLInputElement>("[data-place-search] input");
+    const type = (value: string) =>
+        act(() => {
+            const input = field();
+            input.value = value;
+            Simulate.change(input);
+        });
+    const titles = () =>
+        [...menu().querySelectorAll(".tiles a")].map((one) =>
+            one.getAttribute("aria-label")
+        );
+    beforeEach(() => {
+        place.tools = [
+            { id: "search", label: "Search worlds", onClick: oldSearch },
+        ];
+    });
+
+    test("/ edits the existing shelf. Escape restores the words and never leaves the game", async () => {
+        show();
+        await open();
+        const before = titles();
+        expect(before).toEqual(["Hoop3000", "Kite Hall"]);
+        const opener = document.activeElement;
+        expect((await key("Slash", { key: "/" })).defaultPrevented).toBe(true);
+        const input = field();
+        expect(document.activeElement).toBe(input);
+        expect(menu().hasAttribute("data-hold-back")).toBe(false);
+        for (const code of ["KeyO", "KeyC", "KeyP", "KeyM", "KeyH"]) {
+            expect((await key(code)).defaultPrevented).toBe(false);
+        }
+        expect(soundStore().get().muted).toBe(false);
+        type("kitE");
+        expect(titles()).toEqual(["Kite Hall"]);
+        expect(field()).toBe(input);
+        expect(menu().dataset.state).toBe("menu");
+        expect(menu().querySelector("[data-start-account]")).toBeTruthy();
+        expect(menu().querySelector("[data-menu-back]")).toBeTruthy();
+        type("none yet");
+        expect(titles()).toEqual([]);
+        expect(menu().querySelector(".tiles [role=status]").textContent).toBe(
+            "No results"
+        );
+        await key("Enter");
+        expect(document.activeElement).toBe(input);
+        expect(goToExperience).not.toHaveBeenCalled();
+        await key("Escape");
+        expect(titles()).toEqual(before);
+        expect(field()).toBeNull();
+        expect(document.activeElement).toBe(opener);
+        expect(oldSearch).not.toHaveBeenCalled();
+        expect(place.leave).not.toHaveBeenCalled();
+        expect(place.resume).not.toHaveBeenCalled();
+    });
+
+    test("a tap, cancel and the back corner all keep the current world", async () => {
+        show();
+        await open();
+        await press("Search worlds");
+        type("court");
+        await press("Cancel");
+        expect(field()).toBeNull();
+        await press("Search worlds");
+        expect(field().value).toBe("");
+        type("hall");
+        await press("Back to the menu");
+        expect(field()).toBeNull();
+        expect(titles()).toHaveLength(2);
+        expect(oldSearch).not.toHaveBeenCalled();
+        expect(goToExperience).not.toHaveBeenCalled();
+    });
+
+    test("the controller reaches a filtered result and B cancels without leaving", async () => {
+        show();
+        await open();
+        const icon = row("Search worlds");
+        await act(async () => {
+            icon.focus();
+            padPress(icon);
+        });
+        expect(field()).toBe(document.activeElement);
+        type("hall");
+        await act(async () => {
+            pressArrow("down");
+        });
+        expect(document.activeElement).toBe(row("Kite Hall"));
+        await act(async () => {
+            pressKey("Escape");
+        });
+        expect(document.activeElement).toBe(row("Search worlds"));
+        await act(async () => padPress(row("Search worlds")));
+        type("kite");
+        await act(async () => padPress(field()));
+        expect(document.activeElement).toBe(row("Kite Hall"));
+        await act(async () => padPress(row("Kite Hall")));
+        expect(goToExperience).toHaveBeenCalledWith(
+            "/kite-hall",
+            expect.any(Function)
+        );
+        expect(oldSearch).not.toHaveBeenCalled();
+    });
+
+    test("Enter follows the leader's normal party action, never the old search", async () => {
+        mockLine = party({
+            view: view([
+                person("ada", { self: true, leader: true }),
+                person("bo"),
+            ]),
+        });
+        show();
+        await open();
+        await press("Search worlds");
+        type("basketball");
+        expect(titles()).toEqual(["Hoop3000"]);
+        await key("Enter", { isComposing: true });
+        expect(mockLine.play).not.toHaveBeenCalled();
+        await key("Enter");
+        expect(mockLine.play).toHaveBeenCalledWith({
+            id: "hoop3000",
+            title: "Hoop3000",
+            href: "/games/hoop3000",
+        });
+        expect(mockLine.play).toHaveBeenCalledTimes(1);
+        expect(goToExperience).not.toHaveBeenCalled();
+        expect(oldSearch).not.toHaveBeenCalled();
+    });
+
+    test("a place without its own search can still filter its thumbnails", async () => {
+        place.tools = [];
+        show();
+        await open();
+        await press("Search worlds");
+        type("kite");
+        expect(titles()).toEqual(["Kite Hall"]);
+        await key("Escape");
+        expect(field()).toBeNull();
+        expect(titles()).toEqual(["Hoop3000", "Kite Hall"]);
+    });
+
+    test("a concealed search tool cannot be reached with /", async () => {
+        place.tools[0].concealed = true;
+        show();
+        await open();
+        await key("Slash", { key: "/" });
+        expect(field()).toBeNull();
+        expect(row("Search worlds")).toBeUndefined();
+        expect(oldSearch).not.toHaveBeenCalled();
+    });
+});
+
 describe("its rows", () => {
     test("Resume, Invite friends, Controls and Leave are the main words", async () => {
         mockLine = party();
@@ -456,11 +618,14 @@ describe("its rows", () => {
         ];
         expect(
             named.map((one) => [
-                one.dataset.menuRow ?? one.dataset.tool,
+                one.classList.contains("find")
+                    ? "search"
+                    : one.dataset.menuRow ?? one.dataset.tool,
                 one.getAttribute("aria-keyshortcuts"),
                 one.dataset.menuPad,
             ])
         ).toEqual([
+            ["search", "/", undefined],
             ["resume", "Escape", "button-start"],
             ["party", "P", "button-select"],
             ["controls", "C", undefined],

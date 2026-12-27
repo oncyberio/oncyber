@@ -39,12 +39,13 @@ it("offers a space's own actions in the order people want them", () => {
         "Invite friends",
         "Controls",
         "About this place",
-        "Change avatar",
         "Leave",
     ]);
     word(from, "party").run();
     expect(from.go).toHaveBeenCalledWith("friends");
-    word(from, "avatar").run();
+    const options = startTools(from, startWords(from));
+    expect(labels(options)).toEqual(["Avatar"]);
+    options[0].run();
     expect(place.tools[0].onClick).toHaveBeenCalled();
     word(from, "leave").run();
     expect(place.leave).toHaveBeenCalled();
@@ -120,7 +121,7 @@ it("keeps leaving a match separate from returning to Home or the lobby", () => {
     expect(word(from, "leave").label).toBe("Leave this scene");
 });
 
-it("never drops what a game asks: avatar and about make room", () => {
+it("keeps game actions and moves About beside Avatar on a long menu", () => {
     const run = jest.fn();
     const place: MenuPlace = {
         leave: jest.fn(),
@@ -223,6 +224,8 @@ it.each([
     ["controls", "How to play"],
     ["tricks", "Tricks and controls"],
     ["tricks", "Moves and controls"],
+    ["tips", "Tricks and Controls"],
+    ["guide", " Moves & Controls "],
 ])("opens a game's own guide once from Controls (%s, %s)", (id, label) => {
     const run = jest.fn();
     const from = deps({ game: true, rows: [{ id, label, run }] });
@@ -233,6 +236,26 @@ it.each([
     expect(from.close).toHaveBeenCalledTimes(1);
     expect(from.go).not.toHaveBeenCalled();
 });
+it("offers one Controls action when both versions of the guide arrive", () => {
+    const legacy = jest.fn();
+    const current = jest.fn();
+    const from = deps({
+        game: true,
+        tools: tools("avatar", "controls", "more"),
+        rows: [
+            { id: "tricks", label: "Tricks and Controls", run: legacy },
+            { id: "controls", label: "Controls", run: current },
+        ],
+    });
+    const words = startWords(from);
+    expect(labels(words)).toEqual(["Resume", "Friends", "Controls"]);
+    expect(labels(startTools(from, words))).toEqual(["Avatar", "More"]);
+    word(from, "controls").run();
+    expect(current).toHaveBeenCalledTimes(1);
+    expect(legacy).not.toHaveBeenCalled();
+    expect(from.close).toHaveBeenCalledTimes(1);
+});
+
 it("leaves unrelated actions with similar IDs intact", () => {
     const from = deps({
         game: true,

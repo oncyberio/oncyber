@@ -2,6 +2,7 @@ import React from "react";
 import { useCyberTranslation } from "@components/context/I18nContext";
 import { bendGlass } from "@features/content-host/clearGlass";
 import Icon from "@features/landing-carousel/components/Icon";
+import SummerIcon from "@features/landing-carousel/components/SummerIcon";
 import { useAccountSummary } from "@features/landing-carousel/components/useAccountSummary";
 import ProfilePortrait from "@ui/components/ProfilePortrait";
 import { backToWorld, type MenuPlace } from "./menuPlace";
@@ -17,17 +18,16 @@ const accountButton = () =>
         .pop();
 
 /**
- * The visitor, top right: their picture. Under the mouse, or reached by a
- * key or a controller, it opens out into a piece of glass with their name
- * and what they have. In the menu always; over a world where the place has
- * it (./onScreen). It opens the account's sidebar over what is there, the
- * menu or the world, and that is still there when the sidebar closes.
+ * The same guest sign-in or member portrait in Start and over the world.
+ * A game that asks for the account can also show its balance on focus.
  */
 export default function StartCorner({
     over,
+    details = false,
 }: {
     /** Over the world of this place, while the menu is closed. */
     over?: MenuPlace;
+    details?: boolean;
 }) {
     const { t } = useCyberTranslation();
     const { signedIn, name, photo, balance } = useAccountSummary();
@@ -38,7 +38,11 @@ export default function StartCorner({
             data-start-account=""
             // Signing in is something to do, and stays in words.
             data-guest={!signedIn || undefined}
-            aria-label={[signedIn ? t("Your account") : "", says, balance]
+            aria-label={[
+                signedIn ? t("Your account") : "",
+                says,
+                details && balance,
+            ]
                 .filter(Boolean)
                 .join(", ")}
             aria-haspopup="dialog"
@@ -48,27 +52,31 @@ export default function StartCorner({
                 accountButton()?.click();
             }}
         >
-            <span className="glass" ref={bendGlass} aria-hidden="true" />
+            {(!signedIn || details) && (
+                <span className="glass" ref={bendGlass} aria-hidden="true" />
+            )}
             {signedIn ? (
                 <>
-                    <span className="says">
-                        <span>
+                    {details && (
+                        <span className="says">
                             <span>
-                                <strong>{says}</strong>
-                                {balance && (
-                                    <small>
-                                        <Icon name="wallet" size={14} />
-                                        {balance}
-                                    </small>
-                                )}
+                                <span>
+                                    <strong>{says}</strong>
+                                    {balance && (
+                                        <small>
+                                            <Icon name="wallet" size={14} />
+                                            {balance}
+                                        </small>
+                                    )}
+                                </span>
                             </span>
                         </span>
-                    </span>
+                    )}
                     <ProfilePortrait className="portrait" src={photo} />
                 </>
             ) : (
                 <>
-                    <Icon name="user" size={19} />
+                    <SummerIcon size={23} />
                     <strong>{says}</strong>
                 </>
             )}

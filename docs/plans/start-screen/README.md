@@ -5,9 +5,10 @@ Press **O** or the controller’s **Start / Options** button to open the menu ov
 ## What stays on screen
 
 - Focusing a suggestion at the top highlights its thumbnail. The scene underneath stays put until the visitor selects a destination. The current place is excluded.
-- The account button opens sign-in for a guest and the account sidebar for a signed-in visitor.
+- The magnifier or **/** filters the thumbnails in place. **Enter** visits a result. **Escape** or **Back** clears the filter and restores the original row.
+- Guests always see a glass Sign in button. Signed-in visitors see their profile picture. Checkout and payment status still use the account corner.
 - **Controls** is a main action. It opens the game’s move guide when one is supplied, otherwise the controls for this place. A saved preference or an SDK request cannot pin it.
-- The tools at the bottom depend on the experience. A glass highlight follows focus. Chat and the microphone keep their own positions where available.
+- The tools at the bottom include Avatar where available. A glass highlight follows focus. Chat and the microphone keep their own positions. Conversations and menu panels have solid backgrounds so text stays readable over moving scenes.
 - Opening the menu during a multiplayer game only changes input for that visitor. The match keeps running.
 
 ## Integration

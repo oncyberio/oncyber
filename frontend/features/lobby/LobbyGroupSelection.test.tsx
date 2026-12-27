@@ -214,3 +214,21 @@ test("leaving another group does not discard the current group's send acknowledg
     await act(async () => resolve(true));
     expect(input().value).toBe("");
 });
+
+test("a long party name stays in the heading with its actions and private history", () => {
+    const name = "WeekendTournamentWithFriends".repeat(3);
+    render({
+        groups: [{ ...group, name }],
+        request: { id: group.id, nonce: 1 },
+    });
+    const panel = container.querySelector('[data-chat-surface="conversation"]');
+    const heading = panel.querySelector(".chat-group-heading");
+    expect(heading.contains(button(`Manage ${name}`))).toBe(true);
+    expect(heading.contains(button("Back to Global chat"))).toBe(true);
+    expect(panel.querySelector('[role="log"]').textContent).toContain(
+        secret.text
+    );
+    expect(panel.contains(input())).toBe(false);
+    click("Back to Global chat");
+    expect(panel.textContent).not.toContain(secret.text);
+});

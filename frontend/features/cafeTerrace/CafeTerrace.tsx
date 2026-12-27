@@ -358,6 +358,7 @@ export default function CafeTerrace() {
             {ready && !error && (
                 <p
                     className="caption"
+                    data-visitor-notice=""
                     data-visible={easel || undefined}
                     aria-live="polite"
                 >

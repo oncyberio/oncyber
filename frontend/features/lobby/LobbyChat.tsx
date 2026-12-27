@@ -418,6 +418,10 @@ export default function LobbyChat({
         (framed || (hosted && line?.supported));
     /** Nobody to write to here: the way to change that. */
     const canInvite = layout === "world" && (framed || hosted);
+    // The room title already says who is here. When alone, the invitation
+    // takes the place of the prompt to greet everyone.
+    const soloInvite =
+        canInvite && liveHere === 1 && !recipient && !disabledReason;
     /** To what the page itself has, also from a world inside its frame. */
     const toMenu = (page: "party" | "friends") => {
         cancel();
@@ -1305,7 +1309,17 @@ export default function LobbyChat({
             }}
         >
             <div className="chat-view-viewport">
-                <div className="chat-view" ref={viewRef}>
+                <div
+                    className="chat-view"
+                    ref={viewRef}
+                    data-chat-surface={
+                        layout === "world" && (open || pickerOpen)
+                            ? pickerOpen
+                                ? "picker"
+                                : "conversation"
+                            : undefined
+                    }
+                >
                     {open && layout !== "home" && <GoesWithIt view={viewRef} />}
                     {notices}
                     {open && !recipient && !pickerOpen && (
@@ -1357,8 +1371,11 @@ export default function LobbyChat({
                                 <span>{selectedGroup.name}</span>
                                 <small>
                                     {selectedGroup.members.length === 1
-                                        ? "1 person"
-                                        : `${selectedGroup.members.length} people`}
+                                        ? t("1 person")
+                                        : t("{count} people", {
+                                              count: selectedGroup.members
+                                                  .length,
+                                          })}
                                 </small>
                             </button>
                             {backToRoom}
@@ -1401,9 +1418,13 @@ export default function LobbyChat({
                             aria-relevant="additions"
                             aria-label={
                                 selectedGroup
-                                    ? `Messages in ${currentName}`
+                                    ? t("Messages in {name}", {
+                                          name: currentName,
+                                      })
                                     : recipient
-                                    ? `Messages with ${currentName}`
+                                    ? t("Messages with {name}", {
+                                          name: currentName,
+                                      })
                                     : `${
                                           spaceLabel === "lobby"
                                               ? "Lobby"
@@ -1411,12 +1432,18 @@ export default function LobbyChat({
                                       } messages`
                             }
                         >
-                            {!messages.length && (
+                            {!messages.length && !soloInvite && (
                                 <p className="chat-empty">
                                     {selectedGroup
-                                        ? `Say hello to ${currentName}. Only party members can see this conversation.`
+                                        ? t(
+                                              "Say hello to {name}. Only party members can see this conversation.",
+                                              { name: currentName }
+                                          )
                                         : recipient
-                                        ? `Say hello to ${currentName}. Only you two can see this conversation.`
+                                        ? t(
+                                              "Say hello to {name}. Only you two can see this conversation.",
+                                              { name: currentName }
+                                          )
                                         : disabledReason ||
                                           t(
                                               `Say hello to everyone in this ${spaceLabel}.`

@@ -108,6 +108,7 @@ import { useGatingError } from "@components/context/GatingErrorContext";
 import FeedProvider from "@components/context/FeedContext";
 
 import SpaceError from "../ui/Error";
+import { VisitorMenu } from "../ui/Error/visitorNotice";
 
 import AlgoliaProvider from "@utils/algolia/AlgoliaProvider";
 
@@ -1396,7 +1397,18 @@ function Exhibit3DDisplay_Child(props) {
                 //
 
                 if (_state.type === "ERROR") {
-                    return <SpaceError worldState={_state} />;
+                    // The usual Start button belongs to the control panel,
+                    // which unmounts when the engine cannot load this space.
+                    return (
+                        <>
+                            <SpaceError worldState={_state} />
+                            {!DEBUG &&
+                                !isPreviewEmbed &&
+                                worldMode === "display" && (
+                                    <VisitorMenu exhibit={exhibit} unavailable />
+                                )}
+                        </>
+                    );
                 }
 
                 return (

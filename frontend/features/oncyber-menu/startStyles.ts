@@ -22,7 +22,7 @@ const { console: home } = landing;
 const { bubble, button, word, place, tool, panel, shade, onWhite } = start;
 const phone = nativePhoneControlsQuery;
 /** A phone on its side: little height for everything. */
-const low = "(max-height: 480px) and (min-width: 681px)";
+const low = "(max-height: 480px)";
 
 /** What is chosen fills white, the same for a row, a tool or a face. */
 const chosen = css`
@@ -183,8 +183,9 @@ export const Screen = styled.section`
         font-size: 15.5px;
     }
     @media ${low} {
-        --head: ${start.lowHead}px;
-        --foot: ${start.lowFoot}px;
+        --head: calc(var(--edge-top) + ${button.size + 14}px);
+        --foot: calc(${nativeChatBottom} + ${tool.size + 8}px);
+        --size: clamp(23px, 8dvh, 34px);
     }
     @media (prefers-reduced-motion: reduce) {
         [data-start-account] {
@@ -252,6 +253,9 @@ export const Top = styled.header`
     align-items: flex-start;
     min-width: 0;
     padding: var(--edge-top) var(--edge-right) 0 var(--pad);
+    @media ${low} {
+        padding-left: calc(var(--edge-left) + ${button.size + 16}px);
+    }
 `;
 
 /** Round, like the button it stands in for. */
@@ -433,6 +437,19 @@ export const Places = styled.div`
             visibility: hidden;
         }
     }
+    /* On a short screen, share the top row with Back and Sign in. */
+    @media ${low} {
+        position: relative;
+        inset: auto;
+        margin: -12px 0 -12px -12px;
+        padding: 12px;
+        .tiles a {
+            height: ${button.size}px;
+        }
+        .find {
+            align-self: center;
+        }
+    }
 `;
 
 /** How far the visitor's glass reaches out around their picture. */
@@ -441,7 +458,7 @@ const around = (bubble.size - button.size) / 2;
 const inFull = css`
     .glass {
         opacity: 1;
-        visibility: visible;
+        visibility: inherit;
     }
     .says {
         grid-template-columns: 1fr;
@@ -522,6 +539,10 @@ export const Corner = styled.button`
     .portrait {
         width: ${button.size}px;
         height: ${button.size}px;
+    }
+    &:not([data-guest]):focus-visible .portrait {
+        outline: ${base.focus.width}px solid ${base.color.white};
+        outline-offset: 2px;
     }
     &[data-guest] {
         height: ${button.size}px;
@@ -607,13 +628,14 @@ export const Middle = styled.div`
 /** The big actions. As large as the room lets all of them be. */
 export const Words = styled.nav`
     --room: calc(100dvh - var(--head) - var(--foot) - 48px);
+    --step: min(max(44px, ${word.step}em), calc(var(--room) / var(--count)));
     position: relative;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     flex: none;
     font-size: min(
-        var(--size),
+        calc(var(--size) * ${word.density}),
         calc(var(--room) / var(--count) / ${word.step}),
         calc(var(--wide) / var(--widest, 1))
     );
@@ -630,7 +652,7 @@ export const Words = styled.nav`
         display: flex;
         align-items: center;
         gap: 0.28em;
-        height: ${word.step}em;
+        height: var(--step);
         margin: 0;
         padding: 0 0.3em 0 0;
         border: 0;
@@ -698,12 +720,12 @@ export const Words = styled.nav`
         top: 0;
         display: grid;
         place-items: center;
-        height: ${word.step}em;
+        height: var(--step);
         margin-right: clamp(8px, 0.16em, 16px);
         color: ${home.detail};
         letter-spacing: 0;
         opacity: 0;
-        transform: translateY(calc(var(--at) * ${word.step}em));
+        transform: translateY(calc(var(--at) * var(--step)));
         transition: transform ${start.glideMs}ms ${start.easeOut},
             opacity ${base.motion.enter}ms ease;
         pointer-events: none;
@@ -723,6 +745,9 @@ export const Words = styled.nav`
             display: none;
         }
     }
+    @media ${low} {
+        --room: calc(100dvh - var(--head) - var(--foot) - 4px);
+    }
 `;
 
 /** Party, Friends, Controls and Settings, at the right of the words. */
@@ -734,7 +759,14 @@ export const Panel = styled.aside`
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
     width: ${panel.width};
+    max-width: calc(100vw - var(--edge-left) - var(--edge-right));
     max-height: calc(100dvh - var(--head) - var(--foot) - 12px);
+    padding: 18px ${panel.inset + panel.reach}px ${panel.inset}px;
+    border: 1px solid ${base.color.line.subtle};
+    border-radius: ${base.radius.panel}px;
+    background: ${landing.color.panel};
+    box-shadow: ${landing.shadow.card};
+    overflow: hidden;
     transform: translateY(-50%);
     ${comes("panel", "translate(56px, -50%)")}
     > header {
@@ -742,7 +774,6 @@ export const Panel = styled.aside`
         align-items: baseline;
         gap: 0.6em;
         padding-bottom: 0.7em;
-        text-shadow: ${lobby.header.textShadow};
         small {
             color: ${home.secondary};
             font-variant-numeric: tabular-nums;
@@ -755,10 +786,10 @@ export const Panel = styled.aside`
     }
     h2 {
         margin: 0;
-        font-size: 1.5em;
+        font-size: ${home.type.panel.title};
         font-weight: ${base.font.weight.medium};
         line-height: 1.15;
-        letter-spacing: -0.01em;
+        letter-spacing: ${home.type.panel.titleTracking};
     }
     .rows {
         ${glides}
@@ -778,6 +809,7 @@ export const Panel = styled.aside`
     @media ${phone} {
         left: var(--pad);
         right: var(--pad);
+        padding: 16px ${panel.reach + 8}px 8px;
         top: calc(${start.phoneHead}px + 12px + env(safe-area-inset-top));
         width: auto;
         max-height: calc(
@@ -789,6 +821,7 @@ export const Panel = styled.aside`
     }
     @media ${low} {
         top: var(--head);
+        padding-block: 10px;
         max-height: calc(100dvh - var(--head) - var(--foot));
         transform: none;
         ${comes("sheet", "translateY(28px)")}
@@ -956,6 +989,32 @@ export const Tools = styled.footer`
         }
         [data-panel] & .tool {
             visibility: hidden;
+        }
+    }
+    /* Four actions wrap in balanced pairs instead of stranding More. */
+    @media (max-width: 480px) and (min-height: 481px) {
+        .row:has(> .tool:nth-child(4)) {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, max-content));
+            justify-items: start;
+        }
+    }
+    /* Keep a single line beside chat. StartTools measures it and puts
+       the names above the icons on focus if they would collide. */
+    @media ${low} {
+        .row {
+            left: 50%;
+            right: auto;
+            bottom: ${nativeChatBottom};
+            flex-wrap: nowrap;
+            width: max-content;
+            transform: translateX(-50%);
+        }
+        .tool .icon {
+            width: ${tool.size}px;
+        }
+        [data-has-chat] & .row {
+            left: calc(50% + ${button.size + 12}px);
         }
     }
 `;

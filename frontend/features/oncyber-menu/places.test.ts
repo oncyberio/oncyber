@@ -72,3 +72,34 @@ it("asks once for a while, and again after it failed", async () => {
     await loadPlaces(10 * 60_000);
     expect(mockFeed).toHaveBeenCalled();
 });
+
+it("finds matches beyond the default picks without changing the shelf", () => {
+    const usual = pick();
+    expect(pick({ query: "ace" })).toEqual(["/games/ace"]);
+    expect(pick({ query: "gallery" })).toEqual(["/a/gallery", "/b/gallery"]);
+    expect(pick({ query: "gallery", path: "/a/gallery" })).toEqual([
+        "/b/gallery",
+    ]);
+    expect(pick({ query: "gallery", id: "/b/gallery" })).toEqual([
+        "/a/gallery",
+    ]);
+    expect(pick({ query: "games", partyGame: "ace" })[0]).toBe("/games/ace");
+    expect(pick({ query: "   " })).toEqual(usual);
+    expect(pick({ query: "missing" })).toEqual([]);
+});
+
+it("searches names, titles and tags locally, with accents and separated numbers", () => {
+    mockFeed.mockClear();
+    const one = card("/games/hotfoot", {
+        title: "Joga3000",
+        creator: "Ráyan",
+        artistNames: ["Élodie"],
+        tags: ["Futsal"],
+    });
+    for (const query of ["joga 3000", "JOGA3000", "elodie futsal", "rayan"]) {
+        expect(pickPlaces([one], { path: "/", partySize: 1, query })).toEqual([
+            one,
+        ]);
+    }
+    expect(mockFeed).not.toHaveBeenCalled();
+});

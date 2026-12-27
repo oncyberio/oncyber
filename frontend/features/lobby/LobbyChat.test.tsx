@@ -8,6 +8,8 @@ import { createRoot } from "react-dom/client";
 import { Simulate } from "react-dom/test-utils";
 import LobbyChat, { CHARACTER_AWAY_MS, FEED_LENGTH } from "./LobbyChat";
 import { LOBBY_GUEST_PORTRAIT } from "./lobbyIdentity";
+import LobbyConversationSurface from "./LobbyConversationSurface";
+import { baseTokens as base, landingTokens as landing } from "@styles/tokens";
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -1708,4 +1710,97 @@ test("a standalone host opens Party from an otherwise empty menu, without sendin
     } finally {
         act(() => releaseHost());
     }
+});
+
+test("only the open view over a game gets the Start panel and keeps Invite friends usable", () => {
+    const release = hostOncyberMenu();
+    const draw = (open: boolean) =>
+        act(() =>
+            root.render(
+                <LobbyConversationSurface>
+                    <LobbyChat
+                        roomLabel="Global"
+                        spaceLabel="game"
+                        social={social}
+                        open={open}
+                        onOpenChange={jest.fn()}
+                        inputRef={inputRef}
+                        buttonRef={buttonRef}
+                        hidden={false}
+                        lead
+                    />
+                </LobbyConversationSurface>
+            )
+        );
+    try {
+        social.players = [social.players[0]];
+        draw(false);
+        const composer = input().closest("form");
+        expect(container.querySelector("[data-chat-surface]")).toBeNull();
+        draw(true);
+        const panel = container.querySelector(
+            '[data-chat-surface="conversation"]'
+        );
+        const color = document.createElement("div").style;
+        color.backgroundColor = landing.color.panel;
+        expect(getComputedStyle(panel).backgroundColor).toBe(
+            color.backgroundColor
+        );
+        expect(getComputedStyle(panel).borderRadius).toBe(
+            `${base.radius.panel}px`
+        );
+        expect(panel.contains(composer)).toBe(false);
+        expect(input().closest("form")).toBe(composer);
+        expect(panel.querySelector(".chat-room-label small").textContent).toBe(
+            "Just you for now"
+        );
+        expect(panel.querySelector('[role="log"]').textContent).toBe("");
+        social.players = [...social.players, { id: "alice", name: "Alice" }];
+        draw(true);
+        expect(panel.querySelector(".chat-invite")).toBeNull();
+        expect(
+            panel.querySelector('[role="log"] .chat-empty').textContent
+        ).toBe("Say hello to everyone in this game.");
+        social.players = [social.players[0]];
+        draw(true);
+        click(panel.querySelector(".chat-invite"));
+        expect(oncyberMenuPage()).toBe("friends");
+        expect(social.sendMessage).not.toHaveBeenCalled();
+    } finally {
+        act(() => release());
+    }
+});
+
+test("scrolling back keeps the same history and composer when new lines arrive", () => {
+    render();
+    receive("public", "alice", undefined, "Around the corner");
+    const feed = container.querySelector(".chat-feed");
+    expect(feed.closest("[data-chat-surface]")).toBeNull();
+    act(() => setOpen(true));
+    const panel = container.querySelector('[data-chat-surface="conversation"]');
+    const log = panel.querySelector<HTMLElement>('[role="log"]');
+    const composer = input().closest("form");
+    Object.defineProperties(log, {
+        clientHeight: { value: 120 },
+        scrollHeight: { value: 850 },
+    });
+    log.scrollTop = 173;
+    act(() => {
+        log.dispatchEvent(new Event("scroll"));
+    });
+    receive("next", "bob", undefined, "A".repeat(500), 200);
+    expect(panel.querySelector('[role="log"]')).toBe(log);
+    expect(log.scrollTop).toBe(173);
+    expect(log.lastElementChild.textContent).toContain("A".repeat(500));
+    openPicker();
+    expect(
+        container.querySelector('[data-chat-surface="picker"] .chat-contacts')
+    ).not.toBeNull();
+    openConversation("Alice");
+    expect(
+        container.querySelector(
+            '[data-chat-surface="conversation"] .chat-thread-name'
+        ).textContent
+    ).toBe("Alice");
+    expect(input().closest("form")).toBe(composer);
 });

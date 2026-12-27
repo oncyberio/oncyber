@@ -7,7 +7,7 @@ import { createGlobalStyle } from "styled-components";
  * A framed world wears it too, for what it draws under the page's menu.
  */
 export const OnlyTheMenu = createGlobalStyle`
-    :is(.experience-corner, .experience-dock, [data-chat-piece], [data-on-screen], [data-people-on-screen], .lobby-chat, [data-game-overlay="movement"]):not([data-oncyber-menu] *) {
+    :is(.experience-corner, .experience-dock, [data-chat-piece], [data-on-screen], [data-people-on-screen], .lobby-chat, [data-game-overlay="movement"], [data-visitor-notice]):not([data-oncyber-menu] *) {
         visibility: hidden !important;
     }
 `;

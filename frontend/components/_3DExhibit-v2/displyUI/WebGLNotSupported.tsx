@@ -1,13 +1,5 @@
-import dynamic from "next/dynamic";
 import styled from "styled-components";
-
-// Keep the fallback out of the engine’s startup path.
-const VisitorMenu = dynamic(
-    () => import("@features/content-host/VisitorMenu"),
-    {
-        ssr: false,
-    }
-);
+import { VisitorMenu, visitorNoticeLayout } from "../ui/Error/visitorNotice";
 
 // Shown instead of white-screening when the device/browser can't create a WebGL
 // context. ~12% of users hit this (low-end Android, Linux driver blocklists,
@@ -16,7 +8,7 @@ export default function WebGLNotSupported({ exhibit }) {
     return (
         <Wrap>
             <VisitorMenu exhibit={exhibit} unavailable />
-            <Card>
+            <Card data-visitor-notice="">
                 <h2>3D isn&apos;t available here</h2>
                 <p>
                     oncyber needs WebGL to render 3D worlds, and your browser
@@ -47,7 +39,7 @@ const Wrap = styled.div`
     justify-content: center;
     background: #0b0b0e;
     color: #f5f5f5;
-    padding: 24px;
+    ${visitorNoticeLayout}
     z-index: 1000;
 `;
 

@@ -421,8 +421,8 @@ export default function ExperienceShell({
             )}
             {underMenu && <OnlyTheMenu />}
             {!framedWorld && !dockAway && <ChatPiece {...piece} />}
-            {!framedWorld && !dockAway && (
-                <Pinned place={place} ready={inside} />
+            {!framedWorld && (
+                <Pinned place={place} ready={inside && !dockAway} />
             )}
             {notice?.message && (
                 <div className="experience-notice">

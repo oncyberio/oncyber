@@ -27,7 +27,8 @@ import Icon from "./Icon";
 import AccountSidebar from "./AccountSidebar";
 import { manageAtCounter } from "@features/games/commerce/accountWallet";
 import ProfilePortrait from "@ui/components/ProfilePortrait";
-import { blueAction, compactActionSizing } from "@styles/brand";
+import SummerIcon from "./SummerIcon";
+import { bendGlass, clearGlass } from "@features/content-host/clearGlass";
 import { showError, showModal } from "@components/Dialogs";
 import { amplitude_logAnalyticsEvent } from "@utils/analytics";
 import { useCyberTranslation } from "@components/context/I18nContext";
@@ -115,12 +116,6 @@ export default function Header({
         balance: summary,
     } = useAccountSummary(accountOpen);
     const homeName = useHomeName(!!consolePortrait);
-    const homeLabel = consolePortrait && (
-        <bdi className="home-name" title={signedIn ? homeName : undefined}>
-            {homeName}
-        </bdi>
-    );
-
     const [managing, setManaging] = useState<string>();
     const detail = preview?.address ?? accountDetail;
     const accountLabel = consolePortrait
@@ -226,6 +221,7 @@ export default function Header({
                                     (!consolePortrait && !!preview) || undefined
                                 }
                                 aria-label={accountLabel}
+                                title={consolePortrait ? homeName : undefined}
                                 aria-haspopup="dialog"
                                 aria-expanded={accountOpen}
                                 aria-controls={accountMenuId}
@@ -247,7 +243,7 @@ export default function Header({
                                     }
                                 }}
                             >
-                                {homeLabel || (
+                                {!consolePortrait && (
                                     <span
                                         className="account-copy"
                                         data-balance={!!summary || undefined}
@@ -332,19 +328,13 @@ export default function Header({
                             onFocus={warmSignIn}
                             onClick={() => setAuthOpen(true)}
                         >
-                            {homeLabel}
-                            {consolePortrait ? (
-                                <ProfilePortrait
-                                    className="account-avatar"
-                                    src={consolePortrait}
-                                    deferFallback
-                                />
-                            ) : (
-                                <span>
-                                    {t("Sign in")}{" "}
-                                    <span aria-hidden="true">→</span>
-                                </span>
-                            )}
+                            <span
+                                className="sign-in-glass"
+                                ref={bendGlass}
+                                aria-hidden="true"
+                            />
+                            <SummerIcon size={23} />
+                            <span>{t("Sign in")}</span>
                         </button>
                     )}
                     {walletActivity?.row}
@@ -699,9 +689,35 @@ const Container = styled.header`
         }
     }
     .account-actions > .sign-in {
-        ${compactActionSizing}
-        ${blueAction}
+        position: relative;
+        isolation: isolate;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 17px 0 14px;
         border: 0;
+        border-radius: 99px;
+        background: none;
+        color: ${base.color.white};
+        font: inherit;
+        font-weight: ${base.font.weight.medium};
+        white-space: nowrap;
+        cursor: pointer;
+        text-shadow: ${lobby.clear.textShadow};
+        &:focus-visible {
+            outline: ${base.focus.width}px solid currentColor;
+            outline-offset: 3px;
+        }
+        .sign-in-glass {
+            position: absolute;
+            inset: 0;
+            z-index: -1;
+            border-radius: inherit;
+            pointer-events: none;
+            ${clearGlass}
+        }
     }
     .sign-in svg {
         flex-shrink: 0;

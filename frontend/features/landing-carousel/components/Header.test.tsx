@@ -273,7 +273,7 @@ it("retains sign in for signed-out and anonymous users", () => {
     expect(trigger()).toBeNull();
 });
 
-it("opens sign-in beside the page on the console, from the visitor's portrait", () => {
+it("opens sign-in beside the page on the console, from the glass sign-in button", () => {
     const asked = () => mockModalProps[mockModalProps.length - 1];
     render({ ...account, authenticated: false });
     act(() => Simulate.click(container.querySelector(".sign-in")));
@@ -295,11 +295,15 @@ it("opens sign-in beside the page on the console, from the visitor's portrait", 
     });
 });
 
-describe("Home name beside the portrait", () => {
+describe("Home account and sign-in labels", () => {
     const home = { consolePortrait: "/me.webp" };
     const member = { ...account, isSignedIn: true };
     const guest = { ...account, authenticated: false, isSignedIn: false };
-    const name = () => container.querySelector<HTMLElement>(".home-name");
+    const identity = () =>
+        container
+            .querySelector<HTMLElement>(".sign-in, .account-profile")
+            .getAttribute("aria-label")
+            .split(" — ")[0];
     beforeEach(() => {
         resetGuestIdentity();
         localStorage.setItem("oncyber:guest-number", "2048");
@@ -313,19 +317,21 @@ describe("Home name beside the portrait", () => {
     it("keeps the lobby's number across reloads and uses the current page's guest in a frame", () => {
         render(guest, home);
         expect(guestName(guestId())).toBe("Guest #2048");
-        expect(name().textContent).toBe("Guest#2048");
-        expect(name().nextElementSibling.matches(".account-avatar")).toBe(true);
-        expect(name().parentElement.getAttribute("aria-label")).toContain(
-            "Sign in"
-        );
+        expect(identity()).toBe("Guest#2048");
+        const button = container.querySelector(".sign-in");
+        expect(button.textContent).toBe("Sign in");
+        expect(button.querySelector(".sign-in-glass")).not.toBeNull();
+        expect(button.querySelector("svg")).not.toBeNull();
+        expect(button.querySelector(".account-avatar")).toBeNull();
+        expect(button.getAttribute("aria-label")).toContain("Sign in");
         act(() => root.render(null));
         resetGuestIdentity();
         render({ ...account, isAnonymous: true }, home);
-        expect(name().textContent).toBe("Guest#2048");
+        expect(identity()).toBe("Guest#2048");
         act(() => root.render(null));
         adoptGuestId("Anon-42-shared");
         render(guest, home);
-        expect(name().textContent).toBe("Guest#42");
+        expect(identity()).toBe("Guest#42");
         expect(localStorage.getItem("oncyber:guest-number")).toBe("2048");
     });
 
@@ -340,18 +346,18 @@ describe("Home name beside the portrait", () => {
                 </I18nProvider>
             )
         );
-        expect(name().textContent).toBe("Invitado#2048");
-        expect(name().parentElement.getAttribute("aria-label")).toContain(
+        expect(identity()).toBe("Invitado#2048");
+        expect(container.querySelector(".sign-in").textContent).toBe(
             "Iniciar sesión"
         );
     });
 
-    it("shows just the handle, leaves long names readable by title and still opens the sidebar", () => {
+    it("shows just the photo, keeps the name accessible and opens the sidebar", () => {
         render(member, home);
         expect(trigger().querySelector("img").getAttribute("src")).toBe(
             "/avatar.jpg"
         );
-        expect(trigger().textContent).toBe("rayan");
+        expect(trigger().textContent).toBe("");
         expect(trigger().getAttribute("aria-label")).toBe(
             "rayan — Account menu"
         );
@@ -361,8 +367,8 @@ describe("Home name beside the portrait", () => {
         expect(trigger().querySelector("img").getAttribute("src")).toBe(
             home.consolePortrait
         );
-        expect(name().title).toBe(username);
-        expect(name().nextElementSibling.matches(".account-avatar")).toBe(true);
+        expect(trigger().getAttribute("title")).toBe(username);
+        expect(trigger().querySelector(".account-avatar")).not.toBeNull();
         open();
         expect(items().length).toBeGreaterThan(0);
         key(document.activeElement as HTMLElement, "Escape");
@@ -371,9 +377,9 @@ describe("Home name beside the portrait", () => {
 
     it("drops a cached name when the session expires", () => {
         render(member, home);
-        expect(name().textContent).toBe("rayan");
+        expect(identity()).toBe("rayan");
         render({ ...member, isSignedIn: false }, home);
-        expect(name().textContent).toBe("Guest#2048");
+        expect(identity()).toBe("Guest#2048");
     });
 
     it.each([
@@ -395,7 +401,7 @@ describe("Home name beside the portrait", () => {
             },
             home
         );
-        expect(trigger().textContent).toBe("Guest#2048");
+        expect(trigger().textContent).toBe("");
         expect(trigger().getAttribute("aria-label")).toBe(
             "Guest#2048 — Account menu"
         );
@@ -545,13 +551,13 @@ describe("commerce account controls", () => {
             { consolePortrait: "/me.webp" }
         );
         await settle();
-        expect(trigger().textContent).toBe("rayan");
+        expect(trigger().textContent).toBe("");
         open();
         await settle();
         expect(document.querySelector(".account-wallet").textContent).toContain(
             "$12.34"
         );
-        expect(trigger().textContent).toBe("rayan");
+        expect(trigger().textContent).toBe("");
         expect(trigger().getAttribute("aria-label")).toBe(
             "rayan — Account menu"
         );

@@ -16,7 +16,11 @@ import {
     subscribeControllerSettings,
     type OncyberMenuPage,
 } from "@features/controller/controllerStore";
-import { drawsAlone, openOverlay } from "@features/controller/pagePad";
+import {
+    drawsAlone,
+    openOverlay,
+    pressedByPad,
+} from "@features/controller/pagePad";
 import { soundStore } from "@features/games/contract/gameAudio";
 import { isTypingTarget } from "@features/games/contract/gameInput";
 import Icon from "@features/landing-carousel/components/Icon";
@@ -24,6 +28,7 @@ import { usePartyLine } from "@features/party/partyLine";
 import ChatPiece from "@features/social/ChatPiece";
 import { toggleSound } from "@features/sound/soundKey";
 import { goToExperience } from "@utils/experienceNavigation";
+import { normalizeSearch } from "@utils/searchText";
 import { isLobbyDestination } from "@utils/lobbyDestinationBridge";
 import { focusables, type Direction } from "../../../games/runtime/src/padMenu";
 import ControlsPage from "./ControlsPage";
@@ -49,7 +54,8 @@ import {
 } from "./startActions";
 import { OnlyTheMenu } from "./onlyTheMenu";
 import { step, toEnd } from "./startFocus";
-import { Middle, Panel, Places, Screen, Shades, Top } from "./startStyles";
+import { PlaceStrip } from "./placeSearch";
+import { Middle, Panel, Screen, Shades, Top } from "./startStyles";
 import { useHoldBack } from "./useHoldBack";
 
 // Home's shelves and their pictures, only once somebody opens the menu.
@@ -156,10 +162,40 @@ export default function StartScreen({
     const words = startWords(deps);
     const tools = startTools(deps, words);
     const leave = words.find(({ id }) => id === "leave");
-    const search = place?.tools?.find(
-        ({ id, concealed }) => id === "search" && !concealed
-    );
+    // The shelf belongs to Start, even in places without a search panel.
+    // A host can still hide or disable search explicitly.
+    const searchTool = place?.tools?.find(({ id }) => id === "search");
+    const search = searchTool?.concealed
+        ? undefined
+        : { label: "Search worlds", disabled: searchTool?.disabled };
     const { piece } = place ?? {};
+    // Null folds the field away. Empty text keeps it open over the usual picks.
+    const [query, setQuery] = useState<string | null>(null);
+    const field = useRef<HTMLInputElement>(null);
+    const magnifier = useRef<HTMLButtonElement>(null);
+    const returnTo = useRef<HTMLElement | null>(null);
+    const searchable = places && !!search && !search.disabled && !place?.home;
+    const searching = searchable && !open && !covered && query !== null;
+    const beginSearch = () => {
+        if (searching) return field.current?.focus();
+        if (open) openOncyberMenu("menu");
+        returnTo.current = document.activeElement as HTMLElement;
+        setQuery("");
+    };
+    const firstResult = () =>
+        root.current?.querySelector<HTMLAnchorElement>(".tiles a");
+    useLayoutEffect(() => {
+        if (searching) return field.current?.focus({ preventScroll: true });
+        if (query !== null) setQuery(null);
+        if (!returnTo.current) return;
+        const at = returnTo.current;
+        returnTo.current = null;
+        if (!open && !covered)
+            (at.isConnected && root.current?.contains(at)
+                ? at
+                : magnifier.current
+            )?.focus({ preventScroll: true });
+    }, [searching]);
 
     // It belongs to the place it was opened over. That can change under it:
     // the browser's Back, or a party's leader taking everyone along.
@@ -236,6 +272,7 @@ export default function StartScreen({
     useEffect(() => {
         const from = opener.current;
         opener.current = null;
+        if (searching) return field.current?.focus();
         if (open) {
             const at = last.current;
             opener.current = at?.closest('[data-zone="panel"]') ? from : at;
@@ -260,10 +297,11 @@ export default function StartScreen({
     });
 
     const back = () => {
+        if (searching) return setQuery(null);
         if (open) return openOncyberMenu("menu");
         closeOncyberMenu();
     };
-    const able = !open && !!leave && !covered;
+    const able = !open && !searching && !!leave && !covered;
     const hold = useHoldBack(ring, { able, back, leave: () => leave?.run() });
 
     const move = (direction: Direction) => {
@@ -295,7 +333,7 @@ export default function StartScreen({
         const end = event.key === "Home" || event.key === "End";
         if (direction !== "up" && direction !== "down" && !end) return;
         // These are the field's or the slider's own.
-        if (target.matches("textarea")) return;
+        if (target.matches("textarea") || target === field.current) return;
         if (end && target.matches("input")) return;
         event.preventDefault();
         event.stopPropagation();
@@ -312,7 +350,36 @@ export default function StartScreen({
         const target = event.target as HTMLElement;
         if (event.key === "Tab") return trap(event);
         const typing = isTypingTarget(target);
+        if (searching && event.key === "Escape") {
+            event.preventDefault();
+            if (!event.repeat) back();
+            return;
+        }
+        if (
+            !typing &&
+            searchable &&
+            (event.key === "/" || event.key === "Slash")
+        ) {
+            event.preventDefault();
+            if (!event.repeat) beginSearch();
+            return;
+        }
         const side = ARROWS[event.key];
+        if (target === field.current) {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                if (!event.repeat && normalizeSearch(query))
+                    firstResult()?.click();
+            } else if (side === "down" || side === "up") {
+                event.preventDefault();
+                firstResult()?.focus();
+            } else if (side && !event.nativeEvent.isTrusted) {
+                // The pad sends arrows too. Real Left and Right edit the text.
+                event.preventDefault();
+                move(side);
+            }
+            return;
+        }
         if (side) {
             // A slider's own keys move it. A controller only presses ours.
             const slides = (target as HTMLInputElement).type === "range";
@@ -452,32 +519,71 @@ export default function StartScreen({
             <Top data-zone="places">
                 <StartBack
                     ref={ring}
-                    label={t(open ? "Back to the menu" : "Close menu")}
+                    label={t(
+                        open || searching ? "Back to the menu" : "Close menu"
+                    )}
                     onBack={back}
                 />
                 {!place?.home && (
-                    <Places data-coming={places || undefined}>
+                    <PlaceStrip
+                        data-coming={places || undefined}
+                        data-searchable={!!search || undefined}
+                        data-filtering={searching || undefined}
+                    >
                         {places && (
                             <StartPlaces
                                 here={place}
+                                query={searching ? query : ""}
                                 line={line}
                                 travel={(href) => onLeave(() => travel(href))}
                                 onEmpty={() => setPlaces(false)}
                             />
                         )}
-                        {search && (
-                            <button
-                                type="button"
-                                className="find"
-                                aria-label={search.label}
-                                title={search.label}
-                                disabled={search.disabled}
-                                onClick={() => onLeave(search.onClick)}
-                            >
-                                <Icon name="search" size={22} />
-                            </button>
+                        {searching ? (
+                            <div data-place-search="" role="search">
+                                <Icon name="search" size={18} />
+                                <input
+                                    ref={field}
+                                    type="search"
+                                    autoComplete="off"
+                                    enterKeyHint="go"
+                                    aria-label={t(search.label)}
+                                    placeholder={t(search.label)}
+                                    value={query}
+                                    onChange={(event) =>
+                                        setQuery(event.target.value)
+                                    }
+                                    onClick={() => {
+                                        if (pressedByPad())
+                                            firstResult()?.focus();
+                                    }}
+                                />
+                                <button
+                                    type="button"
+                                    aria-label={t("Cancel")}
+                                    onClick={back}
+                                >
+                                    <Icon name="close" size={18} />
+                                </button>
+                            </div>
+                        ) : (
+                            search &&
+                            places && (
+                                <button
+                                    ref={magnifier}
+                                    type="button"
+                                    className="find"
+                                    aria-keyshortcuts="/"
+                                    aria-label={t(search.label)}
+                                    title={t(search.label)}
+                                    disabled={search.disabled}
+                                    onClick={beginSearch}
+                                >
+                                    <Icon name="search" size={22} />
+                                </button>
+                            )
                         )}
-                    </Places>
+                    </PlaceStrip>
                 )}
                 <StartCorner />
             </Top>
