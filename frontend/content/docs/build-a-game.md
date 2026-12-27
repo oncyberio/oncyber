@@ -243,6 +243,35 @@ A version preview opens an isolated session. Anyone with the link can play
 while the game is published and the build is retained. Only the game owner
 can retrieve the source or manage versions. See `docs/games/versions.md`.
 
+### Responsive sports matches (Joga3000 and Hoop3000)
+
+-   Step rules at 60 Hz. One player referees possession, contact and goals.
+    Send numbered controls to that player with `link.channel.state(inputs, refereeId)`.
+    Include recent taps and releases so a lost update cannot swallow a shot.
+    Echo the last **applied** input per seat in the next full picture.
+-   Draw your own movement immediately. Replay only unacknowledged inputs
+    from the confirmed picture on a private copy. Hoop previews grounded
+    running for up to 18 ticks. Joga also lets the referee revisit up to
+    nine ticks of late input. Keep scores, effects and handoffs on confirmed
+    state. Stop replay at a seat, possession or phase change.
+-   If installed, import `createPicturePacer` and `createSportsMotion` from
+    `@oncyber/game-runtime/sports-motion`. Create both once per match.
+    Call `pacer.send(frame, dt)` once per frame on the referee. When true,
+    send a full picture. Always send final results separately.
+    Use seconds and metres. A frame has `phase`, `ball { x, z, owner }`
+    (negative owner when loose) and `players [{ i, x, z, vx, vz, act }]`.
+    During `"play"`, the helper coasts only free runners (`act === "run"`).
+-   Create `motion = createSportsMotion(distanceToWall)`, where the callback
+    takes a player and returns clear metres. Render
+    `motion.draw(frame, dt, Math.max(0, displayTime - newestTime), alreadySmoothed, localRunner)`.
+    The last two optional functions take a player index and return a boolean.
+    Skip players already smoothed by your predictor. Mark other local runners
+    to avoid projecting them twice. Keep this output out of the rules.
+    Reset both helpers on a new round or referee change.
+-   Let the page choose direct or fallback delivery. Test each weak uplink
+    separately, including lost releases, a 350 ms outage and a handoff.
+    Measure input response, visible corrections and relay bytes separately.
+
 ## Walking experiences
 
 -   For a shared world, set `"format": "world"` and describe what visitors
@@ -382,8 +411,8 @@ everyone's avatar: read its source before those pages.
 
 | Area                       | What you get                                                                                                                                                                                                                                                                       | Import                                                                | Page                                                     |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------- |
-| Arriving and leaving    | Land standing from the lobby's view; one matched exit, undone if the trip is called off                                                                                   | `@oncyber/game-runtime/departure`   | `docs/games/departure.md`                         |
-| Scenes                  | A film, a ride, a room with its own way out: the page's back arrow leaves it before the game                                                                              | `@oncyber/game-runtime/scene`       | `docs/games/departure.md`                         |
+| Arriving and leaving       | Land standing from the lobby's view; one matched exit, undone if the trip is called off                                                                                                                                                                                            | `@oncyber/game-runtime/departure`                                     | `docs/games/departure.md`                                |
+| Scenes                     | A film, a ride, a room with its own way out: the page's back arrow leaves it before the game                                                                                                                                                                                       | `@oncyber/game-runtime/scene`                                         | `docs/games/departure.md`                                |
 | Avatars and animations     | Each visitor's own Oncyber avatar, name tags, idle, walk, run, jump, emotes                                                                                                                                                                                                        | `@oncyber/avatar-kit`                                                 | `docs/games/avatar-kit.md`                               |
 | Poses of your own          | A swing or a kick carried into the next without a jump (`createCarry`), fixed steps at any screen rate (`createSteps`, `between`), and checks for leaps, gliding and folding                                                                                                       | `@oncyber/avatar-kit`, `@oncyber/avatar-kit/bodies`                   | `docs/games/bodies.md`                                   |
 | Procedural avatars         | Style and pose an NPC from a reusable base model                                                                                                                                                                                                                                   | `@oncyber/figure/actors`                                              | `docs/games/procedural-avatars.md`                       |
@@ -409,7 +438,7 @@ everyone's avatar: read its source before those pages.
 | Physics                    | Things that fall, roll and stack, the same in every browser; never an engine of your own                                                                                                                                                                                           | `@oncyber/kit-physics`                                                | `docs/games/physics.md`                                  |
 | Talking to a character     | Declare a cast in game.json, offer nearby characters and animate the acting cues                                                                                                                                                                                                   | `@oncyber/game-runtime/townsfolk`                                     | `docs/games/voice-chat.md`                               |
 | Voice and chat             | They already work with no code; optionally place voices, mark voice areas (`setAreas`), join a group (`joinGroup`), show who talks                                                                                                                                                 | `@oncyber/game-runtime/voice`                                         | `docs/games/voice-chat.md`                               |
-| Chat lines over avatars | What a visitor writes stands over their avatar as in the lobby, their own too: give the avatar kit `speech` (`connectSpeech`) plus `selfId`; the game never sees the text | `@oncyber/game-runtime/speech`      | `docs/games/voice-chat.md`                        |
+| Chat lines over avatars    | What a visitor writes stands over their avatar as in the lobby, their own too: give the avatar kit `speech` (`connectSpeech`) plus `selfId`; the game never sees the text                                                                                                          | `@oncyber/game-runtime/speech`                                        | `docs/games/voice-chat.md`                               |
 | Camera and microphone      | A visitor's face, camera or microphone, asked through the page (not yet for a published game)                                                                                                                                                                                      | `@oncyber/game-runtime/media`                                         | `docs/games/media.md`                                    |
 | Live editing               | Keep state across a live swap                                                                                                                                                                                                                                                      | `@oncyber/game-runtime/live`                                          | `docs/games/live.md`                                     |
 | Results                    | One result per finished match; the page shows the card and passes it to the party                                                                                                                                                                                                  | `@oncyber/game-runtime/results`                                       | `docs/games/results.md`                                  |
