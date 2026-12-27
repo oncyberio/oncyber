@@ -759,7 +759,13 @@ export default function GamePage({
                 const view = options?.travelView as
                     | { peers?: unknown }
                     | undefined;
-                const timer = setTimeout(done, 1500);
+                // A Home-aware game can spend 1.8 s staging its party
+                // before two draw frames. Keep the shorter deadline for
+                // everyone else, including older sports builds.
+                const timer = setTimeout(
+                    done,
+                    canCarry && worldTrip?.keepAvatar ? 2300 : 1500
+                );
                 function done() {
                     clearTimeout(timer);
                     arrivalStaged = null;

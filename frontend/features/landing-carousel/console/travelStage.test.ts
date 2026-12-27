@@ -371,7 +371,7 @@ test("a party recovers from a stalled frame without cutting straight to the clap
     }
 });
 
-test("the party waits in motion, aligns only on game readiness, and stands on the court together", async () => {
+test("a game without Home support never replaces the party crouch or pulls away from its fixed camera", async () => {
     const draw = jest.fn(),
         restore = jest.fn();
     jest.spyOn(partyTravel, "takeParty").mockReturnValue({
@@ -398,28 +398,92 @@ test("the party waits in motion, aligns only on game readiness, and stands on th
     const finished = stage.reveal();
     expect(stage.reveal()).toBe(finished);
     jest.advanceTimersByTime(200);
-    expect(draw.mock.lastCall[3]).toBeGreaterThan(0);
-    expect(draw.mock.lastCall[3]).toBeLessThan(ALIGN_MS);
+    expect(draw.mock.lastCall[3]).toBe(0);
     jest.advanceTimersByTime(400);
     await finished;
     expect(draw.mock.lastCall[5]).toBe(0);
-    expect(pose.mock.lastCall[1]).toBe(ALIGN_MS);
+    expect(pose.mock.lastCall[1]).toBe(0);
+    const z = lens.position.z;
     const lifted = stage.rise();
-    expect(rigged.model.visible).toBe(false);
-    expect(rigged.scene.getObjectByName("home-travel-floor")?.visible).toBe(
-        false
-    );
-    const held = pose.mock.calls.length;
+    expect(rigged.model.visible).toBe(true);
+    const last = pose.mock.lastCall[0];
     jest.advanceTimersByTime(350);
-    expect(draw.mock.lastCall[3]).toBeGreaterThan(ALIGN_MS);
+    expect(draw.mock.lastCall[3]).toBeLessThan(-300);
+    expect(draw.mock.lastCall[3]).toBe(pose.mock.lastCall[1]);
     expect(draw.mock.lastCall[5]).toBe(0);
-    jest.advanceTimersByTime(450);
+    expect(pose.mock.lastCall[0]).toBe(last);
+    expect(lens.position.z).toBeCloseTo(z, 6);
+    jest.advanceTimersByTime(400);
+    expect(pose.mock.lastCall[1]).toBe(-700);
+    expect(draw.mock.lastCall[3]).toBe(-700);
+    expect(draw.mock.lastCall[5]).toBe(0);
+    expect(rigged.model.visible).toBe(true);
+    expect(pose.mock.calls.every(([, a]) => a <= 0)).toBe(true);
+    expect(draw.mock.calls.every((call) => call[3] <= 0)).toBe(true);
+    jest.advanceTimersByTime(300);
     await lifted;
-    expect(draw.mock.lastCall[5]).toBe(1);
-    expect(pose.mock.calls.length).toBe(held);
     stage.dispose();
     expect(rigged.model.visible).toBe(true);
     expect(restore).toHaveBeenCalledTimes(1);
+});
+
+// The cover color uses an alpha channel while the live game comes into focus.
+function coverAlpha(overlay: HTMLElement) {
+    const color = overlay.style.backgroundColor;
+    expect(color).toMatch(/^rgba?\(/);
+    return Number(color.slice(0, -1).split(",")[3] ?? 1);
+}
+
+test("older sports reveal the live world during the single Home rise and uncover the native rig at standing", async () => {
+    const { stage, overlay, pose, rigged, light, owner } = setup(
+        undefined,
+        true
+    );
+    await Promise.resolve();
+    jest.advanceTimersByTime(4100);
+    const focused = stage.reveal();
+    jest.advanceTimersByTime(550);
+    await focused;
+    const shade = overlay.querySelector("div");
+    expect(shade).not.toBeNull();
+    expect(coverAlpha(overlay)).toBeGreaterThan(0.8);
+    expect(coverAlpha(overlay)).toBeLessThan(1);
+    const lifted = stage.rise();
+    const last = pose.mock.lastCall[0];
+    const allowInput = jest.fn();
+    void stage.standing.then(allowInput);
+    jest.advanceTimersByTime(375);
+    await Promise.resolve();
+    expect(allowInput).not.toHaveBeenCalled();
+    expect(coverAlpha(overlay)).toBeGreaterThan(0);
+    expect(coverAlpha(overlay)).toBeLessThan(0.2);
+    expect(shade.style.opacity).toBe("");
+    expect(pose.mock.lastCall[0]).toBe(last);
+    expect(pose.mock.lastCall[1]).toBeLessThan(-340);
+    expect(pose.mock.lastCall[1]).toBeGreaterThan(-380);
+    expect(rigged.model.visible).toBe(true);
+    expect(light.beam.w).toBeGreaterThan(0);
+    jest.advanceTimersByTime(220);
+    expect(coverAlpha(overlay)).toBe(0);
+    expect(pose.mock.lastCall[1]).toBeGreaterThan(-700);
+    expect(rigged.scene.getObjectByName("home-travel-floor")?.visible).toBe(
+        false
+    );
+    jest.advanceTimersByTime(150);
+    await Promise.resolve();
+    expect(allowInput).toHaveBeenCalledTimes(1);
+    expect(shade.style.opacity).toBe("");
+    expect(pose.mock.lastCall[1]).toBe(-700);
+    expect(light.beam.w).toBe(1);
+    jest.advanceTimersByTime(100);
+    expect(Number(shade.style.opacity)).toBeGreaterThan(0);
+    expect(Number(shade.style.opacity)).toBeLessThan(1);
+    jest.advanceTimersByTime(195);
+    await lifted;
+    expect(shade.style.opacity).toBe("0");
+    expect(pose.mock.calls.every(([, a]) => a <= 0)).toBe(true);
+    stage.dispose();
+    owner.dispose();
 });
 
 test("a suspended tab cannot keep either side waiting for a frame", async () => {
@@ -655,11 +719,14 @@ test.each([false, true])(
         expect(pose.mock.lastCall[0]).toBe(last);
         expect(pose.mock.lastCall[1]).toBeLessThan(-300);
         expect(pose.mock.lastCall[1]).toBeGreaterThan(-350);
+        expect(coverAlpha(overlay)).toBeGreaterThan(0);
+        expect(coverAlpha(overlay)).toBeLessThan(0.25);
         if (party) {
             expect(draw.mock.lastCall[2]).toBe(last);
             expect(draw.mock.lastCall[3]).toBe(pose.mock.lastCall[1]);
         }
         jest.advanceTimersByTime(260);
+        expect(coverAlpha(overlay)).toBe(0);
         expect(floor.visible).toBe(false);
         expect(pose.mock.lastCall[1]).toBeGreaterThan(-700);
         jest.advanceTimersByTime(170);
@@ -883,14 +950,14 @@ test.each([
                     5
                 );
                 expect(eye.position.y).toBeCloseTo(
-                    (1.54 * avatar.height) / 1.8,
+                    (1.39 * avatar.height) / 1.8,
                     5
                 );
             }
             expect(lastHeading).toBeCloseTo(0, 6);
             // A shallow lift and one push. No last-minute lens reset.
-            expect((maxPitch * 180) / Math.PI).toBeGreaterThan(11);
-            expect((maxPitch * 180) / Math.PI).toBeLessThan(14);
+            expect((maxPitch * 180) / Math.PI).toBeGreaterThan(9);
+            expect((maxPitch * 180) / Math.PI).toBeLessThan(11);
             party.restore();
             expect(root.position.length()).toBe(0);
             expect(root.scale.x).toBe(1);

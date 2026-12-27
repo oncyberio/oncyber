@@ -36,6 +36,7 @@ import {
     setGameButtons,
     subscribeControllerSettings,
 } from "@features/controller/controllerStore";
+import { pendingWorldTravel } from "@utils/nativeWorldTravel";
 import { useOncyberMenuOpen } from "@features/oncyber-menu/menuPlace";
 import { joyConLink } from "@features/controller/joyConLink";
 import { padHardware } from "@features/controller/padHardware";
@@ -244,11 +245,27 @@ export default function GameInputLayer({
                 if (!gamePauseHeld()) send(motion);
             });
         };
+        let releaseArrival: (() => void) | undefined;
         const receive = (event: MessageEvent) => {
             if (!fromGame(event)) return;
             const data = event.data;
             const kind = readGameMessage(data?.type, game)?.kind;
             if (host.receive(kind, data)) return;
+            // Older sports can open the party picker as soon as they hear
+            // entered. Hold only input, so the world keeps drawing the rise.
+            if (kind === "arrival-ready" && !data.homeRise && !releaseArrival) {
+                const trip = pendingWorldTravel();
+                if (
+                    trip?.standing &&
+                    (!trip.fromHome || trip.fromHome.game === game)
+                ) {
+                    host.hold("arrival");
+                    releaseArrival = () => host.release("arrival");
+                    void Promise.race([trip.standing, trip.done]).then(
+                        releaseArrival
+                    );
+                }
+            }
             if (kind === "pad-effects") {
                 void padHardware.play(readPadEffects(data));
                 return;
@@ -286,6 +303,7 @@ export default function GameInputLayer({
         }
         return () => {
             window.removeEventListener("message", receive);
+            releaseArrival?.();
             // The next game hasn't said yet.
             hands.current?.([]);
             unsubscribe();

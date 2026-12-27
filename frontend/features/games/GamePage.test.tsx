@@ -984,6 +984,13 @@ test.each([
         );
         await fromGame({ type: "oncyber:game:home-standing" });
         expect(standing).not.toHaveBeenCalled();
+        if (support && ack) {
+            // A party member can finish loading after the ordinary
+            // 1.5 s fallback and still acknowledge an invisible game rig.
+            await wait(1650);
+            expect(types()).not.toContain("oncyber:game:entered");
+            expect(fallback).not.toHaveBeenCalled();
+        }
         await fromGame({ type: "oncyber:game:arrival-ready", homeRise: ack });
         await wait();
         expect(types()).toContain("oncyber:game:entered");
@@ -1004,6 +1011,65 @@ test.each([
         expect(travel.pendingWorldTravel()).toBeUndefined();
     }
 );
+
+test("an older game keeps drawing during arrival and can open its picker when the Home rise finishes", async () => {
+    const travel = jest.requireActual("@utils/nativeWorldTravel");
+    let allowInput: () => void, finish: () => void;
+    const standing = new Promise<void>((resolve) => {
+        allowInput = resolve;
+    });
+    const fade = new Promise<void>((resolve) => {
+        finish = resolve;
+    });
+    const trip = travel.beginWorldTravel(view, undefined, {
+        game: true,
+        live: {
+            view,
+            mount: () => ({
+                align: async () => {},
+                standing,
+                rise: () => fade,
+                dispose: jest.fn(),
+            }),
+        },
+    });
+    (document.querySelector("[data-world-travel]") as any).animate = jest.fn();
+    await mount();
+    await fromGame({
+        type: "oncyber:game:hello",
+        contract: 3,
+        arrival: { walkable: true },
+    });
+    await wait(300);
+    await fromGame({ type: "oncyber:game:ready" });
+    await fromGame({ type: "oncyber:game:arrival-ready" });
+    await wait();
+    expect(last("oncyber:game:input")).toMatchObject({
+        paused: true,
+        reason: "arrival",
+    });
+    expect(types()).toContain("oncyber:game:entered");
+    expect(types()).not.toContain("oncyber:game:pause");
+    // A concurrent panel still owns the controls after standing.
+    await fromGame({
+        type: "oncyber:game:pad-layout",
+        map: padMap({ jump: { gamepad: "button-a" } }),
+    });
+    await fromGame({ type: "oncyber:game:pad-layout", open: true });
+    expect(controllerRemapOpen()).toBe(true);
+    allowInput();
+    await wait();
+    expect(last("oncyber:game:input")).toMatchObject({
+        paused: true,
+        reason: "controller",
+    });
+    act(() => setControllerRemapOpen(false));
+    expect(last("oncyber:game:input")).toMatchObject({ paused: false });
+    expect(travel.pendingWorldTravel()).toBe(trip);
+    finish();
+    await trip.done;
+    expect(travel.pendingWorldTravel()).toBeUndefined();
+});
 
 test("a lobby trip enters with the lobby's view and the party, then hears who arrived", async () => {
     (isLobbyDestination as jest.Mock).mockReturnValue(true);

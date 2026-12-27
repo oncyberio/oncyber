@@ -20,7 +20,7 @@ import {
     TRAVEL_DISSOLVE_AT_MS,
     WORLD_DISSOLVE_MS,
 } from "@features/lobby/worldTravelTiming";
-import { ALIGN_MS } from "./gameCrouch";
+import { ALIGN_MS, RISE_MS } from "./gameCrouch";
 import { consoleStage } from "@styles/tokens/consoleStage";
 import type { LiveDeparture } from "@utils/nativeWorldTravel";
 import { gameFigure, type GameFigure } from "./gameFigure";
@@ -47,8 +47,12 @@ const swingAt = 3340;
 const focusMs = 500;
 // Reveal the surface during the end of the camera turn, then let it
 // finish before the 700 ms pullback does.
-const floorLeadMs = 180;
-const floorFadeMs = floorLeadMs + 560;
+const floorLeadMs = 150;
+const floorFadeMs = floorLeadMs + 580;
+// An older game begins its own rise on the next frame after entered.
+// Leave two 30 Hz frames for the message and the first standing draw.
+const coveredRiseMs = RISE_MS + 70;
+const uncoverMs = 155;
 // After the clap, queue both sides of a party near the end of the
 // follower's three-second choice (which began 500 ms before the camera).
 const soloRouteAt = 2170;
@@ -125,8 +129,8 @@ export function entryView(aspect = 16 / 9, company = 0) {
         ? 3.42
         : 3.38;
     return {
-        cameraOffset: { x, y: 1.54, z: distance },
-        cameraTargetOffset: { x, y: 0.91, z: 0 },
+        cameraOffset: { x, y: 1.39, z: distance },
+        cameraTargetOffset: { x, y: 0.88, z: 0 },
         avatarHeight: 1.8,
         avatarLift: 0,
         avatarRotation: Math.PI + facing,
@@ -305,7 +309,7 @@ export function frameStage(
     // as the players stand, so leave room for it in the wide shot.
     const angleY =
         mix(pitch, endPitch, ease(ms / 1300)) +
-        3 * radians * Math.sin(Math.PI * clamp(ms / 2500)) ** 2;
+        1.8 * radians * Math.sin(Math.PI * clamp(ms / 2500)) ** 2;
     const flat = mix(distance, view.cameraOffset.z * scale, handoff);
     const up = mix(
         distance * Math.tan(angleY),
@@ -443,6 +447,10 @@ export function liveStage(
             const aligned = new Promise<void>((done) => {
                 openGame = done;
             });
+            let allowInput: () => void;
+            const standing = new Promise<void>((done) => {
+                allowInput = done;
+            });
             let endRise: () => void;
             const risen = new Promise<void>((done) => {
                 endRise = done;
@@ -457,8 +465,11 @@ export function liveStage(
                 focused = false,
                 closed = false;
             let focusAt: number | undefined, riseAt: number | undefined;
-            let keepLocal = false;
-            let opening = false;
+            // Both sports use the Home pose through standing. Only a game
+            // that hid its own body can be visible behind that pose.
+            let gameBodyHidden = false;
+            let riseTime = 0;
+            let opening: HTMLDivElement | undefined;
             let timeout: ReturnType<typeof setTimeout>;
             const motion = window.matchMedia?.(
                 "(prefers-reduced-motion: reduce)"
@@ -516,6 +527,7 @@ export function liveStage(
                 clearTimeout(timeout);
                 openRoute();
                 openGame();
+                allowInput();
                 endRise();
                 try {
                     relight?.(0);
@@ -549,7 +561,14 @@ export function liveStage(
             function draw(now: number) {
                 const dt = Math.max(0, now - last);
                 const rising = riseAt !== undefined;
-                const up = rising ? Math.max(0, now - riseAt) : 0;
+                if (rising) {
+                    // The kit caps simulation steps at 100 ms. A stall must
+                    // not lift the cover while the old rig is still crouched.
+                    riseTime = gameBodyHidden
+                        ? Math.max(0, now - riseAt)
+                        : riseTime + Math.min(100, dt);
+                }
+                const up = Math.min(RISE_MS, riseTime);
                 const reduced = motion?.matches;
                 if (!rising) {
                     // Catch up without skipping the whole attack after a long
@@ -590,43 +609,46 @@ export function liveStage(
                     party?.framing
                 );
                 model.rotation.y = view.avatarRotation;
-                if (rising && together) {
+                if (rising && together && gameBodyHidden) {
                     // Match the sports' widening, upward arc while the SDK
                     // raises the player. It ends before the lineup takes input.
                     pullBack(lens, source.height, width / height, together, up);
                 }
                 // Both renderers plant their shoes. Finish at the actual
                 // game lens height as Home settles into the same stance.
-                if (rising && keepLocal)
+                if (rising)
                     lens.position.y -=
-                        readyDrop(source.height) * ease(up / 700);
-                // When the game accepted the Home rise, it will draw the
-                // native party together. Hold every avatar until that frame.
-                const fade =
-                    rising && !keepLocal
-                        ? ease((up - 545) / 180)
-                        : together
-                        ? 0
-                        : ease(focus);
-                const spread = ease((elapsed - 80) / 780);
-                // The camera can frame the next world without changing the
-                // stance. Continue the held sample right up to frame zero
-                // of the original stand-up clip on both avatar renderers.
-                const alignment = keepLocal
-                    ? -Math.min(700, up)
-                    : step.alignmentMs;
-                // Only an acknowledged game has drawn the world without
-                // its own player. Keep the cover intact until then.
-                const floorTime = (focus - 1) * focusMs + floorLeadMs + up;
-                if (keepLocal && !reduced && floorTime > 0) openBackdrop();
-                const floor = keepLocal
-                    ? 1 - ease(floorTime / floorFadeMs)
-                    : rising
+                        readyDrop(source.height) * ease(up / RISE_MS);
+                const handover = gameBodyHidden
                     ? 0
-                    : 1;
-                // Keep Home's colours until the game confirms that its
-                // native avatars are hidden. Meet the new light as we stand.
-                if (keepLocal) relight?.(ease(floorTime / (floorLeadMs + 660)));
+                    : ease((riseTime - coveredRiseMs) / uncoverMs);
+                const fade = together ? handover : ease(focus);
+                const spread = ease((elapsed - 80) / 780);
+                // The positive alignment clock interpolates into the SDK
+                // crouch. Sports hold the actual stride instead, then run
+                // the same stand clip on the leader and companions.
+                const alignment = sport ? (up ? -up : 0) : step.alignmentMs;
+                const floorTime = (focus - 1) * focusMs + floorLeadMs + up;
+                if (sport && !reduced && floorTime > 0) {
+                    if (!opening) opening = openBackdrop();
+                    // A stalled frame must not let the light overtake the
+                    // movement. The backdrop and feet share one clock.
+                    const reveal = ease(floorTime / (floorLeadMs + 500));
+                    overlay.style.backgroundColor =
+                        consoleStage.dark +
+                        Math.round((1 - reveal) * 255)
+                            .toString(16)
+                            .padStart(2, "0");
+                    if (!gameBodyHidden && handover) {
+                        // Do not change the opacity of the filter's parent.
+                        // It would lose the live world as its backdrop.
+                        opening.style.opacity = String(1 - handover);
+                        if (together)
+                            canvas.style.opacity = opening.style.opacity;
+                    }
+                }
+                const floor = sport ? 1 - ease(floorTime / floorFadeMs) : 1;
+                relight?.(ease(floorTime / (floorLeadMs + 660)));
                 wall?.update(
                     step.dissolve,
                     elapsed,
@@ -636,11 +658,9 @@ export function liveStage(
                     floor
                 );
                 halo.tick(step.halo + up, floor);
-                if (!rising || keepLocal) {
-                    if (pose && step.time >= TRAVEL_ISOLATE_MS)
-                        pose(step.time, alignment, 1 - focus);
-                    else source.idle(now, dt);
-                }
+                if (pose && step.time >= TRAVEL_ISOLATE_MS)
+                    pose(step.time, alignment, 1 - focus);
+                else source.idle(now, dt);
                 // The lens belongs to the main scene. The other renderer
                 // cannot update its parent, so publish the final pitch first.
                 lens.updateMatrixWorld(true);
@@ -651,7 +671,7 @@ export function liveStage(
                             lens,
                             view.avatarRotation,
                             step.time,
-                            keepLocal ? alignment : alignment + up,
+                            alignment,
                             spread,
                             fade,
                             dt,
@@ -683,12 +703,7 @@ export function liveStage(
                         light.scale.setScalar(size * (1 - fade));
                     });
                 }
-                contacts.update(
-                    rising && !keepLocal,
-                    party ? fade : 1,
-                    lens,
-                    guestLens
-                );
+                contacts.update(false, party ? fade : 1, lens, guestLens);
                 source.render(lens);
                 last = now;
                 if (elapsed >= routeAt) {
@@ -700,7 +715,8 @@ export function liveStage(
                     clearTimeout(timeout);
                     openGame();
                 }
-                if (rising && !keepLocal && fade >= 1) {
+                if (up === RISE_MS) allowInput();
+                if (handover === 1) {
                     clearTimeout(timeout);
                     endRise();
                 }
@@ -718,7 +734,11 @@ export function liveStage(
                     if (
                         !closed &&
                         (!focused ||
-                            (riseAt !== undefined && now - riseAt < 725))
+                            (riseAt !== undefined &&
+                                riseTime <
+                                    (gameBodyHidden
+                                        ? RISE_MS
+                                        : coveredRiseMs + uncoverMs)))
                     )
                         frame = requestAnimationFrame(tick);
                 } catch {
@@ -737,19 +757,35 @@ export function liveStage(
                 return aligned;
             }
             function openBackdrop() {
-                if (opening) return;
-                opening = true;
-                // Start with the same dark backing inside the opening
-                // too. Otherwise it punches straight through to the court.
-                if (keepLocal)
-                    overlay.animate?.(
-                        [
-                            { backgroundColor: consoleStage.dark },
-                            { backgroundColor: "transparent" },
-                        ],
-                        { duration: 300 + floorLeadMs, easing: "ease-in-out" }
-                    );
-                overlay.style.background = "transparent";
+                // Older games draw their own body. Keep that part of the
+                // live scene out of focus until the two rigs agree again.
+                if (!gameBodyHidden) {
+                    const focus = document.createElement("div");
+                    const span =
+                        view.cameraOffset.z *
+                        Math.tan((view.fov * radians) / 2);
+                    const radius = together ? 141 : 96;
+                    const blur = "blur(min(4.8vh,42px))";
+                    const supported =
+                        window.CSS?.supports?.("backdrop-filter", blur) ||
+                        window.CSS?.supports?.("-webkit-backdrop-filter", blur);
+                    const mask = `radial-gradient(ellipse ${radius / span}vh ${
+                        138 / span
+                    }vh at 50% 51%, black 49%, transparent 100%)`;
+                    Object.assign(focus.style, {
+                        position: "absolute",
+                        inset: "0",
+                        backdropFilter: blur,
+                        webkitBackdropFilter: blur,
+                        background: supported
+                            ? "transparent"
+                            : consoleStage.dark,
+                        maskImage: mask,
+                        webkitMaskImage: mask,
+                    });
+                    overlay.prepend(focus);
+                    return focus;
+                }
                 // Start the opening around the local rig, which is off
                 // center in a party. The rim moves past the companions
                 // and the horizon before it loses its last light.
@@ -787,15 +823,16 @@ export function liveStage(
                         { transform: "scale(5)", opacity: 0 },
                     ],
                     {
-                        duration: 530 + (keepLocal ? floorLeadMs : 0),
+                        duration: 530 + floorLeadMs,
                         easing: "cubic-bezier(.34,.1,.47,1)",
                         fill: "forwards",
                     }
                 );
+                return shade;
             }
             function rise() {
                 if (
-                    (!keepLocal && (!party || !together)) ||
+                    !sport ||
                     closed ||
                     !focused ||
                     document.hidden ||
@@ -803,13 +840,9 @@ export function liveStage(
                 )
                     return Promise.resolve();
                 if (riseAt === undefined) {
-                    // For an acknowledged Home arrival the game draws
-                    // the court and keeps its own rig hidden until standing.
-                    riseAt = performance.now();
-                    model.visible = keepLocal;
-                    openBackdrop();
-                    overlay.style.pointerEvents = "none";
-                    timeout = setTimeout(endRise, 950);
+                    riseAt = last = performance.now();
+                    if (gameBodyHidden) overlay.style.pointerEvents = "none";
+                    timeout = setTimeout(endRise, gameBodyHidden ? 950 : 1150);
                     tick(riseAt);
                 }
                 return risen;
@@ -819,10 +852,11 @@ export function liveStage(
             return {
                 align: () => route,
                 reveal,
-                rise: together ? rise : undefined,
+                rise: sport ? rise : undefined,
+                standing: sport ? standing : undefined,
                 keepAvatar: sport
                     ? () => {
-                          keepLocal = true;
+                          gameBodyHidden = true;
                           return { rise, standing: endRise };
                       }
                     : undefined,

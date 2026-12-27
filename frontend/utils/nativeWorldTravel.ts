@@ -17,6 +17,8 @@ export type LiveDeparture = {
               reveal?(): Promise<void>;
               /** Keep the rest of the party in the shot as the local rig rises. */
               rise?(): Promise<void>;
+              /** Permit older games to open their picker once the cast is upright. */
+              standing?: Promise<void>;
               keepAvatar?: KeepAvatar;
               dispose(): void;
           }
@@ -30,6 +32,7 @@ export type WorldTravel = {
     align?: () => Promise<void>;
     reveal?: () => Promise<void>;
     rise?: () => Promise<void>;
+    standing?: Promise<void>;
     keepAvatar?: KeepAvatar;
     view?: LobbyTravelView;
     /**
@@ -188,6 +191,7 @@ export function beginWorldTravel(
         align: live?.align,
         reveal: live?.reveal,
         rise: live?.rise,
+        standing: live?.standing,
         keepAvatar: live?.keepAvatar,
         view: view || undefined,
         ready: false,
