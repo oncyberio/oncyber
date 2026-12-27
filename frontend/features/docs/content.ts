@@ -84,6 +84,8 @@ export function aboutPage(): AboutPage {
 const DIR = path.join(process.cwd(), "content", "docs");
 
 function parse(slug: string, raw: string): DocPage {
+    // Treat docs checked out with Windows line endings like the deployed files.
+    raw = raw.replace(/\r\n/g, "\n");
     const match = raw.match(/^---\n([\s\S]*?)\n---\n/);
     const meta: Record<string, string> = {};
     (match?.[1] || "").split("\n").forEach((line) => {
@@ -123,12 +125,7 @@ export interface FeaturedSpace {
     description?: string;
 }
 
-/**
- * The site an agent's commands must name when this deployment is not
- * oncyber.io (a preview, a development server, someone's own copy): the
- * `oncyber` command publishes to oncyber.io unless told otherwise. Empty
- * on production.
- */
+/** Only add deployment-specific instructions on development and preview sites. */
 export function publishSite(
     origin: string,
     env: Record<string, string | undefined> = {
@@ -138,43 +135,26 @@ export function publishSite(
     return env.NEXT_PUBLIC_VERCEL_ENV === "production" ? "" : origin;
 }
 
-/**
- * What an agent is told on a site that is not oncyber.io: every command
- * that talks to a site names this one. Nothing when `site` is empty.
- */
 export function siteNote(site: string) {
     if (!site) return [];
     return [
-        `This site is ${site}, not oncyber.io, and the \`oncyber\` command`,
-        "talks to oncyber.io unless told otherwise. Publish here, not there:",
-        `make a new project with \`npx oncyber@latest new <id> --name "Its Name" --site ${site}\``,
-        "(that writes the site into its `package.json`, so the commands run",
-        "from its folder need no flag). If a project already targets another",
-        "site, confirm the destination first. For an existing project here,",
-        `put \`"oncyber": { "site": "${site}" }\` in its \`package.json\`, or`,
-        `add \`--site ${site}\` to \`login\`, \`publish\`, \`live\` and every`,
-        "`world` command. The sign-in is this site's own.",
+        `This site is ${site}. Only use it for an explicit test on this deployment.`,
+        `For that test, substitute ${site} for \`<site>\` in every command.`,
+        `Start a test project with \`npx oncyber@latest new <id> --name "Its Name" --site ${site}\`.`,
+        `That stores \`"oncyber": { "site": "${site}" }\` in the test project.`,
         "",
     ];
 }
 
-/**
- * The games guide as an agent on `site` should read it: the note first,
- * and the three places that name oncyber.io for a new game say this site.
- * The guide itself is unchanged when `site` is empty (production).
- */
 export function guideForSite(body: string, site: string) {
     if (!site) return body;
     const note = siteNote(site)
         .map((line) => (line ? `> ${line}` : ""))
         .join("\n");
-    const here = body
-        .split('npx oncyber@latest new <id> --name "Its Name"')
-        .join(`npx oncyber@latest new <id> --name "Its Name" --site ${site}`)
-        .split("prints its link on oncyber.io")
-        .join("prints its link on this site")
-        .split("`https://oncyber.io/games/<id>`")
-        .join(`\`${site}/games/<id>\``);
+    const here = body.replace(
+        `\`<site>/games/<id>\``,
+        `\`${site}/games/<id>\``
+    );
     return `${note}\n${here}`;
 }
 
@@ -196,7 +176,7 @@ export function llmsText(
         "meets and travels between them with the same identity and avatar.",
         "Each page below is also available as Markdown by adding .md to its URL.",
         "",
-        "## For AI agents: publish to Oncyber",
+        "## Where to publish",
         "",
         "Inspect the folder before editing. Read the brief, game.json, package.json",
         "and the entry point if present. If several projects fit, ask which one.",
@@ -211,27 +191,37 @@ export function llmsText(
         "as an unlisted draft that anyone with the link can play. Updating a",
         "published game can change what people see at its existing link.",
         "",
+        "Before the first publish, use the creator's choice. If they haven't chosen, ask",
+        '"Where should I publish this? OO (oo.gg) is for games. Oncyber (oncyber.com)',
+        'is for art, galleries and social hangouts." Wait for their answer.',
+        "Both use the same SDK. For updates, keep the original site. If the request",
+        "and project disagree, confirm the destination before publishing.",
+        "",
+        "Replace `<site>` in the commands with the chosen URL. Use `--site https://oo.gg`",
+        "for OO or `--site https://www.oncyber.com` for Oncyber. Use the same site",
+        "for sign-in and publishing. If publishing is unavailable, explain why and",
+        "stop. Never switch sites or publish to both without permission.",
+        "Publishing creates a shareable draft. Homepage placement is separate.",
+        "",
         ...siteNote(site),
-        "Asked to publish something on Oncyber, or to make a game or any",
+        "Asked to publish on either platform, or to make a game or any",
         `interactive 3D experience for it? Read ${origin}/games/llms.txt first`,
         "and do every step yourself with the `oncyber` command (npm package",
         "`oncyber`, Node 22.18 or newer): the person you work for types",
         "nothing in a terminal. If sign-in is needed, they click",
-        "Authorize on the link `npx oncyber login` prints (it also opens it",
+        "Authorize on the link `npx oncyber login --site <site>` prints (it also opens it",
         "where it can). Give them that link every time: it works on any",
         "device, their phone too, and for a day. Working in the cloud (no",
         "browser of theirs on your machine)? Ask them to paste back the code",
-        "the page shows after Authorize, then run `npx oncyber login --code",
+        "the page shows after Authorize, then run `npx oncyber login --site <site> --code",
         '<code>`. If the command says "not approved yet", run it again: it',
         "waits on the same link. For a three.js project without the SDK,",
         'follow the guide’s "Bring an experience you already made". From',
-        `an empty folder: \`npx oncyber@latest new <id> --name "Its Name"${
-            site ? ` --site ${site}` : ""
-        }\``,
+        'an empty folder: `npx oncyber@latest new <id> --name "Its Name"`',
         "(an empty space to build on, where people already walk around and see",
         "each other), `cd <id> && npm install`, `npm install",
         "--save-dev playwright`, `npx oncyber check` (1 to 3 minutes: give it",
-        "a long timeout), `npx oncyber login`, `npx oncyber publish` (prints",
+        "a long timeout), `npx oncyber login --site <site>`, `npx oncyber publish --site <site>` (prints",
         "the link visitors open).",
         "",
         "On phones, keep the SDK's lobby thumbpad. Declare movement, jump",
