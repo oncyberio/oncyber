@@ -382,7 +382,6 @@ export function partyStage({
             ? clamp(touch, party.body * 0.25, right - reach)
             : party.row[people].column;
         const room = shelf ? column : right - reach;
-        const x = right - column / 2;
         const radius = 0.44 * column;
         const flat = Math.max(minRingHeight / 2, radius * ringTilt);
         const above =
@@ -391,14 +390,34 @@ export function partyStage({
                 : touch - flat;
         // Aim at ankle height. If a guest stands in that column, keep
         // even the top of the caption clear of their shoes.
-        let feet = Math.max(floor(x), front - 0.06 * party.body);
+        let feet = front - 0.06 * party.body;
         if (shelf) {
+            // Beyond a 16:9 desktop, give the invite a fifth of the extra
+            // width. Keep it close to the avatar and clear of the shelf.
+            const extra = width - Math.max(1440, (16 * height) / 9);
+            right -= clamp(
+                0,
+                extra / 5,
+                Math.min(0.07 * party.body, right - column - reach)
+            );
             for (const guest of stood.slice(1)) {
                 if (guest.x + guest.column / 2 <= right - column) break;
-                feet = Math.max(feet, guest.feet + 6 + above);
+                const below = guest.feet + 6 + above;
+                // A full caption can be taller than the minimum tap target.
+                // If it won't fit below the shoes, clear them on the left.
+                if (extra > 0 && below + flat > limit) {
+                    right = clamp(
+                        reach + column,
+                        guest.x - guest.column / 2,
+                        right
+                    );
+                    continue;
+                }
+                feet = Math.max(feet, below);
             }
         }
-        feet = Math.min(feet, limit - flat);
+        const x = right - column / 2;
+        feet = Math.min(Math.max(floor(x), feet), limit - flat);
         const top = feet - above;
         return {
             x,

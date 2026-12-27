@@ -24,6 +24,7 @@ export const WORLD_ARRIVAL_FADE_MS = 320;
 
 export interface WorldArrival {
     align?: () => Promise<void>;
+    keepAvatar?: () => () => void;
     view: LobbyTravelView;
     /** Take the cover away: faded when the game is staged, at once (`now`)
      * when something went wrong. Safe to call again. */
@@ -46,6 +47,7 @@ export function claimWorldArrival(
     }
     trip.claimed = true;
     let lifted = false;
+    let rise = trip.rise;
     const end = () => finishWorldTravel(trip);
     const timer = setTimeout(() => lift(true), WORLD_ARRIVAL_COVER_MS);
     function lift(now = false) {
@@ -61,6 +63,21 @@ export function claimWorldArrival(
             !cover?.animate ||
             window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
         if (still) return end();
+        if (rise) {
+            // Keep the live rigs over the court until the game draws the
+            // standing player. Never leave a stalled frame over the game.
+            const cutoff = setTimeout(end, 1200);
+            const release = () => {
+                clearTimeout(cutoff);
+                end();
+            };
+            try {
+                rise().then(release, release);
+            } catch {
+                release();
+            }
+            return;
+        }
         let frames: Keyframe[] = [{ opacity: 1 }, { opacity: 0 }];
         if (trip.align) {
             // Swap rigs in one frame. Even a small difference between game
@@ -93,9 +110,16 @@ export function claimWorldArrival(
     }
     return {
         view: trip.view,
+        keepAvatar:
+            trip.keepAvatar &&
+            (() => {
+                const retained = trip.keepAvatar();
+                rise = retained.rise;
+                return retained.standing;
+            }),
         lift,
-        // Home has already settled before navigation. Keep the group in
-        // view until the destination has rendered, even on a cold load.
+        // The stage and game can load concurrently. The lens reaches the
+        // shared handoff only after the destination has drawn.
         align: trip.reveal ?? trip.align,
     };
 }

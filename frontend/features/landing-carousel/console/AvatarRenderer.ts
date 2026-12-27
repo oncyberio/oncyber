@@ -1,3 +1,4 @@
+import { arrivalLight } from "./arrivalLight";
 import { shareGameFigure } from "./gameFigure";
 import {
     BufferAttribute,
@@ -30,7 +31,8 @@ export function shade(
     mesh: Body,
     id: string,
     dye: { value: Color },
-    tinted: { value: number }
+    tinted: { value: number },
+    light = arrivalLight(mesh)
 ) {
     mesh.frustumCulled = false;
     const [start, end, gain] = shirtMasks[id] ?? [0, 0, 1];
@@ -41,6 +43,9 @@ export function shade(
     // Preserve the shadows in the baked cloth and catch warm and cool
     // screen light on opposite edges of the silhouette.
     mesh.material.onBeforeCompile = (shader) => {
+        shader.uniforms.arrivalBeam = { value: light.beam };
+        shader.uniforms.arrivalFill = { value: light.fill };
+        shader.uniforms.arrivalSun = { value: light.sun };
         shader.uniforms.dye = dye;
         shader.uniforms.tinted = tinted;
         shader.uniforms.gain = { value: gain };
@@ -58,6 +63,7 @@ export function shade(
             );
         shader.fragmentShader =
             varyings +
+            "uniform vec4 arrivalBeam; uniform vec3 arrivalFill, arrivalSun;\n" +
             "uniform vec3 dye; uniform float tinted; uniform float gain;\n" +
             shader.fragmentShader.replace(
                 "#include <opaque_fragment>",
@@ -67,9 +73,13 @@ export function shade(
                 float luma = dot(outgoingLight, vec3(.28, .56, .16));
                 vec3 cloth = dye * pow(max(.001, luma), .65) * gain;
                 outgoingLight = mix(outgoingLight, cloth, fabric * tinted);
+                vec3 fabricColor = outgoingLight;
                 outgoingLight *= .98 + .21 * n.y - .09 * n.x;
                 outgoingLight += rim * max(0.0, n.y * .32 + .58)
                     * (vec3(.62,.71,1.) * max(0.,n.x) + vec3(1.,.71,.41) * max(0.,-n.x));
+                vec3 sunDir = mat3(viewMatrix) * arrivalBeam.xyz;
+                vec3 daylight = arrivalFill + arrivalSun * max(0., dot(n, sunDir));
+                outgoingLight = mix(outgoingLight, fabricColor * daylight, arrivalBeam.w);
                 #include <opaque_fragment>
             `
             );
@@ -398,7 +408,7 @@ export function createAvatarRenderer(
             model.scale.setScalar(Math.min(1, tallest / height));
             try {
                 const animate = makeIdle(model);
-                if (renderer) shade(mesh, id, dye, tinted);
+                if (renderer) shade(mesh, id, dye, tinted, arrivalLight(model));
                 const raster = cpu?.createSoftwareAvatar(
                     software,
                     camera,

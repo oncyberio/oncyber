@@ -167,3 +167,44 @@ test("a failed browser animation still releases the game", async () => {
     expect(cover()).toBeNull();
     expect(pendingWorldTravel()).toBeUndefined();
 });
+
+test.each(["finished", "stalled", "replaced", "rejected"])(
+    "the companion stays through the rise and releases once when %s",
+    async (result) => {
+        let settle: () => void;
+        const rising = new Promise<void>((resolve) => (settle = resolve));
+        const dispose = jest.fn();
+        const rise = jest.fn(() =>
+            result === "rejected"
+                ? Promise.reject(new Error("lost context"))
+                : rising
+        );
+        const travel = beginWorldTravel(view, undefined, {
+            game: true,
+            live: {
+                view,
+                mount: () => ({ align: async () => {}, rise, dispose }),
+            },
+        });
+        const first = cover();
+        const fade = jest.fn();
+        (first as any).animate = fade;
+        const arrival = claimWorldArrival(false);
+        arrival.lift();
+        arrival.lift();
+        expect(rise).toHaveBeenCalledTimes(1);
+        expect(fade).not.toHaveBeenCalled();
+        expect(cover()).toBe(first);
+        expect(dispose).not.toHaveBeenCalled();
+        if (result === "stalled") jest.advanceTimersByTime(1200);
+        if (result === "finished") settle();
+        const next = result === "replaced" ? beginWorldTravel(view) : undefined;
+        await travel.done;
+        settle();
+        await Promise.resolve();
+        jest.advanceTimersByTime(1500);
+        expect(dispose).toHaveBeenCalledTimes(1);
+        expect(cover()).not.toBe(first);
+        expect(pendingWorldTravel()).toBe(next);
+    }
+);

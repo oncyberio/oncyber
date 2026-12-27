@@ -1102,10 +1102,16 @@ export const Shell = styled.div`
             &[aria-pressed="true"] svg {
                 color: ${ui.active};
             }
-            /* A phone's footer is full. Up here it covers nobody. */
+            /* Reserve the line directly below the tabs for readiness.
+               The next one belongs to the names over the players. */
             @media (max-width: 740px) and (min-height: 511px) {
                 position: fixed;
-                top: calc(var(--head) + 6dvh);
+                top: var(--head);
+                max-width: calc(100vw - 2 * var(--pad));
+                small {
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                }
                 left: var(--pad);
                 background: ${ui.glass};
                 color: ${white};
@@ -1114,6 +1120,15 @@ export const Shell = styled.div`
                 border-radius: 24px;
                 padding: 0 14px;
                 min-height: 38px;
+            }
+            @media (max-height: 835px) and (max-width: 960px) {
+                small {
+                    width: 1px;
+                    height: 1px;
+                    overflow: hidden;
+                    position: absolute;
+                    clip-path: inset(50%);
+                }
             }
         }
         /* The line under the title says it already. */

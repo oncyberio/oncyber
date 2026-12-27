@@ -20,6 +20,7 @@ import { portraitStage } from "./display";
 /** A desktop, laptops, a tablet both ways, phones both ways, a wide window. */
 const windows: [width: number, height: number][] = [
     [1440, 900],
+    [1728, 838],
     [1920, 1080],
     [2560, 1440],
     [1366, 768],
@@ -265,13 +266,16 @@ describe.each(windows)("in a window of %i by %i", (width, height) => {
 });
 
 test.each([
-    [1024, 768],
-    [1280, 800],
-    [1440, 900],
-    [1920, 1080],
+    [1024, 768, 0],
+    [1280, 800, 0],
+    [1440, 900, 0],
+    [1440, 675, 0],
+    [1920, 1080, 0],
+    [1728, 838, 42.82],
+    [3456, 1676, 85.64],
 ])(
     "the invite ring sits beside the visitor's ankles at %i by %i",
-    (width, height) => {
+    (width, height, gap) => {
         const { shelf, wall } = stageRoom(width, height);
         const { people, marker } = partyStage({
             width,
@@ -282,9 +286,11 @@ test.each([
         expect(marker.feet).toBeGreaterThan(wall(marker.x) + 0.07 * height);
         expect(marker.feet).toBeCloseTo(people[0].feet - 0.06 * people[0].body);
         const visitor = people[0];
-        expect(marker.hit.left + marker.hit.width).toBeCloseTo(
-            visitor.hit.left
-        );
+        const right = marker.hit.left + marker.hit.width;
+        expect(visitor.hit.left - right).toBeCloseTo(gap);
+        expect(marker.x).toBeCloseTo(right - marker.hit.width / 2);
+        expect(marker.label.right).toBeCloseTo(right);
+        expect(marker.label.room).toBeCloseTo(marker.hit.width);
         expect(marker.radius * 2).toBeGreaterThan(0.18 * visitor.body);
         expect(marker.radius * 2).toBeLessThan(0.25 * visitor.body);
         expect(marker.hit.left).toBeGreaterThan(shelf.right);
@@ -296,6 +302,32 @@ test.each([
         );
     }
 );
+
+test("a wide avatar leaves the invite's whole column outside the shelf", () => {
+    const width = 1728,
+        height = 838;
+    const { shelf } = stageRoom(width, height);
+    const { marker } = partyStage({
+        width,
+        height,
+        people: 2,
+        marker: true,
+        wide: [true],
+    });
+    expect(marker.hit.left).toBeCloseTo(shelf.right + 4);
+    expect(marker.label.right - marker.label.room).toBeCloseTo(marker.hit.left);
+});
+
+test("a short wide window keeps the full invite caption clear of both guests", () => {
+    const { marker, people } = partyStage({
+        width: 1728,
+        height: 417,
+        people: 3,
+        marker: true,
+    });
+    expect(marker.label.room).toBeGreaterThan(inviteCaptionWidth);
+    for (const { hit } of people) expect(meets(marker.hit, hit)).toBe(false);
+});
 
 test("a short phone leaves room for the measured game title below the invite", () => {
     for (const people of [1, 2, 7]) {

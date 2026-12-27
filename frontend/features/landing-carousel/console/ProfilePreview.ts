@@ -1,3 +1,4 @@
+import { bindArrivalLight } from "./arrivalNodeLight";
 import { shareGameFigure } from "./gameFigure";
 import { PerspectiveCamera, Scene, WebGPURenderer } from "three/webgpu";
 import { cubicBezier } from "framer-motion";
@@ -153,6 +154,7 @@ export function createProfilePreview(
                 onProfileReady: resume,
             });
             if (signal.aborted) return model.dispose();
+            bindArrivalLight(model.root);
             if (model.vrm)
                 pose = bindGamePose(
                     (name) => model.vrm.humanoid.getNormalizedBoneNode(name),

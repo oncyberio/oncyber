@@ -1,8 +1,9 @@
 import { isVrm0, type LobbyAvatar } from "@features/lobby/webgpu/avatarAdapter";
 import {
     sampleGameDeparture,
+    sampleGameRise,
     bindGameCrouch,
-    GAME_CROUCH_MS,
+    ALIGN_MS,
     gameCrouchWeight,
 } from "./gameCrouch";
 
@@ -12,13 +13,17 @@ export function bindProfileTravel(model: LobbyAvatar) {
     // The adapter returns false before its optional travel clips are ready.
     // Keep the same choice for the entire trip, even if they arrive mid-jump.
     let authored = true;
-    const travel = (elapsed: number) =>
-        (authored &&= !!model.sampleTravelPose?.(sampleGameDeparture(elapsed)));
-    if (!vrm) return travel;
+    const travel = (elapsed: number, up = 0) =>
+        (authored &&= !!model.sampleTravelPose?.(
+            up > 0 ? sampleGameRise(elapsed, up) : sampleGameDeparture(elapsed)
+        ));
+    const unrigged = (elapsed: number, alignmentMs = 0) =>
+        travel(elapsed, -alignmentMs);
+    if (!vrm) return unrigged;
     const { humanoid } = vrm;
     const bone = (name: string) => humanoid.getNormalizedBoneNode(name);
     const hips = bone("hips");
-    if (!hips) return travel;
+    if (!hips) return unrigged;
     // The portrait may be leaning or jumping when Play is pressed. Take the
     // hip origin from the bind pose and leave the displayed frame untouched.
     const original = humanoid.getNormalizedPose();
@@ -27,22 +32,37 @@ export function bindProfileTravel(model: LobbyAvatar) {
     humanoid.setNormalizedPose(original);
     const crouch = bindGameCrouch(bone, rest, isVrm0(vrm));
     const commit = () => vrm.update(0);
-    return (elapsed: number, alignmentMs = 0, group = 0) => {
-        const weight = gameCrouchWeight(alignmentMs);
-        if (!weight && travel(elapsed)) return;
-        // The idle supplies the remaining fingers and accessories. The
-        // matched joints stay fixed until the game can take over.
+    return (elapsed: number, alignmentMs = 0, _group = 0) => {
+        if (alignmentMs < 0) {
+            const up = -alignmentMs;
+            if (travel(elapsed, up)) crouch.apply(0, commit, elapsed, up);
+            else {
+                model.sampleTravelPose?.({
+                    name: "IDLE",
+                    time: (elapsed + up) / 1000,
+                });
+                crouch.rise(up / 1000, commit);
+            }
+            return;
+        }
+        // The game takes the lead at ALIGN_MS. Friends still in the shot
+        // use the same elapsed-time rise as the kit, even after a slow frame.
+        if (alignmentMs > ALIGN_MS) {
+            const seconds = (alignmentMs - ALIGN_MS) / 1000;
+            model.sampleTravelPose?.({ name: "IDLE", time: seconds });
+            crouch.rise(seconds, commit);
+            return;
+        }
+        if (authored) crouch.anchor(elapsed);
+        if (alignmentMs < ALIGN_MS && travel(elapsed)) {
+            crouch.apply(gameCrouchWeight(alignmentMs), commit, elapsed);
+            return;
+        }
         model.sampleTravelPose?.({
             name: "IDLE",
-            time:
-                (authored ? Math.max(0, elapsed - GAME_CROUCH_MS) : elapsed) /
-                1000,
+            time: authored ? 0 : elapsed / 1000,
         });
-        if (!weight) return;
-        if (weight < 1) {
-            crouch.rememberIdle();
-            travel(elapsed);
-        }
-        crouch.apply(weight, commit, group);
+        const weight = gameCrouchWeight(alignmentMs, authored ? 0 : elapsed);
+        if (weight) crouch.apply(weight, commit);
     };
 }

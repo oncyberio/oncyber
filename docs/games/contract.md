@@ -300,6 +300,16 @@ The session tries at most three replacement canvases per visit. Observe
    `entered` then reveals the game; `connectPage()` hands it on as the
    `revealed` event. The starter's `src/host.js`
    (`games/empty-space/src/host.js`) is this order in full.
+   For a continuous Home arrival a walkable game can advertise
+   `arrival.homeRise: true` in `hello`. The page offers a live avatar with
+   top-level `homeRise: true` in `enter` only when the live stage is available.
+   A game accepting the offer draws the scene without its local body and
+   acknowledges with `homeRise: true` in `arrival-ready`. Home keeps its rig
+   through the 700 ms rise from `entered`. After drawing the standing player
+   the game posts `home-standing` once. The page then releases the live rig,
+   with a bounded timeout if the game stalls. Without the offer and
+   acknowledgement, the normal arrival path applies.
+
 5. **Declare `arrival` and `party` in `game.json`:**
 
     ```json

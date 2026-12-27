@@ -940,6 +940,71 @@ test("a trip from another world is staged under its last frame, as the lobby's i
     expect(travel.pendingWorldTravel()).toBeUndefined();
 });
 
+test.each([
+    [true, true],
+    [false, true],
+    [true, false],
+])(
+    "Home keeps the live rig only when game support is %s and acknowledgement is %s",
+    async (support, ack) => {
+        const travel = jest.requireActual("@utils/nativeWorldTravel");
+        let finish: () => void;
+        const done = new Promise<void>((resolve) => {
+            finish = resolve;
+        });
+        const standing = jest.fn(() => finish());
+        const rise = jest.fn(() => done);
+        const dispose = jest.fn();
+        const fallback = jest.fn(async () => {});
+        const keepAvatar = jest.fn(() => ({ rise, standing }));
+        const trip = travel.beginWorldTravel(view, undefined, {
+            game: true,
+            live: {
+                view,
+                mount: () => ({
+                    align: async () => {},
+                    rise: fallback,
+                    dispose,
+                    keepAvatar,
+                }),
+            },
+        });
+        (document.querySelector("[data-world-travel]") as any).animate =
+            jest.fn();
+        await mount();
+        await fromGame({
+            type: "oncyber:game:hello",
+            contract: 3,
+            arrival: { walkable: true, homeRise: support },
+        });
+        await wait(300);
+        await fromGame({ type: "oncyber:game:ready" });
+        expect(last("oncyber:game:enter").homeRise).toBe(
+            support ? true : undefined
+        );
+        await fromGame({ type: "oncyber:game:home-standing" });
+        expect(standing).not.toHaveBeenCalled();
+        await fromGame({ type: "oncyber:game:arrival-ready", homeRise: ack });
+        await wait();
+        expect(types()).toContain("oncyber:game:entered");
+        if (support && ack) {
+            expect(keepAvatar).toHaveBeenCalledTimes(1);
+            expect(rise).toHaveBeenCalledTimes(1);
+            expect(fallback).not.toHaveBeenCalled();
+            expect(dispose).not.toHaveBeenCalled();
+            await fromGame({ type: "oncyber:game:home-standing" });
+            await fromGame({ type: "oncyber:game:home-standing" });
+            expect(standing).toHaveBeenCalledTimes(1);
+        } else {
+            expect(fallback).toHaveBeenCalledTimes(1);
+            expect(keepAvatar).not.toHaveBeenCalled();
+        }
+        await trip.done;
+        expect(dispose).toHaveBeenCalledTimes(1);
+        expect(travel.pendingWorldTravel()).toBeUndefined();
+    }
+);
+
 test("a lobby trip enters with the lobby's view and the party, then hears who arrived", async () => {
     (isLobbyDestination as jest.Mock).mockReturnValue(true);
     (readLobbyGroupCohort as jest.Mock).mockReturnValue(cohort);

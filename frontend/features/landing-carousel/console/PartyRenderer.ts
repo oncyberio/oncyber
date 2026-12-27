@@ -1,3 +1,4 @@
+import { bindArrivalLight } from "./arrivalNodeLight";
 import {
     Color,
     PerspectiveCamera,
@@ -215,6 +216,7 @@ export function createPartyRenderer(canvas: HTMLCanvasElement) {
             });
             if (signal.aborted) actor.dispose();
             else {
+                bindArrivalLight(actor.root);
                 next.actor = actor;
                 void actor.prepareTravel?.().catch(() => {});
                 if (next.away) dim(actor, true);

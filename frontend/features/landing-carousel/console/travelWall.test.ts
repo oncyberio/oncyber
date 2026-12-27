@@ -11,7 +11,10 @@ import { drawScreen } from "./display";
 import { paintedCovers } from "./travelCover";
 import { createTravelWall } from "./travelWall";
 
-jest.mock("./display", () => ({ drawScreen: jest.fn(() => true) }));
+jest.mock("./display", () => ({
+    ...jest.requireActual("./display"),
+    drawScreen: jest.fn(() => true),
+}));
 
 function setup(url = "/poster.jpg") {
     const scene = new Scene();
@@ -40,9 +43,12 @@ function setup(url = "/poster.jpg") {
         canvas,
         photo,
         focus,
-        create: () => createTravelWall(scene, root, camera),
+        create: () => createTravelWall(scene, root),
         mesh: () =>
-            camera.children[0] as Mesh<BufferGeometry, MeshBasicMaterial>,
+            scene.getObjectByName("home-travel-wall") as Mesh<
+                BufferGeometry,
+                MeshBasicMaterial
+            >,
     };
 }
 
@@ -51,78 +57,104 @@ afterEach(() => {
     jest.clearAllMocks();
 });
 
-test("the painted cover and reflection fill the moving, off-axis lens with one opaque surface", () => {
-    const { scene, camera, canvas, photo, focus, create, mesh } = setup();
-    const wall = create();
-    const surface = mesh();
-    const { geometry, material } = surface;
-    const image = material.map.image as HTMLCanvasElement;
-    expect(drawScreen).toHaveBeenCalledWith(image, photo, focus, 1080);
-    expect(image.width).toBe(1536);
-    expect(image.height).toBe(864);
-    expect(camera.children).toHaveLength(1);
-    expect(material.transparent).toBe(false);
-    const points = geometry.getAttribute("position");
-    const uv = geometry.getAttribute("uv");
-    function sawFullImage() {
+test.each([16 / 9, 390 / 844])(
+    "the TV and reflection switch off together, without stretching at aspect %f",
+    (aspect) => {
+        const { scene, camera, canvas, photo, focus, create, mesh } = setup();
+        canvas.width = Math.round(canvas.height * aspect);
+        const wall = create();
+        camera.position.set(3, 1.2, 5);
+        camera.lookAt(0, 1, 0);
+        camera.fov = 33;
+        camera.setViewOffset(aspect, 1, -0.21, 0.05, aspect, 1);
+        wall.update(0, 0, 0.94, 0.42, camera);
         scene.updateMatrixWorld(true);
-        const v = new Vector3();
-        let error = 0;
-        for (let i = 0; i < points.count; i++) {
-            v.fromBufferAttribute(points, i)
-                .applyMatrix4(surface.matrixWorld)
-                .project(camera);
-            error = Math.max(
-                error,
-                Math.abs(v.x - (2 * uv.getX(i) - 1)),
-                Math.abs(v.y - (2 * uv.getY(i) - 1)),
-                Math.abs(v.z) - 1
-            );
+        const surface = mesh();
+        const image = surface.material.map.image as HTMLCanvasElement;
+        expect(drawScreen).toHaveBeenCalledWith(image, photo, focus, 1080);
+        expect(Math.max(image.width, image.height)).toBe(1536);
+        expect(surface.parent).toBe(scene);
+        const points = surface.geometry.getAttribute("position");
+        const uv = surface.geometry.getAttribute("uv");
+        const corners = Array.from({ length: points.count }, (_, i) => {
+            const pt = new Vector3()
+                .fromBufferAttribute(points, i)
+                .applyMatrix4(surface.matrixWorld);
+            const screen = pt.clone().project(camera);
+            expect(screen.x).toBeCloseTo(uv.getX(i) * 2 - 1, 5);
+            expect(screen.y).toBeCloseTo(uv.getY(i) * 2 - 1, 5);
+            return pt;
+        });
+        const floor = scene.getObjectByName("home-travel-floor") as Mesh<
+            BufferGeometry,
+            MeshBasicMaterial
+        >;
+        const line = surface.children[0] as Mesh<
+            BufferGeometry,
+            MeshBasicMaterial
+        >;
+        expect(floor.visible).toBe(false);
+        expect(surface.material.opacity).toBe(1);
+        expect(line.material.opacity).toBe(0);
+        const release = [
+            surface.geometry,
+            surface.material,
+            surface.material.map,
+            line.material,
+            line.material.map,
+        ].map((r) => jest.spyOn(r, "dispose"));
+        const free = [floor.geometry, floor.material, floor.material.map].map(
+            (r) => jest.spyOn(r, "dispose")
+        );
+        camera.position.set(2.5, 2.1, 4.9);
+        camera.lookAt(-0.2, 0.96, 0);
+        camera.setViewOffset(aspect, 1, -0.15, 0.04, aspect, 1);
+        wall.update(0, 165, 0.94, 0.42, camera);
+        scene.updateMatrixWorld(true);
+        expect(floor.visible).toBe(true);
+        expect(surface.material.opacity).toBeLessThan(0.5);
+        expect(line.material.opacity).toBeGreaterThan(0.2);
+        for (const [i, corner] of corners.entries()) {
+            const pt = new Vector3()
+                .fromBufferAttribute(points, i)
+                .applyMatrix4(surface.matrixWorld);
+            expect(pt.distanceTo(corner)).toBeLessThan(1e-6);
         }
-        expect(error).toBeLessThan(1e-5);
+        wall.update(0, 270, 0.94, 0.42, camera);
+        expect(surface.material.opacity).toBe(0);
+        expect(line.material.opacity).toBeGreaterThan(0);
+        const early = floor.material.opacity;
+        expect(early).toBeGreaterThan(0.25);
+        expect(early).toBeLessThan(0.5);
+        wall.update(0, 430, 0.94, 0.42, camera);
+        expect(floor.material.opacity).toBeGreaterThan(early);
+        expect(floor.material.opacity).toBeLessThan(0.72);
+        wall.update(0, 760, 0.94, 0.42, camera);
+        expect(floor.material.opacity).toBeCloseTo(0.86);
+        expect(surface.parent).toBeNull();
+        expect(image.width).toBe(0);
+        expect(floor.parent).toBe(scene);
+        for (const fn of release) expect(fn).toHaveBeenCalledTimes(1);
+        wall.update(1, 2200, 0.94, 0.42, camera);
+        expect(floor.material.opacity).toBe(1);
+        wall.dispose();
+        wall.dispose();
+        for (const fn of [...release, ...free])
+            expect(fn).toHaveBeenCalledTimes(1);
+        expect(scene.children).toEqual([camera]);
     }
-    sawFullImage();
-    camera.position.set(3, 1.25, 5);
-    camera.lookAt(0, 1, 0);
-    camera.fov = 29;
-    camera.zoom = 1.2;
-    camera.setViewOffset(390, 844, -123, 100, 390, 844);
-    wall.update(0, 1);
-    sawFullImage();
-    expect(material.color.clone().convertLinearToSRGB().r).toBeCloseTo(0.45);
-    expect(material.opacity).toBe(1);
-    const release = [geometry, material, material.map].map((resource) =>
-        jest.spyOn(resource, "dispose")
-    );
+);
+
+test("a cancelled opening releases both textures and keeps the original cover", () => {
+    const { camera, canvas, scene, create, mesh } = setup();
+    const wall = create();
+    wall.update(0, 100, 1, 0, camera);
+    const image = mesh().material.map.image as HTMLCanvasElement;
     wall.dispose();
     wall.dispose();
-    expect(camera.children).toHaveLength(0);
-    expect(scene.children).toEqual([camera]);
-    for (const dispose of release) expect(dispose).toHaveBeenCalledTimes(1);
     expect(image.width).toBe(0);
     expect(canvas.width).toBe(3840);
-});
-
-test("neighbouring tiles rotate in depth and disappear independently, then clear the stage", () => {
-    const { create, mesh } = setup();
-    const wall = create();
-    const surface = mesh();
-    const points = surface.geometry.getAttribute("position");
-    wall.update(0.5, 1);
-    let hidden = 0,
-        rotating = 0,
-        intact = 0;
-    for (let i = 0; i < points.count; i += 6) {
-        if (points.getZ(i) !== 0) rotating++;
-        else if (points.getX(i) === points.getX(i + 2)) hidden++;
-        else intact++;
-    }
-    expect(rotating).toBeGreaterThan(0);
-    expect(hidden).toBeGreaterThan(0);
-    expect(intact).toBeGreaterThan(0);
-    wall.update(1, 1);
-    expect(surface.visible).toBe(false);
-    wall.dispose();
+    expect(scene.children).toEqual([camera]);
 });
 
 test("a flat wall uses only its latest 2D projection", () => {
@@ -139,16 +171,31 @@ test("a flat wall uses only its latest 2D projection", () => {
     wall.dispose();
 });
 
-test("skip unshareable, replaced or unavailable artwork without touching the avatar scene", () => {
-    const { canvas, photo, camera, create } = setup(
+test("the floor still works when the cover is unavailable or not shareable", () => {
+    const { canvas, photo, camera, create, mesh } = setup(
         "https://example.org/cover.jpg"
     );
     delete canvas.dataset.open;
-    expect(create()).toBeUndefined();
+    {
+        const wall = create();
+        wall.update(0, 350, 1, 0, camera);
+        expect(mesh()).toBeUndefined();
+        wall.dispose();
+    }
     photo.src = "/next.jpg";
-    expect(create()).toBeUndefined();
+    {
+        const wall = create();
+        wall.update(0, 350, 1, 0, camera);
+        expect(mesh()).toBeUndefined();
+        wall.dispose();
+    }
     canvas.remove();
-    expect(create()).toBeUndefined();
+    {
+        const wall = create();
+        wall.update(0, 350, 1, 0, camera);
+        expect(mesh()).toBeUndefined();
+        wall.dispose();
+    }
     expect(drawScreen).not.toHaveBeenCalled();
     expect(camera.children).toHaveLength(0);
 });

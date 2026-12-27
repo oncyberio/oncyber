@@ -1,13 +1,25 @@
 /** @jest-environment jsdom */
-import { Object3D, PerspectiveCamera, Scene, Vector3 } from "three";
+import {
+    Object3D,
+    PerspectiveCamera,
+    Scene,
+    Vector3,
+    type Mesh,
+    type MeshBasicMaterial,
+} from "three";
 import {
     entryView,
+    gameEntryView,
     frameStage,
     liveStage,
     stageTime,
     warmTravelStage,
+    pullBack,
 } from "./travelStage";
+import { arrivalLight } from "./arrivalLight";
 import { ALIGN_MS } from "./gameCrouch";
+import { partyStage, feetAt } from "./partyStage";
+import type { LobbyAvatar } from "@features/lobby/webgpu/avatarAdapter";
 import * as partyTravel from "./partyTravel";
 import * as travelWall from "./travelWall";
 import { gameFigure, shareGameFigure, type GameFigure } from "./gameFigure";
@@ -77,7 +89,15 @@ test("the settled camera matches what the game receives in avatar units", () => 
     const avatar = rig(),
         camera = new PerspectiveCamera(),
         view = entryView();
-    frameStage(camera, avatar, { x: 0.88, y: 0.39, height: 0.5 }, 16 / 9, 1);
+    frameStage(
+        camera,
+        avatar,
+        { x: 0.88, y: 0.39, height: 0.5 },
+        16 / 9,
+        1,
+        0,
+        1
+    );
     const ratio = view.avatarHeight / avatar.height;
     const pos = camera.position.clone().multiplyScalar(ratio);
     expect(pos.z).toBeCloseTo(view.cameraOffset.z);
@@ -88,26 +108,68 @@ test("the settled camera matches what the game receives in avatar units", () => 
     expect(camera.fov).toEqual(view.fov);
     expect(camera.view?.offsetX).toBeCloseTo(0);
 });
-test("the same clap cues the dissolve and orbit, then the pose locks while the halo keeps moving", () => {
-    const before = stageTime(800),
-        during = stageTime(1450),
-        after = stageTime(3200);
-    expect(before.time).toBeLessThan(TRAVEL_DISSOLVE_AT_MS);
-    expect(before.halo).toBeLessThan(0);
-    expect(before.dissolve).toBe(0);
-    expect(during.halo).toBeGreaterThan(0);
-    expect(during.dissolve).toBeGreaterThan(0);
-    expect(during.dissolve).toBeLessThan(1);
-    expect(after.time).toBe(TRAVEL_DEPARTURE_MS);
-    expect(after.settled).toBe(true);
-    expect(stageTime(4200).time).toBe(after.time);
-    expect(stageTime(4200).halo - after.halo).toBeCloseTo(1000);
-    expect(stageTime(400).isolate).toBeLessThan(1);
-    expect(stageTime(400).time).toBeGreaterThan(600);
-    expect(stageTime(2040).alignmentMs).toBeGreaterThan(0);
-    expect(stageTime(2040).alignmentMs).toBeLessThan(ALIGN_MS);
-    expect(after.alignmentMs).toBe(ALIGN_MS);
+test("the authored wind-up starts on the push, with one clap cue and a moving crouch until reveal", () => {
+    expect(stageTime(339).time).toBeLessThan(600);
+    expect(stageTime(341).time).toBeGreaterThan(600);
+    for (let ms = 0; ms < 3100; ms += 10)
+        expect(stageTime(ms + 10).time).toBeGreaterThan(stageTime(ms).time);
+    expect(stageTime(760).isolate).toBeLessThan(1);
+    expect(stageTime(1717).time).toBeLessThan(TRAVEL_DISSOLVE_AT_MS);
+    expect(stageTime(1717).halo).toBeLessThan(0);
+    expect(stageTime(1717).dissolve).toBe(0);
+    expect(stageTime(1719).halo).toBeGreaterThan(0);
+    expect(stageTime(1719).dissolve).toBeGreaterThan(0);
+    expect(stageTime(2150).dissolve).toBeLessThan(1);
+    expect(stageTime(2240).dissolve).toBe(1);
+    expect(stageTime(2960).settled).toBe(false);
+    expect(stageTime(2980).settled).toBe(true);
+    expect(stageTime(3200).time).toBeGreaterThan(TRAVEL_DEPARTURE_MS);
+    expect(stageTime(4200).time - stageTime(3200).time).toBeCloseTo(1000);
+    expect(stageTime(4200).halo - stageTime(3200).halo).toBeCloseTo(1000);
+    expect(stageTime(4200).alignmentMs).toBe(0);
+    expect(stageTime(4200, 0.5).alignmentMs).toBe(ALIGN_MS / 2);
+    expect(stageTime(4200, 1).alignmentMs).toBe(ALIGN_MS);
 });
+
+test.each([390 / 844, 16 / 9])(
+    "the same physical camera carries two visitors into the widening game view at %s",
+    (aspect) => {
+        const avatar = rig(),
+            lens = new PerspectiveCamera();
+        const framing = entryView(aspect, 1);
+        frameStage(
+            lens,
+            avatar,
+            { x: 0.8, y: 0.52, height: 0.68 },
+            aspect,
+            1,
+            1,
+            1,
+            1200
+        );
+        const end = lens.position.clone();
+        expect(lens.fov).toBeCloseTo(framing.fov);
+        expect(end.x).toBeCloseTo(
+            (framing.cameraOffset.x * avatar.height) / 1.8
+        );
+        pullBack(lens, avatar.height, aspect, 1, 0);
+        expect(end.distanceTo(lens.position)).toBeLessThan(1e-6);
+        const target = new Vector3(
+            end.x,
+            (framing.cameraTargetOffset.y * avatar.height) / 1.8,
+            0
+        );
+        for (const ms of [70, 350, 525, 700]) {
+            pullBack(lens, avatar.height, aspect, 1, ms);
+            const u = ms / 700;
+            expect(
+                lens.position.distanceTo(target) / end.distanceTo(target)
+            ).toBeCloseTo(1 + 0.32 * u * u * (3 - 2 * u), 6);
+            expect(lens.position.y).toBeGreaterThan(end.y);
+            expect(lens.fov).toBeCloseTo(framing.fov);
+        }
+    }
+);
 
 test.each([390 / 844, 16 / 9])(
     "the zoom leads into the clap, then the orbit carries through the bend at aspect %s",
@@ -132,17 +194,18 @@ test.each([390 / 844, 16 / 9])(
                 step,
             };
         };
-        const arms = sample(520),
-            clap = sample(1235),
-            bend = sample(1840),
-            landing = sample(2450);
+        const arms = sample(800),
+            clap = sample(1718),
+            bend = sample(2440),
+            landing = sample(3320);
         expect(arms.step.time).toBeGreaterThan(600);
         expect(clap.height).toBeGreaterThan(arms.height);
         expect(clap.angle).toBeGreaterThan(bend.angle);
         expect(bend.angle).toBeGreaterThan(0.08);
-        expect(landing.angle).toBeCloseTo(0);
+        expect(landing.angle).toBeLessThan(bend.angle);
+        expect(landing.angle).toBeGreaterThan(0);
         expect(landing.step.settled).toBe(true);
-        expect(camera.fov).toBeCloseTo(entryView(aspect).fov);
+        expect(camera.fov).toBeCloseTo(entryView(aspect).fov, 4);
     }
 );
 
@@ -160,7 +223,7 @@ afterEach(() => {
     jest.restoreAllMocks();
     jest.useRealTimers();
 });
-function setup(startAt?: number) {
+function setup(startAt?: number, together = false) {
     const canvas = document.createElement("canvas"),
         rigged = rig(),
         frame = document.createElement("div"),
@@ -184,16 +247,19 @@ function setup(startAt?: number) {
         resume,
         destroy
     );
+    const light = arrivalLight(rigged.model);
     const stage = liveStage(
         frame,
         canvas,
         rigged,
         Promise.resolve(pose),
-        startAt
+        startAt,
+        together ? "hoop3000" : undefined
     ).mount(overlay);
     return {
         canvas,
         rigged,
+        light,
         frame,
         overlay,
         resume,
@@ -218,7 +284,7 @@ test("warmup generates the fixed images without a canvas or repeat work at Play"
     owner.dispose();
 });
 
-test("bounded drawing buffer, full-speed movement and no cover texture left during the wait", async () => {
+test("bounded drawing buffer and live floor through a slower game load", async () => {
     const original = { innerWidth, innerHeight, devicePixelRatio };
     const wall = { dispose: jest.fn(), update: jest.fn() };
     jest.spyOn(travelWall, "createTravelWall").mockReturnValue(wall);
@@ -234,18 +300,24 @@ test("bounded drawing buffer, full-speed movement and no cover texture left duri
         jest.advanceTimersByTime(1120);
         expect(draws).toHaveBeenCalledTimes(71);
         expect(wall.dispose).not.toHaveBeenCalled();
-        jest.advanceTimersByTime(1600);
-        expect(wall.dispose).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(2400);
+        expect(wall.update.mock.lastCall[0]).toBe(1);
+        expect(wall.dispose).not.toHaveBeenCalled();
         draws.mockClear();
         jest.advanceTimersByTime(1000);
-        expect(draws).not.toHaveBeenCalled();
+        expect(draws.mock.calls.length).toBeGreaterThan(20);
+        expect(draws.mock.calls.length).toBeLessThan(34);
         expect(rigged.resize).toHaveBeenCalledTimes(1);
         await stage.align();
+        window.innerHeight = 1000;
+        jest.advanceTimersByTime(64);
+        expect(rigged.resize).toHaveBeenCalledTimes(2);
+        const opening = stage.reveal();
+        jest.advanceTimersByTime(600);
+        await opening;
+        draws.mockClear();
         jest.advanceTimersByTime(500);
         expect(draws).not.toHaveBeenCalled();
-        window.innerHeight = 1000;
-        window.dispatchEvent(new Event("resize"));
-        expect(draws).toHaveBeenCalledTimes(1);
         stage.dispose();
         owner.dispose();
         expect(wall.dispose).toHaveBeenCalledTimes(1);
@@ -288,50 +360,65 @@ test("a party recovers from a stalled frame without cutting straight to the clap
     try {
         await Promise.resolve();
         const paint = (t: number) => draw(start + t);
-        for (let t = 16; t <= 512; t += 16) paint(t);
-        paint(768);
-        expect(pose.mock.calls.at(-1)[0]).toBeLessThan(stageTime(600).time);
-        for (let t = 784; t <= 1728; t += 16) paint(t);
-        expect(pose.mock.calls.at(-1)[0]).toBeCloseTo(stageTime(1728).time);
+        for (let t = 16; t <= 912; t += 16) paint(t);
+        paint(1168);
+        expect(pose.mock.calls.at(-1)[0]).toBeLessThan(stageTime(1000).time);
+        for (let t = 1184; t <= 2128; t += 16) paint(t);
+        expect(pose.mock.calls.at(-1)[0]).toBeCloseTo(stageTime(2128).time);
     } finally {
         stage.dispose();
         owner.dispose();
     }
 });
 
-test("the party holds the shared crouch until the game has painted, then the lens settles once", async () => {
+test("the party waits in motion, aligns only on game readiness, and stands on the court together", async () => {
     const draw = jest.fn(),
         restore = jest.fn();
     jest.spyOn(partyTravel, "takeParty").mockReturnValue({
         count: 1,
-        feet: [new Vector3(-1.26, 0, -0.2)],
+        framing: undefined,
+        feet: [new Vector3(-1.46, 0, 0.16)],
+        roots: [],
         draw,
         restore,
     });
-    const { stage, owner, pose, rigged } = setup();
+    const { stage, owner, pose, rigged } = setup(0, true);
     await Promise.resolve();
     jest.advanceTimersByTime(3200);
     await stage.align();
     owner.dispose();
     const lens = jest.mocked(rigged.render).mock.lastCall[0];
-    expect(lens.view.offsetX).not.toBe(0);
-    expect(draw.mock.lastCall[5]).toBe(0);
+    const from = lens.position.clone();
     const count = draw.mock.calls.length;
     jest.advanceTimersByTime(7000);
-    expect(draw.mock.calls).toHaveLength(count);
+    expect(draw.mock.calls.length).toBeGreaterThan(count + 100);
+    expect(from.distanceTo(lens.position)).toBeGreaterThan(0.1);
+    expect(pose.mock.lastCall[1]).toBe(0);
     expect(restore).not.toHaveBeenCalled();
     const finished = stage.reveal();
-    jest.advanceTimersByTime(180);
-    expect(draw.mock.lastCall[5]).toBeGreaterThan(0);
-    expect(draw.mock.lastCall[5]).toBeLessThan(1);
-    jest.advanceTimersByTime(300);
+    expect(stage.reveal()).toBe(finished);
+    jest.advanceTimersByTime(200);
+    expect(draw.mock.lastCall[3]).toBeGreaterThan(0);
+    expect(draw.mock.lastCall[3]).toBeLessThan(ALIGN_MS);
+    jest.advanceTimersByTime(400);
     await finished;
-    expect(lens.view.offsetX).toBeCloseTo(0);
+    expect(draw.mock.lastCall[5]).toBe(0);
+    expect(pose.mock.lastCall[1]).toBe(ALIGN_MS);
+    const lifted = stage.rise();
+    expect(rigged.model.visible).toBe(false);
+    expect(rigged.scene.getObjectByName("home-travel-floor")?.visible).toBe(
+        false
+    );
+    const held = pose.mock.calls.length;
+    jest.advanceTimersByTime(350);
+    expect(draw.mock.lastCall[3]).toBeGreaterThan(ALIGN_MS);
+    expect(draw.mock.lastCall[5]).toBe(0);
+    jest.advanceTimersByTime(450);
+    await lifted;
     expect(draw.mock.lastCall[5]).toBe(1);
-    expect(
-        pose.mock.calls.slice(-15).every(([, bend]) => bend === ALIGN_MS)
-    ).toBe(true);
+    expect(pose.mock.calls.length).toBe(held);
     stage.dispose();
+    expect(rigged.model.visible).toBe(true);
     expect(restore).toHaveBeenCalledTimes(1);
 });
 
@@ -361,8 +448,12 @@ test("an interrupted animation cannot skip the bend or replay it on resize", asy
     expect(pose.mock.calls.at(-1)[1]).toBeLessThan(ALIGN_MS / 3);
     for (let now = 2276; now <= 2900; now += 16) callback(now);
     await stage.align();
-    window.dispatchEvent(new Event("resize"));
-    expect(pose.mock.calls.at(-1)).toEqual([TRAVEL_DEPARTURE_MS, ALIGN_MS]);
+    const finish = stage.reveal();
+    for (let now = 2916; now < 4800; now += 16) callback(now);
+    await finish;
+    const times = pose.mock.calls.map(([t]) => t);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    expect(pose.mock.lastCall[1]).toBe(ALIGN_MS);
     stage.dispose();
     owner.dispose();
 });
@@ -420,14 +511,14 @@ test.each([true, false])(
             jest.advanceTimersByTime(2050);
             await Promise.resolve();
             expect(ready).not.toHaveBeenCalled();
-            expect(pose.mock.calls.at(-1)[1]).toBeGreaterThan(0);
-            expect(pose.mock.calls.at(-1)[1]).toBeLessThan(ALIGN_MS);
+            expect(pose.mock.lastCall[1]).toBe(0);
             jest.advanceTimersByTime(400);
             await aligned;
-            expect(pose.mock.calls.at(-1)).toEqual([
-                TRAVEL_DEPARTURE_MS,
-                ALIGN_MS,
-            ]);
+            expect(pose.mock.lastCall[0]).toBeLessThan(TRAVEL_DEPARTURE_MS);
+            const finished = stage.reveal();
+            jest.advanceTimersByTime(1600);
+            await finished;
+            expect(pose.mock.lastCall[1]).toBe(ALIGN_MS);
             const calls = pose.mock.calls.length;
             jest.advanceTimersByTime(3500);
             await stage.align();
@@ -446,5 +537,366 @@ test.each([true, false])(
         expect(rendered).toHaveBeenCalledTimes(count);
         owner.dispose();
         expect(destroy).toHaveBeenCalledTimes(1);
+    }
+);
+
+test.each([390 / 844, 16 / 9])(
+    "a fuller party keeps its front and back rows inside the game view at %s",
+    (aspect) => {
+        const avatar = rig();
+        const lens = new PerspectiveCamera();
+        const portrait = { x: 0.8, y: 0.5, height: 0.6 };
+        for (const count of [2, 3, 4, 7, 10]) {
+            frameStage(lens, avatar, portrait, aspect, 1, count, 1);
+            lens.updateMatrixWorld(true);
+            const positions = new Set<string>();
+            for (let i = 0; i < count; i++) {
+                const { across, back } = partyTravel.partyMark(i, count);
+                positions.add([across, back].join(","));
+                for (const side of [-0.2, 0.2]) {
+                    for (const y of [0, 1]) {
+                        const p = new Vector3(side - across, y, -back)
+                            .multiplyScalar(avatar.height)
+                            .project(lens);
+                        expect(Math.abs(p.x)).toBeLessThan(1);
+                        expect(Math.abs(p.y)).toBeLessThan(1);
+                    }
+                }
+            }
+            expect(positions.size).toBe(count);
+        }
+    }
+);
+
+test("other destinations return to the solo camera as companions fade", () => {
+    const avatar = rig();
+    const lens = new PerspectiveCamera();
+    frameStage(
+        lens,
+        avatar,
+        { x: 0.8, y: 0.5, height: 0.6 },
+        16 / 9,
+        1,
+        1,
+        1,
+        50,
+        0
+    );
+    expect(lens.position.x).toBeCloseTo(0);
+    expect(lens.fov).toBeCloseTo(entryView().fov);
+});
+
+test.each([false, true])(
+    "a confirmed Home arrival keeps one pose through reveal and rise (party=%s)",
+    async (party) => {
+        const draw = jest.fn();
+        if (party)
+            jest.spyOn(partyTravel, "takeParty").mockReturnValue({
+                count: 1,
+                framing: undefined,
+                feet: [new Vector3(-1.46, 0, 0.16)],
+                roots: [],
+                draw,
+                restore: jest.fn(),
+            });
+        const { stage, owner, rigged, pose, overlay, light } = setup(0, true);
+        await Promise.resolve();
+        jest.advanceTimersByTime(4180);
+        await stage.align();
+        const hold = stage.keepAvatar();
+        const floor = rigged.scene.getObjectByName("home-travel-floor") as Mesh;
+        const surface = floor.material as MeshBasicMaterial;
+        const aligned = stage.reveal();
+        jest.advanceTimersByTime(275);
+        expect(surface.opacity).toBeCloseTo(1);
+        expect(overlay.querySelector("div")).toBeNull();
+        expect(light.beam.w).toBe(0);
+        jest.advanceTimersByTime(175);
+        expect(surface.opacity).toBeLessThan(0.98);
+        expect(surface.opacity).toBeGreaterThan(0.88);
+        const shade = overlay.querySelector("div");
+        expect(shade).not.toBeNull();
+        jest.advanceTimersByTime(100);
+        await aligned;
+        expect(pose.mock.calls.every(([, a]) => a === 0)).toBe(true);
+        const last = pose.mock.lastCall[0];
+        const settled = jest.fn();
+
+        const rings = rigged.scene.children.filter(
+            (node): node is Mesh =>
+                (node as Mesh).geometry?.type === "RingGeometry"
+        );
+        expect(rings).toHaveLength(party ? 2 : 1);
+        const strength = (node: Mesh) =>
+            (node.material as MeshBasicMaterial).opacity;
+        const beforeRise = surface.opacity;
+        expect(light.beam.w).toBeGreaterThan(0);
+        expect(light.beam.w).toBeLessThan(0.2);
+        expect(beforeRise).toBeGreaterThan(0.8);
+        expect(beforeRise).toBeLessThan(0.9);
+        const rising = hold.rise().then(settled);
+        expect(overlay.querySelectorAll("div")).toHaveLength(1);
+        expect(overlay.querySelector("div")).toBe(shade);
+        expect(surface.opacity).toBeCloseTo(beforeRise);
+        for (const ring of rings)
+            expect(strength(ring)).toBeCloseTo(0.34 * beforeRise);
+        expect(rigged.model.visible).toBe(true);
+        jest.advanceTimersByTime(330);
+        expect(surface.opacity).toBeGreaterThan(0.2);
+        expect(light.beam.w).toBeGreaterThan(0.58);
+        expect(light.beam.w).toBeLessThan(0.8);
+        expect(surface.opacity).toBeLessThan(0.32);
+        for (const ring of rings) {
+            expect(ring.visible).toBe(true);
+            expect(strength(ring)).toBeCloseTo(0.34 * surface.opacity);
+            for (const child of ring.children)
+                expect(strength(child as Mesh)).toBeCloseTo(surface.opacity);
+        }
+        expect(pose.mock.lastCall[0]).toBe(last);
+        expect(pose.mock.lastCall[1]).toBeLessThan(-300);
+        expect(pose.mock.lastCall[1]).toBeGreaterThan(-350);
+        if (party) {
+            expect(draw.mock.lastCall[2]).toBe(last);
+            expect(draw.mock.lastCall[3]).toBe(pose.mock.lastCall[1]);
+        }
+        jest.advanceTimersByTime(260);
+        expect(floor.visible).toBe(false);
+        expect(pose.mock.lastCall[1]).toBeGreaterThan(-700);
+        jest.advanceTimersByTime(170);
+        await Promise.resolve();
+        expect(settled).not.toHaveBeenCalled();
+        expect(surface.opacity).toBe(0);
+        expect(floor.visible).toBe(false);
+        for (const ring of rings) expect(ring.visible).toBe(false);
+        expect(pose.mock.lastCall[1]).toBe(-700);
+        const lens = jest.mocked(rigged.render).mock.lastCall[0];
+        const view = gameEntryView(innerWidth / innerHeight, party ? 1 : 0);
+        const height =
+            (rigged.height * view.cameraTargetOffset.y) / view.avatarHeight;
+        const direction = lens.getWorldDirection(new Vector3());
+        expect(
+            lens.position.y - (lens.position.z * direction.y) / direction.z
+        ).toBeCloseTo(height, 6);
+        expect(pose.mock.calls.every(([, a]) => a <= 0)).toBe(true);
+        if (party)
+            expect(draw.mock.calls.every((call) => call[5] === 0)).toBe(true);
+        expect(light.beam.w).toBe(1);
+        hold.standing();
+        await rising;
+        expect(settled).toHaveBeenCalledTimes(1);
+        stage.dispose();
+        expect(light.beam.w).toBe(0);
+        owner.dispose();
+    }
+);
+
+test.each([
+    [1280, 720],
+    [390, 844],
+    [1024, 768],
+    [896, 414],
+])(
+    "a pair stays on its original marks as the lens approaches from Home at %i by %i",
+    (width, height) => {
+        const screen = { innerWidth, innerHeight };
+        Object.assign(window, { innerWidth: width, innerHeight: height });
+        const host = document.createElement("div"),
+            overlay = document.createElement("div");
+        host.innerHTML = "<canvas data-party-figures></canvas><div></div>";
+        const node = host.querySelector("div")!;
+        const canvas = host.querySelector("canvas")!;
+        const [lead, friend] = partyStage({
+            width,
+            height,
+            people: 2,
+            marker: true,
+        }).people;
+        function rect(p: typeof lead) {
+            return {
+                left: p.x - 0.29 * p.body,
+                top: p.feet - feetAt * p.body,
+                width: 0.58 * p.body,
+                height: p.body,
+            } as DOMRect;
+        }
+        node.getBoundingClientRect = () => rect(friend);
+        const root = new Object3D();
+        const avatar = rig(),
+            eye = new PerspectiveCamera();
+        avatar.height = 2.02;
+        partyTravel.partyPreviews.set(canvas, () => ({
+            members: [
+                {
+                    actor: {
+                        root,
+                        height: 1.8,
+                        update: jest.fn(),
+                    } as unknown as LobbyAvatar,
+                    node,
+                    pose: jest.fn(),
+                },
+            ],
+            restore: jest.fn(),
+            render: jest.fn(),
+        }));
+        const portrait = {
+            x: lead.x / width,
+            y: (lead.feet - lead.body * (feetAt - 0.5)) / height,
+            height: lead.body / height,
+        };
+        try {
+            const party = partyTravel.takeParty(
+                host,
+                overlay,
+                rect(lead),
+                avatar.height,
+                avatar.camera
+            )!;
+            const mark = new Vector3(
+                -partyTravel.PAIR_GAP * avatar.height,
+                0,
+                partyTravel.PAIR_Z * avatar.height
+            );
+
+            let lastHeading = Math.PI;
+            const checkHeading = () => {
+                const look = eye.getWorldDirection(new Vector3());
+                const heading = Math.atan2(-look.x, -look.z);
+                expect(heading).toBeGreaterThanOrEqual(-1e-6);
+                expect(heading).toBeLessThanOrEqual(lastHeading + 1e-6);
+                lastHeading = heading;
+            };
+            let maxPitch = 0,
+                lastHeadingSpeed = 0;
+            for (let ms = 0; ms <= 3340; ms += 40) {
+                const step = stageTime(ms);
+                frameStage(
+                    eye,
+                    avatar,
+                    portrait,
+                    width / height,
+                    step.camera,
+                    1,
+                    0,
+                    0,
+                    1,
+                    party.framing
+                );
+                eye.updateMatrixWorld();
+
+                const visible =
+                    (new Vector3(0, avatar.height, 0).project(eye).y -
+                        new Vector3().project(eye).y) /
+                    2;
+                const other = party.draw(
+                    eye,
+                    entryView().avatarRotation,
+                    step.time,
+                    0,
+                    ms / 1480,
+                    0,
+                    16,
+                    width,
+                    height
+                )!;
+                expect(root.position.distanceTo(mark)).toBeLessThan(1e-6);
+                expect(root.scale.x).toBeCloseTo(avatar.height / 1.8, 6);
+                if (ms === 0) {
+                    const origin = new Vector3().project(eye);
+                    expect(((origin.x + 1) * width) / 2).toBeCloseTo(lead.x, 3);
+                    expect(((1 - origin.y) * height) / 2).toBeCloseTo(
+                        lead.feet,
+                        3
+                    );
+                    expect(visible).toBeCloseTo(
+                        (lead.body * 0.8855) / height,
+                        5
+                    );
+                    // Rebuilding the projection must also work on WebGPU.
+                    other.updateProjectionMatrix();
+                    const foot = mark.clone().project(other);
+                    expect(((foot.x + 1) * width) / 2).toBeCloseTo(friend.x, 3);
+                    expect(((1 - foot.y) * height) / 2).toBeCloseTo(
+                        friend.feet,
+                        3
+                    );
+                    // A shared horizontal bearing supplies the separation.
+                    expect(
+                        (Math.abs(foot.x - mark.clone().project(eye).x) *
+                            width) /
+                            2
+                    ).toBeLessThan(2);
+                }
+                // The camera is free to sweep across the screen. The shoes
+                // and floor must project together throughout the whole move.
+                expect(other).toBe(eye);
+                expect(root.rotation.y).toBeCloseTo(
+                    entryView().avatarRotation + 0.14,
+                    6
+                );
+                const feet = root.position.clone().project(other);
+                const floor = mark.clone().project(eye);
+                expect(feet.distanceTo(floor)).toBeLessThan(1e-6);
+                const before = lastHeading;
+                checkHeading();
+                if (ms) {
+                    const speed = (before - lastHeading) * 25;
+                    expect(speed).toBeLessThan(0.85);
+                    expect(Math.abs(speed - lastHeadingSpeed)).toBeLessThan(
+                        0.065
+                    );
+                    lastHeadingSpeed = speed;
+                }
+                const elevation = -Math.asin(
+                    eye.getWorldDirection(new Vector3()).y
+                );
+                maxPitch = Math.max(maxPitch, elevation);
+                for (const p of [mark, new Vector3()]) {
+                    const foot = p.clone().project(eye);
+                    const top = p
+                        .clone()
+                        .add(new Vector3(0, avatar.height, 0))
+                        .project(eye);
+                    expect(Math.abs(foot.x)).toBeLessThan(1);
+                    expect(Math.abs(foot.y)).toBeLessThan(1);
+                    expect(Math.abs(top.x)).toBeLessThan(1);
+                    expect(Math.abs(top.y)).toBeLessThan(1);
+                }
+            }
+            // Even a late game load mustn't push the lens past straight ahead.
+            for (let elapsed = 0; elapsed <= 3500; elapsed += 50) {
+                frameStage(
+                    eye,
+                    avatar,
+                    portrait,
+                    width / height,
+                    1,
+                    1,
+                    Math.max(0, (elapsed - 3000) / 500),
+                    Math.min(elapsed, 3000),
+                    1,
+                    party.framing
+                );
+                checkHeading();
+                expect(eye.fov).toBeCloseTo(
+                    entryView(width / height, 1).fov,
+                    5
+                );
+                expect(eye.position.y).toBeCloseTo(
+                    (1.54 * avatar.height) / 1.8,
+                    5
+                );
+            }
+            expect(lastHeading).toBeCloseTo(0, 6);
+            // A shallow lift and one push. No last-minute lens reset.
+            expect((maxPitch * 180) / Math.PI).toBeGreaterThan(11);
+            expect((maxPitch * 180) / Math.PI).toBeLessThan(14);
+            party.restore();
+            expect(root.position.length()).toBe(0);
+            expect(root.scale.x).toBe(1);
+        } finally {
+            partyTravel.partyPreviews.delete(canvas);
+            Object.assign(window, screen);
+        }
     }
 );

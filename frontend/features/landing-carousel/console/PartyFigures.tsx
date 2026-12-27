@@ -17,6 +17,7 @@ import {
     partyCharacter,
     type Character,
 } from "./AvatarLooks";
+import { VoicePill, type useVoicePills, type pillPlaces } from "./VoicePills";
 import { Lineup, Places } from "./AvatarStyles";
 import { inviteCaptionWidth, type Marker, type Place } from "./partyStage";
 import type { createPartyRenderer } from "./PartyRenderer";
@@ -26,6 +27,7 @@ export interface StageFigure {
     id: string;
     name: string;
     avatar?: string;
+    member?: PartyPerson;
     model: Character;
     ready?: boolean;
     playing?: boolean;
@@ -61,17 +63,16 @@ export function stageFigures(
             // Their controller went quiet. The seat stays theirs.
             away: controller < 0,
         })),
-        ...friends.map(
-            ({ id, name, avatar, vrmUrl, ready, playing, away }) => ({
-                id: "online-" + id,
-                name,
-                avatar,
-                model: partyCharacter(id, vrmUrl),
-                ready,
-                playing,
-                away,
-            })
-        ),
+        ...friends.map((member) => ({
+            id: "online-" + member.id,
+            name: member.name,
+            avatar: member.avatar,
+            model: partyCharacter(member.id, member.vrmUrl),
+            ready: member.ready,
+            playing: member.playing,
+            away: member.away,
+            member,
+        })),
     ];
 }
 
@@ -251,6 +252,8 @@ function Still({ model }: { model: Character }) {
 
 /** The names over everyone's head, and what a press on each person does. */
 export function PartyPlaces({
+    meters,
+    slots,
     figures,
     places,
     size,
@@ -264,6 +267,8 @@ export function PartyPlaces({
     marker?: Marker;
     invite?: StageInvite;
     select?(id: string): void;
+    meters?: ReturnType<typeof useVoicePills>;
+    slots?: ReturnType<typeof pillPlaces>;
 }) {
     const { t } = useCyberTranslation();
     const count = invite?.count;
@@ -272,40 +277,66 @@ export function PartyPlaces({
     const compact = room < 120;
     return (
         <Places>
-            {figures.map(({ id, name, ready, playing, away }, index) => {
-                const { hit, room, raised } = places[index];
-                const state = away
-                    ? t("Away")
-                    : playing
-                    ? t("Playing")
-                    : ready
-                    ? t("Ready")
-                    : undefined;
-                return (
-                    <button
-                        key={id}
-                        type="button"
-                        className="person"
-                        data-stage-spot=""
-                        data-console-person={id}
-                        data-away={away || undefined}
-                        data-raised={raised || undefined}
-                        aria-haspopup="dialog"
-                        aria-label={state ? `${name}, ${state}` : name}
-                        style={box(hit, size)}
-                        onClick={() => select?.(id)}
-                    >
-                        <span className="tag" style={{ maxWidth: room }}>
-                            {!away && playing ? (
-                                <Icon name="game" />
-                            ) : !away && ready ? (
-                                <Icon name="check" />
-                            ) : null}
-                            <bdi>{name}</bdi>
-                        </span>
-                    </button>
-                );
-            })}
+            {figures.map(
+                ({ id, name, ready, playing, away, member }, index) => {
+                    const { hit, room, raised } = places[index];
+                    const state = away
+                        ? t("Away")
+                        : playing
+                        ? t("Playing")
+                        : ready
+                        ? t("Ready")
+                        : undefined;
+                    const icon =
+                        !away && playing ? (
+                            <Icon name="game" />
+                        ) : !away && ready ? (
+                            <Icon name="check" />
+                        ) : null;
+                    return (
+                        <button
+                            key={id}
+                            type="button"
+                            className="person"
+                            data-stage-spot=""
+                            data-console-person={id}
+                            data-away={away || undefined}
+                            data-raised={raised || undefined}
+                            aria-haspopup="dialog"
+                            aria-label={state ? `${name}, ${state}` : name}
+                            style={box(hit, size)}
+                            onClick={() => select?.(id)}
+                        >
+                            {meters && member && !away ? (
+                                <VoicePill
+                                    member={member}
+                                    meters={meters}
+                                    slot={slots[index]}
+                                >
+                                    {icon}
+                                </VoicePill>
+                            ) : (
+                                <span
+                                    className="tag"
+                                    style={
+                                        slots
+                                            ? {
+                                                  maxWidth: slots[index].room,
+                                                  bottom: `calc(100% + ${
+                                                      slots[index].lift + 6
+                                                  }px)`,
+                                              }
+                                            : { maxWidth: room }
+                                    }
+                                >
+                                    {icon}
+                                    <bdi>{name}</bdi>
+                                </span>
+                            )}
+                        </button>
+                    );
+                }
+            )}
             {marker && invite && (
                 <button
                     type="button"

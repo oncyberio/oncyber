@@ -43,6 +43,7 @@ import PartyFigures, {
     type StageSize,
 } from "./PartyFigures";
 import { livingFigures, partyStage } from "./partyStage";
+import { pillPlaces, useVoicePills, VoicePill } from "./VoicePills";
 import { deviceTier } from "./homePerformance";
 import { requestGameFigure } from "./gameFigure";
 
@@ -50,6 +51,7 @@ type Props = {
     camera?: BriefCamera;
     /** Everyone in the visitor's party, themself included. */
     party?: readonly PartyPerson[];
+    portrait?: string;
     localPlayers?: readonly Player[];
     /** The + on the floor. Without it no one can be invited from here. */
     invite?: StageInvite;
@@ -162,6 +164,7 @@ function useStageSize(stage: RefObject<HTMLElement>) {
 export default function AvatarStage({
     camera,
     party = nobody,
+    portrait,
     localPlayers = noPlayers,
     invite,
     onPerson,
@@ -481,6 +484,15 @@ export default function AvatarStage({
         [size, figures, wearingProfile, !!invite, expanded]
     );
     const [visitor, ...others] = layout?.people ?? [];
+    const meters = useVoicePills(
+        !!layout &&
+            party.length > 0 &&
+            !hidden &&
+            !camera &&
+            !editing &&
+            !turning
+    );
+    const slots = meters && pillPlaces(layout.people, size);
     // A Regular alone keeps the stylesheet's pose from the first paint.
     const together =
         visitor &&
@@ -590,11 +602,25 @@ export default function AvatarStage({
                             <span>{t("Customize avatar")}</span>
                         </Trigger>
                     )}
-                    {self?.ready && !editing && !turning && !camera && (
-                        <span className="ready">
-                            <Icon name="check" />
-                            {t("Ready")}
-                        </span>
+                    {meters && self && !self.away ? (
+                        <VoicePill
+                            member={self}
+                            meters={meters}
+                            slot={slots[0]}
+                            portrait={portrait}
+                        >
+                            {self.ready && <Icon name="check" />}
+                        </VoicePill>
+                    ) : (
+                        self?.ready &&
+                        !editing &&
+                        !turning &&
+                        !camera && (
+                            <span className="ready">
+                                <Icon name="check" />
+                                {t("Ready")}
+                            </span>
+                        )
                     )}
                 </Figure>
                 {camera && (
@@ -609,6 +635,8 @@ export default function AvatarStage({
             </div>
             {layout && !editing && !turning && (
                 <PartyPlaces
+                    meters={meters}
+                    slots={slots?.slice(1)}
                     figures={figures}
                     places={others}
                     size={size}

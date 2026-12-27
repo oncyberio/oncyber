@@ -322,13 +322,19 @@ export function useGameEntrance(
                 setDeparting(true);
                 if (ready) {
                     const [module, { canvas, figure, prepared }] = ready;
+                    const id = href
+                        .match(/^\/games\/([^/?#]+)\/?(?:[?#]|$)/i)?.[1]
+                        ?.toLowerCase();
                     if (gameFigure(canvas)?.read()?.model === figure.model)
                         return module.liveStage(
                             stage,
                             canvas,
                             figure,
                             prepared,
-                            startAt
+                            startAt,
+                            id === "hoop3000" || id === "hotfoot"
+                                ? id
+                                : undefined
                         );
                 }
                 // Start the clock once the browser can paint the turn.

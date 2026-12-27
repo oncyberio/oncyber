@@ -146,7 +146,8 @@ it("starts motion and route downloads while a cold portrait becomes live", async
         canvas,
         expect.objectContaining({ model }),
         expect.any(Promise),
-        undefined
+        undefined,
+        "hotfoot"
     );
     owner.dispose();
 });
@@ -181,7 +182,10 @@ it("prepares a live rig before the shared party cue, without moving early", asyn
     start(500);
     await trip;
     expect(liveStage).toHaveBeenCalledTimes(1);
-    expect(jest.mocked(liveStage).mock.calls[0][4]).toBe(500);
+    expect(jest.mocked(liveStage).mock.calls[0].slice(4)).toEqual([
+        500,
+        "hoop3000",
+    ]);
     owner.dispose();
 });
 it("uses the party cue to admit a late companion without waiting through a missing portrait", async () => {

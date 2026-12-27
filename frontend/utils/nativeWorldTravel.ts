@@ -2,6 +2,12 @@ import type { LobbyAvatarSource } from "@features/lobby/avatarSelection";
 import { holdArtworkPresentation } from "./artworkPresentation";
 import type { LobbyTravelView } from "@features/lobby/lobbyJourneyProtocol";
 export const WORLD_TRAVEL_READY = "oncyber:world-travel-ready";
+// A game may agree to draw the environment alone until the visitor is
+// standing. Both sides must confirm before Home retains the local avatar.
+type KeepAvatar = () => {
+    rise(): Promise<void>;
+    standing(): void;
+};
 export type LiveDeparture = {
     view: LobbyTravelView;
     mount(overlay: HTMLElement):
@@ -9,6 +15,9 @@ export type LiveDeparture = {
               align(): Promise<void>;
               /** Reframe from the group to the game's camera once it can paint. */
               reveal?(): Promise<void>;
+              /** Keep the rest of the party in the shot as the local rig rises. */
+              rise?(): Promise<void>;
+              keepAvatar?: KeepAvatar;
               dispose(): void;
           }
         | undefined;
@@ -17,9 +26,11 @@ export type WorldTravel = {
     /** Tab-local presentation for a single Home visit. Never put this in
      * the game URL or turn an implicit guest model into an account save. */
     fromHome?: { game: string; character: LobbyAvatarSource };
-    /** Resolves once Home has painted the game pose. Both routes share this wait. */
+    /** Home can navigate under the live shot after this cue. */
     align?: () => Promise<void>;
     reveal?: () => Promise<void>;
+    rise?: () => Promise<void>;
+    keepAvatar?: KeepAvatar;
     view?: LobbyTravelView;
     /**
      * The departure's last frame, for a page that draws its own cover
@@ -176,6 +187,8 @@ export function beginWorldTravel(
     const travel: WorldTravel = {
         align: live?.align,
         reveal: live?.reveal,
+        rise: live?.rise,
+        keepAvatar: live?.keepAvatar,
         view: view || undefined,
         ready: false,
         claimed: false,

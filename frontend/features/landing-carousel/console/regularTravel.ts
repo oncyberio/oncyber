@@ -16,6 +16,7 @@ import {
 } from "@features/lobby/travelAnimationPack";
 import {
     sampleGameDeparture,
+    sampleGameRise,
     bindGameCrouch,
     gameCrouchWeight,
 } from "./gameCrouch";
@@ -116,33 +117,40 @@ export async function prepareRegularTravel(
             TRAVEL_ATTACK: bind("TRAVEL_ATTACK", pack),
             TRAVEL_CROUCH_DOWN: bind("TRAVEL_CROUCH_DOWN", pack),
             TRAVEL_CROUCH_IDLE: bind("TRAVEL_CROUCH_IDLE", pack),
+            TRAVEL_STAND_UP: bind("TRAVEL_STAND_UP", pack),
         };
     });
     if (waitForPack) await ready;
     else void ready.catch(() => {});
-    return (elapsedMs, alignmentMs = 0, group = 0) => {
+    return (elapsedMs, alignmentMs = 0) => {
+        const up = Math.max(0, -alignmentMs);
         const {
             name,
             time,
             previous,
             blend = 1,
-        } = sampleGameDeparture(elapsedMs);
+        } = up ? sampleGameRise(elapsedMs, up) : sampleGameDeparture(elapsedMs);
         if (!isTravelAnimation(name)) return;
         started = true;
+        if (pose) arrival.anchor(elapsedMs);
         // The first blend starts from this frame's live idle. All others
         // sample both authored clips, even when a slow frame skips a cut.
-        const settling = gameCrouchWeight(alignmentMs);
+        const settling = gameCrouchWeight(alignmentMs, pose ? 0 : elapsedMs);
         if (settling < 1) {
             if (settling > 0) arrival.rememberIdle();
             if (pose && previous && isTravelAnimation(previous.name))
                 pose[previous.name](previous.time, 1);
             if (pose && blend > 0) pose[name](time, blend);
         }
-        if (name === "TRAVEL_ATTACK") return; // let the feet leave the ground
-        if (settling > 0) arrival.apply(settling, undefined, group);
-        // The differently proportioned Regulars can otherwise hover by up
-        // to 6 cm in the held crouch. Match Home's idle shoe contact in
-        // model space, leaving the turntable and the planted foot alone.
+        if (pose && settling < 1) {
+            if (blend || (previous && isTravelAnimation(previous.name)))
+                arrival.apply(settling, undefined, elapsedMs, up);
+            return;
+        }
+        if (!settling) return;
+        if (up) arrival.rise(up / 1000);
+        else arrival.apply(settling);
+        // Match Home's idle support at the kit handoff and on the cold path.
         let gap = Infinity;
         for (const { bone, y } of feet) {
             position.set(0, 0, 0);
@@ -150,9 +158,7 @@ export async function prepareRegularTravel(
                 position.applyQuaternion(p.quaternion).add(p.position);
             gap = Math.min(gap, position.y - y);
         }
-        if (feet.length)
-            hips.position.y -=
-                gap *
-                (pose ? (name === "TRAVEL_CROUCH_DOWN" ? blend : 1) : settling);
+
+        if (feet.length) hips.position.y -= gap * settling;
     };
 }

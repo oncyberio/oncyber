@@ -1,13 +1,13 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import styled from "styled-components";
 import { useCyberTranslation } from "@components/context/I18nContext";
-import { useMediaQuery } from "@components/hooks/useMediaQuery";
 import PersonPortrait from "@features/lobby/PersonPortrait";
 import type { PartyPerson } from "@features/party/partyLine";
 import { usePartyVoice } from "@features/party/partyVoice";
 import { baseTokens as base, landingTokens } from "@styles/tokens";
 import { AUDIO_LOW_BAR } from "@utils/voiceChat/levels";
 import { faceOf } from "./AvatarLooks";
+import type { Place } from "./partyStage";
 
 /** Each bar is a real sample, oldest first. No redraw of Home on audio ticks. */
 function meter(pill: HTMLElement) {
@@ -31,125 +31,174 @@ function meter(pill: HTMLElement) {
     };
 }
 
-export function VoicePills({
-    members,
-    portrait,
-}: {
-    members: readonly PartyPerson[];
-    portrait: string;
-}) {
-    const { t } = useCyberTranslation();
-    const row = useRef<HTMLUListElement>(null);
+type Meters = Map<string, (level: number) => void>;
+
+/** One clock for the entire call. Local controller seats have no private mic. */
+export function useVoicePills(visible: boolean) {
     const readLevels = usePartyVoice()?.readLevels;
-    const limit = useMediaQuery("(max-width: 620px)") ? 2 : 4;
-    // Keep your own meter visible even when you joined last. Everyone else
-    // stays in join order, including when several people talk at once.
-    const here = members
-        .filter((person) => !person.away)
-        .sort((a, b) => Number(b.self) - Number(a.self));
-    const extra = here.slice(limit);
+    const meters = useRef<Meters>(new Map()).current;
     useEffect(() => {
-        if (!readLevels || !row.current) return;
-        const pills = Array.from(row.current.children, (item, i) => {
-            const show = meter(item as HTMLElement);
-            if (i < limit) {
-                const id = here[i].id;
-                return (levels: Map<string, number>) =>
-                    show(levels.get(id) ?? 0);
-            }
-            // Name the person behind +N when they speak. Keep that name
-            // through short pauses instead of swapping it on each syllable.
-            const name = item.querySelector("bdi");
-            let speaker: PartyPerson | undefined;
-            let quiet = 0;
-            return (levels: Map<string, number>) => {
-                const active = (p: PartyPerson) =>
-                    levels.get(p.id) > AUDIO_LOW_BAR;
-                if (!speaker || !active(speaker)) {
-                    const next = extra.find(active);
-                    if (next || ++quiet > 5) speaker = next;
-                }
-                if (speaker && active(speaker)) quiet = 0;
-                const label = speaker?.name || "+" + extra.length;
-                if (name.textContent !== label) name.textContent = label;
-                show(speaker ? levels.get(speaker.id) ?? 0 : 0);
-            };
-        });
+        if (!visible || !readLevels) return;
         const sample = () => {
-            if (document.hidden) return;
+            if (document.hidden || !meters.size) return;
             const levels = new Map<string, number>(readLevels());
-            for (const update of pills) update(levels);
+            meters.forEach((show, id) => show(levels.get(id) ?? 0));
         };
         sample();
         const timer = window.setInterval(sample, 90);
         return () => window.clearInterval(timer);
-    }, [readLevels, members, limit]);
+    }, [readLevels, visible, meters]);
+    return visible && readLevels ? meters : null;
+}
 
-    if (!readLevels || !here.length) return null;
-    const wave = (
-        <span role="img" aria-label={t("Speaking")} aria-hidden="true">
-            <i />
-            <i />
-            <i />
-        </span>
-    );
+/** Name tags share the same moving anchor as the person. On small screens
+ * use alternating heights, then shrink to portraits with live meters. */
+export function pillPlaces(
+    people: Place[],
+    { width, height }: { width: number; height: number }
+) {
+    // The ready action sits under the tabs in portrait. A short landscape
+    // screen leaves only one line of labels between the header and heads.
+    const above =
+        width <= 740 && height > 510 ? (height > 740 ? 168 : 144) : 56;
+    const stagger =
+        people.length > 1 &&
+        people.every((p) => p.hit.top >= above + 67) &&
+        people.some((p) => p.hit.width < 104);
+    const stride = stagger ? 2 : 1;
+    return people.map(({ x, hit }, i) => {
+        const raised = stagger && i % 2 === 0;
+        const left = people[i + stride],
+            right = people[i - stride];
+        const room =
+            Math.min(
+                184,
+                2 * x,
+                2 * (width - x),
+                left ? x - left.x : Infinity,
+                right ? right.x - x : Infinity
+            ) - 6;
+        // Stay above both immediate neighbours even on the curve of the stage.
+        const lift = raised
+            ? Math.max(
+                  0,
+                  34 +
+                      hit.top -
+                      Math.min(
+                          people[i - 1]?.hit.top ?? Infinity,
+                          people[i + 1]?.hit.top ?? Infinity
+                      )
+              )
+            : 0;
+        return { room, lift, short: hit.top < 96 };
+    });
+}
+
+export function VoicePill({
+    meters,
+    member,
+    portrait,
+    slot,
+    children,
+}: {
+    meters: Meters;
+    member: PartyPerson;
+    portrait?: string;
+    slot: ReturnType<typeof pillPlaces>[number];
+    children?: ReactNode;
+}) {
+    const { t } = useCyberTranslation();
+    const ref = useRef<HTMLSpanElement>(null);
+    useEffect(() => {
+        meters.set(member.id, meter(ref.current));
+        return () => {
+            meters.delete(member.id);
+        };
+    }, [meters, member.id]);
+    const { room, lift, short } = slot;
+    const compact = short || room < (children ? 112 : 92);
+    const tiny = short || room < (children ? 86 : 74);
     return (
-        <Row ref={row} aria-label={t("Party voice")} data-voice-pills="">
-            {here.slice(0, limit).map((member) => (
-                <li key={member.id} data-voice-id={member.id}>
-                    <PersonPortrait
-                        name={member.name}
-                        avatar={member.self ? portrait : faceOf(member)}
-                        size={24}
-                    />
-                    <bdi>{member.name}</bdi>
-                    {wave}
-                </li>
-            ))}
-            {extra.length > 0 && (
-                <li aria-label={extra.map(({ name }) => name).join(", ")}>
-                    <bdi>+{extra.length}</bdi>
-                    {wave}
-                </li>
+        <Pill
+            className="tag"
+            ref={ref}
+            data-voice-id={member.id}
+            data-compact={compact || undefined}
+            data-short={short || undefined}
+            data-tiny={tiny || undefined}
+            aria-label={member.name}
+            style={{
+                maxWidth: room,
+                bottom: `calc(${member.self ? "93%" : "100%"} + ${
+                    lift + (short ? 0 : 6)
+                }px)`,
+            }}
+        >
+            {(!compact || (tiny && room >= (children ? 54 : 38))) && (
+                <PersonPortrait
+                    name={member.name}
+                    avatar={portrait || faceOf(member)}
+                    size={short ? 14 : compact ? 16 : 21}
+                />
             )}
-        </Row>
+            {!tiny && <bdi>{member.name}</bdi>}
+            {(!tiny || room >= 35) && children}
+            <span role="img" aria-label={t("Speaking")} aria-hidden="true">
+                <i />
+                <i />
+                <i />
+            </span>
+        </Pill>
     );
 }
 
 const ui = landingTokens.console;
-const Row = styled.ul`
-    position: absolute;
-    top: var(--head);
-    left: var(--pad);
-    z-index: 2;
-    display: flex;
-    gap: 7px;
-    max-width: calc(100% - 2 * var(--pad));
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    pointer-events: none;
-    font-size: ${base.font.size.body}px;
-    font-weight: ${base.font.weight.medium};
-    li {
+const Pill = styled.span`
+    &&& {
+        position: absolute;
+        left: 50%;
+        translate: -50% 0;
         display: flex;
         align-items: center;
-        min-width: 0;
-        gap: 7px;
-        padding: 4px 11px 4px 4px;
+        width: max-content;
+        box-sizing: border-box;
+        gap: 6px;
+        padding: 4px 9px 4px 4px;
         border-radius: 99px;
         background: ${ui.glass};
         backdrop-filter: blur(12px);
-        border: 1px solid ${base.color.line.strong};
-        &:not([data-voice-id]) {
-            padding-left: 11px;
+        box-shadow: inset 0 0 0 1px ${base.color.line.strong};
+        color: ${base.color.white};
+        font-size: clamp(12px, 0.95vw, 15px);
+        font-weight: ${base.font.weight.medium};
+        line-height: 1.2;
+        white-space: nowrap;
+        letter-spacing: normal;
+        transition: box-shadow var(--oc-standard), bottom var(--avatar-travel);
+
+        &[data-compact] {
+            padding: 4px 7px;
+            font-size: 11px;
+            gap: 4px;
+        }
+        &[data-tiny] {
+            padding: 3px 6px 3px 3px;
+            gap: 3px;
+        }
+        &[data-short] {
+            padding-block: 1px;
         }
     }
     bdi {
-        max-width: 9em;
-        white-space: nowrap;
+        min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
+    }
+    svg {
+        flex: none;
+        width: 1.1em;
+        height: 1.1em;
+        color: ${ui.active};
     }
     [role="img"] {
         color: ${ui.secondary};
@@ -164,34 +213,30 @@ const Row = styled.ul`
             transform: scaleY(var(--level, 0.18));
         }
         i:nth-child(2) {
-            height: 18px;
+            height: 17px;
         }
     }
-    [data-speaking] {
-        border-color: ${ui.active};
+    &[data-compact] [role="img"] i {
+        width: 2px;
+    }
+    button:is(:focus-visible, :hover) &&&,
+    [data-pad] button:focus &&& {
+        background: ${base.color.white};
+        color: ${base.color.frame};
+        [role="img"],
+        svg {
+            color: inherit;
+        }
+    }
+    &&&[data-speaking] {
+        box-shadow: inset 0 0 0 1px ${ui.active};
         [role="img"] {
             color: ${ui.active};
         }
     }
     @media (prefers-reduced-motion: no-preference) {
-        li {
-            transition: border-color var(--oc-standard);
-        }
         i {
-            transition: transform 95ms ease-out;
-        }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        [data-speaking] i {
-            transform: none;
-        }
-    }
-    @media (max-width: 790px), (max-height: 660px) {
-        gap: 5px;
-        font-size: ${base.font.size.md}px;
-        li {
-            gap: 5px;
-            padding: 2px 8px 2px 2px;
+            transition: transform var(--oc-fast) ease-out;
         }
     }
 `;

@@ -1,24 +1,17 @@
 import {
     CanvasTexture,
-    DynamicDrawUsage,
-    Euler,
+    DataTexture,
     LinearFilter,
     MathUtils,
     Mesh,
     MeshBasicMaterial,
     PlaneGeometry,
-    Quaternion,
     SRGBColorSpace,
-    Vector3,
-    type BufferAttribute,
     type PerspectiveCamera,
     type Scene,
 } from "three";
-import {
-    sampleWorldCell,
-    WORLD_TILE_MAX_DELAY,
-} from "@features/lobby/worldTileMotion";
-import { drawScreen } from "./display";
+import { displayGeometry, drawScreen, portraitStage } from "./display";
+import { travelFloor } from "./travelFloor";
 import { paintedCovers } from "./travelCover";
 
 /** The lit board only paints the cover. Its 2D projection leaves a hole
@@ -53,132 +46,155 @@ function wallImage(root: HTMLElement) {
             if (!ctx) return;
             ctx.drawImage(canvas, 0, 0, image.width, image.height);
         }
-        return image;
+        return { image, cssHeight };
     } catch {
         // A WebView can deny the extra canvas. The traveller can still leave.
         return;
     }
 }
 
-/** A single draw call. Give each cell its own corners so its neighbours
- * can turn independently without ever opening seams in the intact wall. */
-function wallTiles(aspect: number) {
-    const columns = Math.max(1, Math.round(28 * Math.min(1, aspect)));
-    const rows = Math.max(1, Math.round(28 * Math.min(1, 1 / aspect)));
-    const plane = new PlaneGeometry(2 * aspect, 2, columns, rows);
-    const geometry = plane.toNonIndexed();
-    plane.dispose();
-    const position = geometry.getAttribute("position") as BufferAttribute;
-    position.setUsage(DynamicDrawUsage);
-    const flat = position.clone();
-    const anchor = new Vector3();
-    const surfaceNormal = new Vector3(0, 0, 1);
-    const radius = Math.hypot(aspect, 1);
-    const cells = Array.from({ length: columns * rows }, (_, i) => {
-        const x = (((i % columns) + 0.5) * 2) / columns - 1;
-        const y = 1 - ((Math.floor(i / columns) + 0.5) * 2) / rows;
-        const center = new Vector3(x * aspect, y, 0);
-        const raw = Math.sin(center.x * 127.1 + y * 311.7) * 43758.5453;
-        const seed = raw - Math.floor(raw);
-        // The clap clears the middle first and then reaches the wings.
-        const delay =
-            WORLD_TILE_MAX_DELAY *
-            ((0.92 * center.length()) / radius + seed * 0.08);
-        return {
-            center,
-            anchor,
-            delay,
-            seed,
-            surfaceNormal,
-            cellSize: 2 / rows,
-            mode: "dissolve" as const,
-        };
-    });
-    const sample = sampleWorldCell(0, cells[0]);
-    const corner = new Vector3();
-    const turn = new Quaternion();
-    const euler = new Euler();
-    let last = 0;
-    function dissolve(progress: number) {
-        if (last === progress) return;
-        last = progress;
-        for (let i = 0; i < cells.length; i++) {
-            const cell = cells[i];
-            const { rotation, scale } = sampleWorldCell(progress, cell, sample);
-            turn.setFromEuler(euler.set(rotation.x, rotation.y, rotation.z));
-            for (let j = i * 6; j < i * 6 + 6; j++) {
-                corner
-                    .fromBufferAttribute(flat, j)
-                    .sub(cell.center)
-                    .applyQuaternion(turn)
-                    .multiplyScalar(scale)
-                    .add(cell.center);
-                position.setXYZ(j, corner.x, corner.y, corner.z);
-            }
-        }
-        position.needsUpdate = true;
+/** A fine line of residual light with soft shoulders. Keep it separate from
+ * the cover: the image never needs to stretch or squash into a strip. */
+function afterglow() {
+    const size = 64;
+    const data = new Uint8Array(4 * size * size);
+    for (let i = 0; i < size * size; i++) {
+        const x = Math.abs(((i % size) + 0.5) / size - 0.5) * 2;
+        const y = Math.abs((Math.floor(i / size) + 0.5) / size - 0.5) * 2;
+        const core = Math.max(0, 1 - y * 20);
+        const halo = Math.exp(-y * 5) * 0.27;
+        data[i * 4] = 216;
+        data[i * 4 + 1] = 225;
+        data[i * 4 + 2] = 255;
+        data[i * 4 + 3] =
+            Math.min(1, core + halo) *
+            (1 - MathUtils.smoothstep(x, 0.55, 1)) *
+            255;
     }
-    return { geometry, dissolve };
+    const texture = new DataTexture(data, size, size);
+    texture.minFilter = texture.magFilter = LinearFilter;
+    texture.needsUpdate = true;
+    return texture;
 }
 
-export function createTravelWall(
-    scene: Scene,
-    root: HTMLElement,
-    camera: PerspectiveCamera
-) {
-    const image = wallImage(root);
-    if (!image) return;
-    const aspect = image.width / image.height;
-    const map = new CanvasTexture(image);
-    map.colorSpace = SRGBColorSpace;
-    map.generateMipmaps = false;
-    map.minFilter = LinearFilter;
-    map.center.set(0.5, 0.5);
-    const material = new MeshBasicMaterial({
-        map,
-        fog: false,
-        toneMapped: false,
-    });
-    const tiles = wallTiles(aspect);
-    const mesh = new Mesh(tiles.geometry, material);
-    mesh.name = "home-travel-wall";
-    mesh.frustumCulled = false;
-    const addCamera = !camera.parent;
-    if (addCamera) scene.add(camera);
-    camera.add(mesh);
-    let disposed = false;
-    function update(dissolve: number, isolate: number) {
-        if (disposed) return;
-        mesh.visible = dissolve < 1;
-        if (!mesh.visible) return;
-        // Fit the current frustum, including zoom and off-axis framing. The
-        // wall stays behind the visitor as the camera turns and moves in.
-        const p = camera.projectionMatrix.elements;
-        const depth =
-            camera.near + Math.min(64, camera.far - camera.near) * 0.7;
-        const width = depth / p[0],
-            height = depth / p[5];
-        mesh.position.set(width * p[8], height * p[9], -depth);
-        mesh.scale.set(width / aspect, height, height);
-        const t = MathUtils.smoothstep(isolate, 0, 1);
-        // Recede slightly into the clamped rim of the image. Keep the
-        // surface opaque right up to the moment each tile actually flips.
-        map.repeat.setScalar(1 + 0.045 * t);
-        const light = 1 - 0.55 * t;
-        material.color.setRGB(light, light, light, SRGBColorSpace);
-        tiles.dissolve(dissolve);
-    }
-    update(0, 0);
+export function createTravelWall(scene: Scene, root: HTMLElement) {
+    const wall = wallImage(root);
+    const floor = travelFloor();
+    scene.add(floor.ground);
+    const { ground } = floor;
+    ground.visible = false;
+    let disposed = false,
+        placed = false;
+    let screen = wall && powerDown(wall);
     return {
-        update,
+        update(
+            dissolve: number,
+            elapsed: number,
+            scale: number,
+            azimuth: number,
+            camera: PerspectiveCamera,
+            visibility = 1
+        ) {
+            if (disposed) return;
+            if (!placed) {
+                placed = true;
+                ground.scale.setScalar(scale);
+                ground.rotation.y = azimuth;
+                // Project the complete, uncropped TV and its reflection onto
+                // the first frame once. No camera parenting or animated UVs.
+                screen?.place(camera, scale);
+                if (screen) scene.add(screen.mesh);
+            }
+            // Bring up the pool of light as the reflection fades, then
+            // let the full floor settle over the rest of the camera rise.
+            const light =
+                0.32 * MathUtils.smoothstep(elapsed, 0, 270) +
+                0.54 * MathUtils.smoothstep(elapsed, 100, 760);
+            ground.material.opacity = (light + 0.14 * dissolve) * visibility;
+            ground.visible = ground.material.opacity > 0;
+            if (screen) {
+                screen.tick(elapsed);
+                if (elapsed >= 430) {
+                    screen.dispose();
+                    screen = undefined;
+                }
+            }
+        },
         dispose() {
             if (disposed) return;
             disposed = true;
-            camera.remove(mesh);
-            if (addCamera) scene.remove(camera);
-            tiles.geometry.dispose();
-            material.dispose();
-            map.dispose();
+            floor.dispose();
+            screen?.dispose();
+        },
+    };
+}
+
+function powerDown({
+    image,
+    cssHeight,
+}: NonNullable<ReturnType<typeof wallImage>>) {
+    const texture = new CanvasTexture(image);
+    texture.colorSpace = SRGBColorSpace;
+    texture.generateMipmaps = false;
+    texture.minFilter = LinearFilter;
+    const plane = new PlaneGeometry(2, 2);
+    const material = (map: CanvasTexture | DataTexture) =>
+        new MeshBasicMaterial({
+            map,
+            fog: false,
+            toneMapped: false,
+            transparent: true,
+            depthWrite: false,
+        });
+    const mesh = new Mesh(plane, material(texture));
+    mesh.name = "home-travel-wall";
+    mesh.renderOrder = -110;
+    const light = afterglow();
+    const line = new Mesh(plane, material(light));
+    mesh.add(line);
+    line.renderOrder = -109;
+    const { mid } = displayGeometry(
+        image.width,
+        image.height,
+        1,
+        1,
+        window.matchMedia?.(portraitStage).matches ??
+            image.width < image.height,
+        undefined,
+        cssHeight
+    );
+    line.position.y = 1 - 2 * mid;
+    return {
+        mesh,
+        place(eye: PerspectiveCamera, scale: number) {
+            const p = eye.projectionMatrix.elements;
+            const depth = Math.min(
+                eye.far * 0.8,
+                eye.position.length() + 11 * scale
+            );
+            const w = depth / p[0],
+                h = depth / p[5];
+            mesh.scale.set(w, h, 1);
+            mesh.quaternion.copy(eye.quaternion);
+            mesh.position
+                .set(w * p[8], h * p[9], -depth)
+                .applyQuaternion(eye.quaternion)
+                .add(eye.position);
+        },
+        tick(ms: number) {
+            mesh.material.opacity = 1 - MathUtils.smoothstep(ms, 0, 270);
+            const end = MathUtils.smoothstep(ms, 175, 430);
+            line.scale.set(1 - end, 0.054 - end * 0.025, 1);
+            line.material.opacity =
+                MathUtils.smoothstep(ms, 60, 214) * (1 - end) * 0.88;
+        },
+        dispose() {
+            mesh.removeFromParent();
+            plane.dispose();
+            mesh.material.dispose();
+            line.material.dispose();
+            light.dispose();
+            texture.dispose();
             image.width = image.height = 0;
         },
     };

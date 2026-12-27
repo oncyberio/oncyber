@@ -627,6 +627,9 @@ export default function GamePage({
         const stageCharacter =
             home && home.game === GAME ? home.character : undefined;
         const worldTrip = claimWorldArrival(inJourney);
+        let canCarry = false;
+        let offeredRise = false;
+        let standing: (() => void) | undefined;
         const onTrip = inJourney || !!worldTrip;
         let revealed = !onTrip;
         let announcedEntry = false;
@@ -654,7 +657,13 @@ export default function GamePage({
             if (sentEnter || !sentIdentity || dialect.current === "legacy")
                 return;
             sentEnter = true;
-            post("enter", enterMessage(onTrip, view, tripNow()));
+            const entry = enterMessage(onTrip, view, tripNow());
+            offeredRise = !!(
+                canCarry &&
+                worldTrip?.keepAvatar &&
+                entry.arrival.view
+            );
+            post("enter", offeredRise ? { ...entry, homeRise: true } : entry);
         };
         announceParty(
             gameParty(readLobbyGroupCohort()) ??
@@ -841,7 +850,26 @@ export default function GamePage({
             if (type === "hello" || type === "first-frame") watchdog.activity();
             else if (type === "progress") watchdog.activity(event.data.value);
             if (type === "ready") local.ready();
-            if (type === "arrival-ready") {
+            if (type === "home-standing") {
+                if (
+                    announcedEntry &&
+                    !disposed &&
+                    !failed &&
+                    message.dialect === "contract"
+                ) {
+                    standing?.();
+                    standing = undefined;
+                }
+            } else if (type === "arrival-ready") {
+                // Only the frame that accepted the Home rig can suppress
+                // its own body. An older game keeps the ordinary crossover.
+                if (
+                    arrivalStaged &&
+                    offeredRise &&
+                    message.dialect === "contract" &&
+                    event.data.homeRise === true
+                )
+                    standing = worldTrip.keepAvatar();
                 arrivalStaged?.();
             } else if (type === "hello") {
                 if (message.dialect === "contract") {
@@ -866,6 +894,10 @@ export default function GamePage({
                         return;
                     }
                     walkable = declared.walkable;
+                    canCarry =
+                        support === "current" &&
+                        walkable &&
+                        event.data.arrival?.homeRise === true;
                     matchProtocol.current = declared.match;
                     local.declared(event.data.party);
                 }

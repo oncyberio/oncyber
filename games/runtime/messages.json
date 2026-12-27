@@ -177,6 +177,13 @@
             "page": "GamePage.tsx",
             "doc": "docs/games/contract.md"
         },
+        "home-standing": {
+            "from": "game",
+            "sdk": null,
+            "note": "An opted-in game has drawn the standing visitor after a continuous Home arrival.",
+            "page": "GamePage.tsx",
+            "doc": "docs/games/contract.md"
+        },
         "entered": {
             "from": "page",
             "sdk": "page.ts",

@@ -99,10 +99,8 @@ export function launchConsoleGame(
                     game: true,
                     live: departure,
                 });
-                // Play already started the route downloads. Only mount the
-                // game (script evaluation, scene creation, shader compilation)
-                // after the live avatar has presented the game's first pose.
-                // Escape disposes the cover, which releases this wait too.
+                // After the clap, mount the game under the live stage.
+                // The destination still waits for the matching camera and pose.
                 await cover.align?.();
             } else view = departure as LobbyTravelView | undefined;
         } catch {

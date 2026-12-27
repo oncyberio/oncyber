@@ -25,11 +25,11 @@ import {
 import { crouchPose } from "../../../../games/kits/avatar/src/arrival";
 import {
     ALIGN_MS,
+    sampleGameRise,
     sampleGameDeparture,
-    gameIdle,
-    SWEEP_BLEND_MS,
+    gameReady,
 } from "./gameCrouch";
-import { entryView, gameEntryView, stageTime } from "./travelStage";
+import { entryView, gameEntryView } from "./travelStage";
 import { makeIdle } from "./idle";
 import { prepareRegularTravel } from "./regularTravel";
 
@@ -39,6 +39,53 @@ const bytes = (path: string) =>
 const crouch = TRAVEL_ISOLATE_MS + TRAVEL_ANIMATION_PLAY_MS.TRAVEL_ATTACK;
 const arrived = TRAVEL_DEPARTURE_MS + TRAVEL_POSE_BLEND_MS;
 const orange = "console-home/avatars/orange.glb";
+
+test.each([orange, "models/regulars/zenith.vrm"])(
+    "%s steps into the opening split without skating or flipping a knee",
+    async (path) => {
+        const model = await regular(path);
+        const at = (name: string) =>
+            model.getObjectByName(name).getWorldPosition(new Vector3());
+        const idle = makeIdle(model);
+        const travel = await prepareRegularTravel(model);
+        const bones = [
+            "leftFoot",
+            "rightFoot",
+            "leftLowerLeg",
+            "rightLowerLeg",
+        ];
+        const start = TRAVEL_ISOLATE_MS;
+        const stride = TRAVEL_POSE_BLEND_MS;
+        let previous: Vector3[] = [];
+        let support: Vector3, ground: number;
+        for (let t = 0; t <= 2 * stride + 80; t += 10) {
+            idle((start + t) / 1000, 0);
+            travel(start + t);
+            const current = bones.map(at);
+            const [front, rear] = current;
+            // Check a whole step, including the transfer of weight. A knee
+            // pole flip would jump much farther than the foot in 10 ms.
+            previous.forEach((p, i) =>
+                expect(current[i].distanceTo(p)).toBeLessThan(0.045)
+            );
+            previous = current;
+            if (!t) {
+                support = rear;
+                ground = rear.y;
+            }
+            if (t <= stride)
+                expect(rear.distanceTo(support)).toBeLessThan(0.005);
+            if (t === stride) support = front;
+            if (t >= stride && t <= 2 * stride)
+                expect(front.distanceTo(support)).toBeLessThan(0.005);
+            if (t === stride / 2)
+                expect(front.y - ground).toBeGreaterThan(0.035);
+            if (t === 1.5 * stride)
+                expect(rear.y - ground).toBeGreaterThan(0.035);
+            if (t === 2 * stride) expect(rear.z - front.z).toBeGreaterThan(0.5);
+        }
+    }
+);
 
 // Real skinned geometry and inverse bind matrices, with no image decoder.
 async function regular(path = orange) {
@@ -62,7 +109,7 @@ afterAll(() => {
     globalThis.fetch = savedFetch;
 });
 
-test("the baked torso and hand rotations match the kit's ready idle", () => {
+test("the baked joint rotations match the kit's ready idle", () => {
     const { IDLE_CC0, IDLE } = JSON.parse(
         readFileSync(
             join(
@@ -94,12 +141,26 @@ test("the baked torso and hand rotations match the kit's ready idle", () => {
         rightShoulder: "RightShoulder",
         leftHand: "LeftHand",
         rightHand: "RightHand",
+        spine: "Spine",
+        head: "Head",
+        leftUpperArm: "LeftArm",
+        rightUpperArm: "RightArm",
+        leftLowerArm: "LeftForeArm",
+        rightLowerArm: "RightForeArm",
+        leftUpperLeg: "LeftUpLeg",
+        rightUpperLeg: "RightUpLeg",
+        leftLowerLeg: "LeftLeg",
+        rightLowerLeg: "RightLeg",
+        leftFoot: "LeftFoot",
+        rightFoot: "RightFoot",
+        leftToes: "LeftToeBase",
+        rightToes: "RightToeBase",
     })) {
         const track = IDLE_CC0.tracks.find(
             ({ name }: { name: string }) =>
                 name === "mixamorig" + joint + ".quaternion"
         );
-        expect(gameIdle[name]).toEqual(track.values.slice(0, 4));
+        expect(gameReady[name]).toEqual(track.values.slice(0, 4));
     }
 });
 
@@ -119,7 +180,7 @@ test("two Regulars share the pack but have independent poses", async () => {
 });
 
 test.each([orange, "models/regulars/zenith.vrm"])(
-    "%s preserves the attack's lift and lands in the game crouch with both hands down",
+    "%s winds up through the whole attack and lands in the game crouch with both hands down",
     async (path) => {
         const model = await regular(path);
         const hips = model.getObjectByName("hips");
@@ -140,22 +201,30 @@ test.each([orange, "models/regulars/zenith.vrm"])(
         const rise = clips.TRAVEL_ATTACK.tracks.find(
             (track) => track.name === "mixamorigHips.position"
         );
-        // The arm sweep and clap never revisit the deep wind-up.
-        for (let ms = 0; ms < TRAVEL_CLAP_MS; ms += 16) {
-            idle(ms / 1000, 0);
-            travel(TRAVEL_ISOLATE_MS + ms);
-            expect(hips.position.y / rest.y).toBeGreaterThan(0.8);
-        }
+        // The reference uses the whole wind-up, including the low sweep
+        // before impact. Compare every key against the original track.
+        let lowest = 1;
         for (let i = 0; i < rise.times.length; i++) {
             const ms =
                 (1000 * rise.times[i]) / TRAVEL_ANIMATION_SPEED.TRAVEL_ATTACK;
-            if (ms < TRAVEL_CLAP_MS) continue;
-            travel(TRAVEL_ISOLATE_MS + ms);
-            expect(hips.position.y / rest.y).toBeCloseTo(
-                rise.values[i * 3 + 1] / 96.7448,
-                5
+            const elapsed = TRAVEL_ISOLATE_MS + ms;
+            const pose = sampleGameDeparture(elapsed);
+            if (elapsed < crouch)
+                expect(pose.time).toBeCloseTo(rise.times[i], 6);
+            if (ms < TRAVEL_POSE_BLEND_MS) continue;
+            idle(ms / 1000, 0);
+            travel(elapsed, 0, 1);
+            const y = hips.position.y / rest.y;
+            // Retargeting can shift the root to bring each shoe to ground.
+            expect(Math.abs(y - rise.values[i * 3 + 1] / 96.7448)).toBeLessThan(
+                0.09
             );
+            if (ms < TRAVEL_CLAP_MS) lowest = Math.min(lowest, y);
         }
+        expect(lowest).toBeLessThan(0.56);
+        idle(1, 0);
+        travel(TRAVEL_ISOLATE_MS + TRAVEL_CLAP_MS, 0, 1);
+        expect(hips.position.y / rest.y).toBeGreaterThan(0.8);
         for (
             let ms = crouch + TRAVEL_POSE_BLEND_MS;
             ms < arrived + 1800;
@@ -218,43 +287,91 @@ test.each([orange, "models/regulars/zenith.vrm"])(
     }
 );
 
-test("the party braces together and comes out of the group shot without a second knee bend", async () => {
+test("the asymmetric landing is visible until the kit reveal and never bends twice", async () => {
     const model = await regular();
     const idle = makeIdle(model);
     const play = await prepareRegularTravel(model);
     const at = (name: string) =>
         model.getObjectByName(name).getWorldPosition(new Vector3());
-    const draw = (group: number) => {
-        idle(0, 0);
-        play(arrived, ALIGN_MS, group);
-        return {
-            hip: at("hips"),
-            hand: at("rightHand"),
-            ankle: at("leftFoot"),
-        };
+    const draw = (elapsed: number, weight: number) => {
+        idle(elapsed / 1000, 0);
+        play(elapsed, weight * ALIGN_MS, 1 - weight);
+        return { hip: at("hips"), hand: at("rightHand"), head: at("head") };
     };
-    const game = draw(0),
-        braced = draw(1);
-    expect(braced.hand.distanceTo(game.hand)).toBeGreaterThan(0.18);
-    // Hands stay clear of the shorts throughout the loading hold.
-    for (const side of ["left", "right"]) {
-        expect(at(side + "Hand").y).toBeGreaterThan(braced.hip.y);
-        expect(at(side + "Hand").z).toBeLessThan(
-            at(side + "LowerLeg").z - 0.04
-        );
+    const held = draw(arrived, 0);
+    expect(held.hand.y - at("leftHand").y).toBeGreaterThan(0.24);
+    expect(at("leftFoot").z).toBeLessThan(at("rightFoot").z - 0.3);
+    expect(held.head.y - held.hip.y).toBeGreaterThan(0.47);
+    let previous = held,
+        high = held.hip.y;
+    for (let i = 1; i <= 32; i++) {
+        const pose = draw(arrived + 12 * i, i / 32);
+        expect(pose.head.y - pose.hip.y).toBeGreaterThan(0.47);
+        expect(previous.hand.distanceTo(pose.hand)).toBeLessThan(0.065);
+        high = Math.max(high, pose.hip.y);
+        expect(high - pose.hip.y).toBeLessThan(0.01);
+        previous = pose;
     }
-    let previous = braced.hand;
-    for (let i = 1; i <= 24; i++) {
-        const pose = draw(1 - i / 24);
-        expect(Math.abs(pose.hip.y - game.hip.y)).toBeLessThan(0.012);
-        expect(pose.ankle.distanceTo(game.ankle)).toBeLessThan(0.035);
-        expect(previous.distanceTo(pose.hand)).toBeLessThan(0.04);
-        previous = pose.hand;
-    }
-    expect(previous.distanceTo(game.hand)).toBeLessThan(0.00001);
+    expect(previous.hand.distanceTo(held.hand)).toBeGreaterThan(0.35);
+    expect(previous.hip.y).toBeGreaterThan(held.hip.y);
+    const settled = draw(arrived + 900, 1);
+    expect(previous.hand.distanceTo(settled.hand)).toBeLessThan(1e-5);
 });
 
-test("the hands settle into the game pose continuously, including the first waiting frame", async () => {
+test.each([orange, "models/regulars/zenith.vrm"])(
+    "%s lands both shoes and locks the soles while the upper body breathes",
+    async (path) => {
+        const model = await regular(path);
+        const idle = makeIdle(model);
+        const play = await prepareRegularTravel(model);
+        const at = (name: string) =>
+            model.getObjectByName(name).getWorldPosition(new Vector3());
+        const mesh = model.getObjectByProperty(
+            "isSkinnedMesh",
+            true
+        ) as SkinnedMesh;
+        const vertices = mesh.geometry.attributes.position;
+        const shoes: number[][] = [[], []],
+            point = new Vector3();
+        for (let i = 0; i < vertices.count; i++)
+            if (vertices.getY(i) < 0.12)
+                shoes[Number(vertices.getX(i) > 0)].push(i);
+        let low = Infinity,
+            high = -Infinity,
+            marks: Vector3[];
+        for (let i = 0; i <= 90; i++) {
+            const ms = TRAVEL_DEPARTURE_MS + i * 20;
+            idle(ms / 1000, 0);
+            play(ms, 0, 1);
+            const feet = [at("leftFoot"), at("rightFoot")];
+            marks ??= feet;
+            feet.forEach((p, j) =>
+                expect(p.distanceTo(marks[j])).toBeLessThan(1e-4)
+            );
+            const hand = at("rightHand").y;
+            high = Math.max(high, hand);
+            low = Math.min(low, hand);
+            if (!(i % 10)) {
+                model.updateMatrixWorld(true);
+                for (const indices of shoes) {
+                    let min = Infinity;
+                    for (const j of indices)
+                        min = Math.min(
+                            min,
+                            mesh.applyBoneTransform(
+                                j,
+                                point.fromBufferAttribute(vertices, j)
+                            ).y
+                        );
+                    expect(Math.abs(min)).toBeLessThan(0.01);
+                }
+            }
+        }
+        expect(high - low).toBeGreaterThan(0.06);
+    }
+);
+
+test("the hands stay continuous as the clap releases into a single landing and hold", async () => {
     const model = await regular();
     const idle = makeIdle(model);
     const travel = await prepareRegularTravel(model);
@@ -264,14 +381,14 @@ test("the hands settle into the game pose continuously, including the first wait
     let last: Vector3[] = [];
     const hips = model.getObjectByName("hips");
     let lowest = Infinity;
-    for (let ms = 1770; ms <= 3350; ms += 10) {
-        const step = stageTime(ms);
-        idle(step.time / 1000, 0);
-        travel(step.time, step.alignmentMs);
-        if (ms >= 1800) {
+    for (let ms = crouch - 200; ms <= arrived + 1400; ms += 10) {
+        idle(ms / 1000, 0);
+        travel(ms, 0, 1);
+        if (ms >= crouch + 150 && ms <= TRAVEL_DEPARTURE_MS) {
             lowest = Math.min(lowest, hips.position.y);
             expect(hips.position.y - lowest).toBeLessThan(0.01);
         }
+        if (ms >= arrived) expect(hips.position.y - lowest).toBeLessThan(0.055);
         const points = hands.map((hand) =>
             hand.getWorldPosition(new Vector3())
         );
@@ -311,7 +428,7 @@ test("the live idle blends into the attack, then its last frame blends into the 
         );
         return new Quaternion(-x, y, -z, w).normalize();
     };
-    const half = SWEEP_BLEND_MS / 2;
+    const half = TRAVEL_POSE_BLEND_MS / 2;
     travel(TRAVEL_ISOLATE_MS + half);
     expect(
         hand.quaternion.angleTo(
@@ -341,3 +458,112 @@ test("the live idle blends into the attack, then its last frame blends into the 
         )
     ).toBeLessThan(0.001);
 });
+
+test.each([orange, "models/regulars/zenith.vrm"])(
+    "%s rises directly from the held stride with one supporting shoe throughout",
+    async (path) => {
+        const model = await regular(path),
+            idle = makeIdle(model),
+            travel = await prepareRegularTravel(model);
+        const mesh = model.getObjectByProperty(
+            "isSkinnedMesh",
+            true
+        ) as SkinnedMesh;
+        const vertices = mesh.geometry.attributes.position;
+        const soles: number[] = [];
+        for (let i = 0; i < vertices.count; i++)
+            if (vertices.getY(i) < 0.12) soles.push(i);
+        const point = new Vector3();
+        const bones = [
+            "hips",
+            "head",
+            "leftHand",
+            "rightHand",
+            "leftFoot",
+            "rightFoot",
+        ].map((key) => model.getObjectByName(key));
+        const draw = (elapsed: number, up: number) => {
+            idle(elapsed / 1000, 0);
+            travel(elapsed, -up, 1);
+            model.updateMatrixWorld(true);
+            let floor = Infinity;
+            for (const i of soles)
+                floor = Math.min(
+                    floor,
+                    mesh.applyBoneTransform(
+                        i,
+                        point.fromBufferAttribute(vertices, i)
+                    ).y
+                );
+            expect(Math.abs(floor)).toBeLessThan(0.006);
+            return bones.map((b) => b.getWorldPosition(new Vector3()));
+        };
+        const { clips } = await loadTravelAnimationPack();
+        const hand = clips.TRAVEL_STAND_UP.tracks.find(
+            (t) => t.name === "mixamorigRightHand.quaternion"
+        );
+        const key = new QuaternionKeyframeTrack(
+            hand.name,
+            hand.times,
+            hand.values
+        )
+            .InterpolantFactoryMethodLinear()
+            .evaluate(0.5);
+        const expected = new Quaternion(
+            -key[0],
+            key[1],
+            -key[2],
+            key[3]
+        ).normalize();
+        for (const delay of [310, 570, 1190]) {
+            const held = TRAVEL_DEPARTURE_MS + delay;
+            draw(TRAVEL_DEPARTURE_MS - 10, 0);
+            draw(TRAVEL_DEPARTURE_MS, 0);
+            let prev = draw(held, 0);
+            const start = prev[0].y,
+                startHead = prev[1].y,
+                mark = prev[4].clone();
+            let peak = start;
+            expect(sampleGameRise(held, 0).previous.time).toBeCloseTo(
+                delay / 1000
+            );
+            for (let up = 10; up <= 700; up += 10) {
+                const current = draw(held, up);
+                const [hip, head, , , front, rear] = current;
+                current.forEach((p, j) =>
+                    expect(p.distanceTo(prev[j])).toBeLessThan(
+                        up === 10 ? 0.002 : 0.055
+                    )
+                );
+                expect(head.y - hip.y).toBeGreaterThan(0.47);
+                expect(peak - hip.y).toBeLessThan(0.006);
+                peak = Math.max(peak, hip.y);
+                if (up <= 350)
+                    expect(mark.distanceTo(front)).toBeLessThan(0.003);
+                if (up === 350) {
+                    // Confirm that the middle key comes directly from the real
+                    // standing clip, with no kit crouch inserted in its place.
+                    expect(bones[3].quaternion.angleTo(expected)).toBeLessThan(
+                        0.0001
+                    );
+                    expect(hip.y - start).toBeGreaterThan(0.2);
+                    expect(Math.abs(front.z - rear.z)).toBeGreaterThan(0.38);
+                }
+                prev = current;
+            }
+            // The game stands with knees apart and hips a little lower
+            // than the narrow portrait idle. Use the VRM rise checks here.
+            expect(prev[0].y - start).toBeGreaterThan(0.37);
+            expect(prev[1].y - startHead).toBeGreaterThan(0.4);
+            // The last frame belongs to the game's wider ready stance.
+            // Match all its rotations, including both feet, on the raw VRM 0.
+            for (const [name, [x, y, z, w]] of Object.entries(gameReady)) {
+                const joint = model.getObjectByName(name);
+                if (!joint) continue;
+                const key = new Quaternion(-x, y, -z, w).normalize();
+                expect(joint.quaternion.angleTo(key)).toBeLessThan(0.0001);
+            }
+            expect(Math.abs(prev[4].z - prev[5].z)).toBeGreaterThan(0.35);
+        }
+    }
+);
