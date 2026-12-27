@@ -15,7 +15,6 @@ import {
 } from "../../mainnet/cashout";
 import {
     CHAIN,
-    ORIGIN,
     MAX_DRINK_FEE,
     OUSD,
     PHOTO_PRICE,
@@ -34,17 +33,10 @@ const abi = parseAbi([
 ]);
 const now = () => Math.floor(Date.now() / 1000);
 
-import {
-    splitCredits,
-    type CreditOrder,
-} from "@features/world-builder/credits";
-export type PaymentRequest =
-    | string
-    | { photo: string }
-    | { credits: CreditOrder }
-    | CashoutQuote;
+/** A drink by its memo, a photo by its order, or a reviewed withdrawal. */
+export type PaymentRequest = string | { photo: string } | CashoutQuote;
 
-// Direct OUSD transfers have fixed sale terms. A withdrawal must
+// The only three direct OUSD transfers. A withdrawal must
 // already have passed host address verification and one-shot quote consumption.
 export function embeddedTerms(
     owner: string,
@@ -67,27 +59,6 @@ export function embeddedTerms(
     if (typeof request === "string") return sale(request, PRICE);
     if (!request || typeof request !== "object") throw Error("invalid");
     if ("photo" in request) return sale(request.photo, PHOTO_PRICE);
-    if ("credits" in request) {
-        const order = request.credits;
-        const split = splitCredits(order.cents);
-        if (
-            process.env.NEXT_PUBLIC_STUDIO_CREDIT_CHECKOUT !== "1" ||
-            process.env.NEXT_PUBLIC_GAME_TEMPO_EMBEDDED !== "1" ||
-            process.env.NEXT_PUBLIC_GAME_TEMPO_ORIGIN !== ORIGIN ||
-            order.origin !== ORIGIN ||
-            !same(order.payer, owner) ||
-            !same(order.recipient, RECIPIENT) ||
-            order.hash ||
-            split.creditMicros !== order.creditMicros ||
-            split.feeMicros !== order.feeMicros ||
-            !Number.isSafeInteger(order.createdAt) ||
-            Math.abs(Date.now() - order.createdAt) > 5 * 60_000 ||
-            !hash(order.memo) ||
-            /^0x0+$/.test(order.memo)
-        )
-            throw Error("invalid");
-        return sale(order.memo, BigInt(order.cents * 10_000));
-    }
     if (!Object.isFrozen(request)) throw Error("invalid");
     const { to, units, memo, expires, fee } = request;
     if (

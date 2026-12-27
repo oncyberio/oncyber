@@ -1,5 +1,6 @@
 import { creditHost } from "@features/games/commerce/mainnet/creditHost";
-import { RECIPIENT } from "@features/games/commerce/mainnet/terms";
+import { createHash } from "crypto";
+import { depositDigest } from "@features/world-builder/credits";
 import { utils } from "ethers";
 import { OUSD } from "@features/world-builder/credits";
 
@@ -10,11 +11,22 @@ export function walletAddress(raw: string) {
         /^0x0{40}$/.test(raw) ||
         raw.toLowerCase() === OUSD.toLowerCase()
     )
-        throw new Error("Invalid Tempo wallet.");
+        throw new Error("Invalid wallet.");
     return utils.getAddress(raw);
 }
 
 export function checkoutTerms() {
     const origin = creditHost(process.env);
-    return origin ? { origin, recipient: walletAddress(RECIPIENT) } : undefined;
+    const recipient = process.env.GRAY_DEPOSIT_ADDRESS?.trim().toLowerCase();
+    if (
+        !origin ||
+        !recipient ||
+        createHash("sha256").update(recipient).digest("hex") !== depositDigest
+    )
+        return;
+    return {
+        origin,
+        recipient: walletAddress(recipient),
+        rail: "base-usdc" as const,
+    };
 }

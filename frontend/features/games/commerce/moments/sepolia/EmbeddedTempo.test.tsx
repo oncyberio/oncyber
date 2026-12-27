@@ -91,6 +91,7 @@ jest.mock(
         useSubscribeToJwtAuthWithFlag: (options) => mockSync(options),
         useWallets: () => ({ ready: true, wallets: mockWallets }),
         useCreateWallet: () => ({ createWallet: mockCreate }),
+        useFundWallet: () => ({ fundWallet: mockFund }),
         useAddFunds: () => ({ addFunds: mockFund }),
         useSwap: () => ({ swap: mockSwap }),
         useWalletActions: () => ({

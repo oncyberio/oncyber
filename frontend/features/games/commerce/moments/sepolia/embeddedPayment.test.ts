@@ -405,53 +405,8 @@ describe("one round of checks, one signature, one call that brings the receipt",
     });
 });
 
-import { ORIGIN } from "../../mainnet/terms";
-import { splitCredits } from "@features/world-builder/credits";
-
-test("a one-time Studio purchase pins the pack, merchant, account and memo with no game allowance", () => {
-    const env = process.env;
-    const credits = {
-        id: "id",
-        payer: owner,
-        recipient: RECIPIENT,
-        origin: ORIGIN,
-        memo,
-        cents: 1000,
-        startBlock: 12,
-        createdAt: Date.now(),
-        ...splitCredits(1000),
-    };
-    try {
-        process.env = {
-            ...env,
-            NEXT_PUBLIC_STUDIO_CREDIT_CHECKOUT: "1",
-            NEXT_PUBLIC_GAME_TEMPO_EMBEDDED: "1",
-            NEXT_PUBLIC_GAME_TEMPO_ORIGIN: ORIGIN,
-        };
-        expect(embeddedTerms(owner, { credits })).toMatchObject({
-            owner,
-            to: RECIPIENT,
-            memo,
-            units: 10000000n,
-            fee: 5000n,
-        });
-        for (const changed of [
-            { payer: OUSD },
-            { recipient: OUSD },
-            { memo: "0x" },
-            { hash: memo },
-            { feeMicros: 0 },
-            { creditMicros: 10000000 },
-            { cents: 900 },
-            { createdAt: 0 },
-            { origin: "https://wrong.example" },
-        ])
-            expect(() =>
-                embeddedTerms(owner, { credits: { ...credits, ...changed } })
-            ).toThrow();
-        process.env.NEXT_PUBLIC_STUDIO_CREDIT_CHECKOUT = "";
-        expect(() => embeddedTerms(owner, { credits })).toThrow();
-    } finally {
-        process.env = env;
-    }
+test("game OUSD permissions cannot fund a Cloud order", () => {
+    expect(() =>
+        embeddedTerms(owner, { credits: { payer: owner, memo } } as any)
+    ).toThrow();
 });

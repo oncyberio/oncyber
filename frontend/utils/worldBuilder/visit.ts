@@ -10,11 +10,13 @@ const lifetime = 10 * 60_000;
 
 // Only the signed-in studio can issue a short-lived checkout visit. The
 // token can neither select an account nor set prices or destinations.
-export async function verifyVisit(owner: string, id: string) {
+export async function verifyVisit(owner: string, id: string, buying = false) {
     const now = Date.now();
     const grant = (await visit(owner).get()).data();
     if (
         !grant ||
+        grant.rail !== "base-usdc" ||
+        (buying && grant.recoveryOnly !== false) ||
         grant.token !== digest(id) ||
         !Number.isSafeInteger(grant.expiresAt) ||
         grant.expiresAt <= now ||

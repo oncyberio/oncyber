@@ -2,10 +2,12 @@
 import { utils } from "ethers";
 import {
     OUSD,
+    BASE_USDC,
+    BASE_ID,
     splitCredits,
     type CreditOrder,
 } from "@features/world-builder/credits";
-import { tempoBlock, verifyTempo } from "./tempo";
+import { tempoBlock, verifyTempo, paymentBlock, verifyCredit } from "./tempo";
 
 const word = (byte: string) => "0x" + byte.repeat(32);
 const hash = word("ab");
@@ -19,7 +21,8 @@ const order: CreditOrder = {
     payer: "0x" + "12".repeat(20),
     recipient: "0x" + "34".repeat(20),
     memo: word("56"),
-    ...splitCredits(500),
+    creditMicros: 4750000,
+    feeMicros: 250000,
 };
 const topics = [
     utils.id("TransferWithMemo(address,address,uint256,bytes32)"),
@@ -219,4 +222,50 @@ test("a network mismatch or failed RPC blocks ordering and preserves recovery", 
     jest.mocked(fetch).mockRejectedValue(new Error("private upstream message"));
     await expect(tempoBlock()).rejects.toThrow(/Could not check/);
     expect(await verifyTempo(order, hash)).toEqual(pending);
+});
+
+test("a direct Base purchase needs the exact native USDC transfer from the account wallet in a finalized block", async () => {
+    const quote: CreditOrder = {
+        ...order,
+        ...splitCredits(500),
+        rail: "base-usdc",
+    };
+    replies.eth_chainId = utils.hexValue(BASE_ID);
+    const log = {
+        ...transfer,
+        address: BASE_USDC,
+        topics: [
+            utils.id("Transfer(address,address,uint256)"),
+            ...topics.slice(1, 3),
+        ],
+    };
+    const base = { ...receipt, from: order.payer, to: BASE_USDC, logs: [log] };
+    replies.eth_getTransactionReceipt = base;
+    replies.eth_getLogs = [log];
+    expect(await paymentBlock("base-usdc")).toBe(100);
+    expect(await verifyCredit(quote, hash)).toEqual(paid);
+    expect(await verifyCredit(quote)).toEqual(paid);
+    expect(await verifyCredit({ ...quote, feeMicros: 1 }, hash)).toEqual(
+        failed
+    );
+    expect(
+        await verifyCredit({ ...quote, recipient: order.payer }, hash)
+    ).toEqual(failed);
+    for (const changes of [
+        { from: order.recipient },
+        { to: OUSD },
+        { logs: [log, log] },
+        { logs: [{ ...log, address: OUSD }] },
+        { logs: [{ ...log, data: word("00") }] },
+        { logs: [{ ...log, removed: true }] },
+        { status: "0x0" },
+    ]) {
+        replies.eth_getTransactionReceipt = { ...base, ...changes };
+        expect(await verifyCredit(quote, hash)).toEqual(failed);
+    }
+    replies.eth_getTransactionReceipt = base;
+    replies.finalized = { ...finalized, number: "0x63" };
+    expect(await verifyCredit(quote, hash)).toEqual(pending);
+    replies.eth_chainId = utils.hexValue(4217);
+    await expect(paymentBlock("base-usdc")).rejects.toThrow(/network/);
 });

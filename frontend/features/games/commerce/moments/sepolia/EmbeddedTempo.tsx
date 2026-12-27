@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import {
     PrivyProvider,
     useAddFunds,
+    useFundWallet,
     useSwap,
     useWalletActions,
     useSubscribeToJwtAuthWithFlag,
@@ -13,7 +14,8 @@ import {
     useCreateWallet,
 } from "@privy-io/react-auth";
 import { useSignTransaction } from "@privy-io/react-auth/tempo";
-import { mainnet, tempo } from "viem/chains";
+import { base, mainnet, tempo } from "viem/chains";
+import { BASE_USDC, BASE_ID } from "@features/world-builder/credits";
 import { nodeEnv } from "@env";
 import {
     CHAIN,
@@ -52,6 +54,14 @@ import {
 } from "./embeddedPayment";
 import { birdPayments } from "./birdPayment";
 
+function onCreditPage() {
+    return (
+        process.env.NEXT_PUBLIC_STUDIO_CREDIT_CHECKOUT === "1" &&
+        window.top === window &&
+        location.origin === ORIGIN &&
+        location.pathname === "/checkout/credits"
+    );
+}
 type SessionError = "account" | "wallet-setup" | "wallet-link" | PreviewIssue;
 
 // How long the server's answer to "who is paying" covers the payment it was
@@ -326,6 +336,7 @@ export async function connectEmbedded(
             const { createWallet } = useCreateWallet();
             const { signTransaction } = useSignTransaction();
             const { addFunds } = useAddFunds();
+            const { fundWallet } = useFundWallet();
             const { swap } = useSwap();
             const actions = useWalletActions();
             const current = useRef({
@@ -337,6 +348,7 @@ export async function connectEmbedded(
                 getAccessToken,
                 signTransaction,
                 addFunds,
+                fundWallet,
                 swap,
                 actions,
             });
@@ -349,6 +361,7 @@ export async function connectEmbedded(
                 getAccessToken,
                 signTransaction,
                 addFunds,
+                fundWallet,
                 swap,
                 actions,
             };
@@ -672,7 +685,95 @@ export async function connectEmbedded(
                             typeof allow !== "function"
                         )
                             throw Error("invalid");
-                        return send({ credits }, abort, beforeBroadcast, allow);
+                        const permitted = () => {
+                            live(abort);
+                            if (!onCreditPage() || !signer() || !allow())
+                                throw Error("expired");
+                        };
+                        permitted();
+                        if (
+                            busy ||
+                            !navigator.userActivation?.isActive ||
+                            credits.rail !== "base-usdc" ||
+                            spent.has(credits.id)
+                        )
+                            throw Error("unavailable");
+                        resetBird();
+                        spent.add(credits.id);
+                        busy = true;
+                        try {
+                            const [{ payBase }] = await Promise.all([
+                                import("./baseCredits"),
+                                recheck(abort),
+                            ]);
+                            return await payBase(
+                                credits,
+                                owner,
+                                abort,
+                                permitted,
+                                async (tx) => {
+                                    await recheck(abort);
+                                    const signed = await signNow(
+                                        tx,
+                                        Math.floor(credits.createdAt / 1000) +
+                                            300,
+                                        permitted,
+                                        abort
+                                    );
+                                    await recheck(abort);
+                                    return signed;
+                                },
+                                beforeBroadcast
+                            );
+                        } finally {
+                            busy = false;
+                        }
+                    },
+                    async addBaseFunds(asset, abort) {
+                        live(abort);
+                        if (
+                            !onCreditPage() ||
+                            busy ||
+                            !navigator.userActivation?.isActive ||
+                            !signer() ||
+                            !["ETH", "USDC"].includes(asset)
+                        )
+                            throw Error("unavailable");
+                        resetBird();
+                        busy = true;
+                        try {
+                            await recheck(abort);
+                            live(abort);
+                            if (
+                                !onCreditPage() ||
+                                !signer() ||
+                                !navigator.userActivation?.isActive
+                            )
+                                throw Error("account");
+                            if (asset === "ETH") {
+                                await current.current.fundWallet({
+                                    address: owner,
+                                    options: {
+                                        chain: base,
+                                        asset: "native-currency",
+                                        amount: "0.00001",
+                                    },
+                                });
+                            } else {
+                                await current.current.addFunds({
+                                    destination: {
+                                        address: owner,
+                                        chain: `eip155:${BASE_ID}`,
+                                        asset: BASE_USDC,
+                                    },
+                                    fiat: { environment: "production" },
+                                    crypto: {},
+                                });
+                            }
+                            await recheck(abort);
+                        } finally {
+                            busy = false;
+                        }
                     },
                     async photo(order, abort, beforeBroadcast, allow) {
                         if (
@@ -959,7 +1060,9 @@ export async function connectEmbedded(
             <PrivyProvider
                 appId={app.appId}
                 config={{
-                    supportedChains: [tempo, mainnet],
+                    supportedChains: onCreditPage()
+                        ? [tempo, mainnet, base]
+                        : [tempo, mainnet],
                     defaultChain: tempo,
                     embeddedWallets: {
                         ethereum: { createOnLogin: "off" },

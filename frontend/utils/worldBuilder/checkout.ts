@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from "crypto";
 import { db } from "@utils/firebaseAdmin";
 import {
+    BASE_ID,
+    BASE_USDC,
     CHAIN,
     OUSD,
     splitCredits,
@@ -9,7 +11,8 @@ import {
 import { balances, readBalance, micros } from "./creditLedger";
 import { checkoutTerms, walletAddress } from "./checkoutConfig";
 import { verifyVisit } from "./visit";
-import { tempoBlock, verifyTempo } from "./tempo";
+import { paymentBlock, verifyCredit } from "./tempo";
+import { verifyCreditWallet } from "./creditWallet";
 
 type Stored = {
     owner: string;
@@ -46,10 +49,13 @@ export async function createOrder(
         throw new Error("Choose a wallet other than the merchant.");
     const split = splitCredits(cents);
     const ref = balances(owner);
-    await verifyVisit(owner, ticket);
-    const startBlock = await tempoBlock();
+    await verifyVisit(owner, ticket, true);
+    // A plain USDC transfer has no order memo. Bind the paying account
+    // through Privy before looking at receipts. A public tx hash is no login.
+    await verifyCreditWallet(owner, sender);
+    const startBlock = await paymentBlock(terms.rail);
     if (!Number.isSafeInteger(startBlock) || startBlock <= 0)
-        throw new Error("Unable to confirm the Tempo network.");
+        throw new Error("Unable to confirm the Base network.");
     const order: CreditOrder = {
         ...terms,
         ...split,
@@ -117,7 +123,10 @@ export async function confirmOrder(
     // No wallet return value, submitted hash or balance delta is proof.
     // Verify the immutable order, even if new orders have been switched off.
     const supplied = hash?.toLowerCase();
-    const proof = await verifyTempo(original.order, supplied);
+    const proof = await verifyCredit(
+        original.order,
+        supplied ?? original.order.hash
+    );
     return db.runTransaction(async (tx) => {
         const stored = owned((await tx.get(ticket)).data(), owner, id);
         const balance = readBalance((await tx.get(ref)).data());
@@ -160,13 +169,12 @@ export async function confirmOrder(
             state: "paid",
             paidAt,
         });
-        // The treasury receives one transfer. Track the fee separately from
-        // the amount backing the creator's prepaid inference.
+        const base = order.rail === "base-usdc";
         tx.set(payment, {
             owner,
             orderId: id,
-            chain: CHAIN,
-            token: OUSD,
+            chain: base ? BASE_ID : CHAIN,
+            token: base ? BASE_USDC : OUSD,
             hash: proof.hash,
             block: proof.block,
             payer: order.payer,

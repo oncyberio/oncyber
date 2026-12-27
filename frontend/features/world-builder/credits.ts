@@ -1,9 +1,15 @@
-// Same settlement asset as the game wallet. Cloud only sells one-time packs.
+// Preserve the original asset identifiers for receipt recovery only.
 export { CHAIN, OUSD } from "@features/games/commerce/mainnet/terms";
 export const STUDIO_ID = "studio-draft-v1";
 export const PACKS = [100, 500, 1000, 2500] as const;
 export const MAX_EDIT_MICROS = 20_000;
-export const FEE_PERCENT = 5;
+export const FEE_PERCENT = 0;
+export const BASE_ID = 8453;
+export const BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+// Pin the operator-confirmed destination independently from the deployment
+// setting. An address change requires explicit review of both.
+export const depositDigest =
+    "7243ba928f261a4c227395590015aaf9eda345eaf5f7a44f472dae47f44d18db";
 
 export function splitCredits(cents: number) {
     if (!PACKS.some((price) => price === cents))
@@ -14,6 +20,7 @@ export function splitCredits(cents: number) {
 }
 
 export type CreditOrder = {
+    rail?: "base-usdc";
     id: string;
     origin: string;
     payer: string;
@@ -39,7 +46,7 @@ export type CreditAccess = {
         heldMicros: number;
         pending?: CreditOrder;
         recoverable?: CreditOrder[];
-        checkout?: { origin: string; recipient: string };
+        checkout?: { origin: string; recipient: string; rail?: "base-usdc" };
     };
 };
 type Account = { expectedAccount: string };
@@ -48,9 +55,7 @@ export type CreditApi = {
         request: Account & { payer: string; cents: number }
     ) => Promise<CreditOrder>;
     abandon: (request: Account & { id: string }) => Promise<unknown>;
-    confirm: (
-        request: Account & { id: string; hash?: string }
-    ) => Promise<{
+    confirm: (request: Account & { id: string; hash?: string }) => Promise<{
         status: "paid" | "pending" | "failed";
         balanceMicros: number;
     }>;

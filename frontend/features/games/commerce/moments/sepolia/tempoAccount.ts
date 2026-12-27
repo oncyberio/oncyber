@@ -97,7 +97,7 @@ export async function tempoSigner(
 
 // Read-only profile lookup. Neither the wallet address nor the Privy user
 // ID comes from the browser. A provider failure must never look like zero.
-export async function profileBalance(
+export async function profileWallet(
     privy: PrivyClient,
     person: Principal,
     appId: string
@@ -109,17 +109,27 @@ export async function profileBalance(
     } catch (error) {
         // This dedicated app has no other sign-in path. A 404 here only
         // means this Oncyber identity has not made a wallet yet.
-        if (error?.status === 404) return "0";
+        if (error?.status === 404) return undefined;
         throw error;
     }
     if (user.frozen_at || user.is_guest) throw Error("account");
     const links = accountLinks(person, user, sub);
     const embedded = links.filter((link): link is Wallet => embeddedLink(link));
-    if (!embedded.length) return "0";
+    if (!embedded.length) return undefined;
     if (embedded.length !== 1 || !(embedded[0].verified_at > 0))
         throw Error("wallet");
     const owner = gameAddress(embedded[0], person);
     if (!owner) throw Error("wallet");
+    return owner;
+}
+
+export async function profileBalance(
+    privy: PrivyClient,
+    person: Principal,
+    appId: string
+) {
+    const owner = await profileWallet(privy, person, appId);
+    if (!owner) return "0";
     const { tempoBalance } = await import("./tempoBalance");
     return (await tempoBalance(owner)).toString();
 }

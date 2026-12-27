@@ -20,6 +20,7 @@ export type BirdQuote = Readonly<{
 export interface EmbeddedTempo {
     readonly address: string;
     addFunds?(signal: AbortSignal): Promise<void>;
+    addBaseFunds?(asset: "USDC" | "ETH", signal: AbortSignal): Promise<void>;
     fundFromWallet?(
         signal: AbortSignal,
         amount: string,

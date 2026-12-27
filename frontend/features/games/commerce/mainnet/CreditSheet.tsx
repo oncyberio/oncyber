@@ -1,13 +1,4 @@
-import {
-    lazy,
-    Suspense,
-    useContext,
-    useEffect,
-    useLayoutEffect,
-    useRef,
-    useState,
-} from "react";
-import { UserContext } from "@components/context/UserContext";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { ActionButton } from "@styles/brand";
@@ -21,37 +12,22 @@ import {
 import {
     PACKS,
     MAX_EDIT_MICROS,
-    FEE_PERCENT,
     splitCredits,
     type CreditOrder,
 } from "@features/world-builder/credits";
 import { Sheet } from "@features/games/commerce/mainnet/checkoutStyle";
 import { CheckoutBalance } from "@features/games/commerce/mainnet/CheckoutBalance";
 import { CheckoutBrand } from "@features/games/commerce/mainnet/CheckoutBrand";
+import { balanceChanged } from "@features/games/commerce/accountWallet";
+import { ORIGIN, hash, same, decimalAmount } from "./terms";
 import {
-    balanceChanged,
-    useAccountWallet,
-} from "@features/games/commerce/accountWallet";
-import {
-    MAX_DRINK_FEE,
-    ORIGIN,
-    RECIPIENT,
-    hash,
-    same,
-} from "@features/games/commerce/mainnet/terms";
+    baseBalance,
+    checkedRecipient,
+    maxExecutionWei,
+} from "../moments/sepolia/baseCredits";
 import { withTransferLock } from "@features/games/commerce/mainnet/journal";
-import {
-    canFund,
-    fundEmbedded,
-} from "@features/games/commerce/mainnet/embeddedFunding";
-import type { EmbeddedTempo } from "@features/games/commerce/mainnet/embedded";
-import type { BirdDeposit } from "@features/games/birdwatch/BirdFundingSheet";
+import type { EmbeddedTempo } from "./embedded";
 
-const FundingSheet = lazy(() =>
-    import("@features/games/birdwatch/BirdFundingSheet").then((m) => ({
-        default: m.BirdFundingSheet,
-    }))
-);
 const delay = (ms: number) =>
     new Promise<void>((resolve) => setTimeout(resolve, ms));
 const short = (id: string) => id.slice(0, 6) + "…" + id.slice(-4);
@@ -81,7 +57,6 @@ export default function CreditSheet({
     signIn,
     offline,
 }: Props) {
-    const session = useContext(UserContext);
     const dialog = useRef<HTMLDialogElement>(null);
     const credits = access?.credits;
     const terms = credits?.checkout;
@@ -92,19 +67,21 @@ export default function CreditSheet({
         window.top === window &&
         location.origin === ORIGIN &&
         terms.origin === ORIGIN &&
-        same(terms.recipient, RECIPIENT);
+        terms.rail === "base-usdc" &&
+        checkedRecipient(terms.recipient) &&
+        process.env.NEXT_PUBLIC_STUDIO_CREDIT_CHECKOUT === "1";
     const [pack, select] = useState<number>(500);
     const [order, setOrder] = useState<CreditOrder>(credits?.pending);
     const [review, setReview] = useState(false);
     const [paid, setPaid] = useState<number>();
     const [checking, setChecking] = useState("");
     const [error, warn] = useState("");
-    const [deposit, setDeposit] = useState<BirdDeposit>();
-    const [low, setLow] = useState(false);
+    const [funding, setFunding] = useState(false);
+    const [funds, setFunds] = useState<{ stable: bigint; native: bigint }>();
     const wallet = useRef<EmbeddedTempo>();
     const lifetime = useRef<AbortController>();
     const task = useRef(false);
-    const preview = useAccountWallet(enabled ? account : undefined, true);
+
     const busy = !!checking;
     // The window stack registers once. Only a review that has never reached
     // the wallet can be cancelled when the user clicks outside or hits Esc.
@@ -129,6 +106,19 @@ export default function CreditSheet({
     const price = order?.cents ?? pack;
     const split = order ?? splitCredits(price);
     const pending = !!order && !review && paid === undefined;
+    const isBase = order ? order.rail === "base-usdc" : true;
+    const symbol = isBase ? "USDC" : "OUSD";
+    const needed = BigInt(price * 10000);
+    const low =
+        funds && (funds.stable < needed || funds.native < maxExecutionWei);
+    useEffect(() => {
+        if (!pending || !order.hash || !isBase) return;
+        const timer = setInterval(() => {
+            if (!document.hidden && !task.current)
+                void work("Checking…", (signal) => verify(order, signal));
+        }, 30000);
+        return () => clearInterval(timer);
+    }, [pending, order]);
     useEffect(() => {
         if (credits?.pending && !order && paid === undefined)
             setOrder(credits.pending);
@@ -149,14 +139,13 @@ export default function CreditSheet({
         };
     }, []);
     useLayoutEffect(() => {
-        if (deposit) return;
         const el = dialog.current;
         el.querySelector("h2")?.setAttribute("autofocus", "");
         // Let Privy's own confirmation appear above the shared game sheet.
         if (busy) el.show();
         else el.showModal();
         return () => el.close();
-    }, [deposit, busy]);
+    }, [busy]);
 
     async function work(
         label: string,
@@ -183,17 +172,17 @@ export default function CreditSheet({
     }
     async function prepare(funding: boolean, signal: AbortSignal) {
         if (!enabled || order || signal.aborted) return;
-        const [{ connectEmbedded }, { openTempo }] = await Promise.all([
-            import("@features/games/commerce/moments/sepolia/EmbeddedTempo"),
-            import("@features/games/commerce/mainnet/sdk"),
-        ]);
+        const { connectEmbedded } = await import(
+            "@features/games/commerce/moments/sepolia/EmbeddedTempo"
+        );
         if (signal.aborted) return;
         const w =
             wallet.current ??
             (await connectEmbedded(account, signal, () => {
                 wallet.current = undefined;
                 setReview(false);
-                setDeposit(undefined);
+                setFunding(false);
+                setFunds(undefined);
                 warn("Wallet disconnected. Reopen credits to continue.");
             }));
         if (signal.aborted) {
@@ -201,33 +190,18 @@ export default function CreditSheet({
             return;
         }
         wallet.current = w;
-        const chain = openTempo();
-        const readBalance = () => chain.balance(w.address);
-        const balance = await readBalance();
+        const balance = await baseBalance(w.address, signal);
         if (signal.aborted || w !== wallet.current) return;
-        const shortfall = balance < BigInt(pack * 10_000) + MAX_DRINK_FEE;
-        if (funding || shortfall) {
-            setLow(shortfall);
-            setDeposit({
-                owner: w.address,
-                balance,
-                readBalance,
-                walletFunding: !!w.fundFromWallet,
-                embeddedFunding: !!w.addFunds,
-                async addEmbeddedFunds(abort, direct) {
-                    if (
-                        signal.aborted ||
-                        abort.aborted ||
-                        w !== wallet.current ||
-                        document.hidden ||
-                        !canFund(w, direct)
-                    )
-                        throw Error("inactive");
-                    return fundEmbedded(w, abort, direct);
-                },
-            });
+        setFunds(balance);
+        if (
+            funding ||
+            balance.stable < BigInt(pack * 10000) ||
+            balance.native < maxExecutionWei
+        ) {
+            setFunding(true);
             return;
         }
+        setFunding(false);
         if (!w.buyCredits) throw Error("unavailable");
         const quote = await api.order({
             expectedAccount: account,
@@ -240,7 +214,8 @@ export default function CreditSheet({
             w !== wallet.current ||
             !same(w.address, quote.payer) ||
             quote.origin !== ORIGIN ||
-            !same(quote.recipient, RECIPIENT) ||
+            quote.rail !== "base-usdc" ||
+            !same(quote.recipient, terms.recipient) ||
             quote.cents !== pack ||
             quote.creditMicros !== split.creditMicros ||
             quote.feeMicros !== split.feeMicros ||
@@ -249,6 +224,14 @@ export default function CreditSheet({
         )
             throw Error("quote");
         setReview(true);
+    }
+    async function topUp(asset: "USDC" | "ETH", signal: AbortSignal) {
+        const w = wallet.current;
+        if (!enabled || !w?.addBaseFunds || !funding || order)
+            throw Error("funding");
+        await w.addBaseFunds(asset, signal);
+        if (!signal.aborted && w === wallet.current)
+            await prepare(true, signal);
     }
     async function verify(
         item: CreditOrder,
@@ -272,7 +255,11 @@ export default function CreditSheet({
             }
             if (proof.status === "failed") break;
         }
-        warn("Payment unconfirmed. Check this receipt again before paying.");
+        warn(
+            item.rail === "base-usdc"
+                ? "Waiting for Base to finalize. Check again in a few minutes. Don’t pay twice."
+                : "Payment unconfirmed. Check this receipt again before paying."
+        );
         await refresh();
     }
     async function pay(signal: AbortSignal) {
@@ -345,7 +332,7 @@ export default function CreditSheet({
           }
         : review
         ? {
-              label: "Pay " + price / 100 + " OUSD",
+              label: "Pay " + price / 100 + " USDC",
               run: () => work("Paying…", pay),
           }
         : handoff
@@ -354,42 +341,11 @@ export default function CreditSheet({
         ? { label: "Try again", run: () => work("Checking…", refresh) }
         : enabled
         ? {
-              label: low ? "Add funds" : "Review payment",
-              run: () => work("Opening wallet…", (s) => prepare(low, s)),
+              label: funding && low ? "Refresh balance" : "Review payment",
+              run: () => work("Opening wallet…", (s) => prepare(false, s)),
           }
         : { label: "Back to creator", run: close };
 
-    if (deposit)
-        return createPortal(
-            <Suspense
-                fallback={
-                    <Sheet open data-console-checkout>
-                        <aside>
-                            <header>Opening funding…</header>
-                        </aside>
-                    </Sheet>
-                }
-            >
-                <FundingSheet
-                    consoleLayout
-                    source={deposit}
-                    account={account}
-                    profile={{
-                        connection: session?.walletConnection,
-                        defaultWallet: session?.defaultWallet,
-                        linkedWallets: session?.linkedWallets,
-                    }}
-                    brand={<CheckoutBrand busy={false} />}
-                    close={close}
-                    back={(_, received) => {
-                        setDeposit(undefined);
-                        if (received) setLow(false);
-                        balanceChanged();
-                    }}
-                />
-            </Suspense>,
-            document.body
-        );
     return createPortal(
         <Sheet
             ref={dialog}
@@ -439,7 +395,7 @@ export default function CreditSheet({
                                                       balance +
                                                           split.creditMicros
                                                   )
-                                                : "AI credits after Oncyber’s fee"
+                                                : "AI credits · no platform fee"
                                             : "Available for AI edits"}
                                     </p>
                                 </>
@@ -461,7 +417,7 @@ export default function CreditSheet({
                                             aria-pressed={pack === c}
                                             onClick={() => {
                                                 select(c);
-                                                setLow(false);
+
                                                 warn("");
                                             }}
                                         >
@@ -475,11 +431,12 @@ export default function CreditSheet({
                             <div className="credit-details">
                                 {!order && (
                                     <CheckoutBalance
-                                        gameWallet={false}
+                                        gameWallet
                                         displayBalance={
-                                            preview?.amount ??
-                                            preview?.spendable ??
-                                            "Add funds"
+                                            funds
+                                                ? decimalAmount(funds.stable) +
+                                                  " USDC"
+                                                : "Add funds"
                                         }
                                         locked={busy}
                                         addFunds={() =>
@@ -489,24 +446,74 @@ export default function CreditSheet({
                                         }
                                     />
                                 )}
+                                {funding && !order && funds && (
+                                    <>
+                                        <div className="links support">
+                                            <button
+                                                type="button"
+                                                className="link"
+                                                disabled={busy}
+                                                onClick={() =>
+                                                    work("Funding…", (s) =>
+                                                        topUp("USDC", s)
+                                                    )
+                                                }
+                                            >
+                                                Add USDC
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="link"
+                                                disabled={busy}
+                                                onClick={() =>
+                                                    work("Funding…", (s) =>
+                                                        topUp("ETH", s)
+                                                    )
+                                                }
+                                            >
+                                                Add ETH for gas
+                                            </button>
+                                        </div>
+                                        <p role="status">
+                                            Base · {decimalAmount(funds.stable)}{" "}
+                                            USDC ·{" "}
+                                            {(
+                                                Number(funds.native) / 1e18
+                                            ).toFixed(6)}{" "}
+                                            ETH
+                                        </p>
+                                        {low && (
+                                            <p>
+                                                {funds.stable < needed
+                                                    ? "Add USDC on Base for this pack. "
+                                                    : ""}
+                                                {funds.native < maxExecutionWei
+                                                    ? "Keep at least 0.00001 ETH on Base for network fees."
+                                                    : ""}
+                                            </p>
+                                        )}
+                                    </>
+                                )}
                                 <dl>
                                     <div>
                                         <dt>You pay</dt>
-                                        <dd>{price / 100} OUSD</dd>
+                                        <dd>
+                                            {price / 100} {symbol} ·{" "}
+                                            {isBase ? "Base" : "Tempo"}
+                                        </dd>
                                     </div>
                                     <div>
-                                        <dt>Oncyber fee · {FEE_PERCENT}%</dt>
+                                        <dt>Oncyber fee</dt>
                                         <dd>{dollars(split.feeMicros)}</dd>
                                     </div>
                                     {order && (
                                         <>
                                             <div>
-                                                <dt>Tempo network fee</dt>
+                                                <dt>Network fee</dt>
                                                 <dd>
-                                                    Up to{" "}
-                                                    {dollars(
-                                                        Number(MAX_DRINK_FEE)
-                                                    )}
+                                                    {isBase
+                                                        ? "ETH on Base"
+                                                        : "OUSD on Tempo"}
                                                 </dd>
                                             </div>
                                             <div>
@@ -516,7 +523,11 @@ export default function CreditSheet({
                                                 </dd>
                                             </div>
                                             <div>
-                                                <dt>To Oncyber</dt>
+                                                <dt>
+                                                    {isBase
+                                                        ? "To Gray"
+                                                        : "To Oncyber"}
+                                                </dt>
                                                 <dd title={order.recipient}>
                                                     {short(order.recipient)}
                                                 </dd>
@@ -540,8 +551,11 @@ export default function CreditSheet({
                                                     warn("");
                                                 }}
                                             >
-                                                Check {o.cents / 100} OUSD ·{" "}
-                                                {o.id.slice(0, 6)}
+                                                Check {o.cents / 100}{" "}
+                                                {o.rail === "base-usdc"
+                                                    ? "USDC"
+                                                    : "OUSD"}{" "}
+                                                · {o.id.slice(0, 6)}
                                             </button>
                                         ))}
                                     </details>
@@ -568,6 +582,13 @@ export default function CreditSheet({
                                 <p>Checking credits…</p>
                             ) : (
                                 <>
+                                    {enabled && isBase && !pending && (
+                                        <p>
+                                            {review
+                                                ? "100% goes to Gray. Base execution is capped at 0.00001 ETH plus the network’s data fee. Credits appear after finality, which can take about 20 minutes."
+                                                : "Pay Gray from your game wallet with USDC on Base. You’ll need ETH on Base for gas."}
+                                        </p>
+                                    )}
                                     {handoff && !order && (
                                         <p role="status">{handoff.message}</p>
                                     )}
@@ -612,25 +633,28 @@ export default function CreditSheet({
                             {checking || primary.label}
                         </ActionButton>
                     </div>
-                    {order && !done && !busy && (
-                        <div className="links support">
-                            <button
-                                type="button"
-                                className="link"
-                                onClick={() =>
-                                    past
-                                        ? setOrder(undefined)
-                                        : work("Closing…", abandon)
-                                }
-                            >
-                                {review
-                                    ? "Cancel order"
-                                    : past
-                                    ? "Back to credits"
-                                    : "I didn’t send payment"}
-                            </button>
-                        </div>
-                    )}
+                    {order &&
+                        !done &&
+                        !busy &&
+                        (!order.hash || past || review) && (
+                            <div className="links support">
+                                <button
+                                    type="button"
+                                    className="link"
+                                    onClick={() =>
+                                        past
+                                            ? setOrder(undefined)
+                                            : work("Closing…", abandon)
+                                    }
+                                >
+                                    {review
+                                        ? "Cancel order"
+                                        : past
+                                        ? "Back to credits"
+                                        : "I didn’t send payment"}
+                                </button>
+                            </div>
+                        )}
                 </footer>
             </aside>
         </Sheet>,
