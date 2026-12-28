@@ -117,7 +117,9 @@ The Sepolia pilot retains its own account and network checks.
   and pending uploads to the server. Set server-only `GAMES_SOURCE_BUCKET`
   to a separate private Google Cloud Storage bucket. Review public access
   prevention, IAM, quota and retention before enabling the feature. A
-  local site uses its private source directory. Pinata mode is unsupported.
+  local site uses its private source directory. On a site that publishes to
+  IPFS, versions and their builds stay in private storage, and so does a
+  version made live: `GAMES_PUBLISHING_STORAGE` may be blank but not `off`.
 - Existing release checks and daily quotas still apply. A source snapshot
   supports up to 2,400 files, 64 MiB and 192 chunks of at most 384 KiB
   including the manifest. The first limit reached applies. Unchanged chunks

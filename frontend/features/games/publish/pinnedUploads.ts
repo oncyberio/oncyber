@@ -5,14 +5,21 @@
  * address, and the site reads every file back through its gateway before
  * it registers anything.
  *
- * A signed URL accepts one CAR with a single directory root. Only the
- * checked release files belong in this public archive. The server verifies
- * the returned CID through its own gateway before making a game playable.
+ * A signed URL accepts one CAR with a single directory root: the checked
+ * release files, and the card's picture (`thumbnail.jpg`) beside them. The
+ * server verifies the returned CID through its own gateway before making a
+ * game playable. Anyone can read that folder, so a private version of a
+ * game never goes there.
  */
 import { createHash } from "crypto";
+import { PINATA_GATEWAY } from "@utils/pinataUpload";
 import { pinnedGatewayBase } from "./gameRelease";
 import { gatewayGet, type GatewayResponse } from "./pinnedGateway";
-import type { PublishFile } from "./publishedGames";
+import {
+    PUBLISH_THUMBNAIL,
+    PUBLISH_THUMBNAIL_MAX,
+    type PublishFile,
+} from "./publishedGames";
 
 export interface PinnedUploadSigner {
     /** A short-lived address the command may send one upload to. */
@@ -52,6 +59,9 @@ export function pinataSigner(options: {
                 },
                 body: JSON.stringify({
                     network: "public",
+                    // Pinata counts `expires` from here and lists the date
+                    // among what a request must have.
+                    date: Math.floor(Date.now() / 1000),
                     expires: expiresSeconds,
                     filename: name,
                     max_file_size: maxBytes,
@@ -73,13 +83,17 @@ export function pinataSigner(options: {
     };
 }
 
-/** Public releases use Pinata by default on hosts with a key and gateway. */
+/**
+ * Public releases use Pinata by default on hosts with its key: the account
+ * gallery uploads already go to, read through the same gateway as those
+ * unless `GAMES_RELEASES_GATEWAY` names another.
+ */
 export function pinnedUploadsConfig(
     env: Record<string, string | undefined> = process.env
 ): PinnedUploads | null {
     const mode = env.GAMES_PUBLISHING_PINATA?.trim();
     if (mode && mode !== "car") return null;
-    const gateway = (env.GAMES_RELEASES_GATEWAY ?? "")
+    const gateway = (env.GAMES_RELEASES_GATEWAY?.trim() || PINATA_GATEWAY)
         .replace(/\/+$/, "")
         .replace(/\/ipfs$/, "");
     if (!env.PINATA_JWT_KEY?.trim()) return null;
@@ -159,4 +173,44 @@ export async function verifyPinnedRelease(
         Array.from({ length: Math.min(concurrency, files.length) }, worker)
     );
     return problems;
+}
+
+/**
+ * Whether the folder of a verified release holds the card's picture: a JPEG
+ * of a fair size at `thumbnail.jpg`, as the other upload modes ask of one.
+ * Commands before 0.3.3 send none, and a game is published without one, so
+ * nothing here fails a publish. A gateway that did not answer is asked once
+ * more.
+ */
+export async function pinnedPicture(
+    base: string,
+    { get = gatewayGet as Get, tries = 2 } = {}
+): Promise<boolean> {
+    const url = new URL(PUBLISH_THUMBNAIL, base);
+    for (let attempt = 0; attempt < tries; attempt++) {
+        try {
+            const { status, body } = await get(url);
+            if (status !== 200) {
+                body.destroy();
+                if (status === 404) return false;
+                continue;
+            }
+            // The first bytes, to tell a JPEG.
+            const head: number[] = [];
+            let bytes = 0;
+            for await (const chunk of body) {
+                bytes += chunk.length;
+                if (bytes > PUBLISH_THUMBNAIL_MAX) {
+                    body.destroy();
+                    return false;
+                }
+                for (let at = 0; head.length < 3 && at < chunk.length; at++)
+                    head.push(chunk[at]);
+            }
+            return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+        } catch {
+            // The gateway dropped the connection or stayed silent.
+        }
+    }
+    return false;
 }

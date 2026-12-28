@@ -781,6 +781,16 @@ export function sharedPlace(manifest: unknown): boolean {
     );
 }
 
+/**
+ * Whether a build a record already lists is served from the IPFS folder this
+ * publish verified from now on. A folder is named by what is in it, so one
+ * with a card picture is not the folder the same build had without. A game
+ * kept in the bucket moves to IPFS the same way, when it is published again.
+ * A folder with no picture never replaces a place that has one.
+ */
+const movesToPinned = (listed: PublishedRelease, release: PublishedRelease) =>
+    release.backend === "pinata" && (!!release.thumbnail || !listed.thumbnail);
+
 /** A verified release becomes the game's current one. */
 export function planPublish(options: {
     record: PublishedGame | null;
@@ -826,11 +836,19 @@ export function planPublish(options: {
         ...(record?.releases ?? []).filter(
             (stored) => stored.release !== release.release
         ),
-        // Identical files keep their storage entry. A newer check or card
-        // picture can arrive with a later publish of the same build.
+        // Identical files keep their storage entry, unless this publish has
+        // just read them back from IPFS (`movesToPinned`). A newer check or
+        // card picture can arrive with a later publish of the same build.
         listed
             ? {
                   ...listed,
+                  ...(movesToPinned(listed, release)
+                      ? {
+                            backend: release.backend,
+                            address: release.address,
+                            base: release.base,
+                        }
+                      : {}),
                   ...(release.renderer ? { renderer: release.renderer } : {}),
                   ...(release.gameplay ? { gameplay: release.gameplay } : {}),
                   ...(release.uiSeparation

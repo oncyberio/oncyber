@@ -1703,7 +1703,7 @@ describe("mode pinata, against a stand-in", () => {
     };
     const pinned = { signer, gateway: GATEWAY };
     /** What the stand-in gateway holds, by URL. */
-    let held: Record<string, string>;
+    let held: Record<string, string | Buffer>;
     beforeEach(() => {
         delete process.env.GAMES_RELEASES_DIR;
         signer.sign.mockClear();
@@ -1716,16 +1716,27 @@ describe("mode pinata, against a stand-in", () => {
         get.mockImplementation(async (url) => ({
             status: held[url.href] === undefined ? 404 : 200,
             headers: {},
-            body: Readable.from([Buffer.from(held[url.href] ?? "not found")]),
+            body: Readable.from([
+                Buffer.from((held[url.href] ?? "not found") as string),
+            ]),
         }));
     });
 
-    test("Pinata is the default with credentials and an HTTPS gateway", () => {
+    test("Pinata is the default with its key, and reads through an HTTPS gateway", () => {
         const keys = {
             PINATA_JWT_KEY: "key",
             GAMES_RELEASES_GATEWAY: `${GATEWAY}/`,
         };
         expect(pinnedUploadsConfig(keys)?.gateway).toBe(GATEWAY);
+        // With only the key gallery uploads use, games go where those go.
+        for (const blank of [undefined, "", " "])
+            expect(
+                pinnedUploadsConfig({
+                    PINATA_JWT_KEY: "key",
+                    GAMES_RELEASES_GATEWAY: blank,
+                })?.gateway
+            ).toBe("https://cyber.mypinata.cloud");
+        expect(pinnedUploadsConfig({})).toBeNull();
         expect(pinnedUploadsConfig({ ...keys, GAMES_PUBLISHING_PINATA: "off" })).toBeNull();
         expect(pinnedUploadsConfig({ ...keys, GAMES_RELEASES_GATEWAY: "https://user:password@example.org" })).toBeNull();
         expect(
@@ -1777,7 +1788,10 @@ describe("mode pinata, against a stand-in", () => {
         const [asked, init] = fetcher.mock.calls[0] as any;
         expect(asked).toBe("https://uploads.pinata.cloud/v3/files/sign");
         expect(init.headers.Authorization).toBe("Bearer key");
-        expect(JSON.parse(init.body)).toEqual({
+        const { date, ...body } = JSON.parse(init.body);
+        // Pinata counts the expiry from this moment, in seconds.
+        expect(Math.abs(date - Date.now() / 1000)).toBeLessThan(60);
+        expect(body).toEqual({
             network: "public",
             expires: 1800,
             filename: "game-my-game-1",
@@ -1875,8 +1889,9 @@ describe("mode pinata, against a stand-in", () => {
             id: "my-game",
             status: "unlisted",
         });
+        // The listed files, then the card's picture, which this one has not.
         expect(get.mock.calls.map(([url]) => url.href).sort()).toEqual(
-            Object.keys(BUILD)
+            [...Object.keys(BUILD), "thumbnail.jpg"]
                 .map((path) => `${base}${path}`)
                 .sort()
         );
@@ -1920,6 +1935,103 @@ describe("mode pinata, against a stand-in", () => {
                 .status
         ).toBe(404);
         expect(get).not.toHaveBeenCalled();
+    });
+
+    /** begin and finish one build whose files are in the folder `cid`. */
+    const pin = async (cid = CID, picture?: string | Buffer) => {
+        for (const [path, text] of Object.entries(BUILD))
+            held[`${GATEWAY}/ipfs/${cid}/${path}`] = text;
+        if (picture !== undefined)
+            held[`${GATEWAY}/ipfs/${cid}/thumbnail.jpg`] = picture;
+        const { uploadId } = await beginPublish("user-a", inputFor("my-game"), {
+            now: NOW,
+            pinned,
+        });
+        await finishPublish(
+            "user-a",
+            { uploadId, address: cid },
+            { now: NOW, pinned }
+        );
+        forgetPublishedGames();
+        const { releases } = memoryDocs.get("publishedGames/my-game");
+        expect(releases).toHaveLength(1);
+        return releases[0];
+    };
+
+    test("the card's picture beside the files is the game's, and is served", async () => {
+        const { release, thumbnail } = await pin(CID, JPEG);
+        expect(thumbnail).toBe(true);
+        const [mine] = await minePublished("user-a", NOW);
+        expect(mine.thumbnail).toBe(
+            `/api/games/releases/my-game/${release}/thumbnail.jpg`
+        );
+        const path = ["my-game", release, "thumbnail.jpg"];
+        const served = await fetchRelease(path);
+        expect(served.status).toBe(200);
+        expect(served.headers["content-type"]).toBe("image/jpeg");
+    });
+
+    test.each([
+        ["none is there", undefined],
+        ["it is not a JPEG", "<svg onload=alert(1)>"],
+        [
+            "it is too large",
+            Buffer.alloc(512 * 1024 + 1, "\xff\xd8\xff", "latin1"),
+        ],
+    ])("the game is published without a picture when %s", async (_why, one) => {
+        expect(await pin(CID, one)).not.toHaveProperty("thumbnail");
+        expect((await minePublished("user-a", NOW))[0].thumbnail).toBe("");
+    });
+
+    test("a gateway that fails on the picture is asked once more", async () => {
+        const answer = get.getMockImplementation();
+        let failures = 1;
+        get.mockImplementation(async (url) => {
+            if (url.pathname.endsWith("/thumbnail.jpg") && failures-- > 0)
+                throw new Error("Timed out");
+            return answer(url);
+        });
+        expect((await pin(CID, JPEG)).thumbnail).toBe(true);
+        failures = 2;
+        memoryDocs.clear();
+        expect(await pin(CID, JPEG)).not.toHaveProperty("thumbnail");
+    });
+
+    test("the same build published again is served from the folder with the picture, never away from it", async () => {
+        const other = CID.replace(/.$/, "a");
+        const at = (cid: string) => ({
+            backend: "pinata",
+            address: cid,
+            base: `${GATEWAY}/ipfs/${cid}/`,
+        });
+        expect(await pin(CID)).toMatchObject(at(CID));
+        expect(await pin(other, JPEG)).toMatchObject({
+            ...at(other),
+            thumbnail: true,
+        });
+        // An older command sends no picture: the game keeps the one it has.
+        expect(await pin(CID)).toMatchObject({
+            ...at(other),
+            thumbnail: true,
+        });
+    });
+
+    test("a gateway still silent on a new folder is asked again later, like one that has not found it", async () => {
+        const { uploadId } = await beginPublish("user-a", inputFor("my-game"), {
+            now: NOW,
+            pinned,
+        });
+        const finish = () =>
+            finishPublish(
+                "user-a",
+                { uploadId, address: CID },
+                { now: NOW, pinned }
+            );
+        const answer = get.getMockImplementation();
+        get.mockRejectedValue(new Error("Timed out"));
+        await expect(finish()).rejects.toThrow(/^PINATA_PENDING: Timed out/);
+        get.mockImplementation(answer);
+        expect(await finish()).toMatchObject({ id: "my-game" });
     });
 });
 

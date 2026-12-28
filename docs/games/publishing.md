@@ -398,16 +398,28 @@ Mode `pinata`: the site hands the command a short-lived address from its own
 Pinata account, and the command uploads the release folder there directly,
 so large files never pass through the site. `finish` then reads every file
 back through the gateway and compares hashes before anything is registered.
+The card's picture goes in the same folder, at `thumbnail.jpg`. `finish`
+takes it when it is a JPEG of at most 512 KiB. Commands before 0.3.3 don't
+send it, and their games are published without a picture.
 
-Set server-only `PINATA_JWT_KEY` and `GAMES_RELEASES_GATEWAY` (an HTTPS
-origin). Pinata requires a [paid plan for CAR uploads](https://docs.pinata.cloud/files/uploading-files).
+It takes the server-only `PINATA_JWT_KEY` gallery uploads already use, and
+nothing else: games then go to that account and are read through the gateway
+gallery uploads are read through, `https://cyber.mypinata.cloud`. A site
+with a Pinata account of its own names its gateway in
+`GAMES_RELEASES_GATEWAY` (an HTTPS origin). That gateway must serve web
+pages, and answer the site's servers without a key or a list of allowed
+hosts. Pinata's [limits](https://docs.pinata.cloud/account-management/limits)
+ask for a custom domain on a gateway that serves HTML, so ask yours for a
+page first. Pinata requires a [paid plan for CAR uploads](https://docs.pinata.cloud/files/uploading-files).
 Configure quotas and restrict `GAMES_PUBLISHING` to test accounts during
 rollout. Use a CLI built from this revision or a newer package that supports
 CAR uploads. Older clients refuse this mode.
 
 **Public means anyone with the CID can read the build.** Unlisting removes
-discovery on this site and cannot recall copies on IPFS. Private source
-versions are rejected before any data is sent. The server returns
+discovery on this site and cannot recall copies on IPFS. A private
+[version](versions.md) never goes there: its build is kept in the site's
+private bucket (mode `storage`) or its local folder, also when public games
+go to IPFS. The server returns
 
 ```json
 {
@@ -440,7 +452,9 @@ with the hash `begin` listed, writes the game's record, and answers:
 ```
 
 An upload finishes once. Publishing a release the game already lists makes
-it the current one again and stores nothing.
+it the current one again and stores nothing. In mode `pinata` it is served
+from the folder just uploaded from then on, unless that would lose its
+picture. That is also how a game kept in the bucket moves to IPFS.
 
 In mode `storage`, `finish` is where the work is: every file is read from
 the bucket once to hash it (Cloud Storage keeps an MD5 and a CRC32C of an
@@ -673,6 +687,8 @@ site: published from any other account, the game is an ordinary one.
 | `GAMES_STORAGE_BUCKET`     | The bucket for mode `storage`. Unset: the Firebase project's bucket, `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`.                 |
 | `FIREBASE_ADMIN_*`         | The service account that signs the upload addresses and reads and writes the bucket. Server-only.                           |
 | `GAMES_PUBLISHING_PINATA` | `car` requires Pinata. Blank permits it without a local folder. `off` disables it. |
+| `PINATA_JWT_KEY`           | The key gallery uploads use. Mode `pinata` stores games in the same account. Server-only.                                   |
+| `GAMES_RELEASES_GATEWAY`   | The gateway games on IPFS are read through. Blank: the one gallery uploads are read through.                                |
 | `SECRET_JWT_KEY`           | Signs the session tokens the command sends.                                                                                 |
 
 The code: the rules in `frontend/features/games/publish/publishedGames.ts`, the

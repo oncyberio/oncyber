@@ -402,6 +402,74 @@ test("a separate private bucket deduplicates source chunks even when two revisio
     expect(privateStore.under("private-game-sources/")).toHaveLength(1);
     expect(JSON.stringify(record(id))).not.toContain(hash);
 });
+test("where public games go to IPFS, a private version stays in this server's bucket", async () => {
+    const id = "branching-game",
+        owner = "user-a";
+    const { release } = await publish(owner, id);
+    // As a site with Pinata runs: the bucket's own switch is left out.
+    delete process.env.GAMES_PUBLISHING_STORAGE;
+    process.env.GAMES_SOURCE_BUCKET = "private-store";
+    const sign = jest.fn(async () => "https://uploads.example/signed");
+    const pinned = { signer: { sign }, gateway: "https://gateway.example" };
+    const stage = () =>
+        beginPublish(
+            owner,
+            {
+                ...inputFor(id),
+                version: {
+                    branch: "main",
+                    expected: 1,
+                    parent: 1,
+                    message: "Save source",
+                    baseRelease: release,
+                    parts: [sha256("editable game")],
+                },
+            },
+            { pinned }
+        );
+    for (const choice of ["", "car"]) {
+        process.env.GAMES_PUBLISHING_PINATA = choice;
+        expect((await stage()).upload.mode).toBe("storage");
+        expect(sign).not.toHaveBeenCalled();
+    }
+    const open = await beginPublish(owner, inputFor("open-game"), { pinned });
+    expect(open.upload.mode).toBe("pinata");
+    // With the bucket switched off there is no private place for it.
+    process.env.GAMES_PUBLISHING_STORAGE = "off";
+    await expect(stage()).rejects.toThrow(/Private versions require/);
+    expect(sign).toHaveBeenCalledTimes(1);
+});
+
+test("a game kept in the bucket moves to IPFS when the same build is published there", async () => {
+    const { release } = await publish("user-a", "my-game");
+    expect(record("my-game").releases[0].backend).toBe("storage");
+    delete process.env.GAMES_PUBLISHING_STORAGE;
+    const pinned = {
+        signer: { sign: async () => "https://uploads.example/signed" },
+        gateway: "https://gateway.example",
+    };
+    const address =
+        "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi";
+    const { uploadId } = await beginPublish("user-a", inputFor("my-game"), {
+        now: NOW,
+        pinned,
+    });
+    await finishPublish(
+        "user-a",
+        { uploadId, address },
+        { now: NOW, pinned, verify: async () => [], picture: async () => true }
+    );
+    expect(record("my-game").releases).toEqual([
+        expect.objectContaining({
+            release,
+            backend: "pinata",
+            address,
+            base: `https://gateway.example/ipfs/${address}/`,
+            thumbnail: true,
+        }),
+    ]);
+});
+
 describe("which mode a server answers with", () => {
     const modeOf = async () =>
         (await beginPublish("user-a", inputFor("my-game"), { now: NOW })).upload

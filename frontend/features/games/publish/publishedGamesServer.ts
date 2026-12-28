@@ -66,6 +66,7 @@ import type { SavedDeclarations } from "../saved/savedData";
 import type { NpcDefinition } from "../townsfolk/npcCast";
 import { gameKillSwitch, killSwitchForRelease } from "../health/gameDisabled";
 import {
+    pinnedPicture,
     pinnedReleaseBase,
     pinnedUploadsConfig,
     verifyPinnedRelease,
@@ -430,6 +431,24 @@ function uploadTarget(
     );
 }
 
+/** Where the build of a private version goes: never to IPFS, where anyone
+ * could read it. A local folder or this server's private bucket, whatever
+ * public games use. Asking for it is setting `GAMES_SOURCE_BUCKET`, without
+ * which `sourceStore` refuses the version's source.
+ */
+function versionTarget(
+    storage: StorageUploads | null
+):
+    | { mode: "site"; root: string }
+    | { mode: "storage"; storage: StorageUploads } {
+    const root = localReleasesDir();
+    if (root && !storage?.forced) return { mode: "site", root };
+    if (storage) return { mode: "storage", storage };
+    throw new PublishRefused(
+        "Private versions require local or Cloud Storage publishing."
+    );
+}
+
 /** A failure of the bucket, said without what the bucket said. */
 function storageFailed(what: string, error: unknown): never {
     if (error instanceof PublishRefused) throw error;
@@ -445,7 +464,10 @@ export async function beginPublish(
     {
         now = new Date(),
         pinned = pinnedUploadsConfig(),
-        storage = process.env.GAMES_PUBLISHING_STORAGE?.trim().toLowerCase() === "on"
+        // Public games use the bucket only where it is switched on. A private
+        // version may use it all the same (versionTarget).
+        storage = input.version ||
+        process.env.GAMES_PUBLISHING_STORAGE?.trim().toLowerCase() === "on"
             ? storageUploadsConfig()
             : null,
     }: {
@@ -492,11 +514,9 @@ export async function beginPublish(
         refuse(
             "The check result is for other files than these; run the check again and publish what it checked."
         );
-    const target = uploadTarget(pinned, storage);
-    if (input.version && target.mode === "pinata")
-        throw new PublishRefused(
-            "Private versions require local or Cloud Storage publishing."
-        );
+    const target = input.version
+        ? versionTarget(storage)
+        : uploadTarget(pinned, storage);
     const sources = input.version
         ? sourceStore(input.id, target.mode === "site")
         : undefined;
@@ -805,11 +825,13 @@ export async function finishPublish(
         pinned = pinnedUploadsConfig(),
         storage = storageUploadsConfig(),
         verify = verifyPinnedRelease,
+        picture = pinnedPicture,
     }: {
         now?: Date;
         pinned?: PinnedUploads | null;
         storage?: StorageUploads | null;
         verify?: typeof verifyPinnedRelease;
+        picture?: typeof pinnedPicture;
     } = {}
 ) {
     const upload = await readUpload(input.uploadId);
@@ -907,7 +929,7 @@ export async function finishPublish(
         // Pinata imports CAR archives asynchronously. The CLI can retry
         // this upload ID without signing a new upload or pinning it twice.
         if (problems.length && problems.every(({ problem }) =>
-            /^gateway answered (404|429|502|503|504)$/.test(problem)
+            /^(gateway answered (404|429|502|503|504)|Timed out)$/.test(problem)
         )) {
             refuse(`PINATA_PENDING: ${problems[0].problem}. Retry finish with the same CID.`);
         }
@@ -920,6 +942,7 @@ export async function finishPublish(
         stored.backend = "pinata";
         stored.address = input.address;
         stored.base = base;
+        if (await picture(base)) stored.thumbnail = true;
     }
 
     const publisherRef = db.collection(PUBLISHERS).doc(owner);
