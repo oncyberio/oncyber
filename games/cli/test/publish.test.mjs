@@ -353,7 +353,7 @@ const pinataUpload = {
     url: "https://uploads.pinata.cloud/v3/files?signature=temporary",
 };
 
-test("Pinata receives one public CAR with the checked files at its root", async () => {
+test("Pinata receives one public CAR with the checked files and the picture at its root", async () => {
     const project = await game("car-game", {
         "levels/a/terrain.bin": Buffer.alloc(1024 * 1024 + 42, 3),
     });
@@ -391,7 +391,7 @@ test("Pinata receives one public CAR with the checked files at its root", async 
                 }
                 assert.deepEqual(
                     paths.sort(),
-                    files.map((file) => file.path)
+                    [...files.map((file) => file.path), "thumbnail.jpg"].sort()
                 );
                 return Response.json({ data: { cid: root } });
             }
@@ -430,6 +430,51 @@ test("Pinata receives one public CAR with the checked files at its root", async 
     assert.equal(upload.body.get("network"), "public");
     assert.equal(upload.body.get("file").type, "application/vnd.ipld.car");
     assert.equal(upload.body.get("file").name, `game-car-game-${release}.car`);
+});
+
+test("a picture that is missing or too large is left out of the CAR, and said when it is too large", async () => {
+    const project = await game("car-picture");
+    const { release } = await describeRelease(project);
+    const sent = async () => {
+        const lines = [];
+        let paths;
+        const site = {
+            baseUrl: "https://site.example",
+            rpc: async (_service, method) =>
+                method === "begin"
+                    ? { uploadId: "u1", release, upload: pinataUpload }
+                    : { release },
+            async send(_url, { body }) {
+                const reader = await CarReader.fromBytes(
+                    new Uint8Array(await body.get("file").arrayBuffer())
+                );
+                const [root] = await reader.getRoots();
+                paths = [];
+                const store = {
+                    get: async (cid) => (await reader.get(cid)).bytes,
+                };
+                for await (const entry of recursive(root, store))
+                    paths.push(entry.path.split("/").slice(1).join("/"));
+                return Response.json({ data: { cid: root.toString() } });
+            },
+        };
+        await publishGame({
+            project,
+            site,
+            log: (line) => lines.push(line),
+        });
+        assert.ok(paths.includes("index.html"));
+        return {
+            picture: paths.includes("thumbnail.jpg"),
+            said: lines.some((line) => /larger than 512 KiB/.test(line)),
+        };
+    };
+    const picture = join(project.out, "thumbnail.jpg");
+    assert.deepEqual(await sent(), { picture: true, said: false });
+    writeFileSync(picture, Buffer.alloc(512 * 1024 + 1));
+    assert.deepEqual(await sent(), { picture: false, said: true });
+    rmSync(picture);
+    assert.deepEqual(await sent(), { picture: false, said: false });
 });
 
 test("Pinata errors keep signed addresses private and never register a wrong CID", async () => {

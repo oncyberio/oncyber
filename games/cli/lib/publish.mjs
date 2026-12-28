@@ -419,11 +419,21 @@ async function uploadToStorage({ site, upload, out, files, thumbnail, log }) {
 }
 
 /**
- * Pin exactly the checked files. Paths are relative to the directory root,
- * so /ipfs/<cid>/index.html works without an extra dist/ wrapper. Reports,
- * thumbnails and private version sources are never part of the public CAR.
+ * Pin the checked files, with the card's picture beside them. Paths are
+ * relative to the directory root, so /ipfs/<cid>/index.html works without an
+ * extra dist/ wrapper. Reports and private version sources are never part of
+ * the public CAR.
  */
-async function uploadToPinata({ site, upload, out, files, id, release }) {
+async function uploadToPinata({
+    site,
+    upload,
+    out,
+    files,
+    thumbnail,
+    id,
+    release,
+    log,
+}) {
     if (upload.as !== "car")
         throw new SiteError(
             "Expected a Pinata CAR upload. Nothing was uploaded",
@@ -456,6 +466,14 @@ async function uploadToPinata({ site, upload, out, files, id, release }) {
             );
         return new File([data], path);
     });
+    // Not one of the checked files: a site that predates pictures on IPFS
+    // leaves it alone, and one that takes them looks for it at this name.
+    const picture = thumbnail ? readFileSync(join(out, thumbnail)) : null;
+    if (picture && picture.length > MAX_THUMBNAIL_BYTES)
+        log(
+            `  ${thumbnail} is larger than 512 KiB and was not sent; the game is published without a card picture`
+        );
+    else if (picture) entries.push(new File([picture], thumbnail));
     // The directory block is emitted last. The archive header needs that CID
     // first, so buffer the bounded release (at most 30 MiB) before encoding.
     const blocks = await Array.fromAsync(createDirectoryEncoderStream(entries));
@@ -589,8 +607,10 @@ export async function publishGame({ project, site, log = () => {}, preview }) {
                 upload,
                 out,
                 files,
+                thumbnail,
                 id,
                 release,
+                log,
             });
         else
             throw new SiteError(
