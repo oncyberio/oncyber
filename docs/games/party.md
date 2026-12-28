@@ -234,6 +234,27 @@ their turn. You write nothing for it.
 -   A game that doesn't run in `LiveSession`, or was built with an SDK before
     0.3.2, has a "Show game" button in that window instead.
 
+### The picture on a TV
+
+On oo.gg a player can put the game on a TV. The picture is the game's own
+canvas, so what the game draws in HTML, such as the score, is not in it.
+Draw that part for the TV (`oncyber` 0.3.3 or newer):
+
+```js
+connectPage({
+    drawCastHud(context, width, height) {
+        context.font = `700 ${height * 0.05}px sans-serif`;
+        context.fillStyle = "white";
+        context.textAlign = "center";
+        context.fillText(`${mine} : ${theirs}`, width / 2, height * 0.08);
+    },
+});
+```
+
+It is called for each picture the TV asks for, at most 1920 by 1080, and
+never touches the game's own screen. Draw only what someone across the room
+needs. An error ends this drawing and the picture goes on without it.
+
 ## When someone goes mid-match
 
 The game continues. Pick the smallest thing that keeps the others playing

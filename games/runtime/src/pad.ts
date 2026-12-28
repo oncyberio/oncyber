@@ -486,6 +486,12 @@ function pollDevice() {
     watchFrame = requestAnimationFrame(pollDevice);
 }
 
+// A touch on the host's relayed pad is outside the game document, so the
+// game's ordinary pointerdown listener cannot see that device change.
+export function noteTouchInput() {
+    noteDevice("touch");
+}
+
 function noteDevice(next: InputDevice) {
     if (next === device) return;
     device = next;
@@ -531,6 +537,17 @@ function watch() {
         "pointerdown",
         (event: PointerEvent) =>
             noteDevice(event.pointerType === "touch" ? "touch" : "mouse"),
+        opts
+    );
+    // After multi-touch on the parent pad a tap in the game iframe can
+    // arrive as a touch click without a pointerdown. Leave keyboard and
+    // controller activation of the same menu items alone.
+    window.addEventListener(
+        "click",
+        (event) => {
+            if ("pointerType" in event && event.pointerType === "touch")
+                noteTouchInput();
+        },
         opts
     );
     window.addEventListener(

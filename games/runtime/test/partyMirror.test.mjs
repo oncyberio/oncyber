@@ -21,11 +21,12 @@ class Port extends EventTarget {
     }
 }
 
-async function frame(t) {
+async function frame(t, drawCastHud) {
     const parent = {};
     const origin = "https://oo.test";
     let receive;
     const page = connectPage({
+        drawCastHud,
         window: {
             parent,
             location: { origin },
@@ -56,6 +57,8 @@ async function frame(t) {
         }
         getContext() {
             return {
+                save() {},
+                restore() {},
                 drawImage: (source, x, y, width, height) => {
                     assert.deepEqual(
                         [x, y, width, height],
@@ -152,6 +155,35 @@ test("one bounded bitmap after the next tick, only on demand", async (t) => {
     assert.deepEqual(port.sent.at(-1), { size: [180, 360], frame: 5 });
     port.ask("stop");
     assert.ok(port.closed);
+});
+
+test("a TV and the party preview pull independent sizes from the same draw", async (t) => {
+    const seen = [];
+    const { connect, tick, graphics, page } = await frame(t, (_, w, h) =>
+        seen.push([w, h])
+    );
+    const tv = new Port(),
+        mini = new Port();
+    const data = { type: "oncyber:game:party-mirror", purpose: "cast" };
+    connect(tv, { data });
+    connect(mini);
+    graphics.canvas.width = 3840;
+    graphics.canvas.height = 2160;
+    tv.ask();
+    tv.ask();
+    mini.ask();
+    tick();
+    assert.deepEqual(tv.sent, ["ready", { size: [1920, 1080], frame: 1 }]);
+    assert.deepEqual(mini.sent, ["ready", { size: [640, 360], frame: 1 }]);
+    assert.deepEqual(seen, [[1920, 1080]]);
+    tv.ask("stop");
+    mini.ask();
+    tick();
+    assert.equal(seen.length, 1);
+    assert.ok(tv.closed);
+    assert.equal(mini.sent.at(-1).frame, 2);
+    page.dispose();
+    assert.ok(mini.closed);
 });
 
 test("a suspended game never draws for the mirror or answers a replaced port", async (t) => {

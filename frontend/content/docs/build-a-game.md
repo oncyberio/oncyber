@@ -283,6 +283,21 @@ can retrieve the source or manage versions. See `docs/games/versions.md`.
     separately, including lost releases, a 350 ms outage and a handoff.
     Measure input response, visible corrections and relay bytes separately.
 
+### Two sticks on a phone
+
+-   A game that needs both thumbs can have the SDK draw a controller on the
+    phone: two sticks, the face buttons and the shoulders (`oncyber` 0.3.3
+    or newer). Pass `mobile` to the starter's `bindDeviceControls`:
+    `group()` names the actions that count now, or returns `null` on a menu,
+    and `sprint` is what the left stick's outer ring holds. It presses your
+    gamepad bindings, with the player's own swaps.
+-   Keep the middle of the screen for play and the score at the top centre.
+    Mark the player's own plate `data-hud="me" data-oncyber-hud="player"`
+    and the SDK finds its place when the phone is on its side. Upright,
+    leave the bottom 45% to the thumbs.
+-   Keep the `touch` bindings: the phone check plays by them.
+    See the mobile pad in `docs/games/devices.md`.
+
 ## Walking experiences
 
 -   For a shared world, set `"format": "world"` and describe what visitors
@@ -341,8 +356,8 @@ can retrieve the source or manage versions. See `docs/games/versions.md`.
     else for a while (Shoot with the ball, Tackle without it), name the ones
     that count now with `showButtons([...])`, the big one first.
     Reserve space for ride prompts by moving the button group as needed.
-    Dragging the view takes priority. Never draw a second stick or reset
-    the SDK buttons with global CSS. See `docs/games/devices.md`.
+    Dragging the view takes priority. Never draw a second stick of your own
+    or reset the SDK buttons with global CSS. See `docs/games/devices.md`.
 -   Use `graphics.pixelRatio` once, without another automatic scale.
     For a close player shadow, use `avatarShadowFrame` from
     `@oncyber/kit-look` to fit a separate projection to the local avatar. Keep distant objects on a shared map.
@@ -374,12 +389,13 @@ can retrieve the source or manage versions. See `docs/games/versions.md`.
 -   Give every action in `runtime.input` a `label` people understand. The
     page's Controls list is made from them, for a keyboard, a controller
     or a finger, whichever is in use, so don't draw a help screen.
--   Your game has the screen to itself: over it stand only Oncyber's mark
+-   On OO your game has the screen to itself: over it stand only the mark
     at the top left, which opens the menu, and the chat with the
     microphone at the bottom left. When it needs more from the start, say
     so with `showOnScreen(["people", "party"])` from
-    `@oncyber/game-runtime/screen`. Controls always opens from the main menu. See
-    `docs/games/contract.md`.
+    `@oncyber/game-runtime/screen`. Controls always opens from the main menu.
+    On Oncyber the header and the dock stay over the game: inside
+    `--oncyber-safe-*` you are clear of both. See `docs/games/contract.md`.
 
 ## What Oncyber does, so you never build it
 

@@ -45,6 +45,7 @@
         "./pad-menu": "./src/padMenu.ts",
         "./control-templates": "./src/controlTemplates.ts",
         "./device-controls": "./src/deviceControls.ts",
+        "./mobile-controller": "./src/mobileController.ts",
         "./device-check": "./src/deviceCheck.ts",
         "./loading": "./src/loading.ts",
         "./pausing": "./src/pausing.ts",

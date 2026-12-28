@@ -539,6 +539,16 @@ test("a key press that a controller's press became is still the controller", () 
         button.value = 0;
         key();
         assert.equal(lastDevice(), "keyboard");
+        page.dispatchEvent(new Event("click"));
+        assert.equal(lastDevice(), "keyboard", "a key can activate a menu");
+        page.dispatchEvent(
+            Object.assign(new Event("click"), { pointerType: "touch" })
+        );
+        assert.equal(
+            lastDevice(),
+            "touch",
+            "a tap can reach the game without pointerdown after using the pad"
+        );
     } finally {
         delete globalThis.window;
         delete globalThis.navigator.getGamepads;

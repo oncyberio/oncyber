@@ -584,11 +584,13 @@ const settings = connectGameSettings({
 
 ### What of Oncyber is on the screen
 
-A game has its screen to itself. Over it stand only two small things of
-Oncyber's, in every game and every space: its mark at the top left, which
-opens the menu, and the chat with the microphone at the bottom left, so
-people play together. Visitors open Controls from the main menu. They can pin People, Party or
-Settings beside the game. To show people and the party from the start, call
+On oo.gg a game has its screen to itself. Over it stand only two small
+things: the mark at the top left, which opens the menu, and the chat with
+the microphone at the bottom left, so people play together. Visitors open
+Controls from the main menu. They can pin People, Party or Settings beside
+the game. On Oncyber's own site the header and the dock stay over a game, as
+over a gallery. Lay out inside the safe area and both work. To show people
+and the party from the start on oo.gg, call
 
 ```ts
 import { showOnScreen } from "@oncyber/game-runtime/screen";

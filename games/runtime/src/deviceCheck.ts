@@ -69,6 +69,41 @@ export function deviceAct(
     onUiControl((action, value) => {
         seen[action] = value;
     });
+    // A real HTML button can own an action instead of duplicating it on
+    // the virtual pad. Count only an actual touch on that enabled button.
+    // The release must deliver a trusted click, so a covered or cancelled
+    // control cannot pass from its geometry or the synthetic .click() API.
+    if (profile === "phone" && typeof document !== "undefined") {
+        const held = new WeakMap<Element, string>();
+        const button = (event: Event) =>
+            event.isTrusted && event.target instanceof Element
+                ? event.target.closest<HTMLButtonElement>(
+                      "button[data-control]:enabled"
+                  )
+                : null;
+        document.addEventListener(
+            "pointerdown",
+            (event) => {
+                const el = button(event);
+                const action = el?.dataset.control;
+                if (event.pointerType !== "touch" || !el || !action) return;
+                held.set(el, action);
+                seen[action] = 1;
+            },
+            true
+        );
+        document.addEventListener(
+            "click",
+            (event) => {
+                const el = button(event);
+                const action = el && held.get(el);
+                if (!el || !action) return;
+                held.delete(el);
+                seen[action] = 0;
+            },
+            true
+        );
+    }
     let next = 0;
     return async (action, value) => {
         const id = ++next;

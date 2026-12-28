@@ -98,6 +98,7 @@ copy("frontend/features/lobby/webgpu/crowdMaterial.ts");
 copy("frontend/features/lobby/touchPad.ts");
 // Runtime movement buttons use the same tokens and artwork as the page.
 copy("frontend/styles/tokens/dock.ts");
+copy("frontend/styles/tokens/glass.ts");
 copy("frontend/public/icons/arrow-up.svg");
 copy("frontend/public/icons/run.svg");
 copy("scripts/games", {

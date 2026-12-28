@@ -115,11 +115,35 @@ const readControls = () => {
             .filter((item) => item.box.shown),
         reach: devices.reach,
         buttons: devices.layout.buttons.map((b) => {
-            const el = rootEl?.querySelector(
+            let el = rootEl?.querySelector(
                 '[data-oncyber-action="' + CSS.escape(b.action) + '"]'
             );
+            // A game may already draw the real action (e.g. Choose players).
+            // Press the actual visible button rather than requiring a second
+            // copy under the player's thumb. A modal takes precedence.
+            const modal = document.querySelector("dialog[open]");
+            if (!box(el)?.shown || modal) {
+                const direct = [
+                    ...(modal || document).querySelectorAll(
+                        'button[data-control="' +
+                            CSS.escape(b.action) +
+                            '"]:enabled'
+                    ),
+                ].filter(
+                    (node) =>
+                        box(node)?.shown &&
+                        seen(node) &&
+                        getComputedStyle(node).pointerEvents !== "none"
+                );
+                el = direct.pop() || el;
+            }
             const bounds = box(el);
-            const result = { ...b, box: bounds };
+            const result = {
+                ...b,
+                box: bounds,
+                direct: el?.hasAttribute("data-control"),
+                owner: el?.closest("[data-hud]")?.getAttribute("data-hud"),
+            };
             if (
                 bounds?.shown &&
                 (b.action === "jump" || b.action === "run") &&
@@ -136,9 +160,13 @@ const readControls = () => {
                 const text =
                     el.textContent.trim() &&
                     parseFloat(getComputedStyle(el).fontSize) > 0;
-                result.unlabelled =
-                    el.getAttribute("aria-label") !== b.label ||
-                    !(icon || text);
+                result.mark = {
+                    name: el.getAttribute("aria-label"),
+                    drawn: Boolean(
+                        icon || text || box(el.querySelector("svg"))?.shown
+                    ),
+                    pad: Boolean(el.closest("[data-oncyber-mobile]")),
+                };
             }
             return result;
         }),
@@ -220,15 +248,28 @@ const touchItems = (controls) =>
                   },
               ]
             : []),
-        ...controls.buttons.map((b) => ({ name: b.action, box: b.box })),
+        ...controls.buttons.map((b) => ({
+            name: b.action,
+            box: b.box,
+            direct: b.direct,
+            owner: b.owner,
+        })),
     ].filter((item) => item.box?.shown);
+
+/**
+ * Whether a jump or run button says what it is: something to see, and a name
+ * for a screen reader. The phone controller draws the key's own symbol and
+ * names the key before the action ("Cross, Jump").
+ */
+export const touchLabelled = (label, { name, drawn, pad }) =>
+    Boolean(drawn && (name === label || (pad && name?.split(", ").length > 1)));
 
 /** What makes a control hard to press on a phone: each finding fails it. */
 export function touchGeometry(controls) {
     const findings = [];
     const { width, height } = controls.viewport;
     for (const button of controls.buttons) {
-        if (button.unlabelled)
+        if (button.mark && !touchLabelled(button.label, button.mark))
             findings.push({
                 code: "TOUCH_MOVEMENT_LABEL",
                 message: `${button.action} needs its accessible name and a visible icon or caption`,
@@ -277,7 +318,10 @@ export function touchAdvice(controls) {
     const items = touchItems(controls);
     const reach = Math.min(THUMB_REACH, height * 0.24);
     const up = ({ box }) => height - box.y - box.height;
-    const buttons = items.filter((item) => item.name !== "stick");
+    // A menu's own forward button can intentionally be above the pad.
+    const buttons = items.filter(
+        (item) => item.name !== "stick" && !item.direct
+    );
     const lowest = [
         items.find((item) => item.name === "stick"),
         buttons.length
@@ -296,7 +340,10 @@ export function touchAdvice(controls) {
             });
     for (const item of items)
         for (const other of controls.hud ?? [])
-            if (touchOverlap(item.box, other.box))
+            if (
+                (!item.owner || item.owner !== other.name) &&
+                touchOverlap(item.box, other.box)
+            )
                 advice.push({
                     code: "TOUCH_CONTROLS_COVER",
                     message: `${item.name} lies on the game's own "${other.name}"; move it out from under the thumbs`,
@@ -562,6 +609,12 @@ async function runProfile({
             );
             if (scale !== 1) {
                 await page.locator("#game").evaluate((el, scale) => {
+                    // A native dialog focuses its first control. An oversized
+                    // compensation frame in normal flow would then scroll the
+                    // outer document by several hundred pixels (even with
+                    // overflow:hidden), putting the next tap off the phone.
+                    el.style.position = "fixed";
+                    el.style.inset = "0 auto auto 0";
                     el.style.width = el.style.height = scale * 100 + "%";
                 }, scale);
                 await frame.waitForFunction(

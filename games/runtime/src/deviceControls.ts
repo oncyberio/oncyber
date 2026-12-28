@@ -5,6 +5,7 @@ import {
     touchFollowTurn,
 } from "../../../frontend/features/lobby/touchPad.ts";
 import { activePad, nintendoButtons } from "./pad.ts";
+import { bindMobileInput, type MobileOptions } from "./mobileInput.ts";
 import { onPadPlayers, padOwner } from "./players.ts";
 import { createHold, drawHold, holdOf } from "./padHold.ts";
 import { onPadLayout, padButtonNow } from "./padLayout.ts";
@@ -124,7 +125,11 @@ export interface DeviceControls {
 export function bindDeviceControls(
     sink: InputSink,
     input: DeviceInput,
-    options: { root?: HTMLElement; deadZone?: number } = {}
+    options: {
+        root?: HTMLElement;
+        deadZone?: number;
+        mobile?: MobileOptions;
+    } = {}
 ): DeviceControls {
     const layout = touchLayout(input);
     // D-pad down opens the page's bottom panel unless an action needs it.
@@ -257,7 +262,21 @@ export function bindDeviceControls(
         target.addEventListener(type, handler, opts);
         cleanups.push(() => target.removeEventListener(type, handler, opts));
     };
+    let mobile: ReturnType<typeof bindMobileInput> | undefined;
     const showTouch = () => {
+        if (options.mobile) {
+            if (!mobile) {
+                mobile = bindMobileInput(
+                    input,
+                    options.mobile,
+                    options.root ?? document.body,
+                    () => active() && !padMenuActive(),
+                    (values) => send("touch", values)
+                );
+                resetTouch.push(mobile.clear);
+            }
+            return;
+        }
         if (container || (!layout.stick.length && !layout.buttons.length))
             return;
         style = document.createElement("style");
@@ -526,7 +545,9 @@ export function bindDeviceControls(
         log,
         layout,
         pads: pads.map((pad) => pad.action),
-        reach: TOUCH.stickRadius,
+        get reach() {
+            return mobile?.reach() ?? TOUCH.stickRadius;
+        },
         showTouch,
     };
     (window as any).__oncyberDevices = debug;
@@ -554,6 +575,7 @@ export function bindDeviceControls(
             });
             window.removeEventListener("blur", blur);
             for (const cleanup of cleanups.splice(0)) cleanup();
+            mobile?.dispose();
             container?.remove();
             style?.remove();
             container = style = row = undefined;

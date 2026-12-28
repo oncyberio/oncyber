@@ -152,6 +152,15 @@ from. See Phones and gamepads (`docs/games/devices.md`). Check: devices
 (`TOUCH_CONTROLS_HIGH`, `TOUCH_CONTROLS_COVER`) and safe area
 (`SAFE_AREA_NOTCH`).
 
+**A game that needs both thumbs uses the mobile pad (`docs/games/devices.md#mobile-pad`).**
+Don't draw a second stick yourself: the SDK draws two sticks, the face
+buttons and the shoulders, and they do what a controller does, with the
+player's own swaps. Keep the middle of the screen for play, the score at the
+top centre, and nothing to press just outside a stick's rim. A button stays
+where it is when possession changes; only what it does changes. Hide the
+pad on menus and let people tap the choices. Check: devices
+(`TOUCH_MOVEMENT_LABEL`, `TOUCH_TARGET_SMALL`, `TOUCH_CONTROLS_OVERLAP`).
+
 **An Oncyber avatar moves with the lobby's own animations.** The walk, run,
 jump, wave and emotes are Oncyber's files; the page hands them to the game
 (`services.motion`, `docs/games/avatar-kit.md`, "Animations"), so the

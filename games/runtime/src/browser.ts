@@ -82,8 +82,9 @@ export function connectUI(onState: (value: Json) => void) {
  * Keyboard, plus the touch controls and gamepad mapping the bindings declare (deviceControls.ts).
  * Call what it returns to let go of them all; its `showButtons` picks which touch buttons show.
  */
-export function bindBrowserInput(session: Pick<RuntimeSession, "phase" | "action" | "clearInput">, manifest: Pick<RuntimeOptions["manifest"], "input">) {
-    const devices = bindDeviceControls(session, manifest.input);
+export function bindBrowserInput(session: Pick<RuntimeSession, "phase" | "action" | "clearInput">, manifest: Pick<RuntimeOptions["manifest"], "input">,
+    options?: Parameters<typeof bindDeviceControls>[2]) {
+    const devices = bindDeviceControls(session, manifest.input, options);
     const keys = new Map<string, string[]>();
     for (const [action, binding] of Object.entries(manifest.input)) for (const key of binding.keyboard ?? [])
         keys.set(key, [...(keys.get(key) ?? []), action]);

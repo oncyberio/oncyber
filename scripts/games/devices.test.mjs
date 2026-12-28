@@ -214,6 +214,25 @@ test("round buttons in an arc may come closer than their squares do", () => {
     ]);
 });
 
+test("a jump or run button has a name and something to see, on the phone controller too", () => {
+    const findings = (mark) => {
+        const controls = seen({ jump: [318, 745, 72] });
+        Object.assign(controls.buttons[0], { label: "Jump", mark });
+        return codes(touchGeometry(controls));
+    };
+    const plain = { name: "Jump", drawn: true, pad: false };
+    const pad = { name: "Cross, Jump", drawn: true, pad: true };
+    assert.deepEqual([...findings(plain), ...findings(pad)], []);
+    for (const mark of [
+        { ...plain, name: "Cross, Jump" },
+        { ...plain, name: null },
+        { ...plain, drawn: false },
+        { ...pad, name: "Cross" },
+        { ...pad, drawn: false },
+    ])
+        assert.deepEqual(findings(mark), ["TOUCH_MOVEMENT_LABEL"]);
+});
+
 test("controls far up the screen are out of a resting thumb's reach", () => {
     const high = { stick: [22, 567, 88], go: [318, 583, 72] };
     const advice = touchAdvice(seen(high));
@@ -235,6 +254,25 @@ test("controls far up the screen are out of a resting thumb's reach", () => {
         codes(touchAdvice(seen(side, { width: 839, height: 412 }))),
         ["TOUCH_CONTROLS_HIGH"]
     );
+});
+
+test("a menu button belongs to its own panel, and still has to be large enough and clear other HUD", () => {
+    const controls = seen(
+        { interact: [150, 90, 44] },
+        {
+            hud: [
+                ["menu", 120, 60, 180, 140],
+                ["score", 140, 65, 100, 50],
+            ],
+        }
+    );
+    const button = controls.buttons[0];
+    Object.assign(button, { direct: true, owner: "menu" });
+    const advice = touchAdvice(controls);
+    assert.deepEqual(codes(advice), ["TOUCH_CONTROLS_COVER"]);
+    assert.match(advice[0].message, /"score"/);
+    button.box.height = 29;
+    assert.deepEqual(codes(touchGeometry(controls)), ["TOUCH_TARGET_SMALL"]);
 });
 
 test("a control on top of the game's own HUD is named", () => {

@@ -2,7 +2,17 @@
  * the next normal draw. Requests never advance the game clock. */
 let game: PartyMirror | undefined;
 
-export function connectPartyMirror(port: MessagePort) {
+export type CastHud = (
+    context: OffscreenCanvasRenderingContext2D,
+    width: number,
+    height: number
+) => void;
+
+export function connectPartyMirror(
+    port: MessagePort,
+    cast = false,
+    hud?: CastHud
+) {
     if (
         !game ||
         typeof OffscreenCanvas === "undefined" ||
@@ -12,21 +22,52 @@ export function connectPartyMirror(port: MessagePort) {
         port.close();
         return;
     }
-    return game.listen(port);
+    return game.listen(port, cast, hud);
 }
 
 export class PartyMirror {
-    private port?: MessagePort;
-    private requested = false;
-    private copy?: OffscreenCanvas;
+    private preview = new MirrorSurface(640, 360);
+    private tv = new MirrorSurface(1920, 1080);
 
     constructor() {
         game?.dispose();
         game = this;
     }
 
-    listen(port: MessagePort) {
+    listen(port: MessagePort, cast = false, hud?: CastHud) {
+        return cast ? this.tv.listen(port, hud) : this.preview.listen(port);
+    }
+
+    drawn(source: unknown) {
+        this.preview.drawn(source);
+        this.tv.drawn(source);
+    }
+
+    dispose() {
+        this.preview.stop();
+        this.tv.stop();
+        if (game === this) game = undefined;
+    }
+}
+
+// Cast and the party mini-player may coexist. Give each exactly one
+// independently cancellable request. Never queue frames or tick twice.
+class MirrorSurface {
+    private port?: MessagePort;
+    private requested = false;
+    private copy?: OffscreenCanvas;
+    private hud?: CastHud;
+
+    private width: number;
+    private height: number;
+    constructor(width: number, height: number) {
+        this.width = width;
+        this.height = height;
+    }
+
+    listen(port: MessagePort, hud?: CastHud) {
         this.stop();
+        this.hud = hud;
         this.port = port;
         const end = () => {
             if (this.port === port) this.stop();
@@ -42,13 +83,14 @@ export class PartyMirror {
         return end;
     }
 
-    private stop() {
+    stop() {
         if (this.port) {
             this.port.onmessage = this.port.onmessageerror = null;
             this.port.close();
         }
         this.port = undefined;
         this.copy = undefined;
+        this.hud = undefined;
         this.requested = false;
     }
 
@@ -68,7 +110,11 @@ export class PartyMirror {
                 !source.height
             )
                 throw new Error("No game canvas");
-            const fit = Math.min(1, 640 / source.width, 360 / source.height);
+            const fit = Math.min(
+                1,
+                this.width / source.width,
+                this.height / source.height
+            );
             const width = Math.max(1, Math.round(source.width * fit));
             const height = Math.max(1, Math.round(source.height * fit));
             if (this.copy?.width !== width || this.copy.height !== height)
@@ -76,6 +122,16 @@ export class PartyMirror {
             const context = this.copy.getContext("2d");
             if (!context) throw new Error("No preview surface");
             context.drawImage(source, 0, 0, width, height);
+            if (this.hud) {
+                context.save();
+                try {
+                    this.hud(context, width, height);
+                } catch {
+                    this.hud = undefined;
+                } finally {
+                    context.restore();
+                }
+            }
             bitmap = this.copy.transferToImageBitmap();
             this.port.postMessage(bitmap, [bitmap]);
         } catch {
@@ -83,10 +139,5 @@ export class PartyMirror {
             this.port.postMessage(null);
             this.stop();
         }
-    }
-
-    dispose() {
-        this.stop();
-        if (game === this) game = undefined;
     }
 }

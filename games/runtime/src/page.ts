@@ -21,7 +21,7 @@ import {
 import { MATCH_PROTOCOL } from "./match.ts";
 import type { ArrivalDeclaration, PartyDeclaration } from "./manifest.ts";
 import { pageOrigin } from "./pageOrigin.ts";
-import { connectPartyMirror } from "./partyMirror.ts";
+import { connectPartyMirror, type CastHud } from "./partyMirror.ts";
 
 export interface PageIdentity {
     name: string;
@@ -41,6 +41,8 @@ export interface PagePeer {
     [key: string]: unknown;
 }
 export interface PageOptions {
+    /** Scores and aiming marks for the TV only. Draw into the copy, never the game. */
+    drawCastHud?: CastHud;
     /** From game.json, so the page knows how to reveal this game. */
     arrival?: ArrivalDeclaration;
     party?: PartyDeclaration;
@@ -73,6 +75,7 @@ export function connectPage(options: PageOptions = {}) {
     // The page's origin: the build's own, or the one a dev frame names.
     const origin = pageOrigin(win.location);
     let stopMirror: (() => void) | undefined;
+    let stopCast: (() => void) | undefined;
     const listeners: {
         [K in keyof Events]?: Array<(value: Events[K]) => void>;
     } = {};
@@ -153,8 +156,17 @@ export function connectPage(options: PageOptions = {}) {
             embedded &&
             event.ports?.length === 1
         ) {
-            stopMirror?.();
-            stopMirror = connectPartyMirror(event.ports[0]);
+            if (data.purpose === "cast") {
+                stopCast?.();
+                stopCast = connectPartyMirror(
+                    event.ports[0],
+                    true,
+                    options.drawCastHud
+                );
+            } else {
+                stopMirror?.();
+                stopMirror = connectPartyMirror(event.ports[0]);
+            }
         } else if (kind === "self") {
             selfId = text(data.id, 64);
             fire("self", selfId);
@@ -203,6 +215,7 @@ export function connectPage(options: PageOptions = {}) {
             fire("scene-exit", undefined);
         } else if (kind === "dispose") {
             stopMirror?.();
+            stopCast?.();
             fire("dispose", undefined);
         }
     };
@@ -314,6 +327,7 @@ export function connectPage(options: PageOptions = {}) {
             post("net", { data });
         },
         dispose() {
+            stopCast?.();
             stopMirror?.();
             clearInterval(helloTimer);
             win.removeEventListener("message", receive);

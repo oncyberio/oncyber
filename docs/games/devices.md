@@ -79,6 +79,71 @@ Do not add listeners for `touchstart`, `touchmove`, `touchend`, pointer
 events filtered by `pointerType`, or call `navigator.getGamepads()`. The
 check lists every source line that does (`DEVICE_CODE`).
 
+## Mobile pad
+
+For a game that needs both thumbs at once, such as a sport, the SDK can
+draw a controller on the phone in place of the stick and buttons: two
+sticks, the four face buttons and the shoulders. It needs `oncyber` 0.3.3
+or newer. Add `mobile` to the `bindDeviceControls` call you already have.
+It presses the gamepad bindings in `game.json`, with the player's own
+swaps, so there is nothing to bind again.
+
+```js
+// src/host.js
+const controls = bindDeviceControls(session, manifest.runtime.input, {
+    mobile: {
+        group: () => (menuOpen ? null : ourBall ? "attack" : "defence"),
+        sprint: "run",
+        labels: { run: "Sprint" },
+        changed: (mobileGroup) => page.post("pad-layout", { mobileGroup }),
+    },
+});
+```
+
+| Option      | What it is for                                                                                                                                |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `group`     | Which actions count now: a `group` of `runtime.input`, `""` for only those without one, or `null` to hide the controller while a menu is open |
+| `sprint`    | The action the left stick holds once it is past its dashed ring                                                                               |
+| `labels`    | Another name for an action (`run`), or for it in one group (`"attack.pass"`)                                                                  |
+| `shortcuts` | A button only one group has: `{ practice: { "button-a": "pass" } }`                                                                           |
+| `omit`      | What a group leaves off the glass because a button of your own does it: `{ court: ["interact"] }`. A real controller keeps it                 |
+| `isolated`  | Groups that show their shortcuts and nothing else, such as Skip during a replay                                                               |
+| `changed`   | Called when the group changes. Tell the page as above: on OO the page draws this controller itself, and a second phone can be one too         |
+| `haptics`   | `false` turns off the short buzz of a press                                                                                                   |
+
+-   **The face buttons show only their symbols.** L2, L1, R1 and R2 also show
+    the action's name inside the glass, so keep those names short
+    (`labels`). Buttons with nothing to do now are not drawn. The other names
+    are for screen readers and the page's Controls, so give every action a
+    `label`. Keep related actions on one button when possession changes: the
+    button that passes is the one that intercepts.
+-   **The left stick jogs, then sprints.** Full jog comes at 76% of the way
+    out. Past the dashed ring, at 92%, it holds `sprint` until the thumb
+    comes back under 80%. A thumb that lands just outside a stick's rim still
+    takes it, up to 24 px on the left, so keep your own buttons away from
+    there.
+-   **There is no D-pad.** Give an action that only has a D-pad direction a
+    button with `shortcuts`, or a button of your own.
+-   **Keep the `touch` bindings.** The phone check plays by them. When the
+    pad has no button for an action, your own button marked with it, such as
+    `data-control="interact"`, counts as well. Make it at least 44 px in size.
+-   A connected controller hides it. On a phone that falls behind it drops
+    its blur by itself.
+
+**Leave it room.** The middle of the screen is for play. The score, or one
+button to set up a match, goes at the top centre. Mark the player's own
+plate `data-hud="me" data-oncyber-hud="player"` and, with the phone on its
+side, the SDK puts it at the top right, above the shoulder buttons. Make it
+at most 44 px tall and about 100 px wide, and style it with a class: an id
+in your CSS wins over the SDK. On Oncyber's site, where the header takes
+that strip, it stands beside the shoulder buttons. Held upright, the
+controller takes the bottom 45% of the screen and your plate stays where
+you put it, so put it higher.
+
+Try it on the site's page at 844 x 390, 568 x 320 and upright: two thumbs
+at once, a turn of the phone in the middle of a run, and a menu opened
+while a button is down.
+
 ## Graphics recovery
 
 After taking the phone screenshots, `npx oncyber check --only devices`
@@ -166,7 +231,8 @@ only press what shows: let the scenario reach each set it needs.
 
 ## What else a phone needs
 
--   **Nothing on a second stick.** What a controller does with the right
+-   **Nothing on a second stick**, unless the game uses the
+    [mobile pad](#mobile-pad). What a controller does with the right
     stick or a shoulder button needs a button of its own, or the game does
     it for the player. In a team game played by touch, the player changes by
     itself in defence as soon as somebody is clearly better placed, and
@@ -280,6 +346,7 @@ Common findings:
 | ------------------------------------- | --------------------------------------------------------- |
 | `games/runtime/src/devices.ts`        | Binding names, stick and gamepad maths, `describeDevices` |
 | `games/runtime/src/deviceControls.ts` | The on-screen controls and gamepad polling                |
+| `games/runtime/src/mobileInput.ts`    | The mobile pad, with `mobileController.ts` that draws it  |
 | `games/runtime/src/deviceCheck.ts`    | `deviceAct`, the in-frame half of the device profiles     |
 | `scripts/games/devices.mjs`           | The device stage of `games:check`                         |
 | `scripts/games/devices.test.mjs`      | Device claims and starter bindings                        |

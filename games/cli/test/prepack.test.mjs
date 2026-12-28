@@ -51,6 +51,7 @@ test("the package can be made: every file the check tool loads comes along", asy
         assert.ok(existsSync(join(page, file)), file);
     for (const file of [
         "styles/tokens/dock.ts",
+        "styles/tokens/glass.ts",
         "public/icons/arrow-up.svg",
         "public/icons/run.svg",
     ])
@@ -97,6 +98,18 @@ test("the package can be made: every file the check tool loads comes along", asy
     assert.ok(existsSync(join(out, "docs/games/social-sdk.md")));
     assert.ok(existsSync(join(out, "games/runtime/bench/tune.ts")));
     assert.ok(existsSync(join(out, "games/runtime/src/inputSchedule.ts")));
+    for (const name of [
+        "mobileController",
+        "mobileGlass",
+        "mobileInput",
+        "mobilePad",
+        "mobileStyle",
+        "touchPlay",
+    ])
+        assert.ok(
+            existsSync(join(out, "games/runtime/src", name + ".ts")),
+            name
+        );
     assert.ok(!existsSync(join(out, "games/runtime/bench/kernels")));
     // Exercise the shipped helper and CLI rule outside the checkout.
     const moduleAt = (file) => import(pathToFileURL(join(out, file)).href);
