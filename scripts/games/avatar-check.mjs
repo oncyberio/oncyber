@@ -37,7 +37,13 @@
 // A game answers the inspect question with `answerInspect` from the avatar
 // kit (games/kits/avatar/src/page.ts); facts come from `kit.inspect()`.
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    statSync,
+} from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GAME_MESSAGE_PREFIX } from "../../games/runtime/src/contract.ts";
@@ -226,6 +232,29 @@ export function serve(id, out) {
     return new Promise((done) =>
         server.listen(0, "127.0.0.1", () => done(server))
     );
+}
+
+/**
+ * A game that draws its people as something else is played with a cast of its
+ * own, and says so (`playAs("cast")`): changing avatar shows nowhere in it,
+ * so the page keeps that button in More. The kind of the message stays in a
+ * build as it is written, and only where a game says it.
+ */
+export function castWarnings(manifest, out) {
+    if (manifest.avatars?.others !== "other") return [];
+    const said = readdirSync(out, { recursive: true }).some(
+        (file) =>
+            /\.m?js$/.test(file) &&
+            readFileSync(join(out, file), "utf8").includes("play-as")
+    );
+    if (said) return [];
+    return [
+        {
+            code: "AVATAR_CAST",
+            message:
+                'nobody here is drawn as their avatar, yet the page shows its Avatar button first: say playAs("cast") from @oncyber/game-runtime/avatar after hello, and it moves into More (docs/games/avatar-kit.md)',
+        },
+    ];
 }
 
 // A match may bind these keys to unrelated actions. A world with custom
@@ -465,7 +494,7 @@ export async function avatarStage({
         message,
     }));
     const skipped = [];
-    const warnings = [];
+    const warnings = castWarnings(manifest, out);
     if (rule.others === "other" && rule.why)
         skipped.push({ check: "others", why: rule.why });
     if (rule.arrival === "none" && rule.arrivalWhy)

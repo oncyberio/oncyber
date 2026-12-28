@@ -267,6 +267,22 @@ test("saving again and again: each draft's result is said when it comes, the rem
     );
 });
 
+test("OO live draft hints point to the game's root page", async () => {
+    const said = lines();
+    await liveDrafts({
+        id: "sky-run",
+        dir: mkdtempSync(join(tmp, "game-")),
+        site: "https://oo.gg",
+        token: "test-token",
+        bundle: async () => {},
+        ...said,
+    });
+    assert.match(
+        said.said.join("\n"),
+        /open https:\/\/oo\.gg\/sky-run signed in/
+    );
+});
+
 test("a game this account did not publish is refused, said plainly", async () => {
     const dir = mkdtempSync(join(tmp, "game-"));
     const said = lines();

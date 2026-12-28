@@ -20,6 +20,7 @@ import {
     download,
 } from "./gameSource.mjs";
 import { readPublished } from "./publish.mjs";
+import { gamePath, NAMED_SITES } from "./auth.mjs";
 import { readProject, idProblem } from "./project.mjs";
 
 const statePath = (dir) => join(dir, ".oncyber", "branch.json");
@@ -61,6 +62,18 @@ export async function getBook(site, id) {
     const book = await site.rpc("gamePublish", "versions", { id });
     if (book?.id !== id || !book.rows?.length)
         throw Error("Game versions are unavailable on this site.");
+    if (site.baseUrl === NAMED_SITES.oo)
+        return {
+            ...book,
+            rows: book.rows.map((row) => ({
+                ...row,
+                url: gamePath(site.baseUrl, id, {
+                    slug: book.slug,
+                    ...row,
+                    url: row.url ?? `/${id}?version=${row.number}`,
+                }),
+            })),
+        };
     return book;
 }
 function current(project, site, book, initialRelease) {
@@ -295,7 +308,7 @@ export async function versionCommand(
     const id = project?.id ?? arg;
     const book = await getBook(site, id);
     if (command === "versions") {
-        if (flags.json) return console.log(JSON.stringify(book, null, 2));
+        if (flags.json) return void console.log(JSON.stringify(book, null, 2));
         for (const row of book.rows) {
             const tags = Object.keys(book.heads).filter(
                 (k) => book.heads[k] === row.number
@@ -307,7 +320,7 @@ export async function versionCommand(
                 tags.join(" "),
                 row.created.slice(0, 10),
                 row.message,
-                site.baseUrl + row.url
+                new URL(row.url, site.baseUrl).href
             );
         }
         return;

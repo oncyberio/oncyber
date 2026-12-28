@@ -3,7 +3,7 @@ import { GAME_MESSAGE_PREFIX } from "./contract.ts";
 /**
  * PlayStation 5 extras: triggers that push back and the light bar. The
  * browser gives these only to the page (WebHID), and only after the
- * visitor connects the pad once in the page's Controller panel, so a game
+ * visitor connects the pad once in the page's Controls, so a game
  * asks and never depends on them: on any other pad nothing happens. Rumble
  * needs none of this (rumble.ts). See docs/games/controllers.md.
  */

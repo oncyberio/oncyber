@@ -36,6 +36,7 @@ import {
 import type { Trip } from "./contract.ts";
 import { GAME_MESSAGE_PREFIX } from "./contract.ts";
 import { pageOrigin } from "./pageOrigin.ts";
+import { PartyMirror } from "./partyMirror.ts";
 
 /** Frames a new version plays before it is kept. */
 export const TRIAL_FRAMES = 20;
@@ -112,6 +113,7 @@ export function draftFrames(
 
 export class LiveSession {
     private current: RuntimeSession;
+    private mirror: PartyMirror;
     private factory: GameFactory;
     private continuity: Continuity | null = null;
     private running: Promise<void> | null = null;
@@ -142,6 +144,7 @@ export class LiveSession {
         this.options = options;
         this.factory = factory;
         this.current = this.make(factory);
+        this.mirror = new PartyMirror();
     }
 
     private deviceLost(signal: AbortSignal, canvas: unknown) {
@@ -285,6 +288,7 @@ export class LiveSession {
     }
     async dispose() {
         this.stopped = true;
+        this.mirror.dispose();
         this.waiting = null;
         this.building?.interruptGraphics?.();
         await this.running?.catch(() => undefined);
@@ -303,6 +307,8 @@ export class LiveSession {
             this.serial(() => this.rollback(trial, error));
             return;
         }
+        if (this.current.phase === "entered")
+            this.mirror.drawn(this.options.graphics.canvas);
         if (this.trial && --this.trial.left <= 0) this.trial = null;
     }
 

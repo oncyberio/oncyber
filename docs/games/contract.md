@@ -19,7 +19,7 @@ Outside the repository, `pnpm games:new <id>` is `npx oncyber new <id>` and
 | The page's keys      | Escape releases pointer lock. Enter and NumpadEnter focus chat. The page takes M only with Cmd or Ctrl. Typing in chat must not move the player.                                                                                                                                                                                                | `docs/games/keys-focus.md`          |
 | Devices              | `game.json` → `devices` lists what works: `desktop`, `phone`, `gamepad`. The site offers the game only on those. Claim a device only when it passes.                                                                                                                                                                                            | `docs/games/devices.md`             |
 | Loading and pausing  | Report progress; the page shows the loading. Never make a loading screen, splash, spinner or progress bar of your own unless your human explicitly asks for one. Signal the first frame before `ready`, redraw on resize. One pause path: a solo game suspends, a match between people never does.                                              | `docs/games/loading-and-pausing.md` |
-| Sound                | All sound goes through the SDK's one output (`connectGameAudio`). The page owns volume, mute and the first gesture. No private mute.                                                                                                                                                                                                            | `docs/games/sound.md`               |
+| Sound                | All sound goes through the SDK's one output (`connectGameAudio`). The page owns volume, mute and the first gesture. Send each sound to an `audio.bus`. No private mute and no volume sliders.                                                                                                                                                   | `docs/games/sound.md`               |
 | Screen space         | Keep the HUD inside the page's safe areas (`--oncyber-safe-*`).                                                                                                                                                                                                                                                                                 | `docs/games/safe-area.md`           |
 | Chat and voice       | Never build your own. No `getUserMedia`, no `RTCPeerConnection`, no chat box.                                                                                                                                                                                                                                                                   | `docs/games/voice-chat.md`          |
 | A party statement    | `game.json` → `party` says what a party of 1 to 8 is offered and what late, dropped and extra players get. A solo option at every size. A solo-only game states that; it still needs the statement.                                                                                                                                             | `docs/games/party.md`               |
@@ -495,6 +495,11 @@ const menu = connectGameMenu({
 -   Oncyber's own actions always stand first: the controller as the menu's one
     big piece, then Settings and people in large type. A game can't move,
     rename or cover them, so don't repeat them among its items.
+-   On oo.gg your actions stand in the menu that Start opens. Plain ones are
+    among its big words while there is room for them, and in its More when
+    there is not. One with a picture is a card in More. An item with the id
+    `controls` is your game's own guide, such as a list of tricks: the first
+    row of the menu's Controls.
 -   The page answers `menu-ready` with `{ ids }` in registration order.
     Selecting an item dismisses More and sends `menu-action` with `{ id }`.
     The helper accepts only the registered IDs from the expected parent

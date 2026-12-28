@@ -25,6 +25,28 @@ export const AVATAR_PICKER_KIND = "avatar-picker";
 export const AVATAR_KIND = "avatar";
 
 /**
+ * Who a visitor plays as: their own `avatar`, or one of the game's `cast`,
+ * such as a team, a character picked in it, a car or a plane.
+ */
+export const PLAYED_AS = ["avatar", "cast"] as const;
+export type PlayedAs = (typeof PLAYED_AS)[number];
+
+/**
+ * Says who the visitor plays as. With a cast of the game's own, changing
+ * avatar changes nothing here: the page moves its Avatar button from the
+ * menu's tools into More. Without a word it is the visitor's avatar. Say it
+ * after `hello`, and again whenever it changes. An older page leaves the
+ * button where it is.
+ */
+export function playAs(who: PlayedAs, win: Window = window) {
+    if (win.parent === win || !PLAYED_AS.includes(who)) return;
+    win.parent.postMessage(
+        { type: `${GAME_MESSAGE_PREFIX}play-as`, who },
+        pageOrigin(win.location)
+    );
+}
+
+/**
  * Oncyber's guest avatar, on the page's site: who has no avatar, or one that
  * will not load, wears this one. Nobody is drawn as a made-up figure.
  */

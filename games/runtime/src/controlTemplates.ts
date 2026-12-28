@@ -524,7 +524,7 @@ const MOVES: Array<[RegExp, string[]]> = [
     [/^(look|camera|aim|view)y$|^pitch$/, ["right-stick-y"]],
 ];
 
-/** Start belongs to Oncyber (More), and is never suggested. */
+/** Start belongs to Oncyber (its menu), and is never suggested. */
 const SPARE = [
     "button-a",
     "button-x",

@@ -113,7 +113,8 @@ late joins, optional server physics and a two-client test plan.
 Run it as `npx oncyber <command>` in the game's folder. Games are published
 to oncyber.io, and a new game says so in its `package.json`
 (`"oncyber": { "site": "oncyber" }`), so the commands below need no
-`--site`.
+`--site`. For https://oo.gg, make the game with `new my-game --site oo`, or
+add `--site oo` to a command ([Which site](#which-site)).
 
 ```sh
 npx oncyber@latest new my-game --name "My Game"   # an empty space to build on, in ./my-game
@@ -168,10 +169,11 @@ every visitor. `<space>` is its link, its address or its id. See
 ## Which site
 
 Commands that talk to a site (`login`, `publish`, `live`, `games`,
-`health`, `link`, `unpublish`) use the first of: `--site <beta|oncyber|local|URL>`
+`health`, `link`, `unpublish`) use the first of: `--site <oncyber|oo|beta|local|URL>`
 on the command, `ONCYBER_BASE_URL`, the game's `package.json`
 (`"oncyber": { "site": "oncyber" }`), the site of the last sign-in, then
-`https://oncyber.io`. Each says which site it talks to. A message that
+`https://oncyber.io`. `oo` is https://oo.gg, with accounts and a sign-in of
+its own; a game made for it is at `https://oo.gg/<id>`. Each says which site it talks to. A message that
 tells you to sign in names the command with the same site, so it runs as
 written. Every command takes `--site`, so one written out of habit on
 `check` or `dev` is not an error; those commands talk to no site and

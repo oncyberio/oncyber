@@ -42,7 +42,8 @@ Both use the same SDK. For updates, keep the original site. If the request
 and project disagree, confirm the destination before publishing.
 
 Replace `<site>` in the commands with the chosen URL. Use `--site https://oo.gg`
-for OO or `--site https://www.oncyber.com` for Oncyber. Use the same site
+for OO (`--site oo` from 0.3.2 on) or `--site https://www.oncyber.com` for
+Oncyber. Each site has its own accounts and sign-in. Use the same site
 for sign-in and publishing. If publishing is unavailable, explain why and
 stop. Never switch sites or publish to both without permission.
 Publishing creates a shareable draft. Homepage placement is separate.
@@ -185,7 +186,8 @@ npx oncyber live --once --note "what changed"   # into your open page, no reload
    only that the wait ran out: run the same command again, it picks up
    the same link and an approval given in between. On a machine that is
    already signed in it says so and asks nothing. Then
-   `npx oncyber publish --site <site>` prints the link, `<site>/games/<id>`.
+   `npx oncyber publish --site <site>` prints the link: `<site>/games/<id>`,
+   or `https://oo.gg/<id>` on OO.
    A new experience is a **draft**: it runs at its link and shows under
    the owner's "My games"; nobody else is shown it.
 4. **Change it live** on a development or preview site:
@@ -316,6 +318,9 @@ can retrieve the source or manage versions. See `docs/games/versions.md`.
     through `bindSessionKeys` with reason `avatar`. Keep sound, the game clock
     and the current camera running. Use `onWear` for an immediate redraw
     without moving the visitor or resetting the camera. See `docs/games/avatar-kit.md`.
+-   People play as something else (a team, a picked character, a car)? Say
+    `playAs("cast")` from `@oncyber/game-runtime/avatar` after `hello`, and
+    OO keeps its Avatar button out of the way.
 -   Match the lobby on desktop. Bind Left and Right arrows to `turnLeft`
     and `turnRight`. Before walking, turn the camera by
     `(input.turnLeft - input.turnRight) * CAMERA.keyTurnRate * seconds`. A and D strafe.
@@ -349,8 +354,10 @@ can retrieve the source or manage versions. See `docs/games/versions.md`.
     from `@oncyber/game-runtime/game-menu`. Keep a local fallback until
     `onReady`. Leave the dock controls and credits to the page.
     Give an item an `image` (a landscape file of the game's own) and a
-    short `note`, and it becomes a picture card. Oncyber's Controller and
-    Settings always come first: don't repeat them among the items.
+    short `note`, and it becomes a picture card. Give your guide to the
+    moves the id `controls`: on OO it opens the menu's Controls. Oncyber's
+    Controller and Settings always come first: don't repeat them among the
+    items.
     See `docs/games/contract.md` for a working example.
 -   Put what a visitor can set (graphics, sensitivity, effects) in the
     page's Settings, the first row of More, with `connectGameSettings`
@@ -407,7 +414,7 @@ them true as you change it (the full table: `docs/games/contract.md`).
 | Declared input       | `game.json` → `runtime.input`. Use the SDK. Escape only unlocks the cursor. Enter focuses chat. Use `keys.unlockPointer()` for in-game tools. | `docs/games/keys-focus.md`          |
 | Devices              | `game.json` → `devices` lists only what passes: `desktop`, `phone`, `gamepad`                                 | `docs/games/devices.md`             |
 | Loading and pausing  | Report progress; never draw a loading screen. A solo game suspends, a match never does                        | `docs/games/loading-and-pausing.md` |
-| Sound                | All sound through the SDK's one output; the page owns volume and mute. Quiet is fine, noise that never stops is not | `docs/games/sound.md`               |
+| Sound                | All sound through the SDK's one output, by `audio.bus("music")`, `"effects"`, `"ambience"` or `"dialogue"`: the page owns volume and mute (on OO also a slider for each), and every game plays equally loud (-24 LUFS). Quiet is fine, noise that never stops is not | `docs/games/sound.md`               |
 | Screen space         | Keep the HUD inside `--oncyber-safe-*`                                                                        | `docs/games/safe-area.md`           |
 | Chat and voice       | The host provides lobby chat (Global and direct messages) and voice. Leave Enter to the SDK.                  | `docs/games/voice-chat.md`          |
 | A party statement    | `game.json` → `party`: what 1 to 8 people are offered, and late, dropped and extra players                    | `docs/games/party.md`               |
@@ -434,7 +441,7 @@ everyone's avatar: read its source before those pages.
 | Buttons on screen       | The buttons that work now, drawn for the pad in hand, hidden for a keyboard; set them on entering each mini game | `@oncyber/game-runtime/pad-hints`, `@oncyber/game-runtime/pad-glyphs` | `docs/games/controllers.md` |
 | Controls on buttons     | `<button data-control="restart">`: the key and the controller button of that action press it, and it shows the one in hand | `@oncyber/game-runtime/ui-controls` | `docs/games/controllers.md` |
 | Hold to leave           | `"hold": 1000` beside a controller button in `game.json`: leaving takes a second without letting go, shown round the button's border; keys still act at once | `@oncyber/game-runtime/pad-hold` | `docs/games/controllers.md` |
-| Players change buttons  | Nothing: every game gets the screen. Give each action a `label` in `game.json`, and a `group` where a part of the game has buttons of its own; `padPresets` offers layouts to flip through; `run` or `sprint` on R1 or R2 changes its side in one press; `openPadRemap()` opens it | `@oncyber/game-runtime/pad-remap` | `docs/games/controllers.md` |
+| Players change buttons  | On OO nothing: every game gets the screen. Elsewhere open it yourself with `openPadRemap()`. Give each action a `label` in `game.json`, and a `group` where a part of the game has buttons of its own; `padPresets` offers layouts to choose from; a player who moves `run` or `sprint` between R1 and R2 keeps theirs | `@oncyber/game-runtime/pad-remap` | `docs/games/controllers.md` |
 | Controller camera       | `lookStick`: stick up looks up, gentle near the middle, obeys the visitor's Invert look        | `@oncyber/game-runtime/pad` | `docs/games/controllers.md` |
 | Two on one computer     | `"local": 2` in `game.json` → `party`: a friend with a second controller is a roster member with `with`; read each with `context.player(id)`. Without it every controller drives the visitor | `@oncyber/game-runtime/players`, `@oncyber/game-runtime/roster` | `docs/games/controllers.md` |
 | Trigger feel and light  | PlayStation 5 triggers that push back, and the light bar, when the visitor allows it          | `@oncyber/game-runtime/pad-effects` | `docs/games/controllers.md`                     |

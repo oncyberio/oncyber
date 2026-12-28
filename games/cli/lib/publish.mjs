@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { PACKED, sdk } from "./paths.mjs";
+import { gamePath, NAMED_SITES } from "./auth.mjs";
 import { SiteError } from "./site.mjs";
 
 /** The contract's limits on a release. */
@@ -600,17 +601,26 @@ export async function publishGame({ project, site, log = () => {}, preview }) {
     const finished = address
         ? await finishPinata(site, begun.uploadId, address, log)
         : await site.rpc("gamePublish", "finish", { uploadId: begun.uploadId });
+    const url = gamePath(site.baseUrl, id, finished);
     return {
         ...finished,
+        url,
         release: finished?.release ?? release,
-        link: new URL(finished?.url ?? `/games/${id}`, `${site.baseUrl}/`).href,
+        link: new URL(url, site.baseUrl).href,
         files: files.length,
         bytes: described.bytes,
     };
 }
 
 /** The account's games. */
-export const listGames = (site) => site.rpc("gamePublish", "mine");
+export async function listGames(site) {
+    const games = await site.rpc("gamePublish", "mine");
+    if (site.baseUrl !== NAMED_SITES.oo || !games) return games;
+    return games.map((game) => ({
+        ...game,
+        url: gamePath(site.baseUrl, game.id, game),
+    }));
+}
 
 /** A game's field health, for the account that published it. */
 export const gameHealth = (site, id) =>
@@ -621,8 +631,12 @@ export const gameHealth = (site, id) =>
  * Only its owner can, and the name must be free on the site: not a page,
  * not a space's link, not another game's.
  */
-export const linkGame = (site, id, slug) =>
-    site.rpc("gamePublish", "link", { id, slug });
+export async function linkGame(site, id, slug) {
+    const game = await site.rpc("gamePublish", "link", { id, slug });
+    return site.baseUrl === NAMED_SITES.oo
+        ? { ...game, url: gamePath(site.baseUrl, id, game) }
+        : game;
+}
 
 /** Take a game down. Only its owner can. */
 export const unpublishGame = (site, id) =>

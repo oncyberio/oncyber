@@ -1,0 +1,2 @@
+# Keep the CLI shebang executable and identical after npm installs on Windows.
+bin/oncyber.mjs text eol=lf

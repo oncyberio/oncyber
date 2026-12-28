@@ -21,6 +21,7 @@ import {
 import { MATCH_PROTOCOL } from "./match.ts";
 import type { ArrivalDeclaration, PartyDeclaration } from "./manifest.ts";
 import { pageOrigin } from "./pageOrigin.ts";
+import { connectPartyMirror } from "./partyMirror.ts";
 
 export interface PageIdentity {
     name: string;
@@ -71,6 +72,7 @@ export function connectPage(options: PageOptions = {}) {
     const embedded = win.parent !== win;
     // The page's origin: the build's own, or the one a dev frame names.
     const origin = pageOrigin(win.location);
+    let stopMirror: (() => void) | undefined;
     const listeners: {
         [K in keyof Events]?: Array<(value: Events[K]) => void>;
     } = {};
@@ -146,6 +148,13 @@ export function connectPage(options: PageOptions = {}) {
                 .forEach((resolve) => resolve({ ...enter!, trip }));
         } else if (kind === "party") {
             setTrip(readTrip(data.party));
+        } else if (
+            kind === "party-mirror" &&
+            embedded &&
+            event.ports?.length === 1
+        ) {
+            stopMirror?.();
+            stopMirror = connectPartyMirror(event.ports[0]);
         } else if (kind === "self") {
             selfId = text(data.id, 64);
             fire("self", selfId);
@@ -192,7 +201,10 @@ export function connectPage(options: PageOptions = {}) {
             fire("departure-cancelled", undefined);
         } else if (kind === "scene-exit") {
             fire("scene-exit", undefined);
-        } else if (kind === "dispose") fire("dispose", undefined);
+        } else if (kind === "dispose") {
+            stopMirror?.();
+            fire("dispose", undefined);
+        }
     };
     win.addEventListener("message", receive);
     const hello = () =>
@@ -302,6 +314,7 @@ export function connectPage(options: PageOptions = {}) {
             post("net", { data });
         },
         dispose() {
+            stopMirror?.();
             clearInterval(helloTimer);
             win.removeEventListener("message", receive);
         },

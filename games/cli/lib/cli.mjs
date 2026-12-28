@@ -18,6 +18,8 @@ import {
     finishCodeLogin,
     forgetCredentials,
     forgetLogin,
+    gamePath,
+    NAMED_SITES,
     login,
     savedSites,
     sessionToken,
@@ -210,12 +212,14 @@ const commands = {
             result.link
         );
     },
-    async new({ args: [id], flags }, { cwd }) {
+    async new({ args: [id], flags }, { cwd, env }) {
         const target = resolve(cwd, id);
         // --site names the site the game's own commands talk to.
         const site =
             typeof flags.site === "string"
                 ? siteToKeep(flags.site)
+                : env.ONCYBER_BASE_URL
+                ? siteToKeep(env.ONCYBER_BASE_URL, "ONCYBER_BASE_URL")
                 : STARTER_SITE;
         const { files } = createStarter({
             target,
@@ -261,7 +265,11 @@ const commands = {
   npx oncyber check     builds, then checks; done is this exiting 0
   npx oncyber login     once; its link works on any device, for a day
   npx oncyber publish   build, check, upload; prints the game's link
-  npx oncyber live      your drafts, live in your open game page
+  ${
+      site === NAMED_SITES.oo
+          ? "npx oncyber games     list your published games and their OO links"
+          : "npx oncyber live      your drafts, live in your open game page"
+  }
 The game's package.json names the site these talk to ("oncyber": { "site":
 "${site}" }${
             site === STARTER_SITE ? ", oncyber.io" : ""
@@ -606,16 +614,15 @@ Ask the person for the code the page shows after Authorize, then
             for (const one of advice)
                 console.log(`  ${one.code}: ${one.message}`);
         }
-        // The fast loop from here: drafts into the open page, no publish.
-        console.log(
-            `To change it from here without publishing: open ${
-                connection.baseUrl
-            }/games/${
-                project.id
-            } signed in as this account, then \`npx oncyber live${siteFlagText(
-                context
-            )} --once --note "what changed"\` after each change swaps it into that page.`
-        );
+        // OO production does not run the development live-draft server.
+        if (connection.baseUrl !== NAMED_SITES.oo)
+            console.log(
+                `To change it from here without publishing: open ${
+                    published.link
+                } signed in as this account, then \`npx oncyber live${siteFlagText(
+                    context
+                )} --once --note "what changed"\` after each change swaps it into that page.`
+            );
         console.log(
             `Once people have played: \`npx oncyber health${siteFlagText(
                 context
@@ -682,7 +689,7 @@ Ask the person for the code the page shows after Authorize, then
                     game.release,
                     game.publishedAt,
                     new URL(
-                        game.url ?? `/games/${game.id}`,
+                        game.url ?? gamePath(connection.baseUrl, game.id),
                         `${connection.baseUrl}/`
                     ).href,
                 ]
@@ -729,13 +736,11 @@ Ask the person for the code the page shows after Authorize, then
             );
         const connection = requireLogin(context);
         const linked = await linkGame(connection, id, slug ?? null);
-        const address = new URL(
-            linked?.url ?? `/games/${id}`,
-            `${connection.baseUrl}/`
-        ).href;
+        const path = gamePath(connection.baseUrl, id);
+        const address = new URL(linked?.url ?? path, connection.baseUrl).href;
         console.log(
             linked?.slug
-                ? `${id}: its address is now ${address} (/games/${id} still opens it).`
+                ? `${id}: its address is now ${address} (${path} still opens it).`
                 : `${id}: its link is given up. Its address is ${address}.`
         );
     },

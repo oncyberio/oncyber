@@ -96,5 +96,5 @@ or the preview's URL), not on oncyber.io: there, change the code and run
 
 The id the game is published under is `oncyber.id` in `package.json`, and the
 site the commands talk to is `oncyber.site` (oncyber.io), so none of them
-needs `--site`. `--site <url|oncyber|local>` on a command talks to another
-one, and each site keeps its own login.
+needs `--site`. `--site <url|oncyber|oo|local>` on a command talks to another
+one (`oo` is https://oo.gg), and each site keeps its own login.

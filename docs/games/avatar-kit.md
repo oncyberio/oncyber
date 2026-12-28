@@ -87,9 +87,16 @@ avatars.on((avatar) => kit.wear(avatar.url)); // swapped in place
 -   Say so in `game.json`: `"avatars": { "change": true }`. The check then
     hands the game another avatar and fails if it is not worn
     (`AVATAR_CHANGE`).
--   Worked example: `games/empty-space/src/host.js`. The page's dock already
-    has the picker, so the starter draws no button. To open it from one of
+-   Worked example: `games/empty-space/src/host.js`. The page already has
+    the picker, so the starter draws no button. To open it from one of
     yours, call `bridge.changeAvatar?.()`.
+-   When people play as something else, such as a team, a character they
+    pick in the game, a car or a plane, say `playAs("cast")` from
+    `@oncyber/game-runtime/avatar` after `hello`. A new avatar shows nowhere
+    in such a game, so oo.gg moves its Avatar button from the menu's tools
+    into More. Say `playAs("avatar")` while they are themselves, for example
+    between matches. A page that doesn't know the message leaves the button
+    where it is.
 
 ### Animations
 
@@ -391,14 +398,15 @@ made-up body to turn on or off.
 
 ## Changing avatar
 
-The picker is the page's: the lobby's, with the visitor's own avatars, for
-every game and every world the site frames. The page saves the choice to
-the visitor's account and keeps it for the visit; the game asks, and wears.
+The picker is the page's, with the visitor's own avatars, for every game and
+every world the site frames. The page saves the choice to the visitor's
+account and keeps it for the visit; the game asks, and wears.
 
 | From | Kind            | Meaning                                                                                                           |
 | ---- | --------------- | ----------------------------------------------------------------------------------------------------------------- |
 | game | `avatar-picker` | Show the picker. No payload. Ignored until the game has its `identity`.                                           |
 | page | `avatar`        | `{ avatarUrl, avatarId, avatarName, avatarScale? }`: what the visitor chose. Not sent when they close the picker. |
+| game | `play-as`       | `{ who }`: `"cast"` while people play as somebody of the game's own, `"avatar"` (or nothing said) as themselves.  |
 
 ```js
 import { connectAvatar } from "@oncyber/game-runtime/avatar";
@@ -445,6 +453,12 @@ says so, and the check holds it to wearing what it is handed:
 
 The starter does this (`games/empty-space/src/host.js`, `src/game.js`), and
 so does every game made from it.
+
+On oo.gg the button's place depends on `play-as`. It stands with the menu's
+tools while the avatar is who people play, and in More while they play
+somebody of the game's own (`playAs("cast")`). A game that says
+`"others": "other"` and never says who people play as gets a warning
+(`AVATAR_CAST`), which stops no publish.
 
 Not built: the party's roster keeps the avatar a member joined with, and
 the page answers `hello` once per visit, so a frame that reloads is not

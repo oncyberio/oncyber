@@ -15,7 +15,6 @@ import {
     rowOn,
     RUN_SIDES,
     runOn,
-    runRow,
     runSide,
     swapButtons,
     type PadGroup,
@@ -25,30 +24,25 @@ import {
 } from "./padLayout.ts";
 import { padLink, storedLayout, storeLayout } from "./padLink.ts";
 import { padDirection, type Direction } from "./padMenu.ts";
-import {
-    padLeadLines,
-    padLeads,
-    padPicture,
-    type PadLead,
-} from "./padPicture.ts";
+import { PAD_PICTURE_STYLE, padPicture } from "./padPicture.ts";
 import { rumble } from "./rumble.ts";
 
 /**
- * The screen where a player changes the buttons of a controller. On top is
- * the layout in use, one of those the game offers: L2 and R2 flip to the one
- * before and the one after, which is in use at once. Under its name are the
- * buttons that differ and the side running is on, and then the controller
- * with everything it does written around it: pick one, press the button it
- * should be on, and the two swap. By controller, mouse, finger or keyboard,
- * with the names of the controller connected. Oncyber's page draws it for
- * every game from its menu, so most games need nothing here;
- * `openPadRemap()` opens it from a game's own menu. See
- * docs/games/controllers.md.
+ * The screen where a player changes the buttons of a controller. At the left
+ * is all it does, a row for each button: pick a row, pick another, and the
+ * two swap, or press the button the first should be on. Over the rows is the
+ * layout in use, one of those the game offers; left and right go to the
+ * next, which is in use at once. At the right is the controller itself, with
+ * the button in focus lit. By controller, mouse, finger or keyboard, with
+ * the names of the controller connected. Oncyber's page draws it for every
+ * game from its menu, so most games need nothing here; `openPadRemap()`
+ * opens it from a game's own menu. See docs/games/controllers.md.
  *
  * Its look comes from custom properties on the element, each with a plain
  * default: `--remap-shade`, `--remap-ink`, `--remap-soft`, `--remap-line`,
  * `--remap-hover`, `--remap-chosen`, `--remap-chosen-ink`, `--remap-font`,
- * `--remap-size`, `--remap-word`, `--remap-foot`, `--remap-ease`.
+ * `--remap-size`, `--remap-word`, `--remap-radius`, `--remap-left`,
+ * `--remap-foot`, `--remap-ease`.
  */
 export interface PadRemapOptions {
     map: PadMap;
@@ -57,7 +51,7 @@ export interface PadRemapOptions {
     onChange(layout: PadLayout): void;
     /** Closed by the player, once. */
     onClose?(): void;
-    /** Over the layout: the game's name. */
+    /** Beside the title: the game's name. */
     name?: string;
     /** Its id. The player's own buttons are kept under it, to flip back to. */
     game?: string;
@@ -70,16 +64,18 @@ export interface PadRemapOptions {
 
 /** How long it takes to go. */
 const LEAVE_MS = 240;
+/** How long two buttons take to each other's row. */
+const PASS_MS = 440;
 
 const STYLE = `
 :host{position:fixed;inset:0;z-index:2147483600;display:block;color:var(--remap-ink,#fff);
-  font:400 var(--remap-size,clamp(15px,1.07vw,21px))/1.35 var(--remap-font,system-ui,sans-serif);letter-spacing:normal;
+  font:400 var(--remap-size,clamp(15px,1.07vw,21px))/1.3 var(--remap-font,system-ui,sans-serif);letter-spacing:normal;
   user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 *{box-sizing:border-box}
 .shade{position:absolute;inset:0;background:var(--remap-shade,rgba(9,9,11,.95))}
-.panel{position:absolute;inset:0;display:grid;outline:0;
-  grid-template:auto minmax(0,1fr) var(--remap-foot,clamp(64px,10vh,120px))/minmax(0,1fr);
-  padding:clamp(24px,4vh,56px) clamp(24px,4.8vw,92px) 0}
+.panel{--out:14px;--row:clamp(36px,4.75vh,60px);position:absolute;inset:0;display:grid;outline:0;column-gap:clamp(28px,4.6vw,110px);
+  grid-template:auto minmax(0,1fr) var(--remap-foot,clamp(64px,10vh,120px))/minmax(0,clamp(350px,33vw,660px)) minmax(0,1fr);
+  padding:max(20px,env(safe-area-inset-top)) clamp(24px,4.8vw,110px) 0 var(--remap-left,max(4.8vw,92px))}
 button{appearance:none;border:0;margin:0;padding:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-align:left;cursor:pointer}
 svg{display:block}
 .done{position:absolute;z-index:1;left:max(24px,env(safe-area-inset-left));top:max(20px,env(safe-area-inset-top));width:44px;height:44px;
@@ -88,181 +84,120 @@ svg{display:block}
 .done svg{font-size:28px}
 .done .cross{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
 .done:active,:host([data-leaving]) .done{background:var(--remap-chosen,#fff);color:var(--remap-chosen-ink,#0c0c0e);transform:scale(.96)}
-.top{min-width:0;display:grid;justify-items:center;align-content:start}
-.where{margin:0 0 .3em;display:flex;flex-wrap:wrap;justify-content:center;gap:.1em .8em}
-.where span+span::before{content:"·";margin-right:.8em;opacity:.6}
-.layout{display:flex;align-items:center;gap:clamp(8px,1.1vw,22px);max-width:100%;cursor:pointer}
-.name{display:grid;justify-items:center;min-width:0;font-size:var(--remap-word,clamp(30px,min(4.25vw,7.4vh),104px));line-height:1.17;letter-spacing:-.045em;font-weight:500;white-space:nowrap;opacity:.66;transition:opacity 140ms}
-.layout[data-at] .name{opacity:1}
+header{grid-column:1/-1;min-height:44px;display:flex;flex-wrap:wrap;align-items:baseline;align-content:center;gap:0 .9em}
+h2{margin:0;font-size:var(--remap-word,clamp(24px,min(2.5vw,4.6vh),52px));line-height:1.2;font-weight:500;letter-spacing:-.035em}
+header p{margin:0;color:var(--remap-soft,rgba(255,255,255,.62))}
+.list{position:relative;grid-area:2/1;min-height:0;margin:clamp(10px,2.6vh,34px) calc(var(--out)*-1) 0;padding-bottom:22px;overflow:hidden auto;overscroll-behavior:contain;
+  scrollbar-width:none;-webkit-mask:linear-gradient(#000 calc(100% - 22px),transparent);mask:linear-gradient(#000 calc(100% - 22px),transparent)}
+.list::-webkit-scrollbar{display:none}
+/* The white of what is in focus, on its way from one row to the next. */
+.glide{position:absolute;left:0;right:0;top:0;height:var(--h,0);border-radius:var(--remap-radius,12px);background:var(--remap-chosen,#fff);transform:translateY(var(--y,0))}
+.glide[data-moves]{transition:transform 280ms var(--remap-ease,cubic-bezier(.2,.8,.2,1)),height 280ms var(--remap-ease,cubic-bezier(.2,.8,.2,1))}
+.panel[data-asks] .glide{animation:asks 1.1s ease-in-out infinite}
+.row,.layout{position:relative;width:100%;min-height:var(--row);display:flex;align-items:center;gap:.85em;padding:.2em calc(var(--out) + 2px) .2em var(--out);
+  border-radius:var(--remap-radius,12px);transition:color 90ms,opacity 160ms}
+.key{flex:none;display:grid;place-items:center;width:1.35em;font-size:1.62em;line-height:1}
+.what{flex:1;min-width:0;font-weight:500;line-height:1.15;overflow-wrap:anywhere}
+.gets{flex:none;display:flex;align-items:center;gap:.45em;font-size:1.05em}
+.gets:empty{display:none}
+.gets svg{font-size:1.55em}
+.arrow.arrow{width:.72em;height:.72em;font-size:1em;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.row small{flex:none;font-size:.88em;opacity:.62}
+.row small:empty,.gets:not(:empty)+small{display:none}
+.row[data-free] .key,.row[data-free] .what{opacity:.55}
+.list[data-shows] .row:not([data-shown]){opacity:.4}
+.row[data-picked]{box-shadow:inset 0 0 0 1.5px var(--remap-chosen,#fff)}
+.row[data-at],.layout[data-at]{color:var(--remap-chosen-ink,#0c0c0e)}
+.layout{cursor:pointer;gap:.2em}
+.layout .what{font-weight:400;opacity:.62}
+.layout[data-at] .what{opacity:.72}
+.flip{flex:none;display:grid;place-items:center;width:2.4em;height:2.4em;opacity:.7;transition:opacity 140ms}
+.layout[data-at] .flip{opacity:1}
+.flip .arrow.arrow{width:.95em;height:.95em;transition:translate 180ms var(--remap-ease,cubic-bezier(.2,.8,.2,1))}
+.flip:is(:active,[data-hit]) .arrow.arrow{translate:calc(var(--by)*5px) 0;transition-duration:60ms}
+.layout[data-one] .flip{visibility:hidden}
+.layout[data-one]{cursor:default}
+.name{display:grid;justify-items:center;min-width:0;font-weight:500;white-space:nowrap}
 .name>*{grid-area:1/1;font-style:normal}
 .name i{visibility:hidden}
-.name span{animation:turn-in 360ms 70ms var(--remap-ease,cubic-bezier(.2,.8,.2,1)) backwards}
+.name span{animation:turn-in 320ms 50ms var(--remap-ease,cubic-bezier(.2,.8,.2,1)) backwards}
 .name [data-gone]{opacity:0;animation:turn-out 120ms ease-in}
-.flip{display:flex;align-items:center;gap:.6em;min-width:2.75em;min-height:2.75em;padding:0 .3em;opacity:.62;transition:opacity 140ms}
-.flip:first-child{flex-direction:row-reverse}
-.flip svg{flex:none;font-size:1.7em}
-.flip .arrow{width:.72em;height:.72em;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.layout[data-at] .flip{opacity:1}
-.flip .arrow{transition:translate 180ms var(--remap-ease,cubic-bezier(.2,.8,.2,1))}
-.flip:is(:active,[data-hit]) .arrow.arrow{translate:calc(var(--by)*6px) 0;transition-duration:60ms}
-.layout[data-one] .flip{display:none}
-.keys{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.4em 1.5em;min-height:2em;margin-top:.4em}
-.keys small{display:contents;font-size:1em;color:var(--remap-soft,rgba(255,255,255,.62))}
-.keys small span{display:inline-flex;align-items:center;gap:.5em}
-.keys small svg{flex:none;font-size:1.5em}
-@media(min-width:761px) and (min-height:481px){.keys small:not(:empty)+.run::before{content:"";width:1px;height:1.3em;margin-right:.9em;background:var(--remap-line,rgba(255,255,255,.18))}}
-.run{display:flex;align-items:center;gap:.5em}
-.run[hidden]{display:none}
-.run span{margin-right:.3em;opacity:.62;transition:opacity 140ms}
-.run[data-at] span{opacity:1}
-.run i{font-style:normal;display:grid;place-items:center;min-width:2.9em;height:2em;border-radius:99px;opacity:.5;box-shadow:inset 0 0 0 1px var(--remap-line,rgba(255,255,255,.18));transition:background 140ms,color 140ms,opacity 140ms}
-.run i svg{font-size:1.3em}
-.run i[data-on]{opacity:1;background:var(--remap-hover,rgba(255,255,255,.12));box-shadow:inset 0 0 0 1px currentColor}
-.run[data-at] i[data-on]{background:var(--remap-chosen,#fff);color:var(--remap-chosen-ink,#0c0c0e);box-shadow:none}
-.pad{min-width:0;min-height:0;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);justify-items:center;gap:clamp(8px,1.8vh,24px);padding-top:clamp(10px,2.4vh,32px)}
-.tabs{display:flex;align-items:center;gap:1.7em;font-size:1.18em;font-weight:500}
+.tabs{position:relative;display:flex;align-items:center;gap:1.5em;padding:.55em var(--out) .3em;font-weight:500}
 .tabs:empty{display:none}
-.tabs svg{font-size:1.45em;opacity:.72}
-.tabs kbd{font:inherit;font-size:.72em;line-height:1;padding:.36em .55em;border-radius:.45em;box-shadow:inset 0 0 0 1px currentColor;opacity:.4}
-.tabs button{position:relative;padding:.45em 0;color:var(--remap-soft,rgba(255,255,255,.62));transition:color 120ms}
-.tabs button::after{content:"";position:absolute;left:50%;bottom:0;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:currentColor;opacity:0}
+.tabs svg{font-size:1.5em;opacity:.72}
+.tabs kbd{font:inherit;font-size:.76em;line-height:1;padding:.36em .55em;border-radius:.45em;box-shadow:inset 0 0 0 1px currentColor;opacity:.4}
+.tabs button{position:relative;padding:.5em 0;color:var(--remap-soft,rgba(255,255,255,.62));transition:color 120ms}
+.tabs button::after{content:"";position:absolute;left:0;right:0;bottom:.2em;height:1.5px;border-radius:2px;background:currentColor;opacity:0;transform:scaleX(.3);transition:opacity 140ms,transform 260ms var(--remap-ease,cubic-bezier(.2,.8,.2,1))}
 .tabs button[aria-selected=true]{color:inherit}
-.tabs button[aria-selected=true]::after{opacity:1}
-/* As large as the room between the tabs and the words under it. */
-.room{grid-row:2;width:100%;container-type:size;display:grid;align-items:center}
-.board{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,min(48cqw,126.6cqh)) minmax(0,1fr)}
-.drawing{grid-area:1/2;min-width:0}
-.labels{position:relative;grid-area:1/3;min-width:0}
-.labels.left{grid-area:1/1}
-.row{position:absolute;left:0;max-width:100%;min-height:2.1em;font-size:1.08em;display:flex;align-items:center;gap:.6em;padding:.2em .85em .2em .35em;border-radius:99px;transform:translateY(-50%);
-  transition:top 300ms var(--remap-ease,cubic-bezier(.2,.8,.2,1)),opacity 160ms,background 100ms,color 100ms}
-.left .row{left:auto;right:0;flex-direction:row-reverse;padding:.2em .35em .2em .85em;text-align:right}
-.row .key{flex:none;font-size:1.55em;line-height:1}
-.row .what{min-width:0;font-weight:500;line-height:1.12;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding-bottom:.16em;margin-bottom:-.16em}
-.row small{flex:none;font-size:.86em;opacity:.62}
-.row[data-fixed]{opacity:.5;cursor:default}
-.row[data-free]{opacity:.5}
-.board[data-shows] .row:not([data-shown]){opacity:.46}
-.row[data-at]{z-index:1;opacity:1;background:var(--remap-chosen,#fff);color:var(--remap-chosen-ink,#0c0c0e)}
-.row[data-picked]:not([data-at]){box-shadow:inset 0 0 0 1.5px var(--remap-chosen,#fff)}
-.row[data-picked][data-at]{animation:asks 1.1s ease-in-out infinite}
-.panel[data-flow] .labels{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px}
-.panel[data-flow] .left{align-items:flex-end}
-.panel[data-flow] .row{position:static;transform:none}
-.panel[data-flow] .leads{display:none}
-.says{grid-row:3;min-height:4.4em;max-width:62ch;text-align:center;text-wrap:balance;color:var(--remap-soft,rgba(255,255,255,.62))}
-.says strong{display:flex;align-items:center;justify-content:center;gap:.5em;min-height:1.6em;color:var(--remap-ink,#fff);font-size:1.18em;font-weight:500}
-.says svg{display:inline-block;vertical-align:-.28em;font-size:1.35em;margin:0 .08em}
+.tabs button[aria-selected=true]::after{opacity:1;transform:none}
+/* What stays where it is: said once, small, under the rest. */
+.kept{position:relative;display:flex;flex-wrap:wrap;gap:0 1.3em;padding:.75em var(--out) 0;color:var(--remap-soft,rgba(255,255,255,.62));font-size:.92em}
+.kept:empty{display:none}
+.kept .row{width:auto;min-height:2.1em;padding:0;gap:.45em}
+.kept .key{width:auto;font-size:1.45em}
+.kept .what{font-weight:400}
+.pad{grid-area:2/2;min-width:0;min-height:0;display:grid;align-content:center;justify-items:center;gap:clamp(12px,3vh,40px)}
+.drawing{width:min(100%,(100vh - 330px)*1.266);min-width:0}
+.says{min-height:4.8em;max-width:58ch;text-align:center;text-wrap:balance;color:var(--remap-soft,rgba(255,255,255,.62))}
+.says strong{display:flex;align-items:center;justify-content:center;gap:.5em;min-height:1.7em;color:var(--remap-ink,#fff);font-size:1.25em;font-weight:500}
+.says svg{display:inline-block;vertical-align:-.3em;font-size:1.4em;margin:0 .08em}
 .says strong svg{display:block;margin:0}
-footer{display:flex;align-items:center;justify-content:center;gap:0 2.2em;color:var(--remap-soft,rgba(255,255,255,.62))}
+.says .pairs{display:flex;flex-wrap:wrap;justify-content:center;gap:.3em 1.5em;margin-top:.35em}
+.pairs i{display:inline-flex;align-items:center;gap:.5em;font-style:normal}
+.pairs i svg{margin:0}
+footer{grid-area:3/1/auto/-1;display:flex;align-items:center;gap:0 2.2em;color:var(--remap-soft,rgba(255,255,255,.62))}
 footer span{display:inline-flex;align-items:center;gap:.55em}
 footer svg{font-size:1.5em;color:var(--remap-ink,#fff)}
-.drawing svg{filter:drop-shadow(0 8px 8px rgba(0,0,0,.32));width:100%;height:auto;overflow:visible;fill:none;stroke:none}
-.drawing :is(.skin,.plate){fill:url(#oncyber-pad-skin);stroke:url(#oncyber-pad-rim);stroke-width:.75}
-.drawing .fill{fill:url(#oncyber-pad-skin)}
-.drawing .edge{stroke:url(#oncyber-pad-rim);stroke-width:.75}
-.drawing .plate{fill-opacity:.83}
-.drawing .core{fill:#000;fill-opacity:.35;stroke:currentColor;stroke-opacity:.12;stroke-width:.5}
-.drawing .well{fill:#000;fill-opacity:.4;stroke:currentColor;stroke-opacity:.14;stroke-width:.5}
-.drawing .dot{fill:currentColor;fill-opacity:.1}
-.drawing [data-pad-button]{stroke:currentColor;stroke-width:.85;stroke-linecap:round;stroke-linejoin:round;color:var(--remap-ink,#fff);cursor:pointer}
-.drawing[data-family="playstation"] [data-pad-button="button-a"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#a5cdff)}
-.drawing[data-family="playstation"] [data-pad-button="button-b"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#ffa9af)}
-.drawing[data-family="playstation"] [data-pad-button="button-x"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#ffc1e8)}
-.drawing[data-family="playstation"] [data-pad-button="button-y"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#9cecd6)}
-.drawing[data-family="xbox"] [data-pad-button="button-a"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#aaf198)}
-.drawing[data-family="xbox"] [data-pad-button="button-b"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#ffa5a6)}
-.drawing[data-family="xbox"] [data-pad-button="button-x"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#9dceff)}
-.drawing[data-family="xbox"] [data-pad-button="button-y"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#ffe382)}
-.drawing [data-pad-button]>*{stroke-opacity:.35;transition:stroke-opacity 120ms,fill-opacity 120ms}
-.drawing .back{stroke:url(#oncyber-pad-rim);stroke-width:.62;fill:url(#oncyber-pad-key);filter:url(#oncyber-pad-lift)}
-.drawing .rim{stroke-width:.5}
-.drawing .fine{stroke-width:.6}
-.drawing .mark{stroke:none;fill:currentColor;fill-opacity:.35}
-.drawing text{font-family:var(--remap-font,system-ui,sans-serif);font-weight:600;text-anchor:middle;fill:currentColor;fill-opacity:.35;stroke:none}
-.drawing [data-used]>*{stroke-opacity:1}
-.drawing [data-used] :is(text,.mark){fill-opacity:1}
-.drawing [data-used] .back{fill-opacity:1}
-.drawing [data-used] .rim{stroke-opacity:.3}
-.drawing [data-down] .back{fill:currentColor;fill-opacity:.45;filter:none}
-.drawing [data-on]{color:var(--remap-chosen-ink,#0c0c0e)}
-.drawing [data-on]>*{stroke-opacity:1}
-.drawing [data-on] :is(text,.mark){fill-opacity:1}
-.drawing [data-on] .back{fill:url(#oncyber-pad-lit);fill-opacity:1;stroke:none}
-.drawing [data-picked]:not([data-on]) .back{stroke:var(--remap-chosen,#fff);stroke-width:1.1;stroke-opacity:1}
-.leads path{stroke:currentColor;stroke-width:.32;stroke-opacity:0;transition:stroke-opacity 160ms}
-.leads [data-used]{stroke-opacity:.34}
-.drawing[data-shows] .leads [data-used]:not([data-shown]){stroke-opacity:.12}
-.drawing .leads [data-used][data-on]{color:var(--remap-ink,#fff);stroke-opacity:1}
-@media(hover:hover){.done:hover{background:var(--remap-line,rgba(255,255,255,.24))}.flip:hover .arrow{translate:calc(var(--by)*2px) 0}.tabs button:hover{color:inherit}}
+${PAD_PICTURE_STYLE}
+@media(hover:hover){.done:hover{background:var(--remap-line,rgba(255,255,255,.24))}.flip:hover .arrow.arrow{translate:calc(var(--by)*2px) 0}.tabs button:hover{color:inherit}}
 @media(hover:none){.tabs kbd{display:none}}
 button:focus-visible{outline:2px solid var(--remap-chosen,#fff);outline-offset:3px;border-radius:6px}
 .done:focus-visible{border-radius:50%}
-/* In: the dark first, then the words from above, one after the other, and
+/* In: the dark first, then the rows from the left, one after the other, and
    the controller rises into the hands. Out: the same way back, quicker. Only
    opacity and transform, so the world behind keeps its frames. */
 :host([data-leaving]){pointer-events:none}
-.shade{animation:fade 240ms ease-out backwards}
-.done{animation:fade 240ms ease-out backwards}
-.top>*{animation:slide 520ms 40ms var(--remap-ease,cubic-bezier(.2,.8,.2,1)) backwards}
-.top>:nth-child(2){animation-delay:72ms}.top>:nth-child(3){animation-delay:104ms}
+.shade,.done,.glide{animation:fade 240ms ease-out backwards}
+.glide{animation-delay:120ms}
+:is(header>*,.layout,.tabs,.row){animation:slide 480ms calc(40ms + var(--n,0)*18ms) var(--remap-ease,cubic-bezier(.2,.8,.2,1)) backwards}
+.panel[data-in] .row{animation-duration:320ms;animation-delay:calc(var(--n,0)*10ms)}
 .drawing{animation:lift 520ms 60ms var(--remap-ease,cubic-bezier(.2,.8,.2,1)) backwards}
-.tabs,.says,footer{animation:fade 260ms 220ms ease-out backwards}
-.row{animation:fade 260ms 200ms ease-out backwards}
-.panel[data-in] .row{animation-delay:0ms}
+.says,footer{animation:fade 260ms 220ms ease-out backwards}
 :host([data-leaving]) .shade{opacity:0;transition:opacity ${LEAVE_MS}ms ease-in}
 :host([data-leaving]) .panel{opacity:0;transition:opacity ${LEAVE_MS}ms ease-in}
-:host([data-leaving]) :is(.top,.pad){transition:transform ${LEAVE_MS}ms ease-in}
-:host([data-leaving]) .top{transform:translateY(-26px)}
+:host([data-leaving]) :is(header,.list,.pad){transition:transform ${LEAVE_MS}ms ease-in}
+:host([data-leaving]) :is(header,.list){transform:translateX(-30px)}
 :host([data-leaving]) .pad{transform:translateY(26px)}
 @keyframes fade{from{opacity:0}}
-@keyframes slide{from{opacity:0;transform:translateY(-26px)}}
-@keyframes turn-in{from{opacity:0;transform:translateX(calc(var(--by,1)*1.1em))}}
-@keyframes turn-out{from{opacity:1}to{opacity:0;transform:translateX(calc(var(--by,1)*-.8em))}}
+@keyframes slide{from{opacity:0;transform:translateX(-30px)}}
+@keyframes turn-in{from{opacity:0;transform:translateX(calc(var(--by,1)*.9em))}}
+@keyframes turn-out{from{opacity:1}to{opacity:0;transform:translateX(calc(var(--by,1)*-.7em))}}
 @keyframes lift{from{opacity:0;transform:translateY(40px) scale(.94)}}
-@keyframes asks{50%{background:color-mix(in srgb,var(--remap-chosen,#fff) 72%,transparent)}}
+@keyframes asks{50%{background:color-mix(in srgb,var(--remap-chosen,#fff) 78%,transparent)}}
 @media(max-width:760px){
-  .panel{display:block;overflow:hidden auto;overscroll-behavior:contain;padding:max(24px,calc(env(safe-area-inset-top) + 20px)) 6vw 32px;scrollbar-width:none}
-  .done{position:fixed;left:max(16px,env(safe-area-inset-left));top:max(14px,env(safe-area-inset-top))}
-  .where{padding:0 52px;margin-bottom:.8em;text-align:center}.name{font-size:40px}
-  .pad{margin-top:16px}.room{container-type:normal;display:block}
-  .board{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 8px}.drawing{grid-area:1/1/auto/-1;justify-self:center;width:min(100%,340px)}
-  .labels{grid-area:2/2}.labels.left{grid-area:2/1}.panel[data-flow] .labels{align-items:flex-start;justify-content:flex-start}
-  .left .row{flex-direction:row;text-align:left;padding:.2em .85em .2em .35em}
-  .says{position:sticky;bottom:-32px;padding:10px 0 4px;min-height:0}footer{display:none}
+  .panel{--row:46px;grid-template:auto auto minmax(0,1fr)/minmax(0,1fr);padding:max(14px,env(safe-area-inset-top)) 6vw 0}
+  .done{left:max(16px,env(safe-area-inset-left));top:max(14px,env(safe-area-inset-top))}
+  header{padding-left:56px}
+  .pad{grid-area:2/1;gap:10px;padding-top:14px}.drawing{width:min(76vw,34vh)}.says{min-height:4em}
+  .list{grid-area:3/1;margin-top:8px;padding-bottom:max(22px,env(safe-area-inset-bottom))}footer{display:none}
 }
 @media(max-height:480px) and (min-width:761px){
-  .panel{grid-template:minmax(0,1fr)/minmax(0,30%) minmax(0,1fr);padding:14px max(20px,env(safe-area-inset-right)) 10px max(20px,env(safe-area-inset-left))}
-  .top{align-content:center}.where{margin-bottom:.6em;text-align:center}.name{font-size:30px}
-  .pad{gap:4px;padding:0}.room{container-type:normal}.board{grid-template-columns:minmax(0,1fr) minmax(0,30%) minmax(0,1fr)}.drawing{align-self:center}.row{min-height:1.9em}.says{min-height:2.9em;font-size:.9em}footer{display:none}
+  .panel{--row:36px;grid-template:auto minmax(0,1fr)/minmax(0,42%) minmax(0,1fr);padding-top:max(10px,env(safe-area-inset-top))}
+  .done{top:max(10px,env(safe-area-inset-top))}.list{margin-top:4px}
+  .pad{gap:6px}.drawing{width:min(100%,(100vh - 150px)*1.266)}.says{min-height:3.4em;font-size:.9em}footer{display:none}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 `;
 
 const CROSS =
     '<svg class="cross" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
-const arrow = (by: number) =>
-    `<svg class="arrow" viewBox="0 0 12 12" aria-hidden="true"><path d="${
-        by < 0 ? "M7.6 2.2L3.8 6l3.8 3.8" : "M4.4 2.2L8.2 6l-3.8 3.8"
-    }"/></svg>`;
-
-/** From the top, where the picture has no place for a button's label. */
-const DOWN = [
-    "trigger",
-    "bumper",
-    "button-select",
-    "button-start",
-    "dpad-up",
-    "button-y",
-    "dpad-left",
-    "button-b",
-    "dpad-down",
-    "button-a",
-    "dpad-right",
-    "button-x",
-    "stick",
-    "stick-press",
-];
+const ARROWS = {
+    before: "M7.6 2.2L3.8 6l3.8 3.8",
+    after: "M4.4 2.2L8.2 6l-3.8 3.8",
+    to: "M1.6 6h8.4M6.6 2.6L10 6 6.6 9.4",
+};
+const arrow = (way: keyof typeof ARROWS) =>
+    `<svg class="arrow" viewBox="0 0 12 12" aria-hidden="true"><path d="${ARROWS[way]}"/></svg>`;
 
 export interface PadRemap {
     element: HTMLElement;
@@ -283,7 +218,6 @@ export function createPadRemap(
     const { map } = options;
     const say = options.say ?? ((text: string) => text);
     const choices = padChoices(map);
-    const running = runRow(map);
     let layout = options.layout ?? {};
     const own = (one: PadLayout) => choiceOf(map, choices, one) < 0;
     /** The player's own, kept while another one is in use. */
@@ -292,10 +226,10 @@ export function createPadRemap(
     if (own(layout)) custom = layout;
     else if (custom && !own(custom)) custom = null;
 
-    /** The layouts to flip through. */
+    /** The layouts to go through. */
     const offered = () => [
         ...choices,
-        ...(custom ? [{ label: say("Custom"), layout: custom }] : []),
+        ...(custom ? [{ label: "Custom", layout: custom }] : []),
     ];
     const inUse = () => {
         const index = choiceOf(map, choices, layout);
@@ -303,13 +237,14 @@ export function createPadRemap(
     };
 
     let page = 0;
-    /** What is in focus: `layout`, `run`, or a row by its button's name. */
-    let at = "layout";
-    /** Which way the last flip went. */
+    /** What is in focus: `layout`, or a row by its button's name. */
+    let at = "";
+    /** Which way the last layout came from. */
     let flipped = 1;
     /** The row that is getting another button. */
     let picked = "";
-    let says: Says = [];
+    /** Under the controller, until the next move: what just happened. */
+    let news: { title: Says; line?: Says } | null = null;
     let alive = true;
 
     const host = doc.createElement("div");
@@ -318,27 +253,44 @@ export function createPadRemap(
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = `<style>${STYLE}</style><div class="shade"></div><div class="panel" role="dialog" aria-modal="true" tabindex="-1">
 <button type="button" class="done"></button>
-<div class="top"><p class="where"></p>
-<div class="layout" data-spot="layout" role="group"><button type="button" class="flip" data-by="-1" tabindex="-1"></button><b class="name" role="status"></b><button type="button" class="flip" data-by="1" tabindex="-1"></button></div>
-<div class="keys"><small></small><button type="button" class="run" data-spot="run" tabindex="-1"><span></span><i></i><i></i></button></div></div>
-<div class="pad"><div class="tabs" role="tablist"></div><div class="room"><div class="board"><div class="labels left"></div><div class="drawing"></div><div class="labels right"></div></div></div><div class="says" role="status"><strong></strong><span></span></div></div>
+<header><h2></h2><p></p></header>
+<div class="list"><span class="glide"></span>
+<div class="layout" data-spot="layout" role="group"><span class="what"></span><button type="button" class="flip" data-by="-1" tabindex="-1">${arrow(
+        "before"
+    )}</button><b class="name" role="status"></b><button type="button" class="flip" data-by="1" tabindex="-1">${arrow(
+        "after"
+    )}</button></div>
+<div class="tabs" role="tablist"></div><div class="rows"></div><div class="kept"></div></div>
+<div class="pad"><div class="drawing"></div><div class="says" role="status"><strong></strong><span></span></div></div>
 <footer></footer></div>`;
     const find = <T extends Element = HTMLElement>(selector: string) =>
         root.querySelector(selector) as T;
     const panel = find(".panel"),
+        list = find(".list"),
+        glide = find(".glide"),
         layoutLine = find(".layout"),
         nameBox = find(".name"),
-        runLine = find(".run"),
         tabs = find(".tabs"),
-        board = find(".board"),
+        rowBox = find(".rows"),
+        keptBox = find(".kept"),
         drawing = find(".drawing"),
+        title = find(".says strong"),
+        line = find(".says > span"),
         foot = find("footer"),
         done = find(".done");
-    const boxes = { left: find(".left"), right: find(".right") };
     panel.setAttribute("aria-label", say("Controller buttons"));
+    find("h2").textContent = say("Controller buttons");
+    find("header p").textContent = options.name ?? "";
     layoutLine.setAttribute("aria-label", say("Layout"));
-    for (const text of [options.name, say("Controller buttons")])
-        if (text) add(find(".where"), "span").textContent = text;
+    find(".layout .what").textContent = say("Layout");
+    for (const one of layoutLine.querySelectorAll<HTMLElement>(".flip")) {
+        const by = Number(one.dataset.by);
+        one.style.setProperty("--by", String(by));
+        one.setAttribute(
+            "aria-label",
+            say(by < 0 ? "Previous layout" : "Next layout")
+        );
+    }
 
     /** A new element in another one. */
     function add(to: Element, tag: string, name = ""): HTMLElement {
@@ -371,37 +323,32 @@ export function createPadRemap(
     const group = (): PadGroup => map.groups[page];
     /** Buttons nothing uses are only places to put something. */
     const rows = (): PadRow[] => [
-        ...group().rows,
+        ...group().rows.filter((row) => !row.fixed),
         ...(picked
             ? group().free.map((button) => ({ button, label: "" }))
             : []),
+        ...group().rows.filter((row) => row.fixed),
     ];
     const rowOf = (name: string) =>
         rows().find(({ button }) => button === name);
     const nowFor = (row: PadRow, on = layout) =>
         row.fixed ? row.button : padButtonNow(row.button, group().id, on);
+    const labelOf = (row: PadRow) => say(row.label || "Not used");
     /** "Short pass, Call for ball" is a short pass where there is no room. */
-    const short = (row: PadRow) => row.label.split(", ")[0];
-
-    let leads: Record<string, PadLead> | null = null;
-    const placeOf = (button: string): Pick<PadLead, "side" | "down"> =>
-        leads?.[button] ?? {
-            side: /^(left|dpad|button-select)/.test(button) ? "left" : "right",
-            down: DOWN.indexOf(button.replace(/^(left|right)-/, "")),
-        };
-    /** The rows on one side, from the top. */
-    const column = (side: string) =>
-        rows()
-            .map((row) => ({ row, place: placeOf(nowFor(row)) }))
-            .filter(({ place }) => place.side === side)
-            .sort((a, b) => a.place.down - b.place.down);
+    const short = (row: PadRow) => labelOf(row).split(", ")[0];
+    /** What up and down go through. */
+    const stops = () => [
+        ...(picked || offered().length < 2 ? [] : ["layout"]),
+        ...rows()
+            .filter((row) => !row.fixed)
+            .map(({ button }) => button),
+    ];
     /**
      * The rows here that make the layout in use what it is: those the
      * layouts put on different buttons, or those the player has moved.
      */
     const differing = () => {
         if (!choices[inUse()]) {
-            // Running has a line of its own.
             const plain = runOn(map, {}, runSide(map, layout) ?? RUN_SIDES[0]);
             return group().rows.filter(
                 (row) => nowFor(row) !== nowFor(row, plain)
@@ -416,30 +363,26 @@ export function createPadRemap(
                 new Set(plain.map((one) => nowFor(row, one))).size > 1
         );
     };
-    /** The rows that what is in focus is about. */
-    const about = (): string[] =>
-        (at === "layout"
-            ? differing()
-            : at === "run"
-            ? group().rows.filter((row) => RUN_SIDES.includes(nowFor(row)))
-            : []
-        ).map(({ button }) => button);
 
     // ------------------------------------------------------------ drawing
 
     const parts = new Map<string, HTMLElement>();
-    function part(key: string, spot: string, name: string, inside: string) {
-        let one = parts.get(key);
-        if (!one) {
-            one = doc.createElement("button");
-            (one as HTMLButtonElement).type = "button";
-            one.tabIndex = -1;
-            one.className = name;
-            one.dataset.spot = spot;
-            one.innerHTML = inside;
-            parts.set(key, one);
-        }
-        one.toggleAttribute("data-at", at === spot);
+    /** The one line of a row, made once. */
+    function partOf(row: PadRow): HTMLElement {
+        const key = `${page}:${row.button}`;
+        const made = parts.get(key);
+        if (made) return made;
+        const one = doc.createElement("button");
+        one.type = "button";
+        one.tabIndex = -1;
+        one.className = "row";
+        one.dataset.spot = row.button;
+        one.innerHTML =
+            '<span class="key"></span><span class="what"></span><span class="gets"></span><small></small>';
+        one.querySelector(".what")!.textContent = labelOf(row);
+        one.toggleAttribute("data-fixed", !!row.fixed);
+        one.toggleAttribute("data-free", !row.label);
+        parts.set(key, one);
         return one;
     }
 
@@ -457,42 +400,6 @@ export function createPadRemap(
         was?.setAttribute("data-gone", "");
         was?.setAttribute("aria-hidden", "true");
         add(nameBox, "span").textContent = label;
-    }
-    function drawLayout(pad: boolean) {
-        const all = offered();
-        drawName(all.map(({ label }) => label));
-        layoutLine.toggleAttribute("data-at", at === "layout");
-        layoutLine.toggleAttribute("data-one", all.length < 2);
-        for (const one of layoutLine.querySelectorAll<HTMLElement>(".flip")) {
-            const by = Number(one.dataset.by);
-            one.style.setProperty("--by", String(by));
-            one.setAttribute(
-                "aria-label",
-                say(by < 0 ? "Previous layout" : "Next layout")
-            );
-            one.innerHTML =
-                arrow(by) +
-                (pad ? glyph(by < 0 ? "left-trigger" : "right-trigger") : "");
-        }
-        const line = find(".keys small");
-        line.replaceChildren();
-        for (const row of differing().slice(0, 4))
-            write(add(line, "span"), [
-                { button: nowFor(row) },
-                say(short(row)),
-            ]);
-        runLine.hidden = !running;
-        if (!running) return;
-        const side = runSide(map, layout);
-        const label = short(rowOf(running)!);
-        runLine.toggleAttribute("data-at", at === "run");
-        runLine.setAttribute("aria-label", label);
-        runLine.querySelector("span")!.textContent = label;
-        runLine.querySelectorAll("i").forEach((one, i) => {
-            one.dataset.side = RUN_SIDES[i];
-            one.toggleAttribute("data-on", RUN_SIDES[i] === side);
-            write(one, [{ button: RUN_SIDES[i] }]);
-        });
     }
 
     function drawTabs(pad: boolean) {
@@ -515,57 +422,81 @@ export function createPadRemap(
         tabs.insertAdjacentHTML("beforeend", after);
     }
 
-    function drawRows(flow: boolean, shows: string[]) {
-        const pad = !!activePad();
-        for (const side of ["left", "right"] as const) {
-            const here = column(side);
-            const made = here.map(({ row, place }) => {
-                const button = nowFor(row);
-                const one = part(
-                    `${page}:${row.button}`,
-                    row.button,
-                    "row",
-                    '<span class="key"></span><span class="what"></span><small></small>'
-                );
-                one.dataset.row = row.button;
-                one.style.top = flow ? "" : `${place.down * 100}%`;
-                one.toggleAttribute("data-picked", picked === row.button);
-                one.toggleAttribute("data-fixed", !!row.fixed);
-                one.toggleAttribute("data-free", !row.label);
-                one.toggleAttribute("data-shown", shows.includes(row.button));
-                write(one.querySelector(".key")!, [{ button }]);
-                one.querySelector(".what")!.textContent = row.label
-                    ? say(row.label)
-                    : say("Not used");
-                one.querySelector("small")!.textContent = row.hold
+    /** The row in focus, when it is to swap with the picked one. */
+    const other = () => {
+        const row = picked && picked !== at ? rowOf(at) : undefined;
+        return row?.fixed ? undefined : row;
+    };
+
+    function drawRows() {
+        const shows = at === "layout" ? differing() : [];
+        const goal = other();
+        const from = rowOf(picked);
+        /** The button a row would be on after the swap. */
+        const gets = (row: PadRow) =>
+            !goal || !from
+                ? ""
+                : row === from
+                ? nowFor(goal)
+                : row === goal
+                ? nowFor(from)
+                : "";
+        const all = rows();
+        const made = all.map((row, n) => {
+            const one = partOf(row);
+            one.style.setProperty("--n", String(n + 2));
+            one.toggleAttribute("data-at", at === row.button);
+            one.toggleAttribute("data-picked", picked === row.button);
+            one.toggleAttribute("data-shown", shows.includes(row));
+            write(one.querySelector(".key")!, [{ button: nowFor(row) }]);
+            const then = one.querySelector(".gets")!;
+            write(then, gets(row) ? [{ button: gets(row) }] : []);
+            if (gets(row)) then.insertAdjacentHTML("afterbegin", arrow("to"));
+            one.querySelector("small")!.textContent =
+                picked === row.button
+                    ? say("Swap with…")
+                    : row.hold
                     ? say("Hold")
                     : "";
-                return one;
-            });
-            // Side by side with the picture, what swaps glides past.
-            const declared = rows().map(({ button }) => button);
-            const order = (one: HTMLElement) =>
-                declared.indexOf(one.dataset.row ?? "");
-            fill(
-                boxes[side],
-                flow ? made : made.sort((a, b) => order(a) - order(b))
-            );
-        }
-        board.toggleAttribute("data-shows", shows.length > 0);
-
-        // Under the picture: what the label itself has no room for.
-        const row = rowOf(at);
-        const asks = !!picked && at === picked;
-        const note = says.length ? says : noteOf(row);
-        const words = asks
-            ? [say(pad ? "Press the button you want" : "Choose where it goes")]
-            : note;
-        write(
-            find(".says strong"),
-            row?.label && words.length ? [say(row.label)] : []
+            return one;
+        });
+        list.toggleAttribute("data-shows", shows.length > 0);
+        fill(
+            rowBox,
+            made.filter((_, n) => !all[n].fixed)
         );
-        write(find(".says span"), words);
+        fill(
+            keptBox,
+            made.filter((_, n) => all[n].fixed)
+        );
     }
+
+    /** The controller, with what is in use and what is in focus. */
+    function drawPicture() {
+        const family = currentFamily();
+        if (drawing.dataset.family !== family) {
+            drawing.dataset.family = family;
+            drawing.innerHTML = padPicture(family);
+        }
+        const used = new Set(group().rows.map((row) => nowFor(row)));
+        const on = rowOf(at);
+        const lit = (at === "layout" ? differing() : on ? [on] : []).map(
+            (row) => nowFor(row)
+        );
+        const from = rowOf(picked);
+        for (const one of drawing.querySelectorAll("[data-pad-button]")) {
+            // A stick is drawn as the button it also is.
+            const name = one.getAttribute("data-pad-button") ?? "";
+            const is = [name, name.replace(/-press$/, "")];
+            const marks: Array<[string, boolean]> = [
+                ["data-used", is.some((name) => used.has(name))],
+                ["data-on", is.some((name) => lit.includes(name))],
+                ["data-picked", !!from && is.includes(nowFor(from))],
+            ];
+            for (const [mark, yes] of marks) one.toggleAttribute(mark, yes);
+        }
+    }
+
     /** A row's note, with the buttons it names where they are now. */
     const noteOf = (row?: PadRow): Says =>
         (row?.note ?? "")
@@ -577,88 +508,92 @@ export function createPadRemap(
                     ? { button: padButtonNow(name, group().id, layout) }
                     : one;
             });
-
-    function draw() {
-        if (!alive) return;
-        const family = currentFamily();
-        const pad = !!activePad();
-        if (drawing.dataset.family !== family) {
-            drawing.dataset.family = family;
-            leads = padLeads(family);
-            drawing.innerHTML = padPicture(family).replace(
-                /<\/svg>$/,
-                `<g class="leads">${leads ? padLeadLines(leads) : ""}</g></svg>`
-            );
-        }
-        const flow =
-            !leads ||
-            globalThis.innerWidth <= 760 ||
-            globalThis.innerHeight <= 480;
-        panel.toggleAttribute("data-flow", flow);
-        panel.toggleAttribute("data-picking", !!picked);
-        const shows = about();
-        drawLayout(pad);
-        drawTabs(pad);
-        drawRows(flow, shows);
-
-        const on = rowOf(at);
+    /** Under the controller: what the row itself has no room for. */
+    function drawWords(pad: boolean) {
         const from = rowOf(picked);
-        const used = new Set(group().rows.map((row) => nowFor(row)));
-        const bright = new Set(
-            group()
-                .rows.filter(({ button }) => shows.includes(button))
-                .map((row) => nowFor(row))
-        );
-        // A stick is drawn as the button it also is.
-        const names = (one: Element) => {
-            const name = one.getAttribute("data-pad-button") ?? "";
-            return [name, name.replace(/-press$/, "")];
-        };
-        for (const one of drawing.querySelectorAll("[data-pad-button]")) {
-            const is = names(one);
-            one.toggleAttribute(
-                "data-used",
-                is.some((name) => used.has(name))
-            );
-            one.toggleAttribute(
-                "data-on",
-                (!!on && is.includes(nowFor(on))) ||
-                    is.some((name) => bright.has(name))
-            );
-            one.toggleAttribute(
-                "data-picked",
-                !!from && is.includes(nowFor(from))
-            );
+        const row = from ?? rowOf(at);
+        line.replaceChildren();
+        if (news) {
+            write(title, news.title);
+            write(line, news.line ?? []);
+        } else if (row) {
+            write(title, [{ button: nowFor(row) }, labelOf(row)]);
+            const asks = pad
+                ? "Pick another one, or press the button you want"
+                : "Pick the one to swap it with";
+            write(line, from ? [say(asks)] : noteOf(row));
+        } else {
+            title.textContent = say(offered()[inUse()].label);
+            const pairs = add(line, "span", "pairs");
+            for (const one of differing().slice(0, 6))
+                write(add(pairs, "i"), [{ button: nowFor(one) }, short(one)]);
         }
-        drawing.toggleAttribute("data-shows", shows.length > 0);
-        for (const one of drawing.querySelectorAll("[data-lead]")) {
-            const name = one.getAttribute("data-lead") ?? "";
-            one.toggleAttribute("data-used", used.has(name));
-            one.toggleAttribute("data-shown", bright.has(name));
-            one.toggleAttribute(
-                "data-on",
-                (!!on && nowFor(on) === name) || bright.has(name)
-            );
-        }
+    }
+
+    function draw(scroll = true) {
+        if (!alive) return;
+        const pad = !!activePad();
+        const all = offered();
+        panel.toggleAttribute("data-asks", !!picked && picked === at);
+        drawName(all.map(({ label }) => say(label)));
+        layoutLine.toggleAttribute("data-at", at === "layout");
+        layoutLine.toggleAttribute("data-one", all.length < 2);
+        drawTabs(pad);
+        drawRows();
+        drawPicture();
+        drawWords(pad);
 
         // The way out, with the button that does it.
         done.innerHTML = pad ? glyph("button-b") : CROSS;
         done.setAttribute("aria-label", say("Done"));
         done.title = say("Done");
-        const hint = (button: string, text: string) =>
-            write(add(foot, "span"), [{ button }, say(text)]);
         foot.replaceChildren();
-        if (!pad) return;
-        if (picked && at === picked) hint(nowFor(rowOf(picked)!), "Keep it");
-        else {
-            hint("button-a", picked ? "Swap" : "Change");
-            hint("button-b", picked ? "Cancel" : "Done");
-        }
+        if (pad)
+            for (const [button, text] of [
+                ["button-a", picked ? "Swap" : "Change"],
+                ["button-b", picked ? "Cancel" : "Done"],
+            ])
+                write(add(foot, "span"), [{ button }, say(text)]);
+
+        const now = at === "layout" ? layoutLine : partOf(rowOf(at)!);
+        glide.style.setProperty("--y", `${now.offsetTop}px`);
+        glide.style.setProperty("--h", `${now.offsetHeight}px`);
+        if (scroll) now.scrollIntoView?.({ block: "nearest" });
     }
 
     // ------------------------------------------------------------- doing
 
-    function change(next: PadLayout) {
+    /** How far down each button's row is. */
+    const places = () =>
+        new Map(rows().map((row) => [nowFor(row), partOf(row).offsetTop]));
+    /** Each button that moved comes from where it was, past the others. */
+    function pass(was: Map<string, number>) {
+        const still = "(prefers-reduced-motion: reduce)";
+        if (globalThis.matchMedia?.(still).matches) return;
+        for (const row of rows()) {
+            const one = partOf(row);
+            const from = was.get(nowFor(row));
+            const key = one.querySelector<HTMLElement>(".key");
+            if (from === undefined || from === one.offsetTop || !key?.animate)
+                continue;
+            const by = from - one.offsetTop;
+            const aside = by > 0 ? -18 : 18;
+            key.animate(
+                [
+                    { transform: `translateY(${by}px)` },
+                    {
+                        transform: `translate(${aside}px,${
+                            by * 0.4
+                        }px) scale(1.18)`,
+                        offset: 0.4,
+                    },
+                    { transform: "none" },
+                ],
+                { duration: PASS_MS, easing: "cubic-bezier(.3,.7,.2,1)" }
+            );
+        }
+    }
+    function change(next: PadLayout, was = places()) {
         layout = next;
         if (own(layout)) {
             custom = layout;
@@ -666,46 +601,53 @@ export function createPadRemap(
         }
         options.onChange(layout);
         draw();
+        pass(was);
     }
-    function to(spot: string | undefined) {
+    function to(spot: string | undefined, scroll = true) {
         if (!spot || spot === at) return;
         at = spot;
-        says = [];
+        news = null;
         void rumble("tap");
-        draw();
+        draw(scroll);
     }
+    const first = () => group().rows.find((row) => !row.fixed)?.button;
     function turn(by: number) {
         const next = (page + by + map.groups.length) % map.groups.length;
         if (picked || next === page) return;
         page = next;
-        says = [];
+        news = null;
         panel.setAttribute("data-in", "");
-        // The same button there, or back to the top.
-        if (at !== "run" && (rowOf(at)?.fixed ?? true)) at = "layout";
+        // The same button there, or the top one.
+        if (at !== "layout" && (rowOf(at)?.fixed ?? true))
+            at = first() ?? "layout";
         void rumble("tap");
         draw();
     }
     /** Exchanges the picked row with a button, and stays on the row. */
     function swap(button: string) {
         const row = rowOf(picked)!;
-        const from = nowFor(row, layout);
-        const other = rowOf(rowOn(group(), layout, button) ?? "");
+        const from = nowFor(row);
+        const gives = rowOf(rowOn(group(), layout, button) ?? "");
+        const was = places();
         at = picked;
         picked = "";
-        says = [];
+        news = null;
         if (from === button) return draw();
         void rumble("select");
-        if (other?.label)
-            says = [
-                `${say(other.label)} ${say("is now on")} `,
-                { button: from },
-            ];
-        change(swapButtons(map, layout, group().id, from, button));
+        if (gives?.label)
+            news = {
+                title: [{ button }, labelOf(row)],
+                line: [
+                    `${short(gives)} ${say("is now on")} `,
+                    { button: from },
+                ],
+            };
+        change(swapButtons(map, layout, group().id, from, button), was);
     }
     /** On to the next layout or the one before, which is in use at once. */
     function flip(by: number) {
         const all = offered();
-        says = [];
+        news = null;
         if (picked || all.length < 2) return draw();
         const next = all[(inUse() + by + all.length) % all.length];
         flipped = by;
@@ -722,23 +664,14 @@ export function createPadRemap(
     }
     /** A, Enter or a click on what is in focus. */
     function press() {
-        says = [];
+        news = null;
         if (at === "layout") return flip(1);
-        if (at === "run")
-            return runTo(
-                RUN_SIDES.find((side) => side !== runSide(map, layout))!
-            );
         const row = rowOf(at);
         if (!row) return;
-        if (row.fixed) return keep(row.button);
         if (picked) return swap(nowFor(row));
         picked = at;
         void rumble("tap");
         draw();
-    }
-    function runTo(side: string) {
-        void rumble("select");
-        change(runOn(map, layout, side));
     }
     function back() {
         if (!picked) return close();
@@ -748,53 +681,20 @@ export function createPadRemap(
         draw();
     }
     function move(direction: Direction) {
-        says = [];
-        const row = rowOf(at);
-        const down = direction === "down" ? 1 : direction === "up" ? -1 : 0;
-        const able = (side: string) =>
-            column(side).filter((one) => !one.row.fixed);
-        /** The one across, on the same height or nearly. */
-        const across = (side: string, height: number) =>
-            able(side).sort(
-                (a, b) =>
-                    Math.abs(a.place.down - height) -
-                    Math.abs(b.place.down - height)
-            )[0]?.row.button;
-        // Over the controller: up and down between them, left and right
-        // changes them.
-        const top = running ? ["layout", "run"] : ["layout"];
-        if (!row) {
-            const by = direction === "right" ? 1 : -1;
-            if (down)
-                to(
-                    top[top.indexOf(at) + down] ??
-                        (down > 0
-                            ? across("left", 0) ?? across("right", 0)
-                            : undefined)
-                );
-            else if (at === "layout") flip(by);
-            else if (RUN_SIDES[by < 0 ? 0 : 1] !== runSide(map, layout))
-                runTo(RUN_SIDES[by < 0 ? 0 : 1]);
-            return;
-        }
-        const place = placeOf(nowFor(row));
-        if (!down) {
-            if (direction !== place.side) to(across(direction, place.down));
-            return;
-        }
-        const list = able(place.side);
-        const index = list.findIndex((one) => one.row.button === at) + down;
-        to(
-            index < 0 && !picked ? top[top.length - 1] : list[index]?.row.button
-        );
+        const by = direction === "down" || direction === "right" ? 1 : -1;
+        if (direction === "up" || direction === "down") {
+            const all = stops();
+            to(all[all.indexOf(at) + by]);
+        } else if (at === "layout") flip(by);
+        else turn(by);
     }
-    /** Says that a button stays where it is. */
+    /** Says that a button stays where it is, or does nothing here. */
     function keep(button: string) {
         const row = rows().find((one) => one.fixed && one.button === button);
-        says = [
-            { button },
-            ` ${row ? `${say(row.label)} ` : ""}${say("stays where it is")}`,
-        ];
+        news = {
+            title: [{ button }, row ? labelOf(row) : ""],
+            line: [say("Stays where it is")],
+        };
         void rumble("deny");
         draw();
     }
@@ -804,7 +704,7 @@ export function createPadRemap(
         if (!name) return keep(button);
         if (picked) return swap(button);
         if (rowOf(name)) return to(name);
-        says = [{ button }, ` ${say("Not used")}`];
+        news = { title: [{ button }, say("Not used")] };
         draw();
     }
 
@@ -825,25 +725,26 @@ export function createPadRemap(
             if (picks) press();
             return;
         }
-        const part = (event.target as Element).closest<HTMLElement>(
-            "[data-side], [data-by]"
-        );
-        const { side, by } = part?.dataset ?? {};
-        at = spot.dataset.spot ?? at;
-        if (picked && !rowOf(at)) picked = "";
-        if (by) flip(Number(by));
-        else if (side) {
-            says = [];
-            if (side === runSide(map, layout)) draw();
-            else runTo(side);
-        } else press();
+        const name = spot.dataset.spot ?? at;
+        if (rowOf(name)?.fixed) return keep(name);
+        if (name === "layout") {
+            if (offered().length < 2) return;
+            picked = "";
+        }
+        at = name;
+        const by = (event.target as Element).closest<HTMLElement>("[data-by]");
+        if (by) flip(Number(by.dataset.by));
+        else press();
     });
     // What is under the mouse is what a press would do.
     panel.addEventListener("pointermove", (event) => {
         if (event.pointerType === "touch") return;
-        const spot = spotOf(event)?.dataset?.spot;
-        if (!spot || (picked && !rowOf(spot)) || rowOf(spot)?.fixed) return;
-        to(spot);
+        const over = spotOf(event);
+        const button = over?.getAttribute("data-pad-button");
+        const spot = button
+            ? rowOn(group(), layout, button)
+            : over?.dataset?.spot;
+        if (spot && stops().includes(spot)) to(spot, !!button);
     });
     host.addEventListener("keydown", (event) => {
         const key = event.key;
@@ -877,6 +778,8 @@ export function createPadRemap(
     const tick = (now: number) => {
         if (!alive) return;
         frame = requestAnimationFrame(tick);
+        // From now on the white goes from row to row.
+        glide.setAttribute("data-moves", "");
         const pad = activePad();
         if (!pad) return void (previous = undefined);
         const reading = readPadState(pad, previous);
@@ -891,21 +794,10 @@ export function createPadRemap(
         for (const [name, button] of Object.entries(reading.buttons)) {
             // Start is the page's; the d-pad moves here.
             if (!button.down || /^(dpad-|button-start)/.test(name)) continue;
-            // Just picked, it goes to whatever is pressed next. Moved on to
-            // another row, A and B do what they do in every menu.
-            const asks = picked && picked === at;
-            const moves = !!rowOn(group(), layout, name);
-            if (asks && (moves || name !== "button-b")) pressed(name);
-            else if (name === "button-a") press();
+            if (name === "button-a") press();
             else if (name === "button-b") back();
             else if (!picked && pages && name.endsWith("-bumper"))
                 turn(name === "right-bumper" ? 1 : -1);
-            else if (
-                !picked &&
-                offered().length > 1 &&
-                name.endsWith("-trigger")
-            )
-                flip(name === "right-trigger" ? 1 : -1);
             else pressed(name);
             if (!alive) return;
         }
@@ -938,6 +830,7 @@ export function createPadRemap(
         options.onClose?.();
     }
     parent.append(host);
+    at = first() ?? "layout";
     draw();
     panel.focus({ preventScroll: true });
     return { element: host, close, dispose };

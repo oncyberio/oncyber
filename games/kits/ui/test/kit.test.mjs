@@ -30,6 +30,12 @@ test("a token change changes the CSS", async () => {
     assert.match(renderKit(changed), /--oui-ink: #123456;/);
 });
 
+test("a token that is gone stops the kit, and names the variable", async () => {
+    const tokens = structuredClone(await loadTokens());
+    delete tokens.lobby.glass.panelBlur;
+    assert.throws(() => renderKit(tokens), /no value any more for: glass-blur/);
+});
+
 test("the button is the action spec", async () => {
     const { action, base, lobby } = await loadTokens();
     const vars = variables(await loadTokens());

@@ -45,12 +45,16 @@ never stops a publish.
 
 ## Players choose their own buttons
 
-Every game gets this, with no code: Oncyber's menu has Controls, and there
-"Change buttons". The controller in the player's hands is drawn large,
-PlayStation, Xbox or Joy-Con, with every action beside its button. The player
-picks an action and presses the button they want it on, and the two swap. It is
-kept for that game. Two buttons always swap, so no action is ever left
-without one. Start, the d-pad's page button and the sticks stay put.
+On oo.gg every game gets this, with no code: the menu has Controls, and there
+"Change buttons". On a site without it, open the same screen from your game's
+own menu with `openPadRemap()` (below).
+
+At the left is a list of all the controller does, a row for each button; at
+the right the controller in the player's hands, PlayStation, Xbox or Joy-Con,
+with the button in focus lit. The player picks a row, goes to another and the
+two swap, or presses the button they want it on. It is kept for that game. Two
+buttons always swap, so no action is ever left without one. Start, the d-pad's
+page button and the sticks stay put.
 
 The screen opens over the menu. Circle, B or the way back at the top left
 returns to Controls, and Start goes straight back to the game. The lobby and
@@ -95,11 +99,11 @@ hints.set([{ button: "button-b", label: "Shoot", group: "attack" }]);
 ```
 
 To offer ready-made layouts, name the buttons that differ; the other half of
-each swap follows. The player flips through them with L2 and R2, LT and RT,
-or the arrows beside the name. The one on the screen is in use, and what
-differs is written under it, so two or three with a short name are enough.
-One that moves nothing gives the game's own layout its name, "Default"
-without it. "Custom" joins them once the player moves a single button:
+each swap follows. The layout is the line over the rows: left and right go to
+the next one, which is in use at once, and the rows that differ stay lit, so
+two or three with a short name are enough. One that moves nothing gives the
+game's own layout its name, "Default" without it. "Custom" joins them once the
+player moves a single button:
 
 ```js
 bindSessionKeys(session, {
@@ -114,14 +118,13 @@ bindSessionKeys(session, {
 });
 ```
 
-Running needs no layout. An action named `run` or `sprint` on
-`right-trigger` or `right-bumper`, on every page, has a switch beside those
-buttons, and one press takes it to the other of the two. What was there
-comes back in its place. The layout stays the one that was chosen, and
-another layout leaves running on the side the player likes.
+Running needs no layout. A player who moves an action named `run` or `sprint`
+from `right-trigger` to `right-bumper`, or back, keeps the layout they chose,
+and another layout leaves running on the side they like. It has to be on every
+page for that.
 
-A game may open the screen from its own menu. On Oncyber the page shows it
-over the paused game; opened on its own, the game shows the same one:
+A game may open the screen from its own menu. A page that has the screen shows
+it over the paused game; anywhere else the game shows the same one itself:
 
 ```js
 import { openPadRemap } from "@oncyber/game-runtime/pad-remap";
@@ -137,10 +140,10 @@ controllerButton.addEventListener("click", () =>
 Outside Oncyber it takes the game's look from custom properties on
 `.oncyber-pad-remap` (`--remap-shade`, `--remap-ink`, `--remap-soft`,
 `--remap-line`, `--remap-hover`, `--remap-chosen`, `--remap-chosen-ink`,
-`--remap-font`, `--remap-radius`). The message is `pad-layout`, both ways:
-the game sends what can change (`map`), the page sends what the player chose
-(`layout`)
-and when they are done (`closed`).
+`--remap-font`, `--remap-size`, `--remap-word`, `--remap-radius`,
+`--remap-left`, `--remap-foot`, `--remap-ease`). The message is `pad-layout`,
+both ways: the game sends what can change (`map`), the page sends what the
+player chose (`layout`) and when they are done (`closed`).
 
 ## Rumble
 

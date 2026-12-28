@@ -4,7 +4,7 @@ import { GAME_MESSAGE_PREFIX } from "./contract.ts";
  * How a Joy-Con moves in the hand that holds it: to point, to conduct, to
  * swing. The browser gives motion only to the page (WebHID, Chrome and Edge
  * on a computer), and only after the visitor connects it once in the page's
- * Controller panel. So a game asks, reads what there is, and always has a
+ * Controls. So a game asks, reads what there is, and always has a
  * stick or a button for the same thing. See docs/games/controllers.md.
  */
 export const PAD_MOTION_MESSAGE = "pad-motion";

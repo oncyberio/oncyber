@@ -46,8 +46,10 @@ The loop below still applies before that first snapshot.
 
 ## The loop
 
-Games are published to oncyber.io. A new game names that site in its
-`package.json`, so no command needs to be told.
+A new game names oncyber.io in its `package.json`, so no command needs to be
+told. For a game that belongs on https://oo.gg, make it with
+`npx oncyber@latest new my-game --site oo`, or add `--site oo` to a command
+([below](#which-site-a-command-talks-to)).
 
 ```sh
 npx oncyber@latest new my-game   # an empty space to build on, in ./my-game
@@ -77,9 +79,10 @@ a publish.
 
 The first of these that is set:
 
-1. `--site <name or URL>` on the command: `beta` (the preview of the
+1. `--site <name or URL>` on the command: `oncyber`, `oo`
+   (https://oo.gg; before 0.3.2 write the URL), `beta` (the preview of the
    `dev` branch, https://oncyber-git-dev-oncyber.vercel.app, for trying
-   the SDK before it reaches oncyber.io), `oncyber`, `local`
+   the SDK before it reaches oncyber.io), `local`
    (`http://localhost:13000`, a development server) or a URL.
 2. `ONCYBER_BASE_URL` in the environment.
 3. The game's own `package.json`: `"oncyber": { "site": "oncyber" }`. The
@@ -88,6 +91,10 @@ The first of these that is set:
    writes another one.
 4. The site of the last sign-in on this machine.
 5. `https://oncyber.io`.
+
+oo.gg has accounts, games and "My games" of its own. A game keeps its id
+there and has an address at the root: `https://oo.gg/my-game`, or
+`https://oo.gg/sky-run` once `link` gives it that name.
 
 A command that talks to a site says which one, and why when it was not
 asked on the command line. Each site keeps its own saved login, so

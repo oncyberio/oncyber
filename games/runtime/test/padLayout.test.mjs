@@ -34,7 +34,7 @@ import {
     swapButtons,
 } from "../src/padLayout.ts";
 import { linkPadLayout, padLink } from "../src/padLink.ts";
-import { padLeadLines, padLeads, padPicture } from "../src/padPicture.ts";
+import { padPicture } from "../src/padPicture.ts";
 
 const input = {
     walk: { gamepad: ["left-stick-up", "dpad-up"] },
@@ -351,31 +351,6 @@ test("an Xbox pad over Bluetooth is not a PlayStation one", () => {
     assert.equal(padFamily("Wireless Controller"), "playstation");
     assert.match(padPicture("xbox"), />LT</);
     assert.match(padPicture("playstation"), />R3</);
-});
-
-test("every button of the picture has a place for its label", () => {
-    for (const family of ["playstation", "xbox", "switch"]) {
-        const leads = padLeads(family);
-        for (const name of [...PAD_BUTTONS, "left-stick", "right-stick"])
-            assert.ok(leads[name]?.line, `${family} ${name}`);
-        for (const side of ["left", "right"]) {
-            const down = Object.values(leads)
-                .filter((one) => one.side === side)
-                .map((one) => one.down)
-                .sort((a, b) => a - b);
-            assert.ok(down[0] > 0 && down.at(-1) < 1, `${family} ${side}`);
-            down.reduce((above, one) => {
-                assert.ok(one - above > 0.07, `${family} ${side}: ${one}`);
-                return one;
-            });
-        }
-        assert.equal(
-            padLeadLines(leads).match(/<path/g).length,
-            Object.keys(leads).length
-        );
-    }
-    // Too close together there: those are listed.
-    assert.equal(padLeads("joy-con-left"), null);
 });
 
 test("advice: names a player can read, and no reading past their buttons", () => {

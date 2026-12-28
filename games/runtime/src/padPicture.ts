@@ -5,8 +5,49 @@ import { buttonLabel, type PadFamily } from "./pad.ts";
  * the text colour around it, in several strengths. Every button is a
  * `[data-pad-button]` group with a `.back` to light up. Measured in
  * millimetres, from the middle of the top edge, as the real ones are.
- * Used by padRemap.ts.
+ * Used by padRemap.ts and by the page's own menu.
  */
+
+/**
+ * What the picture wears, for a `.drawing` with `data-family` around it. On
+ * a button, `data-used` draws it in full, `data-on` lights it up and
+ * `data-picked` gives it a ring. The colours are padRemap.ts's own, from
+ * `--remap-ink`, `--remap-chosen` and `--remap-chosen-ink`.
+ */
+export const PAD_PICTURE_STYLE = `
+.drawing svg{filter:drop-shadow(0 8px 8px rgba(0,0,0,.32));width:100%;height:auto;overflow:visible;fill:none;stroke:none}
+.drawing :is(.skin,.plate){fill:url(#oncyber-pad-skin);stroke:url(#oncyber-pad-rim);stroke-width:.75}
+.drawing .fill{fill:url(#oncyber-pad-skin)}
+.drawing .edge{stroke:url(#oncyber-pad-rim);stroke-width:.75}
+.drawing .plate{fill-opacity:.83}
+.drawing .core{fill:#000;fill-opacity:.35;stroke:currentColor;stroke-opacity:.12;stroke-width:.5}
+.drawing .well{fill:#000;fill-opacity:.4;stroke:currentColor;stroke-opacity:.14;stroke-width:.5}
+.drawing .dot{fill:currentColor;fill-opacity:.1}
+.drawing [data-pad-button]{stroke:currentColor;stroke-width:.85;stroke-linecap:round;stroke-linejoin:round;color:var(--remap-ink,#fff);cursor:pointer}
+.drawing[data-family="playstation"] [data-pad-button="button-a"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#a5cdff)}
+.drawing[data-family="playstation"] [data-pad-button="button-b"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#ffa9af)}
+.drawing[data-family="playstation"] [data-pad-button="button-x"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#ffc1e8)}
+.drawing[data-family="playstation"] [data-pad-button="button-y"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#9cecd6)}
+.drawing[data-family="xbox"] [data-pad-button="button-a"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#aaf198)}
+.drawing[data-family="xbox"] [data-pad-button="button-b"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#ffa5a6)}
+.drawing[data-family="xbox"] [data-pad-button="button-x"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#9dceff)}
+.drawing[data-family="xbox"] [data-pad-button="button-y"]:not([data-on]){color:color-mix(in srgb,var(--remap-ink,#fff) 24%,#ffe382)}
+.drawing [data-pad-button]>*{stroke-opacity:.35;transition:stroke-opacity 120ms,fill-opacity 120ms}
+.drawing .back{stroke:url(#oncyber-pad-rim);stroke-width:.62;fill:url(#oncyber-pad-key);filter:url(#oncyber-pad-lift)}
+.drawing .rim{stroke-width:.5}
+.drawing .fine{stroke-width:.6}
+.drawing .mark{stroke:none;fill:currentColor;fill-opacity:.35}
+.drawing text{font-family:var(--remap-font,system-ui,sans-serif);font-weight:600;text-anchor:middle;fill:currentColor;fill-opacity:.35;stroke:none}
+.drawing [data-used]>*{stroke-opacity:1}
+.drawing [data-used] :is(text,.mark){fill-opacity:1}
+.drawing [data-used] .back{fill-opacity:1}
+.drawing [data-used] .rim{stroke-opacity:.3}
+.drawing [data-down] .back{fill:currentColor;fill-opacity:.45;filter:none}
+.drawing [data-on]{color:var(--remap-chosen-ink,#0c0c0e)}
+.drawing [data-on]>*{stroke-opacity:1}
+.drawing [data-on] :is(text,.mark){fill-opacity:1}
+.drawing [data-on] .back{fill:url(#oncyber-pad-lit);fill-opacity:1;stroke:none}
+.drawing [data-picked]:not([data-on]) .back{stroke:var(--remap-chosen,#fff);stroke-width:1.1;stroke-opacity:1}`;
 
 /** Both sides from the right one. */
 const mirrored = (body: string) =>
@@ -398,97 +439,6 @@ function sidewaysJoyCon(family: PadFamily): string {
             at([along(face) + x * 8.8, 18 + y * 8.8])
         )
     ).join("")}</svg>`;
-}
-
-/** Beside the picture: what a button does, with a line from the button. */
-export interface PadLead {
-    side: "left" | "right";
-    /** How far down the picture it stands, from 0 to 1. */
-    down: number;
-    /** For padPicture's own svg, on the left mirrored by `padLeadLines`. */
-    line: string;
-}
-/**
- * For each button, how far down its label stands and where its line starts:
- * at the button's edge, around the ones beside it. In the millimetres of
- * the picture, away from the middle on either side.
- */
-type Leads = Record<string, [y: number, from: string]>;
-const PLAYSTATION_LEADS: Leads = {
-    "left-trigger": [-19.5, "M66-19.5"],
-    "left-bumper": [-4.5, "M68.6-4.5"],
-    "button-select": [7, "M36.6 7"],
-    "dpad-up": [19.1, "M59 19.1"],
-    "dpad-left": [31.5, "M70.4 31.5"],
-    "dpad-down": [43.9, "M59 43.9"],
-    "dpad-right": [56.4, "M43.7 37.8V52.9L47.2 56.4"],
-    "left-stick-press": [68.9, "M35 65.6L38.3 68.9"],
-    "left-stick": [81.4, "M30.5 69.5L42.4 81.4"],
-    "right-trigger": [-19.5, "M66-19.5"],
-    "right-bumper": [-4.5, "M68.6-4.5"],
-    "button-start": [7, "M36.6 7"],
-    "button-y": [19.1, "M60 19.1"],
-    "button-b": [31.5, "M72.4 31.5"],
-    "button-a": [43.9, "M60 43.9"],
-    "button-x": [56.4, "M42.6 38V52.8L46.2 56.4"],
-    "right-stick-press": [68.9, "M35 65.6L38.3 68.9"],
-    "right-stick": [81.4, "M30.5 69.5L42.4 81.4"],
-};
-const XBOX_LEADS: Leads = {
-    "left-trigger": [-19.5, "M63.6-19.5"],
-    "left-bumper": [-4.5, "M64.8-4.5"],
-    "button-select": [6.5, "M12 25V10L15.5 6.5"],
-    "left-stick": [18.1, "M55.9 21.1L58.9 18.1"],
-    "left-stick-press": [30, "M59.6 30"],
-    "dpad-up": [45.6, "M30.2 45.6"],
-    "dpad-left": [57.2, "M38.6 57.2"],
-    "dpad-down": [68.8, "M30 66L32.8 68.8"],
-    "dpad-right": [80.4, "M14.5 61V72L22.9 80.4"],
-    "right-trigger": [-19.5, "M63.6-19.5"],
-    "right-bumper": [-4.5, "M64.8-4.5"],
-    "button-start": [6.5, "M12 25V10L15.5 6.5"],
-    "button-y": [18.2, "M54 18.2"],
-    "button-b": [30, "M65.8 30"],
-    "button-a": [41.8, "M54 41.8"],
-    "button-x": [54, "M38 36.4V45L47 54"],
-    "right-stick-press": [67, "M33.5 63.5L37 67"],
-    "right-stick": [79.6, "M28.5 67.5L40.6 79.6"],
-};
-
-/**
- * Where the label of each button stands beside its picture. None for
- * Joy-Cons, whose buttons are too close together: list those.
- */
-export function padLeads(family: PadFamily): Record<string, PadLead> | null {
-    if (family.startsWith("joy-con")) return null;
-    const table = family === "playstation" ? PLAYSTATION_LEADS : XBOX_LEADS;
-    const leads: Record<string, PadLead> = {};
-    for (const [name, [y, from]] of Object.entries(table)) {
-        // A and B are the other way round on a Nintendo pad.
-        const button =
-            family === "switch"
-                ? { "button-a": "button-b", "button-b": "button-a" }[name] ??
-                  name
-                : name;
-        leads[button] = {
-            side: /^(left|dpad|button-select)/.test(name) ? "left" : "right",
-            down: (y + 30) / 139,
-            line: `${from}H87`,
-        };
-    }
-    return leads;
-}
-
-/** The lines themselves, to go into padPicture's svg. */
-export function padLeadLines(leads: Record<string, PadLead>): string {
-    return Object.entries(leads)
-        .map(
-            ([button, { side, line }]) =>
-                `<path data-lead="${button}" d="${line}"${
-                    side === "left" ? ' transform="scale(-1 1)"' : ""
-                }/>`
-        )
-        .join("");
 }
 
 /** The same outline on the other side of the middle. Absolute paths only. */

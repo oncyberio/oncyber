@@ -2,7 +2,7 @@
 
 /** What `--site` says on every command that talks to a site. */
 const SITE_HELP =
-    "the site this command talks to: oncyber, local or a URL (default: the game's package.json, then the last sign-in)";
+    "choose oo (https://oo.gg), oncyber, beta, local or a URL (default: the game's package.json, then the last sign-in)";
 
 /**
  * Each command: its arguments, the flags it takes (true = with a value),
@@ -20,7 +20,7 @@ export const COMMANDS = {
             experience:
                 "start from a furnished place instead of an empty one: a rooftop at sunset with a title card, sounds and a model loaded through the models kit",
             name: "the title visitors read (default: the id)",
-            site: "the site the game's commands talk to, written into its package.json (default: oncyber, oncyber.io)",
+            site: "save oo (https://oo.gg), oncyber, beta, local or a URL in package.json (default: ONCYBER_BASE_URL or oncyber)",
         },
     },
     dev: {
@@ -274,7 +274,7 @@ export const COMMANDS = {
     ),
     live: {
         usage: 'live [--once] [--note "what changed"] [--wait <seconds>] [--site <site>]',
-        about: "Sends the game's source to its open <site>/games/<id> page as a draft on every save; the page swaps it in without reloading. Says how each draft went in the page: running, or rolled back with the error and the place in your source. The game must be published once.",
+        about: "Sends the game's source to its open game page as a draft on every save. The page swaps it in without reloading. Says how each draft went in the page: running, or rolled back with the error and the place in your source. The game must be published once.",
         max: 0,
         flags: { once: false, note: true, wait: true, site: true },
         help: {
@@ -314,7 +314,7 @@ export const COMMANDS = {
     },
     link: {
         usage: "link <id> <slug> | link <id> --clear",
-        about: "Gives a published game the address /<slug> beside /games/<id>, when the name is free.",
+        about: "Gives a published game the address /<slug> when the name is free. The original game link still works.",
         min: 1,
         max: 2,
         flags: { clear: false, site: true },
@@ -570,7 +570,7 @@ export const HELP = `oncyber: build a game for Oncyber
   oncyber health [id]                how a published game starts and runs for real
                                      visitors, by device, and what that asks for
   oncyber link <id> <slug>           give a published game the address /<slug>
-  oncyber link <id> --clear          give that address up; /games/<id> stays
+  oncyber link <id> --clear          return to the game's original link
   oncyber world spaces               the spaces this account owns or edits
   oncyber world pull|push <space>    a space's artworks, kitbash and info as
                                      a file: pull, change it, push
@@ -585,14 +585,13 @@ Run it as \`npx oncyber <command>\` in a game's folder (or \`oncyber\` where it
 is installed globally). \`npx oncyber <command> --help\` says what one
 command does and what each of its flags is for.
 
-The site a command talks to is, first of: --site <url|name>;
-ONCYBER_BASE_URL; "oncyber": { "site": ... } in the game's package.json
-(\`oncyber new\` writes "oncyber"); the site of the last
-sign-in; https://oncyber.io. Names: oncyber, local. Each site keeps
-its own login.
+The CLI checks --site <url|name>, ONCYBER_BASE_URL, oncyber.site in
+package.json and the last sign-in, in that order. It falls back to
+https://oncyber.io. A new project saves --site or ONCYBER_BASE_URL.
+Use --site oo for https://oo.gg. Each site keeps its own login.
 
 Environment:
-  ONCYBER_BASE_URL        the site: a URL, or oncyber or local
+  ONCYBER_BASE_URL        the site: oo, oncyber, beta, local or a URL
   ONCYBER_SESSION_TOKEN   a session token, used in place of a saved login
   GAMES_CHECK_TIMEOUT_S   how long the check waits for the game (default 180;
                           set 600 or more on a machine with no GPU)

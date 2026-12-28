@@ -8,7 +8,9 @@ the other people in its party.
 
 People travel in groups of one to eight. The page puts a party in a room of
 its own and tells the game who is there in one message, the trip:
-`continuity.trip` in `enter()`, then `party(trip)` when it changes.
+`continuity.trip` in `enter()`, then `party(trip)` when it changes. On oo.gg
+a party can be any size: up to eight of its people play, and whoever comes
+after them is an extra, who watches or plays solo.
 
 ```js
 import { createPartyLink } from "@oncyber/game-runtime/partyLink";
@@ -38,12 +40,17 @@ link.on("host", ({ self }) => {}); // one member simulates; it can change
 -   There is no helper yet for handing a running match to a new host or for
     late joins. `docs/games/rounds.md` has both, in a `src/match.js` to copy
     into your game.
+-   On oo.gg the party can stay open in a small window over other apps, with
+    your game's live picture in it. You write nothing
+    ([below](#the-picture-in-the-partys-window)).
 
 ## The rule
 
 A game states, in `game.json`, what it offers a party of **1, 2, 3, 4 and
-5 to 8**, and what **late**, **dropped** and **extra** players get. Every
-size includes a **solo** option: no member ever waits on another to play.
+5 to 8**, and what **late**, **dropped** and **extra** players get. A bigger
+party, where a site allows one, gets what eight get, and the others are extra:
+a room holds 32 people, eight of them with a `player` seat. Every size
+includes a **solo** option: no member ever waits on another to play.
 `pnpm games:check <id>` reads the statement, then holds the game to it.
 
 ```json
@@ -212,6 +219,20 @@ link.on("match", ({ from, kind, data }) => { ... });
     all, not out of order.
 -   Never trust a packet's contents: clamp numbers, check ids against the
     roster, ignore senders who aren't in your match.
+
+### The picture in the party's window
+
+On oo.gg the party can stay open in a small window over other apps, and that
+window shows the running game, so somebody in another tab sees when it is
+their turn. You write nothing for it.
+
+-   The page sends `party-mirror` with a message port. `connectPage` answers
+    it, and `LiveSession` copies the next frame your game draws each time the
+    page asks, at most 640 by 360 pixels and about twelve a second.
+-   It never moves the game's clock, and nothing is copied while the window
+    is closed. A copy that fails ends the picture, never the round.
+-   A game that doesn't run in `LiveSession`, or was built with an SDK before
+    0.3.2, has a "Show game" button in that window instead.
 
 ## When someone goes mid-match
 

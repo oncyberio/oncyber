@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { browserForTests } from "./test/browser.mjs";
 import {
     avatarStage,
+    castWarnings,
     idleProblems,
     pickerProblems,
     sentDoubleJump,
@@ -42,6 +43,22 @@ test("walkable worlds are tested with their own bindings", () => {
             jump: "Space",
         }
     );
+});
+
+test("a game with a cast of its own is told how to say so", (t) => {
+    const out = mkdtempSync(join(tmpdir(), "cast-"));
+    t.after(() => rmSync(out, { recursive: true, force: true }));
+    const cars = { avatars: { others: "other", why: "Racers are cars." } };
+    writeFileSync(join(out, "index.js"), "race()");
+    assert.deepEqual(castWarnings(world, out), []);
+    const [warning] = castWarnings(cars, out);
+    assert.equal(warning.code, "AVATAR_CAST");
+    assert.match(warning.message, /playAs\("cast"\)/);
+    writeFileSync(
+        join(out, "index.js"),
+        'post({type:"oncyber:game:play-as",who:"cast"})'
+    );
+    assert.deepEqual(castWarnings(cars, out), []);
 });
 
 test("the first jump and its flip must be visible to peers on separate presses before landing", () => {
