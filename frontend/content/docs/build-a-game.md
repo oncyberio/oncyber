@@ -389,10 +389,11 @@ can retrieve the source or manage versions. See `docs/games/versions.md`.
 -   Give every action in `runtime.input` a `label` people understand. The
     page's Controls list is made from them, for a keyboard, a controller
     or a finger, whichever is in use, so don't draw a help screen.
--   On OO your game has the screen to itself: over it stand only the mark
-    at the top left, which opens the menu, and the chat with the
-    microphone at the bottom left. When it needs more from the start, say
-    so with `showOnScreen(["people", "party"])` from
+-   On OO your game has nearly the whole screen: over it stand only small
+    round buttons, the menu and Cast at the top left, the account (Sign in
+    for a guest) at the top right, and the chat with the microphone at the
+    bottom left. When it needs more from the start, say so with
+    `showOnScreen(["people", "party"])` from
     `@oncyber/game-runtime/screen`. Controls always opens from the main menu.
     On Oncyber the header and the dock stay over the game: inside
     `--oncyber-safe-*` you are clear of both. See `docs/games/contract.md`.

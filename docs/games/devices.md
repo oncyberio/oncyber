@@ -95,7 +95,6 @@ const controls = bindDeviceControls(session, manifest.runtime.input, {
         group: () => (menuOpen ? null : ourBall ? "attack" : "defence"),
         sprint: "run",
         labels: { run: "Sprint" },
-        changed: (mobileGroup) => page.post("pad-layout", { mobileGroup }),
     },
 });
 ```
@@ -108,7 +107,7 @@ const controls = bindDeviceControls(session, manifest.runtime.input, {
 | `shortcuts` | A button only one group has: `{ practice: { "button-a": "pass" } }`                                                                           |
 | `omit`      | What a group leaves off the glass because a button of your own does it: `{ court: ["interact"] }`. A real controller keeps it                 |
 | `isolated`  | Groups that show their shortcuts and nothing else, such as Skip during a replay                                                               |
-| `changed`   | Called when the group changes. Tell the page as above: on OO the page draws this controller itself, and a second phone can be one too         |
+| `changed`   | Called with the group each time it changes, when something of yours follows it                                                                |
 | `haptics`   | `false` turns off the short buzz of a press                                                                                                   |
 
 -   **The face buttons show only their symbols.** L2, L1, R1 and R2 also show
@@ -133,12 +132,13 @@ const controls = bindDeviceControls(session, manifest.runtime.input, {
 **Leave it room.** The middle of the screen is for play. The score, or one
 button to set up a match, goes at the top centre. Mark the player's own
 plate `data-hud="me" data-oncyber-hud="player"` and, with the phone on its
-side, the SDK puts it at the top right, above the shoulder buttons. Make it
-at most 44 px tall and about 100 px wide, and style it with a class: an id
-in your CSS wins over the SDK. On Oncyber's site, where the header takes
-that strip, it stands beside the shoulder buttons. Held upright, the
-controller takes the bottom 45% of the screen and your plate stays where
-you put it, so put it higher.
+side, the SDK puts it at the top right: above the shoulder buttons, or
+beside them where the page's own buttons take that strip, as they do on
+Oncyber and on oo.gg. Make it at most 44 px tall and about 100 px wide, and
+style it with a class: an id in your CSS wins over the SDK. On a phone
+568 px wide show only the portrait, or it covers a score in the centre.
+Held upright, the controller takes the bottom 45% of the screen and your
+plate stays where you put it, so put it higher.
 
 Try it on the site's page at 844 x 390, 568 x 320 and upright: two thumbs
 at once, a turn of the phone in the middle of a run, and a menu opened
