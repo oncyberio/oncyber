@@ -225,6 +225,22 @@ test("content types come from the route's table", async () => {
     ).toBe("application/octet-stream");
 });
 
+test("an empty file is sent as one, with its length", async () => {
+    // As gatewayGet hands on Pinata's 204 (pinnedGateway.test.ts).
+    gateway[`${GATEWAY}assets/empty.css`] = {
+        status: 200,
+        headers: { "content-length": "0" },
+    };
+    const css = await request(["ace", CURRENT, "assets", "empty.css"]);
+    expect(css.status).toBe(200);
+    expect(css.body).toBe("");
+    expect(css.headers).toMatchObject({
+        "content-type": "text/css",
+        "content-length": "0",
+        "cache-control": "public, max-age=31536000, immutable",
+    });
+});
+
 test("the policy is read once per release, and HEAD sends no body", async () => {
     await request(["ace", CURRENT, "index.html"]);
     const head = await request(["ace", CURRENT, "assets", "a.js"], "HEAD");
