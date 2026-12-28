@@ -143,6 +143,9 @@ describe("publishing destinations", () => {
             guideForSite(guide?.body ?? "", site),
         ]) {
             expect(text).toContain("Where should I publish this?");
+            expect(text).toContain("stock /about prompt");
+            expect(text).toContain("Reuse a valid login");
+            expect(text).toContain("Build and test without signing in");
             expect(text).toContain("--site https://oo.gg");
             expect(text).toContain("--site https://www.oncyber.com");
             expect(text).toContain("keep the original site");

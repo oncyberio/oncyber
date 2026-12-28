@@ -35,7 +35,10 @@ guide the person through sign-in if needed and share the published link.
 
 ## Where to publish
 
-Before the first publish, use the creator's choice. If they haven't chosen, ask
+Build and test without signing in. When the creator is ready to publish,
+confirm the destination if the only clue is the stock /about prompt,
+which says "on Oncyber". Honor any site the creator explicitly chose.
+If the destination is unclear, ask
 "Where should I publish this? OO (oo.gg) is for games. Oncyber (oncyber.com)
 is for art, galleries and social hangouts." Wait for their answer.
 Both use the same SDK. For updates, keep the original site. If the request
@@ -47,6 +50,9 @@ Oncyber. Each site has its own accounts and sign-in. Use the same site
 for sign-in and publishing. If publishing is unavailable, explain why and
 stop. Never switch sites or publish to both without permission.
 Publishing creates a shareable draft. Homepage placement is separate.
+
+Handle the commands for the creator. Only sign in on the chosen platform.
+Reuse a valid login. If approval is needed, share the link from the CLI.
 
 A page named `docs/games/<name>.md` here is `npx oncyber docs <name>` in a
 project. Before installation use `npx oncyber@latest docs <name>` or
@@ -102,7 +108,7 @@ cd <id> && npm install
 npm install --save-dev playwright   # the check's browser (`npx playwright install chromium` only if none is installed)
 npx oncyber dev &                   # optional, to look at it yourself: it keeps running, so start it in the background
 npx oncyber check                   # builds, then checks it in a real browser; done is exit 0
-npx oncyber login --site <site>     # once: the person clicks Authorize (see 3. below)
+npx oncyber login --site <site>     # ask for approval only if needed (see 3. below)
 npx oncyber publish --site <site>   # build, check, upload and print the link
 npx oncyber live --once --note "what changed"   # into your open page, no reload (a development or preview site only)
 ```
