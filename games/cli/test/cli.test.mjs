@@ -59,6 +59,28 @@ function gameFolder(site) {
     return dir;
 }
 
+test("fit says what it needs, and that a file is not there", async () => {
+    const said = async (...argv) => {
+        const { code, text, error } = await run(["fit", ...argv]);
+        assert.notEqual(code, 0);
+        return error ?? text;
+    };
+    assert.match(await said("a.glb", "--triangles", "500"), /needs --out/);
+    assert.match(await said("a.glb", "--out", "b.glb"), /something to do/);
+    assert.match(
+        await said("a.glb", "--out", "b.glb", "--height", "tall"),
+        /--height takes a number above 0, and got: tall/
+    );
+    assert.match(
+        await said("a.obj", "--out", "b.glb", "--stand"),
+        /^oncyber: a\.obj: export it as \.glb/
+    );
+    assert.match(
+        await said("a.glb", "--out", "b.glb", "--stand"),
+        /a\.glb could not be read \(ENOENT\)/
+    );
+});
+
 test("portability checks both starters without installing, building or publishing", async () => {
     for (const [id, ...options] of [
         ["test-game"],

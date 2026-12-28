@@ -45,6 +45,12 @@ class ModelRefused extends Error {}
 /** Textures larger than this on a side are worth a warning. */
 export const LARGE_TEXTURE = 4096;
 
+/**
+ * What a phone's whole frame carries, as SCENE_BUDGETS has it
+ * (scripts/games/scene-profile.mjs). One model over it is worth a warning.
+ */
+export const PHONE_TRIANGLES = 100_000;
+
 /** Every model file under `folder`, as absolute paths. */
 export function findModels(folder) {
     const found = [];
@@ -259,6 +265,18 @@ export async function optimizeModel(path, t, { root = "", cacheDir } = {}) {
         .listExtensionsUsed()
         .map((extension) => extension.extensionName);
     const warnings = [];
+    const triangles = root_
+        .listMeshes()
+        .flatMap((mesh) => mesh.listPrimitives())
+        .reduce((sum, one) => sum + functions.getGLPrimitiveCount(one), 0);
+    if (triangles > PHONE_TRIANGLES)
+        warnings.push(
+            `${name} has ${triangles.toLocaleString(
+                "en-US"
+            )} triangles, and a phone's whole frame carries ${PHONE_TRIANGLES.toLocaleString(
+                "en-US"
+            )}. \`npx oncyber fit\` makes a lighter one`
+        );
     const isImage = (texture) => texture.getMimeType() !== "image/ktx2";
     // What is already done is left alone: meshopt meshes stay as they
     // are, KTX2 textures too. Only what is left is made light.

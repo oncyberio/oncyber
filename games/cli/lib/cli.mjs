@@ -349,6 +349,56 @@ The game's package.json names the site these talk to ("oncyber": { "site":
             return 1;
         }
     },
+    // A model from elsewhere, made to fit a game (fitModel.mjs). Works in
+    // any folder: the original need not be in the game's.
+    async fit({ args: [file], flags }, { cwd }) {
+        const { FitProblem, fitFile, fitLines } = await import(
+            "./fitModel.mjs"
+        );
+        if (flags.out === undefined)
+            throw new UsageError(
+                "oncyber fit needs --out <file.glb>: the original stays as it is",
+                "fit"
+            );
+        const number = (name) => {
+            if (flags[name] === undefined) return undefined;
+            const value = Number(flags[name]);
+            if (!(value > 0) || !Number.isFinite(value))
+                throw new UsageError(
+                    `--${name} takes a number above 0, and got: ${flags[name]}`,
+                    "fit"
+                );
+            return value;
+        };
+        const wanted = {
+            triangles: number("triangles"),
+            seenFrom: number("seen-from"),
+            height: number("height"),
+            stand: flags.stand === true,
+        };
+        if (!Object.values(wanted).some(Boolean))
+            throw new UsageError(
+                "oncyber fit needs something to do: --seen-from, --triangles, --height or --stand",
+                "fit"
+            );
+        try {
+            const result = await fitFile(
+                resolve(cwd, file),
+                resolve(cwd, flags.out),
+                wanted
+            );
+            console.log(
+                fitLines(result, { from: file, to: flags.out, wanted }).join(
+                    "\n"
+                )
+            );
+            return 0;
+        } catch (error) {
+            if (!(error instanceof FitProblem)) throw error;
+            console.error(`oncyber: ${error.message}`);
+            return 1;
+        }
+    },
     async login({ args: [code], flags }, context) {
         const site = where(context).site;
         const connection = createSite({ baseUrl: site });

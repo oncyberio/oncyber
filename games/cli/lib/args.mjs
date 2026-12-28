@@ -91,6 +91,29 @@ export const COMMANDS = {
         },
         more: "shapes",
     },
+    fit: {
+        usage: "fit <file.glb> --out <file.glb> [--seen-from <metres>] [--triangles <count>] [--height <metres>] [--stand]",
+        about: "Makes a model from elsewhere (a sculpture, a scan, a generated model) fit a game: fewer triangles, a size in metres, its origin under its middle. Writes a new file and leaves the original alone. With --seen-from it finds the count itself: as few triangles as look the same from there. Colours, textures, bones, expressions and a VRM's own data are kept. Look at the result: `npx oncyber look <file.glb>`.",
+        min: 1,
+        max: 1,
+        flags: {
+            out: true,
+            "seen-from": true,
+            triangles: true,
+            height: true,
+            stand: false,
+        },
+        help: {
+            out: "the file to write, for example public/models/statue.glb",
+            "seen-from":
+                "as few triangles as look the same from this many metres, on a phone held up. 2 for what people walk up to, 10 for what they pass",
+            triangles:
+                "the most it may draw. A phone's whole frame carries 100,000: a thing seen up close can take 5,000 to 10,000, a prop 500 to 2,000",
+            height: "how tall it is, in metres",
+            stand: "on the ground, its origin under its middle",
+        },
+        more: "models",
+    },
     login: {
         usage: "login [--code [code]] [--wait <seconds>] [--site <site>]",
         about: "Signs in to the site and saves a token for it on this machine. Opens the sign-in link in a browser and waits for the person to click Authorize. The same link works on any other device (their phone) and for a day; run again, the command picks the wait back up, so nothing is lost when a wait runs out (it then exits 3).",
@@ -296,7 +319,7 @@ export const COMMANDS = {
 };
 
 /** Commands that reach no site: `--site` on them is taken and ignored. */
-const NO_SITE = ["dev", "build", "check", "look", "docs"];
+const NO_SITE = ["dev", "build", "check", "look", "fit", "docs"];
 
 /**
  * A mistake in the command line. `command` is the command it was made on,
@@ -342,6 +365,10 @@ const VALUE = {
     args: "json",
     part: "name",
     span: "metres",
+    out: "file.glb",
+    "seen-from": "metres",
+    triangles: "count",
+    height: "metres",
     paper: "light|dark",
 };
 
@@ -491,6 +518,9 @@ export const HELP = `oncyber: build a game for Oncyber
   oncyber look <file> [export]       one thing the game draws, alone: six views
                                      on one sheet and its numbers, in seconds
                                      (a module's export, or a .glb / .vrm)
+  oncyber fit <file.glb> --out <to>  a model from elsewhere made to fit a game:
+                                     --seen-from <metres> finds the triangles it
+                                     needs; or --triangles, --height, --stand
   oncyber login                      sign in: opens a link to approve and waits
                                      (the link works on any device, for a day;
                                      run again to pick the wait back up)

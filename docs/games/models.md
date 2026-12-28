@@ -80,6 +80,46 @@ models.dispose(); // in dispose()
 -   `npx oncyber look public/models/<name>.glb` shows it before you
     place it.
 
+## Make it fit first
+
+The build makes a model smaller to download. It never removes a triangle,
+and a phone's whole frame carries 100,000 of them: a sculpture or a scan
+can spend that alone. `fit` writes a lighter copy, at the size and place a
+game expects. It needs no modelling tool:
+
+```sh
+npx oncyber fit art/statue.glb --out public/models/statue.glb \
+    --seen-from 2 --height 2.4 --stand
+```
+
+```text
+fit: art/statue.glb -> public/models/statue.glb
+  triangles  66,712 -> 21,628; the look changed by about 0.1 cm at most
+  size       1.99 m x 2.40 m x 1.34 m (wide, tall, deep)
+```
+
+-   `--seen-from` finds the triangles by itself: as few as look the same
+    from that many metres, where nothing moves by more than half a line of
+    a phone's screen. 2 for what people walk up to, 10 for what they pass.
+-   `--triangles` is a budget instead, every copy the file places counted.
+    With both, it is the most `--seen-from` may use. Below what it needs a
+    face goes first, so look at the eyes and the mouth.
+-   `--height` is in metres. `--stand` puts it on the ground with its
+    origin under its middle. Neither is for an avatar.
+-   Everything is simplified to the same error, so a small detail isn't
+    melted to save a large plain wall. Normals, colours, texture
+    coordinates, bones and expressions count towards it, and the line where
+    two materials meet moves as one.
+-   Only mesh data is written anew. Materials, images, animations, a
+    VRM's own data and extensions the command doesn't know stay as they
+    were.
+-   The original is never written over. Keep it outside `public/` (only
+    what is in there goes to visitors) and don't fit a fitted file.
+-   Always look at the result, moving too if it has bones.
+
+A thing seen both near and far can have two files, one with
+`--seen-from 20` for the distance, in a `THREE.LOD`.
+
 ## Carry it
 
 1. Put the file in the game's `public/` folder: `public/models/statue.glb`.
