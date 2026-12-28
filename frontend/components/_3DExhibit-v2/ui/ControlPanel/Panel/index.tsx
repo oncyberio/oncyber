@@ -20,6 +20,13 @@ import { Mode, usePanel } from "./../context/PanelProvider";
 
 import dynamic from "next/dynamic";
 
+const AiAvatarLayer = dynamic(
+    () => import("@features/ai-avatar/AiAvatarLayer"),
+    {
+        ssr: false,
+    }
+);
+
 import ModeMenu from "../../ModeMenu";
 
 import Interactive from "./../Intractive";
@@ -288,6 +295,17 @@ export default function DesktopControlPanel({
                     isFlyModeChatDisplayed={isFlyModeChatDisplayed}
                 />
             ) : null}
+
+            <AiAvatarLayer
+                exhibitId={exhibit?.id}
+                navmesh={(exhibit?.params as any)?.navmesh}
+                active={
+                    isPlaying &&
+                    worldMode !== "edit" &&
+                    currentTab === "" &&
+                    !isModeMenuOpen
+                }
+            />
 
             <InWorldArtworkPrompt
                 artwork={currentTab === "" && !isModeMenuOpen ? artwork : null}
