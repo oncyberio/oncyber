@@ -967,7 +967,8 @@ class Root extends Group {
         renderer.renderLists?.dispose?.();
         renderlist.reset();
         for (const type of [Raycaster.TYPES.COLLIDERS, Raycaster.TYPES.ARTWORKS,
-            Raycaster.TYPES.PORTALS, Raycaster.TYPES.FLOORS, Raycaster.TYPES.STREAMS]) {
+            Raycaster.TYPES.PORTALS, Raycaster.TYPES.LABEL,
+            Raycaster.TYPES.FLOORS, Raycaster.TYPES.STREAMS]) {
             Raycaster.unregisterAll(type);
         }
     }

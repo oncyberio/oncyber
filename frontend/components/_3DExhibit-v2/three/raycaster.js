@@ -333,6 +333,14 @@ class Raycast {
 
     unregisterAll(type) {
 
+        // The portals' label is one mesh, not a list to empty.
+        if( type === this.TYPES.LABEL ) {
+
+            this.containerLabel = null
+
+            return
+        }
+
         const container = this.getContainer( type )
 
         container.length = 0
@@ -346,7 +354,11 @@ class Raycast {
             console.warn("raycaster: calling update while active = false")
         }
 
-        if(type === this.TYPES.CAMERA_RAYCAST && Camera.current) {
+        // A space opened again can draw before the visitor's own figure is
+        // made; there is nobody to look at things for until it is.
+        const canLook = Camera.current && (IS_FIRST_PERSON || Players.main)
+
+        if(type === this.TYPES.CAMERA_RAYCAST && canLook) {
 
             this.fps = (this.fps + 1) % 3
 
@@ -536,6 +548,7 @@ class Raycast {
                 // .concat(EEDIT_MODE ? [] : this.containerFloors)
                 .concat(this.containerFutureItems)
                 .concat(this.containerComponents)
+                .filter(Boolean)
 
         // let raycastMeshes = this.containerFutureItems
 
