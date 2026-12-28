@@ -15,14 +15,15 @@
 import { join, relative, resolve } from "node:path";
 
 /**
- * The starter game: games/lantern-tag, the one game whose source is kept in
- * this repository. It is the SDK's worked example, the template `oncyber
- * new` copies and what the check tool is tested on. It is not a game the
- * site serves: it has no entry in the catalog, no committed build and no
- * saved keys the page knows. Oncyber's own games are published like anyone
- * else's, from a repository of their own (docs/games/publishing.md).
+ * The starter: games/empty-space, the one game whose source is kept in this
+ * repository. A grid floor under a black sky, where people walk around as
+ * their avatars and see each other. It is the template `oncyber new` and
+ * `pnpm games:new` copy, and what the check tool is tested on. It is not a
+ * game the site serves: it has no entry in the catalog and no committed
+ * build. Oncyber's own games are published like anyone else's, from a
+ * repository of their own (docs/games/publishing.md).
  */
-export const STARTER_ID = "lantern-tag";
+export const STARTER_ID = "empty-space";
 
 /** True when the game is a folder of its own, not games/<id>/ here. */
 export const standalone = (env = process.env) => Boolean(env.ONCYBER_GAME_DIR);

@@ -1,3 +1,5 @@
+import { MeshRows } from "./mesh";
+
 /** One writer per actor slot. Even/odd stamps prevent readers observing torn poses. */
 export const STRIDE = 11;
 export const FLAGS = 4;
@@ -15,6 +17,7 @@ export interface SharedWorldData {
     state: SharedArrayBuffer;
     poses: SharedArrayBuffer;
     voice: SharedArrayBuffer;
+    mesh?: SharedArrayBuffer;
 }
 export interface ActorPose {
     id: number;
@@ -33,16 +36,19 @@ export interface ActorPose {
     vz: number;
 }
 export function createSharedWorld(capacity: number): SharedWorldData {
-    return { capacity, state: new SharedArrayBuffer(capacity * FLAGS * 4), poses: new SharedArrayBuffer(capacity * STRIDE * 8), voice: new SharedArrayBuffer(capacity * VOICE_STRIDE * 4) };
+    const mesh = process.env.LOBBY_MESH === "1" ? MeshRows.allocate(capacity) : undefined;
+    return { capacity, state: new SharedArrayBuffer(capacity * FLAGS * 4), poses: new SharedArrayBuffer(capacity * STRIDE * 8), voice: new SharedArrayBuffer(capacity * VOICE_STRIDE * 4), mesh };
 }
 export class SharedWorld {
     readonly flags: Int32Array;
     readonly values: Float64Array;
     readonly voice: Int32Array;
+    readonly mesh?: MeshRows;
     constructor(readonly data: SharedWorldData) {
         this.flags = new Int32Array(data.state);
         this.values = new Float64Array(data.poses);
         this.voice = new Int32Array(data.voice);
+        if (data.mesh) this.mesh = new MeshRows(data.mesh);
     }
     write(p: ActorPose) {
         const f = p.slot * FLAGS,
@@ -69,6 +75,7 @@ export class SharedWorld {
         Atomics.add(this.flags, f, 1);
         Atomics.store(this.flags, f + 1, 0);
         this.voice.fill(0, slot * VOICE_STRIDE, slot * VOICE_STRIDE + VOICE_STRIDE);
+        this.mesh?.clear(slot);
         Atomics.add(this.flags, f, 1);
     }
     /** Only the coordinator may call this after the owning worker has exited. */
@@ -77,6 +84,7 @@ export class SharedWorld {
         Atomics.store(this.flags, f + 1, 0);
         Atomics.store(this.flags, f + 2, 0);
         this.voice.fill(0, slot * VOICE_STRIDE, slot * VOICE_STRIDE + VOICE_STRIDE);
+        this.mesh?.clear(slot);
         const stamp = Atomics.load(this.flags, f);
         // Advance the generation instead of resetting to zero: a reader that
         // began before a crash must not mistake a reused slot for its old pose.

@@ -1,6 +1,7 @@
 import {
     STANDARD_AVATAR_SIZE,
     lobbyAvatarScale,
+    pickedAvatarSize,
     savesPickedSize,
     spaceAvatarSize,
     visitorAvatarSize,
@@ -45,6 +46,17 @@ describe("avatar size", () => {
         );
         // A junk pick counts as none.
         expect(spaceAvatarSize(0.23, null, 0)).toBe(0.23);
+    });
+
+    it("reads the slider's far end as the smallest size, not as unset", () => {
+        expect(pickedAvatarSize(0)).toBe(0.01);
+        expect(visitorAvatarSize({ avatar_size: pickedAvatarSize(0) })).toBe(
+            0.01
+        );
+        expect(spaceAvatarSize(0.23, null, pickedAvatarSize(0))).toBe(0.01);
+        expect(pickedAvatarSize(0.55)).toBe(0.55);
+        expect(pickedAvatarSize(1.5)).toBe(1);
+        expect(pickedAvatarSize(NaN)).toBe(STANDARD_AVATAR_SIZE);
     });
 
     it("saves a picked size only where the space sets none", () => {

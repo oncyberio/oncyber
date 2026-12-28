@@ -2,7 +2,7 @@ import { GAME_MESSAGE_PREFIX } from "./contract.ts";
 import { pageOrigin } from "./pageOrigin.ts";
 
 /**
- * A game's own settings, shown by the page: "Settings" at the top of More,
+ * A game's own settings, shown by the page: "Settings" in the Oncyber menu,
  * drawn in the site's interface like every other world's. The game says
  * what can be set and hears each change; the page draws the controls.
  */

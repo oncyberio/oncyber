@@ -2,19 +2,26 @@
 
 Most people arrive with something that already runs: a three.js scene, a
 Vite or plain HTML project, maybe its own player, controls, UI or server.
-Don't rewrite it. Move it into a starter that already fits Oncyber, and
-keep everything that makes it theirs.
+If it already has the Oncyber SDK, a game manifest and a host, use its
+existing folder and site. Skip the starter. Otherwise, adapt a copy beside
+the original and keep its character, controls and working multiplayer.
 
 1. **Read their project first.** Find the entry, where the renderer is
    made, the animation loop, how files are loaded, the input listeners,
    the interface (HTML over the canvas), sound, and any networking. Note
    what Oncyber's page already does for them (the table in `docs/games/start.md`): a loading
    screen, sign-in, chat, a mute or full-screen button of their own go.
-2. **Ask the person, once, only what you can't tell from the code.** One
-   message, each question with the answer you'd pick and why:
+2. **Use the answers from the opening conversation.** If you haven't
+   asked yet, name the game you found and what you would preserve. Pick
+   up to three unresolved choices from the list below. Ask them together,
+   with a recommendation, and wait for the reply.
+    - **Devices.** Look at current bindings first. For a keyboard game
+      ask whether to add phone or gamepad support. Declare and test the
+      chosen controls with `npx oncyber docs devices`.
     - **Game or experience?** Rounds, scores or a winner make it a game
-      (`npx oncyber new <id>`); a place to be makes it an experience
-      (`npx oncyber new <id> --experience`).
+      (`"format": "match"`, `docs/games/rounds.md`); a place to be makes it
+      an experience (`"format": "world"`, `docs/games/experience.md`). Both
+      start from the same empty space.
     - **Avatars.** Use Oncyber's (each visitor arrives as their own avatar,
       with a name tag and the avatar picker, the same as the lobby), or
       keep their own character? Default: Oncyber's, unless the character
@@ -29,8 +36,8 @@ keep everything that makes it theirs.
     - **Their own multiplayer, if they have one.** Replace it with
       Oncyber's (poses for everyone, the match channel inside a party),
       or keep their server? A server of their own stays possible: declare
-      its host in `game.json` → `network` (https and wss only). Default:
-      Oncyber's, so avatars, parties and voice line up.
+      its host in `game.json` → `network` (https and wss only). Keep a working
+      server unless the author chooses to switch.
     - **Things to collect or change** (pickups, doors, scores). Each
       visitor's own, or shared? Default: each visitor's own. Shared works
       only between people in one party (`net` or the match channel);
@@ -45,8 +52,9 @@ keep everything that makes it theirs.
       answer can come (you run unattended), take the defaults above and say
       which you took when you give them the link.
 3. **Make the starter beside their project**: in the folder above
-   theirs, `npx oncyber new <id> --experience` (or without the flag for
-   a game). The id is usually their folder's name, which is taken there:
+   theirs, `npx oncyber new <id>`. It is an empty space where arriving,
+   walking, avatars and other people already work, for their world to go
+   in. The id is usually their folder's name, which is taken there:
    pick `<their-folder>-oncyber` as the id. Then copy their assets
    (models, textures, sounds) into `<id>/public/` (models in
    `public/models/`) and `npx oncyber look` each model there, to see it
@@ -68,39 +76,30 @@ keep everything that makes it theirs.
       The starter already binds W A S D, Shift and Space (jump): read
       `runtime.input` first and give their actions other keys, or drop
       the starter's binding they replace.
-    - The starter's rooftop (`createWorld` in `src/world.js`), its sky,
-      its title card in `src/ui.js` ("A rooftop at sunset") and its
-      `cyber.mypinata.cloud` network entry go when their world replaces
-      it: keep only what their place uses.
+    - The starter's grid floor and light (`createWorld` in
+      `src/world.js`) go when their world replaces them. Keep the
+      `cyber.mypinata.cloud` network entry: visitors' avatars come from
+      there.
     - Their sounds play into `context.audio.output` (`docs/games/sound.md`).
-    - Their HTML interface moves into `index.html` and `src/ui.js`, with
-      its own look kept (`src/ui.css`), inside `--oncyber-safe-*`.
+    - Their HTML interface moves into `src/ui.html` and `src/ui.js`, with
+      its own look kept (`src/ui.css`), inside `--oncyber-safe-*`. The
+      starter has none of its own to remove.
     - With Oncyber's avatars and walking, keep the starter's player,
-      camera and arrival code and put their world around it; their own
-      character can stay as the figure shown for a visitor with no avatar
-      (`createFigure` in `src/world.js`). Tell them their camera is now
+      camera and arrival code and put their world around it. A visitor
+      with no avatar wears Oncyber's guest avatar, so their own character
+      goes, or becomes someone in the world. Tell them their camera is now
       the lobby's. With their own avatars or controls, keep theirs and
       drop the starter's.
-    - Where visitors arrive (the spawn in `src/game.js`) needs about 6 m
+    - Where visitors arrive (`SPAWN` in `src/rules.js`) needs about 6 m
       of ground straight ahead that the walk is not stopped on (what
-      `constrain` in `src/world.js` keeps visitors out of): the check walks
+      `keepOnFloor` there keeps visitors on): the check walks
       the lobby's walk from there and compares the distance.
     - Their title: the page's header already shows the name, so keep
       their title as part of the place (a sign, a title card) rather than
       a second label at the top.
-    - A silent place is fine: take `audio` out of `game.json`'s
-      capabilities, and the starter's sound out where it is used
-      (`connectGameAudio`, `sound.setTalking` and `audio: sound` in
-      `src/host.js`, `createSound` in `src/game.js`, then `src/sound.js`);
-      the check then skips its sound stage.
-    - The rooftop's sculpture, if their place has none: its file
-      (`public/models/sculpture.glb`), its entry in `runtime.assets` and
-      its credit in `game.json`, its load in `src/game.js` and the
-      `sculpture` that `inspect()`, `bot.json` and `scenario.json` check.
-      Have those check something of theirs instead.
-    - Drop what the starter has that their place doesn't (the rooftop's
-      golden-hour sign and its Cinzel typeface: the host's font import,
-      its credit and its licence file), and rewrite its `README.md`.
+    - A silent place is fine: the starter makes no sound, so there is
+      nothing to take out.
+    - Rewrite the starter's `README.md` for their place.
 4. **Rewrite `BRIEF.md`** to say what it is, keeping every heading the
    starter's has (the check wants all of them filled in, and `## Inspect`
    to name every key `inspect()` returns, `position` and `arrival`

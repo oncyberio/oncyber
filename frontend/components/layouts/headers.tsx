@@ -143,7 +143,11 @@ export default function Headers({
         <Head>
             <meta
                 name="viewport"
-                content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover"
+                content={
+                    router?.pathname === "/" && router.query?.lobby !== "1"
+                        ? "width=device-width, initial-scale=1.0, viewport-fit=cover"
+                        : "width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover"
+                }
             />
             <link rel="manifest" href="/manifest.json" />
             {fontPreloadsFor(router?.pathname, router?.query?.slug).map(

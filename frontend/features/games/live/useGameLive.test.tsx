@@ -2,7 +2,7 @@
 import React, { act, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { NOTICE_ATTENTION_MS, NOTICE_OPEN_MS } from "./liveNotice";
-import { useGameLive } from "./useGameLive";
+import { useGameLive, type LiveMode } from "./useGameLive";
 
 const mockPull = jest.fn();
 const mockReport = jest.fn(async (_input: unknown) => true);
@@ -22,15 +22,21 @@ jest.mock("./gameLive", () => ({
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
-const sent: any[] = [];
 
-function Harness({ signedIn = true }: { signedIn?: boolean }) {
+function Harness({
+    signedIn = true,
+    mode = "live",
+}: {
+    signedIn?: boolean;
+    mode?: LiveMode;
+}) {
     const frame = useRef<HTMLIFrameElement>(null);
     const notice = useGameLive({
         game: "sky-hop",
         frame,
         fromGame: () => true,
-        signedIn,
+        account: signedIn ? "owner" : null,
+        mode,
     });
     return (
         <>
@@ -68,11 +74,9 @@ const fromFrame = (data: Record<string, unknown>) =>
 beforeEach(() => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     jest.useFakeTimers();
-    window.history.replaceState(null, "", "/games/sky-hop?live");
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
-    sent.length = 0;
     pull.mockReset();
     report.mockClear();
     pull.mockResolvedValue(null);
@@ -84,20 +88,22 @@ afterEach(() => {
 });
 
 test("signed in, without ?live: the page follows drafts but shows nothing until one lands", async () => {
-    window.history.replaceState(null, "", "/games/sky-hop");
-    act(() => root.render(<Harness />));
+    act(() => root.render(<Harness mode="auto" />));
     await settle();
-    expect(pull).toHaveBeenCalled();
+    expect(pull).toHaveBeenCalledWith({
+        game: "sky-hop",
+        after: 0,
+        auto: true,
+    });
     expect(chip()).toBeNull();
-    pull.mockResolvedValue({ version: 1, at: 1, url: "/draft/1" });
+    pull.mockResolvedValue({ version: 1, at: Date.now(), url: "/draft/1" });
     await pass(1000);
     expect(chip()).not.toBeNull();
 });
 
 test("without ?live, a game that isn't the visitor's stays quiet", async () => {
-    window.history.replaceState(null, "", "/games/sky-hop");
     pull.mockRejectedValue(new Error("Unknown game"));
-    act(() => root.render(<Harness />));
+    act(() => root.render(<Harness mode="auto" />));
     await settle();
     await pass(3000);
     expect(pull).toHaveBeenCalledTimes(1);
@@ -105,11 +111,57 @@ test("without ?live, a game that isn't the visitor's stays quiet", async () => {
 });
 
 test("signed out, without ?live: nothing runs", async () => {
-    window.history.replaceState(null, "", "/games/sky-hop");
-    act(() => root.render(<Harness signedIn={false} />));
+    act(() => root.render(<Harness mode="auto" signedIn={false} />));
     await settle();
     expect(chip()).toBeNull();
     expect(pull).not.toHaveBeenCalled();
+});
+
+test("a publisher signing in to the wallet test never pulls a draft", async () => {
+    pull.mockResolvedValue({ version: 8, at: Date.now(), url: "/draft/8" });
+    act(() => root.render(<Harness mode="published" signedIn={false} />));
+    act(() => root.render(<Harness mode="published" />));
+    await pass(3000);
+    expect(pull).not.toHaveBeenCalled();
+    expect(chip()).toBeNull();
+});
+
+test("a late response after sign-out never sends the previous owner's code", async () => {
+    let finish: () => void;
+    pull.mockReturnValueOnce(
+        new Promise((resolve) => {
+            finish = () =>
+                resolve({ version: 1, at: Date.now(), url: "/draft/1" });
+        })
+    );
+    act(() => root.render(<Harness mode="auto" />));
+    const send = jest.spyOn(
+        container.querySelector("iframe").contentWindow,
+        "postMessage"
+    );
+    act(() => root.render(<Harness mode="auto" signedIn={false} />));
+    finish();
+    await settle();
+    expect(chip()).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+});
+
+test("an active draft can reload and stays isolated even after sign-out", async () => {
+    act(() => root.render(<Harness mode="auto" />));
+    await settle();
+    const send = jest.spyOn(
+        container.querySelector("iframe").contentWindow,
+        "postMessage"
+    );
+    pull.mockResolvedValue({ version: 5, at: Date.now(), url: "/draft/5" });
+    await pass(1000);
+    expect(send).toHaveBeenCalledTimes(1);
+    await pass(6 * 60_000);
+    await fromFrame({ type: "oncyber:game:hello" });
+    expect(pull).toHaveBeenLastCalledWith({ game: "sky-hop", after: 4 });
+    expect(send).toHaveBeenCalledTimes(2);
+    act(() => root.render(<Harness mode="auto" signedIn={false} />));
+    expect(chip().textContent).toMatch(/Reload to play the published game/);
 });
 
 test("waiting for a draft: a chip, and what to run when it is pressed", async () => {
@@ -146,6 +198,7 @@ test("a draft lands: the card says what changed, then folds; the chip opens it a
     act(() => root.render(<Harness />));
     await settle();
     expect(chip().textContent).toBe("Draft 5 arriving");
+    expect(pull).toHaveBeenCalledWith({ game: "sky-hop", after: 0 });
     expect(card().querySelector("[data-live-note]").textContent).toBe(
         "Warmer moonlight over the courtyard"
     );

@@ -457,14 +457,33 @@ test("a profile texture that finishes after its avatar leaves is disposed", asyn
                 finish = resolve;
             })
     );
+    const onProfileReady = jest.fn();
     const avatar = await adapter.createAvatar("/profile.vrm", {
         profilePhoto: "/picture.png",
+        onProfileReady,
     });
     avatar.dispose();
     finish(texture);
     // The load now includes the portrait-recovery catch before cancellation.
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(dispose).toHaveBeenCalledTimes(1);
+    expect(onProfileReady).not.toHaveBeenCalled();
+});
+
+test("a static portrait can redraw when its profile texture arrives", async () => {
+    const THREE = require("three/webgpu");
+    const texture = new THREE.Texture();
+    jest.spyOn(THREE.TextureLoader.prototype, "loadAsync").mockResolvedValue(
+        texture
+    );
+    const onProfileReady = jest.fn();
+    const avatar = await adapter.createAvatar("/profile.vrm", {
+        profilePhoto: "/picture.png",
+        onProfileReady,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(onProfileReady).toHaveBeenCalledTimes(1);
+    avatar.dispose();
 });
 
 test("baked skin matrices reproduce native deformation in root-local space, including terminal frames", async () => {

@@ -76,11 +76,34 @@ export function listenOnce(
     return stop;
 }
 
+export const WORD_MS = 385;
+
+const readingTime = (words: number) =>
+    Math.min(25000, Math.max(3000, words * WORD_MS + 500));
+
+/** The first word starts with the bubble. Mark the rest at reading pace. */
+export function readLine(text: string, beat: () => void, done: () => void) {
+    const words = text.trim().split(/\s+/).filter(Boolean).length;
+    const duration = readingTime(words);
+    let word = 1;
+    const pulse = setInterval(() => {
+        if (++word > words) clearInterval(pulse);
+        else beat();
+    }, WORD_MS);
+    const end = setTimeout(() => {
+        clearInterval(pulse);
+        done();
+    }, duration);
+    return () => {
+        clearInterval(pulse);
+        clearTimeout(end);
+    };
+}
+
+/** Only a voice-enabled creator character can answer a spoken question aloud. */
 export function sayLine(
     text: string,
     lang: string,
-    pitch: number,
-    rate: number,
     volume: number,
     beat: () => void,
     done: () => void
@@ -88,10 +111,7 @@ export function sayLine(
     let active = true;
     const synth = window.speechSynthesis;
     let line: SpeechSynthesisUtterance | undefined;
-    const duration = Math.min(
-        25000,
-        Math.max(3000, text.split(/\s+/).length * 385 + 500)
-    );
+    const duration = readingTime(text.split(/\s+/).length);
     let timeout = setTimeout(finish, duration);
     function stop() {
         if (!active) return;
@@ -108,16 +128,13 @@ export function sayLine(
         try {
             line = new SpeechSynthesisUtterance(text);
             line.lang = lang;
-            line.rate = rate;
-            line.pitch = pitch;
             line.volume = volume;
             const voices = synth
                 .getVoices()
                 .filter((v) => v.lang.split("-")[0] === lang.split("-")[0]);
             const local = voices.filter((v) => v.localService);
             const suitable = local.length ? local : voices;
-            if (suitable.length)
-                line.voice = suitable[pitch < 1 && suitable.length > 1 ? 1 : 0];
+            if (suitable.length) line.voice = suitable[0];
             line.onboundary = (e) => {
                 if (active && e.name === "word") beat();
             };

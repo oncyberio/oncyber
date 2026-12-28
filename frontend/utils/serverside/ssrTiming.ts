@@ -16,6 +16,7 @@ export type SsrTimingStage =
     | "ssr_exhibit"
     | "ssr_destination"
     | "ssr_owner"
+    | "ssr_games"
     | "ssr_feed";
 
 type Timing = { name: SsrTimingStage; duration: number };

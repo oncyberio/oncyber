@@ -3,9 +3,11 @@
 // Advice, never a failure, and only two things, both facts the check can
 // read (docs/games/interface.md):
 //
-//   UI_STARTER  a game made from the starter still wears the starter's
-//               look: at least two of its palette, its typeface and its
-//               icon are still in the game's own files.
+//   UI_STARTER  a game made from the furnished starter (`oncyber new
+//               --experience`, a rooftop at sunset) still wears its look:
+//               at least two of its palette, its typeface and its icon are
+//               still in the game's own files. The empty starter has no
+//               look to keep.
 //   UI_PLAIN    its menu screens are built from the UI kit's plain
 //               elements (`oui-button`, `oui-panel`): Oncyber's own look,
 //               plain on purpose, not a game's.
@@ -18,12 +20,12 @@
 // count, since menus are mostly hidden at boot; touch pads and other
 // `aria-hidden` blocks don't, nor does anything inside a canvas.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 /** The kit's classes that carry its look: a control and a surface. */
 export const PLAIN_CLASSES = ["oui-button", "oui-panel"];
-/** The starter: the game `oncyber new` copies. */
-export const STARTER = "lantern-tag";
+/** The furnished starter: what `oncyber new --experience` lays on top. */
+export const STARTER = "cli/starter/experience";
 /** This many of a look's three marks still the starter's is its look. */
 export const STARTER_MARKS = 2;
 
@@ -243,17 +245,12 @@ const listed = (parts) =>
 
 /**
  * The warning for a game that still wears the starter's look. Either side
- * may be missing (the check of the starter itself, or a game with no files
- * to read): then there is nothing to say.
+ * may be missing (a game with no files to read): then there is nothing to
+ * say.
  *
  * @param {string} [page] how the reader opens the interface page.
  */
-export function starterReport(
-    starter,
-    game,
-    page = "docs/games/interface.md",
-    whose = "Lantern Tag's, drawn from a yard of lanterns at night"
-) {
+export function starterReport(starter, game, page = "docs/games/interface.md") {
     if (!starter || !game) return { marks: null, warnings: [] };
     const marks = starterMarks(starter, game);
     return {
@@ -267,7 +264,7 @@ export function starterReport(
                               marks.map(
                                   ({ mark, detail }) => `${mark} (${detail})`
                               )
-                          )}. That look is ${whose}. Draw this game's from its own world: its own colours, a typeface chosen for it, an icon that is a thing in it, and motion that fits it (${page})`,
+                          )}. That look was drawn for a rooftop at sunset. Draw this game's from its own world: its own colours, a typeface chosen for it, an icon that is a thing in it, and motion that fits it (${page})`,
                       },
                   ]
                 : [],
@@ -317,35 +314,14 @@ export async function scanInterface(page, { source, sdk, guide } = {}) {
         }
     }
     const plain = plainReport(snapshots.filter(Boolean), guide);
-    const starterFolder = sdk ? join(sdk, "games", STARTER) : "";
-    // The starter itself is Lantern Tag: its look is its own.
-    const isStarter =
-        !starterFolder || !source || resolve(starterFolder) === resolve(source);
-    // An experience starts from the starter with `oncyber new --experience`'s
-    // layer on top (games/cli/starter/experience): its look is a starter's too.
-    const layer = sdk
+    // In the repository, or beside the package's copy of it.
+    const furnished = sdk
         ? [
-              join(sdk, "games", "cli", "starter", "experience"),
+              join(sdk, "games", STARTER),
               join(sdk, "..", "starter", "experience"),
           ].find((folder) => existsSync(folder))
         : null;
-    const game = isStarter ? null : lookOf(source);
-    const reports = isStarter
-        ? []
-        : [starterFolder, layer]
-              .filter(Boolean)
-              .map((folder) =>
-                  starterReport(
-                      lookOf(folder),
-                      game,
-                      guide,
-                      folder === layer
-                          ? "the starter experience's, drawn from a rooftop at sunset"
-                          : undefined
-                  )
-              );
-    const starter = reports.find((report) => report.warnings.length) ??
-        reports[0] ?? { marks: null, warnings: [] };
+    const starter = starterReport(lookOf(furnished), lookOf(source), guide);
     return {
         screens: plain.screens,
         starter: starter.marks,

@@ -1,14 +1,105 @@
 {
-    "about": "Every message a game and the page around it exchange, as `oncyber:game:<kind>` (docs/games/contract.md). `from` is who sends it: game, page or both. `sdk` is the file under games/runtime/src that holds the game's side, `page` the file under frontend/features/games that holds the page's, with its folder (`contract/gameInput.ts`); null where that side has none. `check: true` marks a kind only `pnpm games:check` uses: its page is the check's, not the site's. `legacy: true` marks a kind only builds from before contract 2 hear. Add a kind here first: games/runtime/test/messages.test.mjs and frontend/features/games/contract/gameMessages.test.ts fail on a kind either side uses that is not listed, and on a listed kind its file no longer handles.",
+    "about": "Every message a game and the page around it exchange, as `oncyber:game:<kind>` (docs/games/contract.md). `from` is who sends it: game, page or both. `sdk` is the file under games/runtime/src that holds the game's side, `page` the file under frontend/features/games that holds the page's, with its folder (`contract/gameInput.ts`); null where that side has none. `check: true` marks a kind only `pnpm games:check` uses: its page is the check's, not the site's. `legacy: true` marks a kind only builds from before contract 2 hear. Add a kind here first: games/runtime/test/messages.test.mjs and frontend/features/games/contract/gameMessages.test.ts fail on a kind either side uses that is not listed, and on a listed kind its file no longer handles. Optional host messages are available to SDK consumers on hosts that implement them.",
     "contract": 3,
     "prefix": "oncyber:game:",
     "kinds": {
+        "moments-ready": {
+            "from": "page",
+            "sdk": "moments.ts",
+            "page": null,
+            "doc": "docs/games/moments.md",
+            "optionalHost": true
+        },
+        "moment": {
+            "from": "game",
+            "sdk": "moments.ts",
+            "page": null,
+            "doc": "docs/games/moments.md",
+            "optionalHost": true
+        },
+        "social-request": {
+            "from": "game",
+            "sdk": "commerce.ts",
+            "page": null,
+            "doc": "docs/games/social-sdk.md",
+            "optionalHost": true
+        },
+        "social-result": {
+            "from": "page",
+            "sdk": "commerce.ts",
+            "page": null,
+            "doc": "docs/games/social-sdk.md",
+            "optionalHost": true
+        },
+        "purchase": {
+            "from": "game",
+            "sdk": "commerce.ts",
+            "page": null,
+            "doc": "docs/games/commerce.md",
+            "optionalHost": true
+        },
+        "purchase-result": {
+            "from": "page",
+            "sdk": "commerce.ts",
+            "page": null,
+            "doc": "docs/games/commerce.md",
+            "optionalHost": true
+        },
+        "commerce-prepare": {
+            "from": "game",
+            "sdk": "commerce.ts",
+            "note": "A visitor is within reach of something for sale. The page may wake what a purchase needs. It never opens anything and never answers.",
+            "page": null,
+            "doc": "docs/games/social-sdk.md",
+            "optionalHost": true
+        },
         "park-teleport": {
             "from": "both",
             "sdk": null,
             "note": "Luna Luna handles this optional People action in the park's own guarded frame bridge.",
             "page": "room/useParkTravel.ts",
             "doc": "docs/games/contract.md"
+        },
+        "pad": {
+            "from": "game",
+            "sdk": "keysBrowser.ts",
+            "page": "contract/gameInput.ts",
+            "doc": "docs/games/controllers.md"
+        },
+        "haptics": {
+            "from": "page",
+            "sdk": "rumble.ts",
+            "page": null,
+            "doc": "docs/games/controllers.md",
+            "optionalHost": true
+        },
+        "pad-layout": {
+            "from": "both",
+            "sdk": "padLink.ts",
+            "page": null,
+            "doc": "docs/games/controllers.md",
+            "optionalHost": true
+        },
+        "pad-players": {
+            "from": "page",
+            "sdk": "players.ts",
+            "page": null,
+            "doc": "docs/games/controllers.md",
+            "optionalHost": true
+        },
+        "pad-motion": {
+            "from": "both",
+            "sdk": "padMotion.ts",
+            "page": null,
+            "doc": "docs/games/controllers.md",
+            "optionalHost": true
+        },
+        "pad-effects": {
+            "from": "game",
+            "sdk": "padEffects.ts",
+            "page": null,
+            "doc": "docs/games/controllers.md",
+            "optionalHost": true
         },
         "movement-hint": {
             "from": "game",
@@ -126,6 +217,13 @@
             "page": "GamePage.tsx",
             "doc": "docs/games/contract.md"
         },
+        "party-mirror": {
+            "from": "page",
+            "sdk": "page.ts",
+            "page": null,
+            "doc": "docs/games/party.md",
+            "optionalHost": true
+        },
         "match": {
             "from": "both",
             "sdk": "partyLink.ts",
@@ -143,6 +241,12 @@
             "sdk": "../../kits/physics/src/link.ts",
             "page": "room/gameMatch.ts",
             "doc": "docs/games/physics.md"
+        },
+        "room-time": {
+            "from": "both",
+            "sdk": "partyLink.ts",
+            "page": "room/gameMatch.ts",
+            "doc": "docs/games/contract.md"
         },
         "match-limit": {
             "from": "page",
@@ -313,6 +417,30 @@
             "page": "room/gameDeparture.ts",
             "doc": "docs/games/departure.md"
         },
+        "departure-cancelled": {
+            "from": "page",
+            "sdk": "departure.ts",
+            "page": "room/gameDeparture.ts",
+            "doc": "docs/games/departure.md"
+        },
+        "departure-resumed": {
+            "from": "game",
+            "sdk": "departure.ts",
+            "page": "room/gameDeparture.ts",
+            "doc": "docs/games/departure.md"
+        },
+        "scene": {
+            "from": "game",
+            "sdk": "scene.ts",
+            "page": "room/gameScene.ts",
+            "doc": "docs/games/departure.md"
+        },
+        "scene-exit": {
+            "from": "page",
+            "sdk": "scene.ts",
+            "page": "room/gameScene.ts",
+            "doc": "docs/games/departure.md"
+        },
         "voice": {
             "from": "game",
             "sdk": "voice.ts",
@@ -466,6 +594,20 @@
             "sdk": "gameMenu.ts",
             "page": "GamePage.tsx",
             "doc": "docs/games/contract.md"
+        },
+        "screen": {
+            "from": "game",
+            "sdk": "screen.ts",
+            "page": null,
+            "doc": "docs/games/contract.md",
+            "optionalHost": true
+        },
+        "play-as": {
+            "from": "game",
+            "sdk": "avatar.ts",
+            "page": null,
+            "doc": "docs/games/avatar-kit.md",
+            "optionalHost": true
         },
         "settings": {
             "from": "game",

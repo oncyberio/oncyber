@@ -119,6 +119,16 @@ export const nodeEnv = {
     // Server-only. "1" shows games before launch: their pages, static
     // builds, saved data and releases (features/games/gamesPreview.ts).
     GAMES_PREVIEW: process.env.GAMES_PREVIEW,
+    LOBBY_MESH: process.env.NEXT_PUBLIC_LOBBY_MESH,
+    // Matches from player to player (docs/games/direct.md). Unset: on, by
+    // the way the room allows. "off": the room. "relay": through TURN only.
+    // "direct": no TURN. _GAMES adds older builds tried with it, _EXCEPT
+    // keeps games on the room.
+    GAME_DIRECT: process.env.NEXT_PUBLIC_GAME_DIRECT,
+    GAME_DIRECT_GAMES: process.env.NEXT_PUBLIC_GAME_DIRECT_GAMES,
+    GAME_DIRECT_EXCEPT: process.env.NEXT_PUBLIC_GAME_DIRECT_EXCEPT,
+    // wss address of multiplayer/edge-clock. Unset: only the room's time.
+    GAME_CLOCK: process.env.NEXT_PUBLIC_GAME_CLOCK,
     // "1" says each load stage in the browser console as it happens; on by
     // itself on a Vercel preview (next.config.js). Read in
     // utils/loadTimings.ts.

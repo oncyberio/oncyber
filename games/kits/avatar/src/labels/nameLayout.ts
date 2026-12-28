@@ -9,11 +9,13 @@
 // Keep the close-up cap. Scale the distant floor with the rest of the
 // player tag so the portrait, glyphs and voice bars shrink together.
 const PLAYER_TAG_SCALE = 0.8;
+/** The lobby's tag: metres an em, before the screen clamp. */
+const LOBBY_FONT_METRES = 0.081;
 const T = {
     photoEm: 1.55,
     gapEm: 0.42,
     maxNameEm: 11,
-    fontMetres: 0.081 * PLAYER_TAG_SCALE,
+    fontMetres: LOBBY_FONT_METRES * PLAYER_TAG_SCALE,
     minPx: 9 * PLAYER_TAG_SCALE,
     maxPx: 17 * PLAYER_TAG_SCALE,
 };
@@ -248,6 +250,12 @@ export function layoutTag(
     return quads;
 }
 
+/** A player's tag is drawn between these distances from the camera, in metres. */
+export const TAG_NEAR = 0.4;
+export const TAG_FAR = 30;
+/** A tag is drawn this far toward the camera from its anchor, in metres. */
+export const TAG_PULL = 0.3;
+
 /**
  * View depth of a tag drawn `bias` metres toward the camera from a point
  * `depth` in front of it and `range` away: off the view axis the pull
@@ -271,3 +279,11 @@ export function emMetres(depth: number, pixelsPerUnit: number) {
     const clamped = Math.min(T.maxPx, Math.max(T.minPx, px));
     return clamped / pxPerMetre;
 }
+
+/**
+ * The scale to report for a chat line over a tag whose em is `emPx` pixels
+ * (`speech-at`, docs/games/voice-chat.md). The page draws the tag's twin at
+ * the lobby's size, so this is the pixels per metre at which the lobby's tag
+ * is as tall as this one: the twin starts at the size of the tag it replaces.
+ */
+export const speechScale = (emPx: number) => emPx / LOBBY_FONT_METRES;

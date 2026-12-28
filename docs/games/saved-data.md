@@ -9,17 +9,19 @@ storage of its own, so the page keeps its values and the game asks for them.
 The frame has no storage: the page keeps what a game saves. Declare each
 key in `game.json` → `saved` with a scope, a `stateVersion`, a size limit
 and a `sample`, then read and write it in the host with `connectSavedData`
-(`@oncyber/game-runtime/saved`). The starter keeps one key, the visitor's
-best round:
+(`@oncyber/game-runtime/saved`). The empty space keeps nothing, and its host
+is wired for it: add `"saved"` to `runtime.capabilities` and your keys. A
+game with rounds ([rounds.md](rounds.md)) keeps one, the visitor's best
+score:
 
 ```json
 "saved": {
-    "best": { "scope": "visitor", "stateVersion": 1, "maxBytes": 64, "sample": { "caught": 12 } }
+    "best": { "scope": "visitor", "stateVersion": 1, "maxBytes": 64, "sample": { "score": 12 } }
 }
 ```
 
 ```js
-// src/host.js, before page.hello()
+// src/host.js, before page.hello() (the starter's has all of this)
 const saved = connectSavedData({ namespace: "<id>", declared: manifest.saved });
 // ...and in the host's call(), so the game can ask by name:
 if (capability === "saved" && operation === "get") {
@@ -108,8 +110,8 @@ Where the page learns a game's keys depends on where the game lives:
     `pnpm games:new`): `node scripts/games/saved-data.mjs sync` writes its
     keys to `frontend/features/games/saved/savedData.declared.json`, the
     one place the page and the server learn a catalogued game's keys. The
-    file is empty as committed, since no game is kept in the repository,
-    and the starter's keys are not in it.
+    file is empty as committed, since no game is kept in the repository
+    and the starter saves nothing.
 
 ## Scopes
 
@@ -213,8 +215,9 @@ string. A key with one of those names should migrate from 0.
 
 Create it before `hello`, next to the page client, and keep it in the host:
 the game module has no way to the page, so it reads and writes through a
-host service. The starter (`oncyber new`) does this for one key, `best`,
-the visitor's best round.
+host service. The starter's `src/host.js` has it already. The rounds example
+uses it for one key, `best`, the visitor's best score
+(`docs/games/examples/rounds/src/play.js`).
 
 ```js
 // src/host.js, beside connectPage() and before page.hello()
@@ -243,13 +246,13 @@ async function call(capability, operation, value) {
 const answer = await services
     .call("saved", "get", { key: "best" }, signal)
     .catch(() => null);
-const caught = Number(answer?.value?.caught) || 0; // what comes back is input
+const best = Number(answer?.value?.score) || 0; // what comes back is input
 const read = Boolean(answer) && answer.outcome !== "unavailable";
 
 // Later, when a round ends. Never over a best that only failed to load.
-if (read && score > caught)
+if (read && score > best)
     void services
-        .call("saved", "set", { key: "best", value: { caught: score } }, signal)
+        .call("saved", "set", { key: "best", value: { score } }, signal)
         .catch(() => {});
 ```
 

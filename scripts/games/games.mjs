@@ -43,7 +43,7 @@ import { scanInterface } from "./interface-check.mjs";
 import { soundHarness, soundStage } from "./sound-check.mjs";
 import { runSavedDataStage, savedFreshVisitor, savedStaticFindings } from "./saved-data.mjs";
 import { MOTION_OFFER, motionHarness, serveMotion } from "./motion-page.mjs";
-import { describeProcess, processStage } from "./process.mjs";
+import { describeBodies, describeProcess, processStage } from "./process.mjs";
 import { listingStage } from "./listing.mjs";
 import { networkStage, REPORT_PATH } from "./networkCheck.mjs";
 import { checkHealth, healthHarness } from "./health-stage.mjs";
@@ -55,6 +55,7 @@ import { RELEASE_REPORTS } from "./releases/storage.mjs";
 import { gameOut, gameReports, gameSource, shown, standalone } from "./layout.mjs";
 import { FIRST_VISIT, OWN_VISIT, STAGE_PAGE, checkJobs, failedLines as failedStageLines, firstOf, launchBrowser, launchProblem, onlyStages, slots, stageLine } from "./stages.mjs";
 import { silentGame, thrownFinding, thrownIn, thrownLines, thrownPlaces } from "./thrown.mjs";
+import { matchmakingWarnings } from "./matchmaking-check.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const [command, id, ...flags] = process.argv.slice(2);
@@ -102,8 +103,6 @@ const manifest = JSON.parse(readFileSync(join(source, "game.json"), "utf8"));
 // Games on the lifecycle play their scenario; others only prove they boot,
 // which passes only for a game the catalog doesn't list (contract-check.mjs).
 const lifecycle = Boolean(manifest.runtime) && existsSync(join(source, "scenario.json"));
-// Outside the repository there is no catalog to be listed in: the game is going to be published, so it is held to the contract.
-const contract = contractFindings({ root, id, manifest, source, ...(outside || command === "publish" ? { listed: true } : {}) });
 
 // Match results: what the run must report (docs/games/results.md).
 const results = resultsPlan(manifest);
@@ -211,7 +210,7 @@ ${loadingHarness}
 </script>
 <script>${harnessScript(id, visit)}</script>${soundHarness(id)}${healthHarness}`;
 
-function serve() {
+function serve(contract) {
     const server = createServer((req, res) => {
         const url = new URL(req.url, "http://localhost");
         if (network.handle(req, res)) return;
@@ -254,6 +253,8 @@ async function check() {
     // Asset rights: every shipped file credited, under an allowed licence (credits.mjs). Before the files are listed: the credits.json it writes is one of the release's files.
     const rights = existsSync(join(out, "index.html")) ? await checkCredits(id) : null;
     const files = bundleFiles();
+    // Outside the repository the game is going to be published, so it is held to the contract.
+    const contract = contractFindings({ root, id, manifest, source, files, ...(outside || command === "publish" ? { listed: true } : {}) });
     const scan = staticScan(files);
     scan.findings.push(...contract.findings);
     const uiSeparation = contract.gameplayScan?.uiSeparation === "passed" ? "passed" : "failed";
@@ -269,7 +270,7 @@ async function check() {
         const text = m.text(), url = m.location?.()?.url;
         return /^Failed to load resource/.test(text) && url && !text.includes(url) ? `${text}: ${url.replace(/^http:\/\/127\.0\.0\.1:\d+/, "")}` : text;
     };
-    const server = await serve();
+    const server = await serve(contract);
     // Every stage loads the game from here, also when `--only` skips the first visit.
     network.serving(server.address().port);
     const errors = [], pageErrors = [];
@@ -361,7 +362,12 @@ async function check() {
             // Field health (docs/games/field-health.md), on the live game: an error thrown after ready reaches the page; a disabled game stays paused.
             if (!thrown) health = await stage("health", () => checkHealth(page, { id, manifest, files, ready: Boolean(report || readyAt), prefix: greeted?.prefix }), (result) => ({ status: result.findings.length ? "failed" : "passed", detail: firstOf(result.findings) }));
             // The trip back to the lobby (docs/games/departure.md), on the page the scenario played in: it ends that visit.
-            if (report && !thrown && manifest.departure === "matched") report.stages.push(await stage("departure", () => checkDeparture({ page, browser, id, prefix: greeted?.prefix, title: manifest.name ?? id, shots: join(source, ".check"), lobbyUrl }), (result) => ({ status: result.status, detail: result.error ? String(result.error).slice(0, 140) : "" })));
+            if (report && !thrown && manifest.departure === "matched") {
+                const departure = await stage("departure", () => checkDeparture({ page, browser, id, prefix: greeted?.prefix, title: manifest.name ?? id, shots: join(source, ".check"), lobbyUrl }), (result) => ({ status: result.status, detail: result.error ? String(result.error).slice(0, 140) : "" }));
+                report.stages.push(departure);
+                if (departure.status === "passed" && !departure.departure?.calledOff)
+                    (report.warnings ??= []).push({ code: "DEPARTURE_RESUME", message: "Supply resume to createDeparture so play can continue if a trip is cancelled." });
+            }
             // Results the scenario's visit posted, its departure included.
             posted = report ? await page.evaluate(() => window.__results ?? []) : [];
             page.removeAllListeners();
@@ -500,6 +506,7 @@ async function check() {
         ];
         const failed = found.length > 0 || [...ended.values()].includes("failed");
         for (const line of devices?.lines ?? []) console.log(line);
+        for (const warning of [...(safeArea?.warnings ?? []), ...(devices?.warnings ?? []), ...(avatars?.warnings ?? [])]) console.log(`  warning ${warning.code}: ${warning.message}`);
         for (const finding of found) console.log(`  ${finding.code}: ${finding.message}`);
         if (failed) for (const line of failedLines()) console.log(line);
         console.log(`${id}: ${["static", ...only].join(", ")} ${failed ? "failed" : "passed"} in ${Math.round((Date.now() - checkStarted) / 1000)} s. Not the whole check: \`${again}\` is what a publish needs.`);
@@ -551,8 +558,8 @@ async function check() {
         social,
         safeArea,
         party: { status: party.status, ms: party.ms, ...party.detail },
-        // Advice that never blocks: an interface that is the starter's or the kit's plain one (interface-check.mjs), and what the scene costs.
-        warnings: [...ui.warnings, ...scene.warnings],
+        // Advice that never blocks: an interface that is the starter's or the kit's plain one (interface-check.mjs), what the scene costs, and a hiss under the game (sound-check.mjs).
+        warnings: [...ui.warnings, ...scene.warnings, ...matchmakingWarnings(out, manifest), ...(safeArea?.warnings ?? []), ...(devices?.warnings ?? []), ...(avatars?.warnings ?? []), ...(report?.warnings ?? [])],
         scene: { ...scene, warnings: undefined },
         ui: { screens: ui.screens, starter: ui.starter ?? null },
         // Console errors are reported, not blocking: games load avatars and
@@ -599,6 +606,7 @@ async function check() {
     for (const line of describeSafeArea(safeArea)) console.log(`  ${line}`);
     if (saved.keys) console.log(`  saved data: ${saved.status} · ${saved.keys} key(s), ${saved.runs.length} boots`);
     console.log(`  ${describeProcess(result.process)}`);
+    for (const line of describeBodies(result.process.bodies)) console.log(`  ${line}`);
     for (const warning of [...warnings, ...result.warnings]) console.log(`  warning ${warning.code}: ${warning.message}`);
     for (const line of devices?.lines ?? []) console.log(line);
     if (locomotion) console.log(`  locomotion: ${locomotion.status}` + (locomotion.metres != null ? ` · walked ${locomotion.metres} m in ${locomotion.seconds} s (the lobby: ${locomotion.lobbyMetres} m)` : "") + (locomotion.camera ? ` · camera on the drawn pose ${locomotion.camera.onDrawnPose} frames, on whole steps ${locomotion.camera.onWholeSteps}` : ""));

@@ -29,10 +29,10 @@ import { sdk } from "../lib/paths.mjs";
 function sample(t) {
     const dir = mkdtempSync(join(tmpdir(), "game-versions-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
-    const id = "lantern-tag";
+    const id = "empty-space";
     mkdirSync(join(dir, "src"));
     mkdirSync(join(dir, ".oncyber"));
-    cpSync(sdk("games/lantern-tag/game.json"), join(dir, "game.json"));
+    cpSync(sdk("games/empty-space/game.json"), join(dir, "game.json"));
     writeFileSync(
         join(dir, "package.json"),
         JSON.stringify({ oncyber: { id } })
@@ -148,7 +148,7 @@ test("real checked release uses stage, sends only missing source, supports pull 
                 return {
                     version: 2,
                     release: requested.check.release,
-                    url: "/games/lantern-tag?version=2",
+                    url: "/games/empty-space?version=2",
                 };
             case "sourceRead":
                 return {
@@ -196,7 +196,7 @@ test("real checked release uses stage, sends only missing source, supports pull 
     assert.equal(requested.check.uiSeparation, "passed");
     assert.equal(requested.version.expected, null);
     assert.equal(requested.version.message, "Make flowers taller");
-    assert.equal(result.link, "https://site.test/games/lantern-tag?version=2");
+    assert.equal(result.link, "https://site.test/games/empty-space?version=2");
     assert.equal(book.live, 1);
     assert.ok(!rpc.includes("begin"));
     assert.equal(rpc.filter((m) => m === "sourceWrite").length, 1);

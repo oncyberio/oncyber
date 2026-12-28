@@ -68,3 +68,6 @@ Dockerfile
 
 # Streamed room files made locally by prepareStreamedRoom.mjs
 /public/ktx-stream/
+
+# Color variants generated from bundled Regulars before dev and build
+/public/models/regulars/shirts/

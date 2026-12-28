@@ -16,6 +16,7 @@ import {
     touchLayout,
 } from "../src/devices.ts";
 import { checkProfile, deviceAct } from "../src/deviceCheck.ts";
+import { bindUiControls, takeUiControl } from "../src/uiControls.ts";
 
 const input = {
     up: {
@@ -395,6 +396,7 @@ function phoneDom(t) {
         removeAttribute(name) {
             this.attributes.delete(name);
         }
+        hidden = false;
         append() {}
         remove() {}
         setPointerCapture() {}
@@ -541,4 +543,134 @@ test("standard movement actions get icons, custom captions stay text", async (t)
         "run"
     );
     mixed.dispose();
+});
+
+test("the controls stand right above what the page covers", async (t) => {
+    const { bindDeviceControls } = await import("../src/deviceControls.ts");
+    const { styles } = phoneDom(t);
+    const controls = bindDeviceControls({ action() {} }, input);
+    controls.showTouch();
+    const bottoms = [
+        ...styles().matchAll(/--oncyber-controls-bottom:([^;]*);/g),
+    ];
+    assert.equal(bottoms.length, 1, "one place, on every size of screen");
+    assert.match(bottoms[0][1], /--oncyber-safe-bottom/);
+    for (const [, px] of bottoms[0][1].matchAll(/(\d+)px/g))
+        assert.ok(Number(px) < 40, `${px}px is out of a thumb's reach`);
+    controls.dispose();
+});
+
+test("buttons that change with the game: only those asked for, held ones let go", async (t) => {
+    const { bindDeviceControls } = await import("../src/deviceControls.ts");
+    const { nodes, buttons } = phoneDom(t);
+    const held = {};
+    const controls = bindDeviceControls(
+        { action: (name, value) => (held[name] = value) },
+        {
+            shoot: { touch: "button:Shoot" },
+            pass: { touch: "button:Pass" },
+            tackle: { touch: "button:Tackle" },
+            chase: { touch: "button:Chase" },
+        }
+    );
+    const shown = () =>
+        ["shoot", "pass", "tackle", "chase"].filter(
+            (name) => !buttons.get(name).hidden
+        );
+    // Asked for before a first touch has built them.
+    controls.showButtons(["shoot", "pass"]);
+    controls.showTouch();
+    assert.deepEqual(shown(), ["shoot", "pass"]);
+    assert.ok(buttons.get("shoot").attributes.has("data-oncyber-first"));
+    const down = (name, id) =>
+        buttons
+            .get(name)
+            .dispatchEvent(
+                Object.assign(new Event("pointerdown"), { pointerId: id })
+            );
+    down("shoot", 1);
+    assert.equal(held.shoot, 1);
+    // The ball is lost with a thumb still down.
+    controls.showButtons(["tackle", "chase"]);
+    assert.deepEqual(shown(), ["tackle", "chase"]);
+    assert.equal(held.shoot, 0, "what was held is let go of");
+    assert.equal(held.tackle, undefined, "and it is no tackle");
+    assert.ok(!buttons.get("shoot").attributes.has("data-oncyber-first"));
+    assert.ok(buttons.get("tackle").attributes.has("data-oncyber-first"));
+    down("tackle", 2);
+    assert.equal(held.tackle, 1);
+    controls.showButtons(["tackle", "chase"]);
+    assert.equal(held.tackle, 1, "the same again changes nothing");
+    controls.showButtons(null);
+    assert.equal(shown().length, 4);
+    assert.equal(held.tackle, 1, "it is still there, and still held");
+    assert.ok(
+        !nodes.get("data-oncyber-buttons").attributes.has("data-oncyber-some")
+    );
+    controls.dispose();
+});
+
+test("a press that a button on screen takes has arrived", async () => {
+    const clicks = [];
+    const button = {
+        // Draws no key: this test has no page to draw it in.
+        getAttribute: (name) => (name === "data-control-key" ? "off" : "jump"),
+        setAttribute() {},
+        removeAttribute() {},
+        contains: () => false,
+        closest: () => null,
+        querySelector: () => null,
+        getClientRects: () => [{}],
+        getBoundingClientRect: () => ({ width: 80, height: 40 }),
+        click: () => clicks.push("jump"),
+    };
+    const had = {
+        getComputedStyle: globalThis.getComputedStyle,
+        MutationObserver: globalThis.MutationObserver,
+    };
+    globalThis.getComputedStyle = () => ({ visibility: "visible" });
+    globalThis.MutationObserver = undefined;
+    const controls = bindUiControls({
+        input: { jump: {} },
+        root: {
+            ownerDocument: { activeElement: null, querySelectorAll: () => [] },
+            querySelectorAll: () => [button],
+        },
+    });
+    try {
+        const session = await entered();
+        const reached = [];
+        const original = session.action.bind(session);
+        session.action = (action, value) => {
+            reached.push([action, value]);
+            original(action, value);
+        };
+        let handler;
+        const act = deviceAct(session, "gamepad", {
+            post({ id, action, value }) {
+                // What the SDK's input does with a press.
+                if (!takeUiControl(action, value))
+                    session.action(action, value);
+                queueMicrotask(() =>
+                    handler({
+                        type: "oncyber:check-input-done",
+                        id,
+                        error: null,
+                    })
+                );
+            },
+            listen(h) {
+                handler = h;
+                return () => {};
+            },
+            wait: async () => {},
+        });
+        await act("jump", 1);
+        await act("jump", 0);
+        assert.deepEqual(clicks, ["jump"]);
+        assert.deepEqual(reached, [["jump", 0]]);
+    } finally {
+        controls.dispose();
+        Object.assign(globalThis, had);
+    }
 });

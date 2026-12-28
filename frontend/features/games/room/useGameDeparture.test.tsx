@@ -46,7 +46,7 @@ const view = {
     fov: 50,
 };
 
-function mount(inParty = true) {
+function mount(inParty = true, ready = true) {
     const posted: any[] = [];
     const relayed: unknown[] = [];
     const gameWindow = { postMessage: (message: any) => posted.push(message) };
@@ -61,7 +61,7 @@ function mount(inParty = true) {
             // GamePage's postGame: the kind, in the form the game speaks.
             post: (kind, data = {}) =>
                 gameWindow.postMessage({ type: `ace:${kind}`, ...data }),
-            ready: true,
+            ready,
             room,
             inParty,
             name: "Ada",
@@ -181,4 +181,28 @@ test("messages that are not the game's are ignored", async () => {
     });
     await act(async () => {});
     expect(push).not.toHaveBeenCalled();
+});
+
+test("leaving before the game loads needs no last frame", async () => {
+    const { posted, api } = mount(false, false);
+    act(() => api().leave());
+    await act(async () => {});
+    expect(posted).toEqual([]);
+    expect(push).toHaveBeenCalledWith("/?lobby=1");
+});
+
+test("a cancelled route restores the current game and allows another exit", async () => {
+    push.mockResolvedValueOnce(false);
+    const { fromGame, posted, api } = mount(false);
+    act(() => api().leave());
+    fromGame("departure-ready", { view });
+    await act(async () => {});
+    expect(posted).toContainEqual({ type: "ace:departure-cancelled" });
+    expect(api().leaving).toBe(false);
+    act(() => api().leave());
+    expect(api().leaving).toBe(true);
+    fromGame("departure-resumed");
+    await act(async () => {});
+    expect(api().leaving).toBe(false);
+    expect(push).toHaveBeenCalledTimes(1);
 });

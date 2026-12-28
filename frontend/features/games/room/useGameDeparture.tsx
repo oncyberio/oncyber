@@ -37,10 +37,15 @@ export function useGameDeparture(options: {
     const [leaving, setLeaving] = useState(false);
     const [offer, setOffer] = useState<PartyLeaveOffer | null>(null);
     const reason = useRef<DepartureReason>("self");
+    const navigation = useRef(0);
     const departure = useRef<ReturnType<typeof createGameDeparture>>();
     departure.current ||= createGameDeparture({
         post: (kind, data = {}) => latest.current.post(kind, data),
         ready: () => latest.current.ready,
+        resumed: () => {
+            navigation.current++;
+            setLeaving(false);
+        },
     });
 
     useEffect(() => {
@@ -52,6 +57,7 @@ export function useGameDeparture(options: {
         };
         window.addEventListener("message", receive);
         return () => {
+            navigation.current++;
             window.removeEventListener("message", receive);
             departure.current.cancel();
         };
@@ -75,7 +81,21 @@ export function useGameDeparture(options: {
             announcePartyLeave((data) => room.relay(data), name);
         // In a lobby trip the bridge runs `depart` below, then goes back.
         if (requestLobbyDestinationBack()) return;
-        void departure.current.stage(why).then(() => router.push("/?lobby=1"));
+        const attempt = ++navigation.current;
+        const cancel = () => {
+            if (navigation.current !== attempt) return;
+            departure.current.callOff();
+            setLeaving(false);
+        };
+        void departure.current.stage(why).then(async () => {
+            // Back also works during loading, before a frame can be staged.
+            if (navigation.current !== attempt) return;
+            try {
+                if ((await router.push("/?lobby=1")) === false) cancel();
+            } catch {
+                cancel();
+            }
+        });
     });
 
     return {

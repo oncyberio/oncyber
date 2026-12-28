@@ -12,7 +12,7 @@ in the command does either.
 
 This page is the contract between the command (`games/cli/`) and the site.
 Every game the site serves is published this way: the repository holds the
-SDK and its starter, `games/lantern-tag`, and no game of the site's own
+SDK and its starter, `games/empty-space`, and no game of the site's own
 (below, "Games of the site's own"). The starter still builds, checks and
 publishes in place with `pnpm games:publish` ([releases.md](releases.md)).
 
@@ -30,6 +30,13 @@ The CLI and the site both test the original reports in
 `games/cli/test/fixtures/portable-v1.json`. Keep those examples unchanged
 and add cases alongside them when extending the contract.
 
+### Bringing an older game up to date
+
+An older game gains new SDK features only when it asks for them. For
+controllers: `npm install --save-dev oncyber@latest`, `npx oncyber
+controller`, agree the buttons with the developer, `npx oncyber controller
+--write`, then publish as usual ([controllers.md](controllers.md)).
+
 ## Optional version history
 
 On hosts running the versioning API, follow [Game versions](versions.md) to
@@ -39,11 +46,13 @@ The loop below still applies before that first snapshot.
 
 ## The loop
 
-Games are published to oncyber.io. A new game names that site in its
-`package.json`, so no command needs to be told.
+A new game names oncyber.io in its `package.json`, so no command needs to be
+told. For a game that belongs on https://oo.gg, make it with
+`npx oncyber@latest new my-game --site oo`, or add `--site oo` to a command
+([below](#which-site-a-command-talks-to)).
 
 ```sh
-npx oncyber@latest new my-game   # a working starter game in ./my-game
+npx oncyber@latest new my-game   # an empty space to build on, in ./my-game
 cd my-game && npm install
 npx oncyber dev                  # the game alone, on a local port
 npx oncyber check                # builds, then the same checks as pnpm games:check
@@ -70,9 +79,10 @@ a publish.
 
 The first of these that is set:
 
-1. `--site <name or URL>` on the command: `beta` (the preview of the
+1. `--site <name or URL>` on the command: `oncyber`, `oo`
+   (https://oo.gg; before 0.3.2 write the URL), `beta` (the preview of the
    `dev` branch, https://oncyber-git-dev-oncyber.vercel.app, for trying
-   the SDK before it reaches oncyber.io), `oncyber`, `local`
+   the SDK before it reaches oncyber.io), `local`
    (`http://localhost:13000`, a development server) or a URL.
 2. `ONCYBER_BASE_URL` in the environment.
 3. The game's own `package.json`: `"oncyber": { "site": "oncyber" }`. The
@@ -81,6 +91,10 @@ The first of these that is set:
    writes another one.
 4. The site of the last sign-in on this machine.
 5. `https://oncyber.io`.
+
+oo.gg has accounts, games and "My games" of its own. A game keeps its id
+there and has an address at the root: `https://oo.gg/my-game`, or
+`https://oo.gg/sky-run` once `link` gives it that name.
 
 A command that talks to a site says which one, and why when it was not
 asked on the command line. Each site keeps its own saved login, so
@@ -196,10 +210,14 @@ Input:
     or end in `-party` (those spell party rooms). Free, or already owned by
     this account.
 -   `manifest` contains the game's `game.json`, at most 64 KiB. The site
-    reads its [saved keys](saved-data.md), shared play settings and
-    device claims. If the manifest or listing claims a controller, the
-    site requires a passing gamepad result and standard bindings in
-    `runtime.input`. The listing is `entry`.
+    checks its [saved keys](saved-data.md), shared play settings, device
+    claims and any [declared products](social-sdk.md#declare-products-in-gamejson).
+    If the manifest or listing claims a controller, the site requires a
+    passing gamepad result and standard bindings in `runtime.input`.
+    Each `commerce.products` entry needs an `image` path to a nonempty PNG,
+    JPEG or WebP in `files`. Product names, prices and image paths follow
+    the live revision through promotion and rollback. The site chooses
+    the payout route. The listing is `entry`.
 -   `entry`: the listing built from it, as `pnpm games:catalog` builds one.
     The site validates every field with the listing's rules
     ([listing.md](listing.md)) and keeps only these:
@@ -278,20 +296,16 @@ release.
 | Mode      | The command sends                                     | Releases are kept in                        | For                                        |
 | --------- | ----------------------------------------------------- | ------------------------------------------- | ------------------------------------------ |
 | `site`    | each file to the site, with the session token         | the local releases folder                   | a development server, or a self-hosted one |
-| `storage` | each file to its own signed address in the storage    | the site's Firebase Storage bucket, private | production: a host with no disk of its own |
-| `pinata`  | one archive to a signed address (off, and unverified) | IPFS, read through a gateway                | later                                      |
+| `pinata` | one signed CAR upload | Public IPFS through the configured gateway | hosted public releases |
+| `storage` | files to individual signed addresses | private bucket | self-hosted opt-in |
 
-A server answers with the first of these that it has:
-
-1. `storage`, when `GAMES_PUBLISHING_STORAGE=on` and a bucket is
-   configured. This is how a development server, which has a releases
-   folder, is made to use its bucket.
-2. `site`, when it has a local releases folder (`GAMES_RELEASES_DIR`; on by
-   default on the development server).
-3. `storage`, when a bucket is configured (`GAMES_STORAGE_BUCKET`, or else
-   the Firebase project's `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`) and
-   `GAMES_PUBLISHING_STORAGE` is not `off`.
-4. `pinata`, when a person switched it on (`GAMES_PUBLISHING_PINATA=car`).
+1. Set `GAMES_PUBLISHING_PINATA=car` to require Pinata, even on a host with
+   a local directory. Missing credentials or a bad gateway block publishing.
+2. A self-hosted server can explicitly select `GAMES_PUBLISHING_STORAGE=on`
+   with a bucket. A configured Firebase bucket alone never enables new uploads.
+3. Otherwise a local releases folder wins. Development uses one by default.
+4. Without a local folder, a Pinata key and gateway enable IPFS. Use
+   `GAMES_PUBLISHING_PINATA=off` to disable it.
 
 With none of them, `begin` is refused with "Publishing is not available on
 this server".
@@ -384,12 +398,28 @@ Mode `pinata`: the site hands the command a short-lived address from its own
 Pinata account, and the command uploads the release folder there directly,
 so large files never pass through the site. `finish` then reads every file
 back through the gateway and compares hashes before anything is registered.
+The card's picture goes in the same folder, at `thumbnail.jpg`. `finish`
+takes it when it is a JPEG of at most 512 KiB. Commands before 0.3.3 don't
+send it, and their games are published without a picture.
 
-**This mode is off, and has never run against Pinata.** The site answers
-with it only when a person sets `GAMES_PUBLISHING_PINATA=car` on a server
-that has `PINATA_JWT_KEY` and `GAMES_RELEASES_GATEWAY` and no releases
-folder; otherwise such a server refuses `begin`. The command may refuse an
-upload of mode `pinata`. Its provisional shape:
+It takes the server-only `PINATA_JWT_KEY` gallery uploads already use, and
+nothing else: games then go to that account and are read through the gateway
+gallery uploads are read through, `https://cyber.mypinata.cloud`. A site
+with a Pinata account of its own names its gateway in
+`GAMES_RELEASES_GATEWAY` (an HTTPS origin). That gateway must serve web
+pages, and answer the site's servers without a key or a list of allowed
+hosts. Pinata's [limits](https://docs.pinata.cloud/account-management/limits)
+ask for a custom domain on a gateway that serves HTML, so ask yours for a
+page first. Pinata requires a [paid plan for CAR uploads](https://docs.pinata.cloud/files/uploading-files).
+Configure quotas and restrict `GAMES_PUBLISHING` to test accounts during
+rollout. Use a CLI built from this revision or a newer package that supports
+CAR uploads. Older clients refuse this mode.
+
+**Public means anyone with the CID can read the build.** Unlisting removes
+discovery on this site and cannot recall copies on IPFS. A private
+[version](versions.md) never goes there: its build is kept in the site's
+private bucket (mode `storage`) or its local folder, also when public games
+go to IPFS. The server returns
 
 ```json
 {
@@ -400,12 +430,11 @@ upload of mode `pinata`. Its provisional shape:
 }
 ```
 
-Pinata documents signed upload addresses for one file, and says its
-current upload endpoint takes no folders, so the release folder (with its
-`oncyber-release.json`) would travel as one CAR file: one multipart `POST`
-to `url` with fields `file`, `network=public` and `car=true`. The command
-then calls `finish` with the folder's CID as `address`. See "Not verified"
-below.
+The CLI creates one directory from the checked files and posts a CAR to
+the signed upload URL. It checks the returned CID against the local root
+before calling `finish`. A pending gateway response retries verification
+without uploading twice. The page still uses the sandboxed release route.
+Allow for gateway traffic, site delivery and metadata reads.
 
 ### `finish`
 
@@ -423,7 +452,9 @@ with the hash `begin` listed, writes the game's record, and answers:
 ```
 
 An upload finishes once. Publishing a release the game already lists makes
-it the current one again and stores nothing.
+it the current one again and stores nothing. In mode `pinata` it is served
+from the folder just uploaded from then on, unless that would lose its
+picture. That is also how a game kept in the bucket moves to IPFS.
 
 In mode `storage`, `finish` is where the work is: every file is read from
 the bucket once to hash it (Cloud Storage keeps an MD5 and a CRC32C of an
@@ -620,7 +651,11 @@ site: published from any other account, the game is an ordinary one.
     never changes.
 -   `GAMES_DISABLED` stops a registered game like any other.
 -   An account may hold at most 10 games and publish at most 20 releases a
-    day (UTC), and may begin at most 60 uploads a day.
+    day (UTC), and may begin at most 60 uploads a day. A game that was taken
+    down keeps its place. Site admins publish Oncyber's own games, and may
+    hold 50. On the `dev` preview only, site admins updating their own
+    existing games may publish up to 60 releases within the same 60-upload
+    budget.
 -   A registered game never takes a catalogued game's id, its rooms or its
     saved data: the id is refused, the rooms are made from the id by the
     site, and what it saves is kept under its own id, one value per visitor
@@ -650,10 +685,12 @@ site: published from any other account, the game is an ordinary one.
 | `GAMES_PREVIEW`            | `1` shows game pages outside the development server; publishing follows it.                                                 |
 | `GAMES_RELEASES_DIR`       | The local releases folder, where mode `site` stores. On by default on the development server.                               |
 | `GAMES_DISABLED`           | The kill switch ([field-health.md](field-health.md)): `<id>` or `<id>@<release>` stops a registered game.                   |
-| `GAMES_PUBLISHING_STORAGE` | Mode `storage`: unset uses the bucket where there is no releases folder; `on` uses it even where there is one; `off` never. |
+| `GAMES_PUBLISHING_STORAGE` | Explicit `on` enables bucket writes. Blank retains legacy reads. `off` disables reads too. |
 | `GAMES_STORAGE_BUCKET`     | The bucket for mode `storage`. Unset: the Firebase project's bucket, `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`.                 |
 | `FIREBASE_ADMIN_*`         | The service account that signs the upload addresses and reads and writes the bucket. Server-only.                           |
-| `GAMES_PUBLISHING_PINATA`  | `car` switches mode `pinata` on. Not verified; leave unset.                                                                 |
+| `GAMES_PUBLISHING_PINATA` | `car` requires Pinata. Blank permits it without a local folder. `off` disables it. |
+| `PINATA_JWT_KEY`           | The key gallery uploads use. Mode `pinata` stores games in the same account. Server-only.                                   |
+| `GAMES_RELEASES_GATEWAY`   | The gateway games on IPFS are read through. Blank: the one gallery uploads are read through.                                |
 | `SECRET_JWT_KEY`           | Signs the session tokens the command sends.                                                                                 |
 
 The code: the rules in `frontend/features/games/publish/publishedGames.ts`, the
@@ -732,7 +769,7 @@ run these.
 
 6. **Switch it on.** On the server: games on (no `GAMES_PREVIEW=0`), `GAMES_PUBLISHING`
    if anyone but any signed-in account is to publish (a list of account
-   ids, or `off` for admins only), the bucket's name as above, and no
+   ids, or `off` for admins only), `GAMES_PUBLISHING_STORAGE=on`, the bucket name, and no
    `GAMES_RELEASES_DIR`. `begin` then answers with mode `storage`.
 7. **Try it once**, with the command, as "Not verified" below asks:
    publish a small game, open its page, send a file again to an address
@@ -801,18 +838,10 @@ the emulator leaves unproven is listed below.
 
 ## Not verified
 
--   **Mode `pinata` has not run against Pinata or a gateway.** No keys exist
-    where it was built. What is tested, against stand-ins: the request for a
-    signed upload address (`POST https://uploads.pinata.cloud/v3/files/sign`
-    with `network`, `expires`, `filename`, `max_file_size`, answering
-    `{ "data": "<url>" }`, as Pinata documents it); `finish` reading every
-    file back through the gateway and refusing a missing, longer or
-    different one; and the releases route serving the registered release.
-    What is not known: whether a signed address accepts a CAR file (`car`)
-    and returns the folder's CID, whether `max_file_size` is enforced for
-    it, and everything [releases.md](releases.md) lists as not verified
-    about gateways. Until a person has run it, leave
-    `GAMES_PUBLISHING_PINATA` unset.
+-   **Live Pinata verification remains a deployment step.** The CLI tests
+    encode and read back a real archive. Server tests use a simulated signer
+    and gateway. Try a small public build with a dedicated account, verify
+    the CID and load the game page before opening uploads to everyone.
 -   **Mode `site` on a host with more than one server**: the releases folder
     must be one disk they share.
 -   **Mode `storage` has not run against Cloud Storage.** No project or key

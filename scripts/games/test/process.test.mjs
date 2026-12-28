@@ -14,12 +14,14 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { inAppPage, sameText, SOURCE, TARGET } from "../docs-sync.mjs";
 import { contractFindings } from "../contract-check.mjs";
+import { STARTER_ID } from "../layout.mjs";
 import { createGame } from "../new.mjs";
 import {
     CHECKS,
     STARTER_BRIEF_MARK,
     briefInspectMessage,
     briefWarnings,
+    describeBodies,
     readGameFiles,
     runtimeModule,
     staticFindings,
@@ -61,13 +63,13 @@ test("every finding code the helpers can raise belongs to a check", async () => 
 test("a brief that promises keys the game never reported is told which ones it did report", () => {
     const message = briefInspectMessage(
         ["stars"],
-        ["screen", "lanterns", "arrival", "position"]
+        ["screen", "lamps", "arrival", "position"]
     );
     assert.match(message, /never reported: stars\./);
     // Sorted, so the same game always reads the same.
     assert.match(
         message,
-        /The game reported: arrival, lanterns, position, screen\./
+        /The game reported: arrival, lamps, position, screen\./
     );
     assert.match(message, /"## Inspect" in BRIEF\.md/);
     assert.match(briefInspectMessage(["a"], []), /reported: nothing\./);
@@ -81,6 +83,27 @@ test("the starter's own brief is advice to rewrite it, never a failure", () => {
     assert.match(warning.message, /npx oncyber docs brief/);
     assert.deepEqual(briefWarnings("# Brief\n\n## Game\n\nMine.\n"), []);
     assert.deepEqual(briefWarnings(null), []);
+});
+
+test("how everybody moved is one line, also when the machine drew too slowly to tell", () => {
+    const report = {
+        bodies: 2,
+        seconds: 61.4,
+        leaps: [
+            { doing: "swing", joint: "leftHand", cm: 60, at: 3, times: 4 },
+            { doing: "RUN", joint: "body", cm: 12, at: 9, times: 1 },
+        ],
+        glides: [{ doing: "RUN", seconds: 2.5, speed: 4 }],
+        folds: [{ doing: "RUN", times: 3 }],
+        moving: 30.2,
+    };
+    assert.deepEqual(describeBodies(report), [
+        "bodies: 2 drawn, judged over 61.4 s · leaps 5 · on the move 30.2 s, 2.5 s of it with no foot that stood · folds 3",
+    ]);
+    const [slow] = describeBodies({ ...report, seconds: 1.2 });
+    assert.match(slow, /2 drawn, not judged: under 48 pictures a second/);
+    assert.deepEqual(describeBodies(null), []);
+    assert.deepEqual(describeBodies({ ...report, bodies: 0 }), []);
 });
 
 test("the in-app docs page is the repository page", () => {
@@ -111,17 +134,14 @@ test("the briefs are twelve, fixed in shape, with ids games:new accepts", () => 
 });
 
 test("the starter passes the checks that need no browser", async () => {
-    for (const id of ["lantern-tag"]) {
-        const manifest = JSON.parse(read(`games/${id}/game.json`));
-        assert.deepEqual(
-            await staticFindings({
-                manifest,
-                files: readGameFiles(join(repo, "games", id)),
-            }),
-            [],
-            id
-        );
-    }
+    const manifest = JSON.parse(read(`games/${STARTER_ID}/game.json`));
+    assert.deepEqual(
+        await staticFindings({
+            manifest,
+            files: readGameFiles(join(repo, "games", STARTER_ID)),
+        }),
+        []
+    );
 });
 
 test("the template brief fails until it is filled in", async () => {
@@ -137,22 +157,18 @@ test("the template brief fails until it is filled in", async () => {
 
 function fakeRepo() {
     const root = mkdtempSync(join(tmpdir(), "oncyber-new-"));
-    cpSync(join(repo, "games/lantern-tag"), join(root, "games/lantern-tag"), {
+    cpSync(join(repo, "games", STARTER_ID), join(root, "games", STARTER_ID), {
         recursive: true,
         filter: (path) => !/node_modules|\.check/.test(path),
     });
     cpSync(join(repo, "games/BRIEF.md"), join(root, "games/BRIEF.md"));
     mkdirSync(join(root, "frontend/features/games"), { recursive: true });
-    cpSync(
-        join(repo, "frontend/features/games/saved/savedData.declared.json"),
-        join(root, "frontend/features/games/saved/savedData.declared.json")
-    );
     // The catalog is generated from the manifests (docs/games/listing.md),
     // so a listed game is one with a manifest: a copy of the starter's
     // stands in for one.
     mkdirSync(join(root, "games/yard"), { recursive: true });
     cpSync(
-        join(repo, "games/lantern-tag/game.json"),
+        join(repo, "games", STARTER_ID, "game.json"),
         join(root, "games/yard/game.json")
     );
     cpSync(
@@ -206,7 +222,7 @@ test("games:new creates a renamed game with a brief, manifest, bot and scenario,
     ])
         assert.doesNotMatch(
             readFileSync(at(file), "utf8"),
-            /lantern-tag|Lantern Tag/,
+            /empty-space|Empty Space/,
             file
         );
     assert.ok(!existsSync(at("build.json")));
@@ -221,38 +237,13 @@ test("games:new creates a renamed game with a brief, manifest, bot and scenario,
     );
     const manifest = JSON.parse(readFileSync(at("game.json"), "utf8"));
     assert.equal(manifest.name, "Sumo Ring");
-    assert.equal(manifest.format, "match");
+    assert.equal(manifest.format, "world");
     assert.ok(manifest.runtime.input.up);
-    assert.deepEqual(manifest.page, {
-        socialRoom: "oncyber-brief-sumo-social-v1",
-    });
+    assert.deepEqual(manifest.page, { crowdLabel: "in the space" });
     // What every later area added to a manifest came with the copy.
-    for (const field of ["avatars", "arrival", "party", "devices", "results"])
+    for (const field of ["avatars", "arrival", "party", "devices", "live"])
         assert.ok(manifest[field], field);
     assert.ok(manifest.runtime.entries.scenario);
-    // The page knows a game's saved keys through one file: the copy
-    // declares what the template does (the visitor's best round), with
-    // the fields the page reads and no more.
-    assert.deepEqual(
-        JSON.parse(
-            readFileSync(
-                join(
-                    root,
-                    "frontend/features/games/saved/savedData.declared.json"
-                ),
-                "utf8"
-            )
-        )["brief-sumo"],
-        Object.fromEntries(
-            Object.entries(manifest.saved).map(
-                ([key, { scope, stateVersion, maxBytes }]) => [
-                    key,
-                    { scope, stateVersion, maxBytes },
-                ]
-            )
-        )
-    );
-    assert.deepEqual(Object.keys(manifest.saved), ["best"]);
     assert.match(
         readFileSync(
             join(root, "frontend/features/games/catalog.generated.ts"),
@@ -260,9 +251,8 @@ test("games:new creates a renamed game with a brief, manifest, bot and scenario,
         ),
         /"brief-sumo": \{\n        "id": "brief-sumo",\n        "title": "Sumo Ring",\n        "tagline": "a new game",/
     );
-    // Not done until the agent does the work: the brief, the bot and what
-    // the party statement says. (The copy keeps the template's formats, so
-    // it is valid under the contract and has a solo path from the start.)
+    // Not done until the agent does the work: the brief. The rest is true
+    // of the copy as it is, an empty space people walk around in.
     assert.deepEqual(
         codes(
             await staticFindings({
@@ -270,7 +260,7 @@ test("games:new creates a renamed game with a brief, manifest, bot and scenario,
                 files: readGameFiles(join(root, "games/brief-sumo")),
             })
         ),
-        ["BOT_IDLE", "BOT_IDLE", "BRIEF_INCOMPLETE", "PARTY_UNDECLARED"]
+        ["BRIEF_INCOMPLETE"]
     );
     assert.throws(
         () => createGame({ root, id: "brief-sumo" }),

@@ -12,8 +12,10 @@ import {
     GUIDE_SOURCE,
     GUIDE_TARGET,
     guidePage,
+    pages as inAppPages,
     sameText,
 } from "../docs-sync.mjs";
+import { STARTER_ID } from "../layout.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const read = (path) => readFileSync(join(repo, path), "utf8");
@@ -27,16 +29,16 @@ test("every path the guide names exists", () => {
     const paths = [
         ...guide.matchAll(/`((?:docs|games|frontend|scripts)\/[^`\s]+)`/g),
     ]
-        .map((match) => match[1].replace(/<id>/g, "lantern-tag"))
+        .map((match) => match[1].replace(/<id>/g, STARTER_ID))
         .filter((path) => !path.includes("<"));
     assert.ok(paths.length > 20);
     // What a run of the check leaves in a game's folder is not in a
     // checkout: there the guide is held to the game ignoring that folder,
     // which is what makes the path the one the check writes to.
-    const ignored = read("games/lantern-tag/.gitignore").split(/\r?\n/);
+    const ignored = read(`games/${STARTER_ID}/.gitignore`).split(/\r?\n/);
+    const inStarter = new RegExp(`^games/${STARTER_ID}/(\\.[a-z]+)/?$`);
     const written = (path) => {
-        const [, folder] =
-            path.match(/^games\/lantern-tag\/(\.[a-z]+)\/?$/) ?? [];
+        const [, folder] = path.match(inStarter) ?? [];
         return folder && ignored.includes(`${folder}/`);
     };
     let checked = 0;
@@ -53,8 +55,9 @@ test("every path the guide names exists", () => {
 test("every path a page the guide points to names exists", () => {
     // Made on a machine, never committed: a check's output, a build, a
     // person's settings.
+    const inStarter = new RegExp(`^games/${STARTER_ID}/\\.[a-z]+/`);
     const made = (path) =>
-        /^games\/lantern-tag\/\.[a-z]+\//.test(path) ||
+        inStarter.test(path) ||
         path.startsWith("frontend/public/game-builds/") ||
         path === "frontend/.env.local";
     let checked = 0;
@@ -63,7 +66,7 @@ test("every path a page the guide points to names exists", () => {
             /`((?:docs|games|frontend|scripts)\/[^`\s]+)`/g
         )) {
             const path = named
-                .replace(/<id>/g, "lantern-tag")
+                .replace(/<id>/g, STARTER_ID)
                 .replace(/[:#].*$/, "");
             if (/[<*]/.test(path) || made(path)) continue;
             checked++;
@@ -98,6 +101,12 @@ function importsResolve(text, where, least = 0) {
                 ? kit("games/runtime", sub)
                 : pkg === "avatar-kit"
                 ? "games/kits/avatar"
+                : pkg === "figure" && sub === "base.vrm"
+                ? "frontend/public/models/figure_male.packed.vrm"
+                : pkg === "figure" && sub === "actors"
+                ? "frontend/features/procedural-avatar/figure/actors.ts"
+                : pkg === "figure" && !sub
+                ? "frontend/features/procedural-avatar/figure/index.ts"
                 : pkg === "kit-locomotion"
                 ? "games/kits/locomotion/src/index.ts"
                 : pkg === "kit-physics"
@@ -182,6 +191,22 @@ test("the site serves the guide as written", () => {
         sameText(read(GUIDE_TARGET), guidePage(guide)),
         "run node scripts/games/docs-sync.mjs"
     );
+});
+
+test("the SDK and website keep the same onboarding and art guides", () => {
+    assert.ok(guide.includes("## Start with the folder"));
+    assert.ok(
+        guide.indexOf("## Pick your path") <
+            guide.indexOf("npx oncyber@latest new")
+    );
+    assert.match(guide, /Existing Oncyber project/);
+    assert.match(guide, /multiplayer with friends/);
+    assert.match(guide, /phone|gamepad/);
+    for (const { target, page } of inAppPages())
+        assert.ok(
+            sameText(read(target), page),
+            `regenerate ${target} with docs-sync`
+        );
 });
 
 test("the web performance guide is discoverable and matches the SDK", () => {

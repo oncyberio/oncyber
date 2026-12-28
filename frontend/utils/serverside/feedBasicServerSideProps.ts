@@ -1,8 +1,6 @@
-import { db } from "@utils/firebaseAdmin";
-
 import nookies from "nookies";
 
-import { auth } from "../middlewares/authMiddleware";
+import { pageSession } from "../auth/session";
 import { fetchUserByWalletIdCached } from "@api/accounts/user/utils";
 import { profileWrittenAt } from "@utils/auth/profileWrites";
 
@@ -10,9 +8,7 @@ export const feedBasicServerSideProps = async (context) => {
     try {
         const cookies = nookies.get(context);
 
-        let token = cookies?.[cookies?.["_CCA"]];
-
-        const walletId = await auth({ cookies });
+        const { user: walletId, token } = pageSession(cookies, context.res);
 
         // Their own account, at least as fresh as their last change to it.
         let user = await fetchUserByWalletIdCached(

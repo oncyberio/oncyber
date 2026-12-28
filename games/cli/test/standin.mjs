@@ -46,7 +46,7 @@ export async function createStandin({
     tokens = { "test-token": "account-1" },
     codes = { "good-code": "test-token" },
     publishing = "open",
-    catalog = ["ace", "garden", "lantern-tag", "padel"],
+    catalog = ["ace", "garden", "padel"],
     upload: uploadMode = "site",
     port = 0,
 } = {}) {

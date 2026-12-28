@@ -31,7 +31,7 @@ import {
     phoneHeaderRight,
 } from "./experienceChrome";
 import PointerLockHint, { usePointerLocked } from "./PointerLockHint";
-import SoundHint from "@features/sound/SoundHint";
+import SoundHint from "@features/sound/SoundHintOverlay";
 import { watchMuteSoundKey } from "@features/sound/soundKey";
 // The site's header, with its account menu. It is drawn by the page: in a
 // framed world it is never rendered, and so never fetched.

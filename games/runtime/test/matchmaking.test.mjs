@@ -763,6 +763,83 @@ test("a player who drops mid-race is marked away, then comes back", () => {
     assert.equal(ada.maker.state.members.length, 1);
 });
 
+test("a local rematch discards the old seat's backlog and scopes targeted state", () => {
+    const { players } = party(["ada", "bo", "cy"]);
+    const [a, b, c] = players.map((p) => p.maker);
+    const received = [];
+    players[1].transport.listen((kind, data) => {
+        if (kind === "table-data") received.push(data);
+    });
+    a.join();
+    b.join();
+    c.join();
+    a.start();
+    b.channel.state("old");
+    b.channel.event("old");
+    a.end();
+    a.join();
+    b.join();
+    c.join();
+    a.start();
+    b.update();
+    assert.equal(a.channel.stats.received, 0);
+    players[0].transport.send("voice-group", { data: [1, 1, "ignored"] });
+    a.channel.state("fresh", "bo");
+    a.update();
+    assert.deepEqual(received, [
+        {
+            from: "ada",
+            table: a.state.table,
+            activity: "boats",
+            data: [1, 0, "fresh"],
+        },
+    ]);
+    assert.equal(c.channel.stats.received, 0);
+});
+
+test("only a present peer at this table can advance its state sequence", () => {
+    let hear;
+    const maker = createMatchmaker({
+        activity: "boats",
+        transport: {
+            send() {},
+            listen: (handler) => ((hear = handler), () => {}),
+        },
+    });
+    const seat = (session) =>
+        hear("table", {
+            state: {
+                activity: "boats",
+                table: "new",
+                phase: "playing",
+                self: "ada",
+                members: [
+                    { id: "ada" },
+                    { id: "bo", session },
+                    { id: "cy", state: "away" },
+                ],
+            },
+        });
+    const got = [];
+    maker.on("data", (packet) => got.push(packet.data));
+    seat("first");
+    for (const other of [
+        { table: "old" },
+        { activity: "chess" },
+        { from: "ada" },
+        { from: "cy" },
+        { from: "unknown" },
+    ])
+        hear("table-data", { from: "bo", data: [999, 0, "wrong"], ...other });
+    assert.equal(maker.channel.stats.received, 0);
+    hear("table-data", { from: "bo", data: [3, 0, "legacy"] });
+    seat("first");
+    hear("table-data", { from: "bo", data: [2, 0, "stale"] });
+    seat("second");
+    hear("table-data", { from: "bo", data: [1, 0, "reconnected"] });
+    assert.deepEqual(got, ["legacy", "reconnected"]);
+});
+
 test("the host's last packet arrives before the match ends", () => {
     const { players, advance } = party(["ada", "bo"], { min: 2, max: 2 });
     const [ada, bo] = players;

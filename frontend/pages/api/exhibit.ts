@@ -1777,18 +1777,18 @@ export default async (req, res) => {
             return res.status(200).json({ success: true, exhibit });
         } else if (req.query.type === "FETCH_ALL_EXHIBITS") {
             const destination = req?.query?.destination;
-            const exhibits = await getExhibits(
-                req?.query?.isActive,
-                req?.query?.lastVisible,
-                destination ? destination.split(",") : null
-            );
-            // The staff feed opens with the published games among the picks.
-            const games =
+            const [exhibits, games] = await Promise.all([
+                getExhibits(
+                    req?.query?.isActive,
+                    req?.query?.lastVisible,
+                    destination ? destination.split(",") : null
+                ),
                 req?.query?.isActive === "staff"
-                    ? await staffPickedGames(await readStaffPickIds()).catch(
-                          () => []
-                      )
-                    : [];
+                    ? readStaffPickIds()
+                          .then(staffPickedGames)
+                          .catch(() => [])
+                    : [],
+            ]);
             return res.status(200).json({
                 success: true,
                 exhibits,

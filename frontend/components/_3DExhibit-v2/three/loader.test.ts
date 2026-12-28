@@ -13,6 +13,9 @@ jest.mock(
             setDecoderPath() {
                 return this;
             }
+            setWorkerLimit() {
+                return this;
+            }
         },
     }),
     { virtual: true }

@@ -31,6 +31,7 @@ for your work using a development project and test data.
 | `FIREBASE_ADMIN_DATABASE_URL`                           | Optional server-side Firebase database URL override                        |
 | `NEXT_PUBLIC_API`, `NEXT_PUBLIC_DEV_API`                | API endpoint selection; see `env.ts`                                       |
 | `SECRET_JWT_KEY`                                        | Server-side token operations                                               |
+| `SESSION_JWT_KEY`, `SESSION_JWT_ROTATE_AT`              | Optional [account session key rotation](../docs/session-rotation.md)       |
 | `NEXT_PUBLIC_LOBBY_REGIONS`, `NEXT_PUBLIC_LOBBY_REGION` | Lobby endpoint and region configuration; see the multiplayer documentation |
 
 The example covers core settings, not every integration. Individual API routes

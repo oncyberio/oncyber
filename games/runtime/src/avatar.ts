@@ -24,6 +24,44 @@ export const AVATAR_PICKER_KIND = "avatar-picker";
 /** What the page says when the visitor has chosen. */
 export const AVATAR_KIND = "avatar";
 
+/**
+ * Who a visitor plays as: their own `avatar`, or one of the game's `cast`,
+ * such as a team, a character picked in it, a car or a plane.
+ */
+export const PLAYED_AS = ["avatar", "cast"] as const;
+export type PlayedAs = (typeof PLAYED_AS)[number];
+
+/**
+ * Says who the visitor plays as. With a cast of the game's own, changing
+ * avatar changes nothing here: the page moves its Avatar button from the
+ * menu's tools into More. Without a word it is the visitor's avatar. Say it
+ * after `hello`, and again whenever it changes. An older page leaves the
+ * button where it is.
+ */
+export function playAs(who: PlayedAs, win: Window = window) {
+    if (win.parent === win || !PLAYED_AS.includes(who)) return;
+    win.parent.postMessage(
+        { type: `${GAME_MESSAGE_PREFIX}play-as`, who },
+        pageOrigin(win.location)
+    );
+}
+
+/**
+ * Oncyber's guest avatar, on the page's site: who has no avatar, or one that
+ * will not load, wears this one. Nobody is drawn as a made-up figure.
+ */
+export const GUEST_AVATAR_PATH = "/models/regulars/summer.vrm";
+
+/** The guest avatar's bytes, from the page's site (or `oncyber dev`). */
+export async function guestAvatar(signal?: AbortSignal): Promise<ArrayBuffer> {
+    const response = await fetch(
+        new URL(GUEST_AVATAR_PATH, pageOrigin(window.location)),
+        { signal }
+    );
+    if (!response.ok) throw new Error(`AVATAR_HTTP_${response.status}`);
+    return response.arrayBuffer();
+}
+
 /** The avatar a visitor chose: public presentation only. */
 export interface PageAvatar {
     /** The page's id for it, or its address when it has none. */

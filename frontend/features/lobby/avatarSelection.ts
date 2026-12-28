@@ -1,14 +1,20 @@
+import {
+    dressedUrl,
+    guestOutfit,
+    type ShirtSetting,
+} from "@features/avatar-picker/regularShirts";
 import { readTravelAvatar } from "@utils/travelAvatar";
 import { lobbyAvatarScale } from "@utils/avatarSize";
 import catalogue from "@components/_3DExhibit-v2/three/factory/player/vrms.json";
 import {
     defaultAvatarId,
+    hasAccount,
     GUEST_AVATAR_ID,
     pfpAvatarId,
 } from "@utils/defaultAvatar";
 
 export interface LobbyAvatarIdentity {
-    settings?: { vrm?: string; avatar_size?: number };
+    settings?: { vrm?: string; avatar_size?: number; vrmShirt?: ShirtSetting };
     avatarContractAddress?: string;
     walletId?: string;
     vrmUrl?: string;
@@ -48,13 +54,22 @@ export async function resolveLobbyAvatar(
     if (directUrl)
         return { id: directUrl, name: "Avatar", url: directUrl, scale };
 
-    let id = identity?.settings?.vrm;
+    const guest =
+        !identity?.settings?.vrm && !hasAccount(identity)
+            ? guestOutfit()
+            : undefined;
+    let id = identity?.settings?.vrm ?? guest?.id;
     if (!id) id = defaultAvatarId(identity);
     else if (id === "square" || id === "check") id = pfpAvatarId(identity);
     if (id === "square") return { ...fallback, scale };
     const builtin = Object.values(catalogue).find((avatar) => avatar.id === id);
     if (builtin)
-        return { id: builtin.id, name: builtin.name, url: builtin.url, scale };
+        return {
+            id: builtin.id,
+            name: builtin.name,
+            url: dressedUrl(builtin, guest ?? identity?.settings?.vrmShirt),
+            scale,
+        };
 
     // Only a custom selection needs the authenticated metadata API.
     if (identity?.walletId) {

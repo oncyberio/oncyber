@@ -21,10 +21,10 @@ export const DEFAULT_BASE_URL = "https://oncyber.io";
 
 /**
  * Sites known by name, for `--site <name>` or ONCYBER_BASE_URL=<name>.
- * Games are published to oncyber.io; `beta` is the `dev` branch preview, for
- * trying the SDK ahead of it.
+ * OO and Oncyber have separate accounts and publishing sessions.
  */
 export const NAMED_SITES = {
+    oo: "https://oo.gg",
     beta: "https://oncyber-git-dev-oncyber.vercel.app",
     oncyber: DEFAULT_BASE_URL,
     local: "http://localhost:13000",
@@ -32,6 +32,26 @@ export const NAMED_SITES = {
 
 /** The games preview (NAMED_SITES.beta). */
 export const BETA_SITE = NAMED_SITES.beta;
+
+// OO serves games at the root. Older publishing servers can still return
+// /games/<id>, including version links. Only rewrite this game's own page.
+export function gamePath(site, id, page = {}) {
+    const legacy = `/games/${id}`;
+    const { url, slug } = page ?? {};
+    if (site !== NAMED_SITES.oo || id === "mine") return url ?? legacy;
+    const name =
+        typeof slug === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)
+            ? slug
+            : id;
+    if (!url) return `/${name}`;
+    const target = new URL(url, site);
+    if (target.origin !== site && target.origin !== "https://www.oo.gg")
+        return url;
+    const path = target.pathname.replace(/\/$/, "");
+    if (path !== legacy && path !== `/${id}` && path !== `/games/${name}`)
+        return url;
+    return `/${name}${target.search}${target.hash}`;
+}
 
 /** A site named or written out, as its origin; `what` names it in an error. */
 function siteOrigin(given, what) {
@@ -50,15 +70,19 @@ function siteOrigin(given, what) {
     }
     if (!["https:", "http:"].includes(url.protocol))
         throw new Error(`${what} must be http or https: ${value}`);
-    return url.origin;
+    // www redirects to the apex. Resolve it before looking up a login or
+    // posting a token so the CLI only talks to the actual approval origin.
+    return url.origin === "https://www.oo.gg" ? NAMED_SITES.oo : url.origin;
 }
 
 /**
- * A site as a game's package.json keeps it: one of the names as it is,
- * else the origin of the URL given. Throws when it is neither.
+ * Keep the established names, but write OO as a URL so older installations
+ * that predate this shortcut can still publish from the project.
  */
 export const siteToKeep = (given, what = "--site") =>
-    Object.hasOwn(NAMED_SITES, given) ? given : siteOrigin(given, what);
+    given !== "oo" && Object.hasOwn(NAMED_SITES, given)
+        ? given
+        : siteOrigin(given, what);
 
 /** The site this run talks to: ONCYBER_BASE_URL, without a trailing slash. */
 export function baseUrl(env = process.env) {

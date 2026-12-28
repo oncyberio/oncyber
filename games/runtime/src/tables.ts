@@ -31,6 +31,12 @@ export const TABLE_AWAY_MS = 20_000;
 export const TABLE_PLAY_MS = 15 * 60_000;
 /** Characters of JSON a result may be. */
 export const TABLE_RESULT_BYTES = 1000;
+/** How long the players of a finished match may ask for another. */
+export const TABLE_REMATCH_MS = 45_000;
+/** Once one asks, strangers can't take the place for this long. */
+export const TABLE_REMATCH_HOLD_MS = 20_000;
+/** Enough of them agreed: how long the others still have to say yes. */
+export const TABLE_REMATCH_GRACE_MS = 8_000;
 /** Activities one visitor can be kept told about. */
 export const TABLE_WATCHED = 16;
 /** Coalesce changes to a table's public display between room ticks. */
@@ -61,6 +67,25 @@ export interface TableMember extends TableProfile {
     state: "here" | "away";
     order: number;
     awayUntil: number;
+    /** Keeps their seat past the countdown, for as long as it takes. */
+    wait?: boolean;
+}
+/** A finished match whose players may start another together. */
+export interface TableRematch {
+    /** The table that ended. */
+    table: string;
+    options: TableOptions;
+    /** Who played it, by id, in their old order. */
+    players: { id: string; name: string }[];
+    /** Who asked for another, by id. */
+    wants: string[];
+    /** Fewest who must agree: the game's `min`, and never one alone. */
+    needs: number;
+    /** When it is started with whoever agreed; 0 until enough did. */
+    goAt: number;
+    /** The place is kept for them until then; 0 when it is not. */
+    heldUntil: number;
+    until: number;
 }
 export interface Table {
     id: string;
@@ -72,9 +97,10 @@ export interface Table {
     parallel: boolean;
     /** Waits for `min` players with no time limit, then starts. */
     open: boolean;
+    countdownMs: number;
     members: TableMember[];
     host: string;
-    /** 0 while an open table is still waiting for players. */
+    /** 0 while the table waits for players with no countdown. */
     startsAt: number;
     startedAt: number;
     endsAt: number;
@@ -91,11 +117,15 @@ export interface TableEnd {
     members: TableMember[];
 }
 export type TableRefusal = "busy" | "full" | "limit" | "invalid" | "seated";
+/** "gone": too few of its players are left. "started": they play again. */
+export type TableRematchClosed = "timeout" | "gone" | "started";
 export interface TableChanges {
     changed: Table[];
     ended: TableEnd[];
     /** A display-only change doesn't resend the roster to the players. */
     noticeOnly?: Set<Table>;
+    /** News of a rematch, for those who played the match that ended. */
+    rematches?: { offer: TableRematch; closed?: TableRematchClosed }[];
     /** A join the rules turned down, for the one who asked. */
     refused?: { activity: string; why: TableRefusal };
 }
@@ -108,6 +138,8 @@ export interface TableOptions {
     countdownMs: number;
     parallel: boolean;
     open: boolean;
+    /** Only when asked for: this player waits past the countdown. */
+    wait?: boolean;
 }
 
 const whole = (value: unknown, low: number, high: number, fallback: number) =>
@@ -138,6 +170,7 @@ export function readTableOptions(value: any): TableOptions | null {
         ),
         parallel: value?.parallel === true,
         open: value?.open === true,
+        ...(value?.wait === true ? { wait: true } : {}),
     };
 }
 
@@ -154,6 +187,8 @@ export function readTableResult(value: unknown): unknown {
 
 export class MatchTables {
     tables: Table[] = [];
+    /** Matches that just ended, while their players may play again. */
+    rematches: TableRematch[] = [];
     private people = new Map<
         string,
         { id: string; profile: TableProfile; watching: Set<string> }
@@ -211,7 +246,9 @@ export class MatchTables {
     /** A session is gone from the room. */
     exit(session: string, consented: boolean, now: number): TableChanges {
         const out = this.vacate(session, consented, now);
+        const id = this.people.get(session)?.id;
         this.people.delete(session);
+        if (id) this.unwant(id, out);
         return out;
     }
 
@@ -236,27 +273,50 @@ export class MatchTables {
         );
         if (table && table.members.length >= table.max) return refuse("full");
         if (!table) {
-            if (this.tables.some((t) => t.activity === activity && !t.parallel))
+            // Players who are agreeing on another match have the place
+            // first; one of them who asks for a seat may still open it.
+            if (
+                this.tables.some(
+                    (t) => t.activity === activity && !t.parallel
+                ) ||
+                (!options.parallel && this.held(activity, person.id))
+            )
                 return refuse("busy");
             if (this.tables.length >= TABLES_MAX) return refuse("limit");
-            table = {
-                id: `t${++this.count}`,
-                activity,
-                phase: "gathering",
-                min: options.min,
-                max: options.max,
-                parallel: options.parallel,
-                open: options.open,
-                members: [],
-                host: "",
-                startsAt: options.open ? 0 : now + options.countdownMs,
-                startedAt: 0,
-                endsAt: 0,
-                seed: 0,
-                nextOrder: 1,
-            };
-            this.tables.push(table);
+            table = this.open(options);
         }
+        this.seat(table, session, now, options.wait);
+        out.changed.push(table);
+        this.follow(table, person.id, now, out);
+        this.unwant(person.id, out);
+        return out;
+    }
+
+    /** An empty table gathering for an activity. */
+    private open(options: TableOptions): Table {
+        const table: Table = {
+            id: `t${++this.count}`,
+            activity: options.activity,
+            phase: "gathering",
+            min: options.min,
+            max: options.max,
+            parallel: options.parallel,
+            open: options.open,
+            countdownMs: options.countdownMs,
+            members: [],
+            host: "",
+            startsAt: 0,
+            startedAt: 0,
+            endsAt: 0,
+            seed: 0,
+            nextOrder: 1,
+        };
+        this.tables.push(table);
+        return table;
+    }
+
+    private seat(table: Table, session: string, now: number, wait?: boolean) {
+        const person = this.people.get(session);
         table.members.push({
             ...person.profile,
             id: person.id,
@@ -264,22 +324,177 @@ export class MatchTables {
             state: "here",
             order: table.nextOrder++,
             awayUntil: 0,
+            ...(wait ? { wait } : {}),
         });
+        const soon = now + TABLE_GRACE_MS;
+        const { length } = table.members;
         if (table.open) {
             // An open table starts a moment after it has enough players.
-            if (!table.startsAt && table.members.length >= table.min)
-                table.startsAt = now + TABLE_GRACE_MS;
+            if (!table.startsAt && length >= table.min) table.startsAt = soon;
         }
         // A full table starts after the grace; a late joiner still
         // gets it.
+        else if (length >= table.max)
+            table.startsAt = Math.min(table.startsAt || soon, soon);
+        else if (this.waits(table)) table.startsAt = 0;
         else
-            table.startsAt =
-                table.members.length >= table.max
-                    ? Math.min(table.startsAt, now + TABLE_GRACE_MS)
-                    : Math.max(table.startsAt, now + TABLE_GRACE_MS);
+            table.startsAt = Math.max(
+                table.startsAt || now + table.countdownMs,
+                soon
+            );
         this.settle(table);
-        out.changed.push(table);
+    }
+
+    /** Too few to play, and everyone there would rather wait for more. */
+    private waits(table: Table) {
+        return (
+            table.members.length < table.min &&
+            (table.open || table.members.every((m) => m.wait))
+        );
+    }
+
+    /** Whether others are agreeing on another match in this place. */
+    private held(activity: string, id = "") {
+        return this.rematches.some(
+            (r) =>
+                r.heldUntil > 0 &&
+                r.options.activity === activity &&
+                !r.players.some((p) => p.id === id)
+        );
+    }
+
+    /** The session a player is in the room with now, "" when gone. */
+    private sessionOf(id: string) {
+        for (const [session, person] of this.people)
+            if (person.id === id) return session;
+        return "";
+    }
+
+    /** Who of an ended match is still in the room and not seated again. */
+    private free(offer: TableRematch) {
+        return offer.players.filter(({ id }) => {
+            const session = this.sessionOf(id);
+            return !!session && !this.tableOf(session);
+        });
+    }
+
+    /**
+     * A player of an ended match sat down again on their own (the game's
+     * "Play again"): whoever asked for a rematch sits with them.
+     */
+    private follow(table: Table, id: string, now: number, out: TableChanges) {
+        const offer = this.rematches.find(
+            (r) =>
+                r.options.activity === table.activity &&
+                r.players.some((p) => p.id === id)
+        );
+        const others = offer?.wants.filter((want) => want !== id) ?? [];
+        if (!others.length || table.max - table.members.length < others.length)
+            return;
+        for (const other of others)
+            this.seat(table, this.sessionOf(other), now, offer.options.wait);
+        this.rematches.splice(this.rematches.indexOf(offer), 1);
+        (out.rematches ??= []).push({ offer, closed: "started" });
+    }
+
+    /** They sat down elsewhere or left: no longer waiting for the others. */
+    private unwant(id: string, out: TableChanges) {
+        for (const offer of [...this.rematches]) {
+            if (!offer.players.some((p) => p.id === id)) continue;
+            offer.wants = offer.wants.filter((w) => w !== id);
+            if (offer.wants.length < offer.needs) offer.goAt = 0;
+            if (!offer.wants.length) offer.heldUntil = 0;
+            const gone = this.free(offer).length < offer.needs;
+            if (gone) this.rematches.splice(this.rematches.indexOf(offer), 1);
+            (out.rematches ??= []).push({
+                offer,
+                ...(gone ? { closed: "gone" as const } : {}),
+            });
+        }
+    }
+
+    /** A player of a match that ended asks for another, or thinks again. */
+    rematch(session: string, message: any, now: number): TableChanges {
+        const out: TableChanges = { changed: [], ended: [] };
+        const id = this.people.get(session)?.id;
+        const offer = this.rematches.find((r) => r.table === message?.table);
+        if (
+            !id ||
+            !offer ||
+            now >= offer.until ||
+            this.tableOf(session) ||
+            !offer.players.some((p) => p.id === id)
+        )
+            return out;
+        const wants = offer.wants.includes(id);
+        if (message.want === false) {
+            if (wants) this.unwant(id, out);
+            return out;
+        }
+        if (!wants) offer.wants.push(id);
+        if (offer.wants.length === 1 && !offer.options.parallel)
+            offer.heldUntil = Math.min(
+                offer.until,
+                now + TABLE_REMATCH_HOLD_MS
+            );
+        if (offer.wants.length >= offer.needs && !offer.goAt)
+            offer.goAt = Math.min(now + TABLE_REMATCH_GRACE_MS, offer.until);
+        if (!this.again(offer, now, out))
+            (out.rematches ??= []).push({ offer });
         return out;
+    }
+
+    /**
+     * Seat everyone who agreed at one table, ahead of anyone else: as soon
+     * as all who are left agreed, or when the others' time is up. False
+     * while it can't be done yet (another match has the place).
+     */
+    private again(offer: TableRematch, now: number, out: TableChanges) {
+        const { wants, needs, options } = offer;
+        if (
+            wants.length < needs ||
+            (now < offer.goAt && wants.length < this.free(offer).length)
+        )
+            return false;
+        const { activity } = options;
+        let table = this.tables.find(
+            (t) => t.activity === activity && t.phase === "gathering"
+        );
+        if (table && table.max - table.members.length < wants.length) {
+            // Someone sat down first and there isn't room for all of them.
+            if (!options.parallel) return false;
+            table = undefined;
+        }
+        if (!table) {
+            if (
+                this.tables.length >= TABLES_MAX ||
+                (!options.parallel &&
+                    this.tables.some((t) => t.activity === activity))
+            )
+                return false;
+            table = this.open(options);
+        }
+        for (const { id } of offer.players)
+            if (wants.includes(id))
+                this.seat(table, this.sessionOf(id), now, options.wait);
+        // They have agreed already: no second countdown to sit through.
+        table.startsAt = now + TABLE_GRACE_MS;
+        this.rematches.splice(this.rematches.indexOf(offer), 1);
+        out.changed.push(table);
+        (out.rematches ??= []).push({ offer, closed: "started" });
+        return true;
+    }
+
+    /** What the players of an ended match hear about playing again. */
+    rematchView(offer: TableRematch, now: number, closed?: TableRematchClosed) {
+        return {
+            table: offer.table,
+            needs: offer.needs,
+            endsIn: Math.max(0, offer.until - now),
+            wants: [...offer.wants],
+            players: this.free(offer).map(({ id, name }) => ({ id, name })),
+            ...(closed ? { closed } : {}),
+        };
     }
 
     /** Get up from the table, on purpose. */
@@ -317,7 +532,9 @@ export class MatchTables {
             table.host !== member.id
         )
             return out;
-        out.ended.push(this.close(table, "finished", readTableResult(result)));
+        out.ended.push(
+            this.close(table, "finished", readTableResult(result), now)
+        );
         return out;
     }
 
@@ -372,7 +589,26 @@ export class MatchTables {
                 if (table.members.length >= table.min) {
                     this.begin(table, now);
                     out.changed.push(table);
-                } else out.ended.push(this.close(table, "alone", null));
+                    continue;
+                }
+                // Whoever asked to keep waiting keeps the seat; it is the
+                // others whose time is up.
+                const staying = table.members.filter((m) => m.wait);
+                if (!staying.length) {
+                    out.ended.push(this.close(table, "alone", null));
+                    continue;
+                }
+                const members = table.members.filter((m) => !m.wait);
+                table.members = staying;
+                table.startsAt = 0;
+                this.settle(table);
+                out.changed.push(table);
+                out.ended.push({
+                    table: { ...table, members },
+                    why: "alone",
+                    result: null,
+                    members,
+                });
                 continue;
             }
             const before = table.members.length;
@@ -382,7 +618,7 @@ export class MatchTables {
             if (!table.members.length)
                 out.ended.push(this.close(table, "empty", null));
             else if (now >= table.endsAt)
-                out.ended.push(this.close(table, "timeout", null));
+                out.ended.push(this.close(table, "timeout", null, now));
             else {
                 const pending =
                     table.display && now >= table.display.nextAt
@@ -402,6 +638,18 @@ export class MatchTables {
                 }
             }
         }
+        for (const offer of [...this.rematches])
+            if (now >= offer.until) {
+                this.rematches.splice(this.rematches.indexOf(offer), 1);
+                if (offer.wants.length)
+                    (out.rematches ??= []).push({ offer, closed: "timeout" });
+            } else {
+                if (offer.heldUntil && now >= offer.heldUntil) {
+                    offer.heldUntil = 0;
+                    (out.rematches ??= []).push({ offer });
+                }
+                if (offer.goAt) this.again(offer, now, out);
+            }
         return out;
     }
 
@@ -437,8 +685,11 @@ export class MatchTables {
         };
     }
 
-    /** What everyone else in the room is told about an activity. */
-    notice(activity: string, now: number) {
+    /**
+     * What everyone else in the room is told about an activity. `id` is
+     * who is told: a place held for a rematch is not busy for its players.
+     */
+    notice(activity: string, now: number, id = "") {
         const open = this.tables.find(
             (t) => t.activity === activity && t.phase === "gathering"
         );
@@ -464,14 +715,17 @@ export class MatchTables {
                   }
                 : null,
             playing: playing.reduce((n, t) => n + t.members.length, 0),
-            // A new table can't gather while one that isn't parallel plays.
-            busy: !open && playing.some((t) => !t.parallel),
+            // A new table can't gather while one that isn't parallel plays,
+            // or while its last players agree on another match.
+            busy:
+                !open &&
+                (playing.some((t) => !t.parallel) || this.held(activity, id)),
         };
     }
 
     /**
      * A request from a session ({ op: "join" | "leave" | "start" | "end" | "display" |
-     * "sync", ... }) and who hears what because of it: [session, message]
+     * "rematch" | "sync", ... }) and who hears what because of it: [session, message]
      * pairs, in the order to send them. `sessions` is everyone in the room.
      * Asking about an activity (joining it, or "sync") is also how a session
      * comes to hear who is waiting for it from then on.
@@ -505,7 +759,11 @@ export class MatchTables {
                 mail.push([
                     session,
                     {
-                        ...this.notice(changes.refused.activity, now),
+                        ...this.notice(
+                            changes.refused.activity,
+                            now,
+                            this.people.get(session)?.id
+                        ),
                         why: changes.refused.why,
                     },
                 ]);
@@ -519,6 +777,12 @@ export class MatchTables {
                 mail.push([session, this.notice(seat.activity, now)]);
             return mail;
         }
+        if (op === "rematch")
+            return this.announce(
+                this.rematch(session, message, now),
+                sessions,
+                now
+            );
         if (op === "start")
             return this.announce(this.start(session, now), sessions, now);
         if (op === "end")
@@ -539,7 +803,11 @@ export class MatchTables {
                     session,
                     table && member && table.activity === activity
                         ? { ...this.view(table, now), self: member.id }
-                        : this.notice(activity, now),
+                        : this.notice(
+                              activity,
+                              now,
+                              this.people.get(session)?.id
+                          ),
                 ],
             ];
         }
@@ -567,15 +835,30 @@ export class MatchTables {
         }
         for (const { table, why, result, members } of changes.ended) {
             activities.add(table.activity);
+            const offer = this.rematches.find((r) => r.table === table.id);
             const view = {
                 ...this.view(table, now),
                 phase: "ended" as const,
                 why,
                 result,
+                ...(offer ? { rematch: this.rematchView(offer, now) } : {}),
             };
             for (const member of members)
                 if (member.state === "here")
                     mail.push([member.session, { ...view, self: member.id }]);
+        }
+        const told = new Set<string>();
+        for (const { offer, closed } of changes.rematches ?? []) {
+            const { activity } = offer.options;
+            if (!offer.options.parallel) activities.add(activity);
+            const rematch = this.rematchView(offer, now, closed);
+            for (const { id } of offer.players) {
+                const to = this.sessionOf(id);
+                // Whoever is seated has moved on, or is playing again.
+                if (!to || this.tableOf(to)) continue;
+                told.add(activity + " " + to);
+                mail.push([to, { ...this.notice(activity, now, id), rematch }]);
+            }
         }
         // Local rooms pass an iterator, which must survive multiple activities.
         const audience = activities.size > 1 ? [...sessions] : sessions;
@@ -603,7 +886,9 @@ export class MatchTables {
                   }
                 : null;
             for (const session of audience) {
-                if (!this.people.get(session)?.watching.has(activity)) continue;
+                const person = this.people.get(session);
+                if (!person?.watching.has(activity)) continue;
+                if (told.has(activity + " " + session)) continue;
                 const seat = this.tableOf(session);
                 if (seat?.activity === activity) continue;
                 if (
@@ -612,7 +897,12 @@ export class MatchTables {
                     !last.members.some((m) => m.session === session)
                 )
                     mail.push([session, final]);
-                mail.push([session, notice]);
+                mail.push([
+                    session,
+                    notice.busy && this.rematches.length
+                        ? this.notice(activity, now, person.id)
+                        : notice,
+                ]);
             }
         }
         return mail;
@@ -644,8 +934,24 @@ export class MatchTables {
         this.settle(table);
     }
 
-    private close(table: Table, why: TableEndReason, result: unknown) {
+    private close(table: Table, why: TableEndReason, result: unknown, now = 0) {
         this.tables.splice(this.tables.indexOf(table), 1);
+        // A match that was played to its end can be played again.
+        const needs = Math.max(2, table.min);
+        if (now && table.members.length >= needs) {
+            const { activity, min, max, countdownMs, parallel, open } = table;
+            this.rematches.push({
+                table: table.id,
+                options: { activity, min, max, countdownMs, parallel, open },
+                players: table.members.map(({ id, name }) => ({ id, name })),
+                wants: [],
+                needs,
+                goAt: 0,
+                heldUntil: 0,
+                until: now + TABLE_REMATCH_MS,
+            });
+            if (this.rematches.length > TABLES_MAX) this.rematches.shift();
+        }
         return { table, why, result, members: table.members };
     }
 
@@ -670,12 +976,8 @@ export class MatchTables {
         if (!table.members.length)
             out.ended.push(this.close(table, "empty", null));
         else {
-            // An open table short of players again goes back to waiting.
-            if (
-                table.open &&
-                table.phase === "gathering" &&
-                table.members.length < table.min
-            )
+            // Short of players again, those who wait go back to waiting.
+            if (table.phase === "gathering" && this.waits(table))
                 table.startsAt = 0;
             this.settle(table);
             out.changed.push(table);

@@ -6,17 +6,26 @@
 
 export const AVATAR_MAX_BYTES = 32 * 1024 * 1024;
 
+/** Oncyber's guest avatar on the site, what the empty ref asks for. */
+export const GUEST_AVATAR_PATH = "/models/regulars/summer.vrm";
+
 /**
  * `services.avatar(ref, signal)` for a plain page: bytes only for avatars
  * the page vouched for (the visitor's own, and players it announced), fetched
  * once each and capped in size. Never an arbitrary URL fetch.
  */
 export function pageAvatarService(
-    options: { fetch?: typeof fetch; maxBytes?: number } = {}
+    options: {
+        fetch?: typeof fetch;
+        maxBytes?: number;
+        /** The guest avatar's address, where the build is not on the site. */
+        guest?: string;
+    } = {}
 ) {
     const vouched = new Set<string>();
     const cache = new Map<string, Promise<ArrayBuffer>>();
     const max = options.maxBytes ?? AVATAR_MAX_BYTES;
+    const guest = options.guest ?? GUEST_AVATAR_PATH;
     return {
         /** Call with the identity's avatar and each announced player's. */
         vouch(ref: unknown) {
@@ -24,7 +33,8 @@ export function pageAvatarService(
                 vouched.add(ref);
         },
         avatar(ref: string, signal?: AbortSignal): Promise<ArrayBuffer> {
-            if (!vouched.has(ref))
+            if (!ref) ref = guest;
+            else if (!vouched.has(ref))
                 return Promise.reject(new Error("AVATAR_NOT_VOUCHED"));
             let pending = cache.get(ref);
             if (!pending) {

@@ -28,7 +28,7 @@ const phoneActionSizing = css`
     }
 `;
 
-/** Shared geometry for the landing Sign in and Jump In actions. */
+/** Shared geometry for the landing's Sign in and the actions beside it. */
 export const compactActionSizing = css`
     display: inline-flex;
     align-items: center;

@@ -6,12 +6,12 @@ game's: its title, its menus, its HUD, its round-over screen. That part
 should look and move like this game and no other. A visitor should be able
 to tell which game they are in from one button.
 
-The starter shows it. Lantern Tag's interface is drawn from its courtyard:
-the yard's night blue, the lanterns' warm light, the lamp on its post as the
-one icon. A caught lantern's light flies to the count, the clock burns down
-like a wick, the round's total counts itself up. A game made from the
-starter is a different game, so it needs a different interface, not
-Lantern Tag's with new words.
+The empty space `npx oncyber new` makes has no interface, so there is
+nothing of somebody else's to take off first. The rooftop (`--experience`)
+shows one drawn from its place: dusk plum and sun gold, capitals carved like
+a sign, a sun that sinks while the golden hour runs out. Your game is
+another place, so it needs another interface, not the rooftop's with new
+words.
 
 ## The short version
 
@@ -22,7 +22,7 @@ they are in from one button.
 
 -   **Draw it from the game's world.** A palette from the world's colours,
     one icon that is a thing in the world, one typeface with character.
-    Not the starter's look, not another game's, not Oncyber's plain one.
+    Not the rooftop's look, not another game's, not Oncyber's plain one.
 -   **Everything answers.** A button goes down under the finger, a number
     that changes pops, something won flies to its counter, a card lands on
     a spring. Nothing just appears.
@@ -31,14 +31,16 @@ they are in from one button.
     a colour. Bind a value once and write it every frame; never build HTML
     in the game loop.
 -   **Move like the world.** Two or three motions from the game's fiction,
-    used everywhere: a lantern sways, a racing panel skews, a slime
+    used everywhere: a ship's sign rocks, a racing panel skews, a slime
     wobbles. The helpers stop for a visitor who asked for less motion.
 -   **Draw every state**: pressed, in focus, chosen, running out, won.
 
-```js
-// src/host.js: one of the kit's eight open display faces. Credit it.
-import "@oncyber/game-ui/type/fredoka.css";
+```css
+/* src/type.css: one of the kit's eight open display faces. Credit it. */
+@import "@oncyber/game-ui/type/fredoka.css";
+```
 
+```js
 // src/ui.js: the interface, a module of its own
 import { bindNumber, burst, fly, meter } from "@oncyber/game-ui/juice";
 
@@ -62,8 +64,8 @@ await fly(caughtAt, iconEl); // what was won flies to its counter
 | The same springs in CSS                 | `installSprings(root)`: `--juice-pop`, `--juice-enter` |
 
 -   Keep `src/ui.js`, `src/ui.html` and `src/ui.css` together in the
-    live entry so `oncyber live` can restyle the open page. Import the
-    typeface from the host module.
+    live entry so `oncyber live` can restyle the open page. The typeface
+    goes in `src/type.css`, which the host loads.
 -   Menus are driven by the actions `game.json` declares, not by key
     listeners of their own. Every piece is marked `data-hud` and stays in
     the safe areas. The loading is the page's: no splash in the game's
@@ -80,7 +82,7 @@ await fly(caughtAt, iconEl); // what was won flies to its counter
 
 1. **Draw it from the game's world.** Take the palette from the world's own
    colours, the shapes from its objects, and one icon that is a thing in the
-   world. Don't reuse the starter's look, another game's, or Oncyber's
+   world. Don't reuse the rooftop's look, another game's, or Oncyber's
    plain one.
 2. **One typeface with character.** Pick it for the game: from the kit's
    shelf below, or an open one of the game's own, credited
@@ -94,9 +96,9 @@ await fly(caughtAt, iconEl); // what was won flies to its counter
    ring, a dial, a colour. Bind the value once and write it every frame.
    Don't build HTML in the game loop.
 5. **Move like the world.** Choose two or three motions from the game's
-   fiction and use them everywhere: a lantern sways and flickers, a racing
-   panel slides and skews, a slime wobbles. Motion that could belong to any
-   game belongs to none.
+   fiction and use them everywhere: a ship's sign rocks with the water, a
+   racing panel slides and skews, a slime wobbles. Motion that could belong
+   to any game belongs to none.
 6. **Draw every state.** Pressed, in focus, chosen, running out, won. Show
    it with shape and motion as well as colour, and name it in the markup
    (`aria-pressed`, `aria-current`, `data-state`).
@@ -224,10 +226,11 @@ which plays it through the one output ([sound.md](sound.md)).
 ## Typefaces
 
 The kit carries a shelf of open display faces, Latin only, 10 to 45 kB
-each. Import the one that fits and name it in your CSS:
+each. Import the one that fits in `src/type.css` and name it in
+`src/ui.css`:
 
-```js
-import "@oncyber/game-ui/type/fredoka.css"; // font-family: "Fredoka"
+```css
+@import "@oncyber/game-ui/type/fredoka.css"; /* font-family: "Fredoka" */
 ```
 
 | Import                  | Family         | Weights    | It says                        |
@@ -245,30 +248,30 @@ A font is someone's work, so the game credits it. Each face has the credit
 ready: paste `games/kits/ui/type/<name>/credit.json` into `credits` in
 `game.json`, and copy `games/kits/ui/type/<name>/OFL.txt` to the path its
 `licenseFile` names under `public/` (`public/licenses/Fredoka-OFL-1.1.txt`).
-The check says so when a font ships without one. Import the font from the
-host module, not from the interface's: a draft carries code, not files.
+The check says so when a font ships without one. `src/type.css` is loaded
+by the host, not by the interface: a live draft carries code, not files.
 
 A typeface of the game's own works the same way: an open licence from
 `games/licenses.json`, its file and licence text in the game, a credit.
 Never bundle a licensed font, Oncyber's included.
 
-## The starter's interface
+## Where the starter keeps it
 
-| File          | What it holds                                                                                              |
-| ------------- | ---------------------------------------------------------------------------------------------------------- |
-| `src/ui.css`  | The look and the layout: the palette, the typeface, every shape, every state. Rewrite this first.          |
-| `src/ui.js`   | The markup, the art (one SVG symbol) and the behaviour. The game calls `ui.screen`, `ui.score`, `ui.time`… |
-| `index.html`  | The canvas and the colour behind it. Nothing of the interface, and no splash: the page shows the loading.  |
-| `src/game.js` | Makes the interface (`createUi`), gives it the keys `game.json` binds and what each button does.           |
+| File           | What it holds                                                                                             |
+| -------------- | --------------------------------------------------------------------------------------------------------- |
+| `src/ui.html`  | The parts. In the empty space, one empty box inside the safe areas, `#hud`: put yours in it.              |
+| `src/ui.css`   | The look and the layout: a palette, every shape, every state. Start here.                                 |
+| `src/ui.js`    | `createUi()`: puts the two on the page and gives the game its calls, `ui.screen("arrival")` and yours.    |
+| `src/type.css` | The typeface.                                                                                             |
+| `index.html`   | The canvas and the colour behind it. Nothing of the interface, and no splash: the page shows the loading. |
+| `src/game.js`  | Makes the interface and tells it what is true. Give `createUi` what each button does.                     |
 
-Keep the shape: one module the game drives with values. Change everything
-a visitor sees: the palette at the top of `ui.css`, the typeface, the icon
-in `ui.js`, the shapes of the buttons and cards, the motions in `arrive()`
-and what flies, pops and counts. Every colour in the starter's stylesheet
-is one of the palette's, or a share of one (`color-mix`), so a new palette
-reaches every glow and shadow. The touch stick and buttons are the
-runtime's ([devices.md](devices.md)); they wear the same palette, at the
-bottom of `ui.css`.
+Keep the shape: one module the game drives with values. Two to read before
+you draw yours: the rounds example has a menu, a score, a clock and a result,
+plain on purpose ([rounds.md](rounds.md)), and the rooftop has a title card, a
+sign and buttons with a look (`npx oncyber new <id> --experience`). The
+touch stick and buttons are the runtime's: [devices.md](devices.md) says how
+to give them your palette.
 
 ## Oncyber's plain look
 
@@ -286,21 +289,21 @@ presentation. A `UI_SEPARATION` finding blocks publishing. Run the full
 The full check also gives two design warnings under `ui`. These are
 advisory and independent of the required source check.
 
--   `UI_STARTER`: the game still wears the starter's look. The check reads
-    three marks of Lantern Tag's look in the game's own files and warns
-    while two or more are still there, naming each:
+-   `UI_STARTER`: a game made from the rooftop (`--experience`) still wears
+    its look. The check reads three marks of it in the game's own files and
+    warns while two or more are still there, naming each:
 
-    -   its **palette**: more than half of the colours the starter's
+    -   its **palette**: more than half of the colours the rooftop's
         styles name (`index.html` and the stylesheets under `src/`) are
         in the game's;
     -   its **typeface**: the game's styles name the same family first;
-    -   its **icon**: more than half of the shapes the starter draws (the
-        paths in `index.html` and the markup, SVG and code under `src/`)
-        are in the game's.
+    -   its **icon**: more than half of the paths it draws (in
+        `index.html` and the markup, SVG and code under `src/`) are in the
+        game's.
 
-    One of them alone is no warning: Fredoka is a fair choice for another
-    game, and so is a lantern in a game about lanterns. New colours on the
-    starter's shapes and type are still the starter's look.
+    One of them alone is no warning: Cinzel is a fair choice for another
+    game, and so is a sun in a game about the sun. The empty space has no
+    look, so a game made from it never gets this one.
 
 -   `UI_PLAIN`: a menu screen is built from the kit's plain elements
     (`oui-button`, `oui-panel`). A menu screen is a top-level block with
@@ -309,6 +312,6 @@ advisory and independent of the required source check.
     game.
 
 Both are in `check.json` under `warnings`; `ui.screens` lists the screens
-found and `ui.starter` the marks of the starter still in the game
+found and `ui.starter` the marks of the rooftop still in the game
 (`["palette", "typeface", "icon"]`, empty when its look is its own). Code:
 `scripts/games/interface-check.mjs`.

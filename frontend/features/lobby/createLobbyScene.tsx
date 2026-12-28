@@ -114,6 +114,9 @@ export interface LobbySceneBackend {
 }
 
 const LOOK_HEIGHT = 1.2;
+const LOOK_DOWN = -0.9;
+const LOOK_UP = 0.4;
+const CAMERA_FLOOR = 0.35;
 /** Matches the local arrival (avatarRevealSeconds when landing in the lobby). */
 const REMOTE_ARRIVAL_REVEAL_SECONDS = 0.47;
 // Travellers walk back from the return line at this pace (m/s), at most this long.
@@ -1335,7 +1338,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                             new Set(avatars.keys()),
                             budget,
                             DEFAULT_LOBBY_AVATAR_URL,
-                            new Set(admitted.map((item) => item.url))
+                            new Set(admitted.map((item) => item.url)),
+                            (url) => crowd.modelOf(url)
                         );
                         previousSource = rawSource;
                         lastAdmission = time;
@@ -1882,8 +1886,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     targetYaw -= dx * 0.0032;
                     targetPitch = THREE.MathUtils.clamp(
                         targetPitch - dy * 0.0025,
-                        -0.65,
-                        0.05
+                        LOOK_DOWN,
+                        LOOK_UP
                     );
                     drag.x = event.clientX;
                     drag.y = event.clientY;
@@ -1915,8 +1919,8 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     );
                     targetPitch = THREE.MathUtils.clamp(
                         targetPitch - delta * 0.0015,
-                        -0.65,
-                        0.05
+                        LOOK_DOWN,
+                        LOOK_UP
                     );
                 }
                 function onPointerUp(event: PointerEvent) {
@@ -2578,10 +2582,15 @@ export function createLobbyScene(backend: LobbySceneBackend) {
                     portalCameraMix +=
                         (portalCameraTarget - portalCameraMix) *
                         (reducedMotion.matches ? 1 : 1 - Math.exp(-7 * delta));
-                    const distance =
+                    const arm =
                         (5 + entrance * 1.5 - flashMix * 1.6) *
                         (1 - 0.3 * portalCameraMix) *
                         cameraDistanceScale();
+                    // Move closer when looking up so the camera stays above ground.
+                    const distance =
+                        pitch > 0
+                            ? Math.min(arm, (LOOK_HEIGHT - CAMERA_FLOOR) / Math.sin(pitch))
+                            : arm;
                     const horizontalDistance = Math.cos(pitch) * distance;
                     camera.position.set(
                         displayPosition.x + Math.sin(yaw) * horizontalDistance,

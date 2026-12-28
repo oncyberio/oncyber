@@ -1,6 +1,6 @@
 # Shapes: make things in code, and look at them
 
-A game's things (a lantern, a crate, a tree, the yard itself) are written
+A game's things (a well, a crate, a tree, the ground itself) are written
 as three.js code: one function that builds the thing and returns it. Code
 is a few hundred bytes to download, exact to the centimetre, and changed
 with one edit. What code does not give is a view of what was made.
@@ -8,27 +8,26 @@ with one edit. What code does not give is a view of what was made.
 visitor for scale, and says what it measured of it, in about two seconds:
 
 ```sh
-npx oncyber look src/world.js createLantern
+npx oncyber look src/well.js
 ```
 
 ```
-createLantern()  src/world.js
-  picture    .oncyber/look/createLantern.png
+createWell()  src/well.js
+  picture    .oncyber/look/createWell.png
              six views; the orange figure is a 1.75 m visitor; grid squares are 0.5 m; the two boldest lines cross at its origin; the arrow points to its front (+z)
-  size       0.59 m wide, 2.52 m tall, 0.68 m deep
+  size       2.3 m wide, 2.4 m tall, 1.72 m deep
   stands     on the ground (its lowest point is at y = 0)
   origin     under its middle
-  triangles  74 in 4 meshes, 1 sprite, 5 draw calls (under 0.1% of the 100,000 a phone's frame carries)
-  materials  4; 1 texture, the largest 128 x 128, about 85 KiB on the card
-  heaviest   CylinderGeometry (radialSegments 8): 32 triangles; CircleGeometry (segments 20): 20; ConeGeometry (radialSegments 6): 12
+  triangles  208 in 3 meshes, 3 draw calls (0.2% of the 100,000 a phone's frame carries)
+  materials  3; no textures
+  heaviest   LatheGeometry (segments 16): 160 triangles; "wood": 32; CircleGeometry (segments 16): 16
   faults     none measured
-  notes      2 parts add light to what is behind (AdditiveBlending), which this light paper washes out: --paper dark draws it as at night.
 ```
 
 Open the picture, every time. The lines say what can be measured; whether
-the thing looks like a lantern is in the picture, and only there. Look
+the thing looks like a well is in the picture, and only there. Look
 after each change to a shape, before the whole game is built and checked:
-the check takes a minute and a half and shows the game, not the crate.
+the check takes a minute and a half and shows the game, not the well.
 
 ## The short version
 
@@ -39,9 +38,9 @@ file of your own works too: `docs/games/models.md`). What code does not give is
 a view of what it made. So look, each time a shape changes:
 
 ```sh
-npx oncyber look src/world.js createLantern     # the starter's lantern, alone
-npx oncyber look src/world.js createLantern --args '{ "level": 1 }' --paper dark
-npx oncyber look src/world.js createWorld --span 30   # the yard, not the fields round it
+npx oncyber look src/well.js                    # the one thing a file makes
+npx oncyber look src/lamp.js createLamp --args '{ "level": 1 }' --paper dark
+npx oncyber look src/world.js createWorld --span 30   # 30 m of the world, not all of it
 npx oncyber look public/models/statue.glb       # a model file, as it is
 ```
 
@@ -51,21 +50,20 @@ with a 1.75 m visitor beside the thing, a grid on the ground, and its
 origin and its front marked. It prints what it measured:
 
 ```
-  size       0.59 m wide, 2.52 m tall, 0.68 m deep
+  size       2.3 m wide, 2.4 m tall, 1.72 m deep
   stands     on the ground (its lowest point is at y = 0)
   origin     under its middle
-  triangles  74 in 4 meshes, 1 sprite, 5 draw calls (under 0.1% of the 100,000 a phone's frame carries)
+  triangles  208 in 3 meshes, 3 draw calls (0.2% of the 100,000 a phone's frame carries)
   faults     none measured
 ```
 
 -   **Open the picture, every time.** The lines are what can be measured.
-    Whether it looks like a lantern is only in the picture.
+    Whether it looks like a well is only in the picture.
 -   **One function for each thing.** It returns a `Group` or a `Mesh`, or
     an object that keeps it under `root`, and every argument has a
     default. Metres, y up, standing on y = 0 with its origin under its
     middle, its front to +z. It builds and nothing else: the game places
-    what it returns. The starter's `createLantern` and `createBearer` in
-    `games/lantern-tag/src/world.js` are two.
+    what it returns. `createWell` below is one.
 -   **`faults` are what will draw wrong**: the back of one-sided faces
     (the game draws nothing there, a hole: close the shape, or give that
     material `side: THREE.DoubleSide`), positions that are not numbers, a
@@ -156,9 +154,9 @@ triangles in 3 draw calls, no faults. What makes a function easy to look
 at, and easy to use in the game:
 
 -   **It returns the thing**: a `Group` or a `Mesh`, or an object that
-    keeps it under `root` (`{ root, glow(level), dispose() }`, as the
-    starter's `createLantern` does). `group`, `mesh`, `scene` and `model`
-    are found too. A class is made with `new`; a promise is waited for.
+    keeps it under `root` (`{ root, glow(level), dispose() }`) when the
+    game changes it later. `group`, `mesh`, `scene` and `model` are found
+    too. A class is made with `new`; a promise is waited for.
 -   **Metres, y up, standing on y = 0**, with its origin on the ground
     under its middle. The origin is the point the game places and turns it
     by: a lamp whose origin is a metre to its left swings round that
@@ -171,8 +169,7 @@ at, and easy to use in the game:
 -   **Name the parts you will come back to** (`wall.name = "wall"`):
     `--part wall` looks at one alone, and messages name it.
 -   Many copies share their geometry and material: make those once and
-    pass them in (the starter's `lanternKit()`), or draw the copies as one
-    `InstancedMesh`.
+    pass them in, or draw the copies as one `InstancedMesh`.
 
 ## The sheet
 
@@ -273,7 +270,7 @@ it as `<name>.json`; `--json` prints that instead of the lines.
 | ----------------- | -------------------------------------------------------------------------------- |
 | `--args <json>`   | What to call the export with: `--args '{ "level": 1 }'`, `--args "[1.75, true]"` |
 | `--part <name>`   | One named part alone, at its own origin                                          |
-| `--span <metres>` | Frame that many metres around the origin: `createWorld --span 30` is the yard    |
+| `--span <metres>` | Frame that many metres around the origin, for a world larger than a picture      |
 | `--paper dark`    | Dark paper, the night a glow is made for                                         |
 | `--own-light`     | Light it by the lights it carries                                                |
 | `--json`          | What was measured, as JSON                                                       |
@@ -310,8 +307,11 @@ export default () => createGate({ stone: stoneTexture() });
     kind: all `.toNonIndexed()`, as above.
 -   **Many of one thing** are one `InstancedMesh`.
 -   **Colour without files**: a colour for each material, vertex colours,
-    or a small canvas painted in code as a texture (the starter's
-    `painted()` in `games/lantern-tag/src/world.js`).
+    a small canvas painted in code as a texture (`new
+THREE.CanvasTexture(canvas)`, with its `colorSpace` set to
+    `THREE.SRGBColorSpace`), or a node material that draws the pattern
+    itself, as the starter's floor does (`createFloor` in its
+    `src/world.js`).
 -   **`flatShading: true`** shows each face, which suits shapes with few
     of them.
 

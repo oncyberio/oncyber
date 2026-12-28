@@ -1,5 +1,5 @@
 import dns from "dns";
-import type { IncomingHttpHeaders } from "http";
+import type { IncomingHttpHeaders, IncomingMessage } from "http";
 import https from "https";
 import type { Readable } from "stream";
 import { assertPublicUrl, isPublicAddress } from "@utils/net/publicFetch";
@@ -38,6 +38,23 @@ function publicLookup(hostname: string, options: any, callback: any) {
     });
 }
 
+/**
+ * Pinata's gateway answers an empty file with 204 (no content) and no
+ * length: a stylesheet nothing is in, say, which a build can well hold. The
+ * file is there, so it is read here as any other, with nothing in it. A
+ * file the folder does not hold is a 404.
+ */
+function answered(response: IncomingMessage): GatewayResponse {
+    const { statusCode, headers } = response;
+    return statusCode === 204
+        ? {
+              status: 200,
+              headers: { ...headers, "content-length": "0" },
+              body: response,
+          }
+        : { status: statusCode || 0, headers, body: response };
+}
+
 /** Rejects on a network error, or when the gateway is silent for `timeoutMs`. */
 export function gatewayGet(
     url: URL,
@@ -65,11 +82,7 @@ export function gatewayGet(
             },
         };
         const request = https.request(url, options, (response) =>
-            resolve({
-                status: response.statusCode || 0,
-                headers: response.headers,
-                body: response,
-            })
+            resolve(answered(response))
         );
         request.on("timeout", () => request.destroy(new Error("Timed out")));
         request.on("error", reject);

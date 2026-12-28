@@ -9,7 +9,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { dirname, resolve } from "node:path";
 import test, { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
-import { soundHarness, soundStage } from "./sound-check.mjs";
+import { loudnessAdvice, soundHarness, soundStage } from "./sound-check.mjs";
 import { browserForTests } from "./test/browser.mjs";
 
 const { chromium, skip } = browserForTests();
@@ -23,7 +23,8 @@ const game = (wiring) => `<!doctype html><script type="module">
 import { connectGameAudio } from "/sdk/audio-browser.ts";
 const audio = connectGameAudio("fixture");
 const context = audio.context, hum = context.createOscillator(), level = context.createGain();
-level.gain.value = 0.2;
+// About -24 LUFS, as loud as every game is played.
+level.gain.value = 0.07;
 hum.connect(level);
 ${wiring}
 hum.start();
@@ -34,6 +35,32 @@ const GAMES = {
     both: game(
         "level.connect(audio.output); level.connect(context.destination);"
     ),
+    // Ten times as loud as the others.
+    loud: game("level.gain.value = 0.7; level.connect(audio.output);"),
+    // Quiet until something happens in it, which is not now.
+    quiet: `<!doctype html><script type="module">
+import { connectGameAudio } from "/sdk/audio-browser.ts";
+const audio = connectGameAudio("fixture"), level = audio.context.createGain();
+level.connect(audio.output);
+</script>`,
+    // The same, and nothing it has is connected to anything.
+    loose: `<!doctype html><script type="module">
+import { connectGameAudio } from "/sdk/audio-browser.ts";
+connectGameAudio("fixture").context.createGain();
+</script>`,
+    // A tune with a crowd of filtered noise under it that never stops.
+    hiss: game(`level.connect(audio.output);
+const buffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate), samples = buffer.getChannelData(0);
+for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+const crowd = context.createBufferSource(), room = context.createBiquadFilter(), low = context.createGain();
+crowd.buffer = buffer; crowd.loop = true; room.type = "bandpass"; room.frequency.value = 900; room.Q.value = 0.5; low.gain.value = 0.03;
+crowd.connect(room).connect(low).connect(audio.output); crowd.start();`),
+    // Blows of noise that stop, over chords that don't: no hiss.
+    drums: game(`level.connect(audio.output);
+for (const pitch of [220, 277, 330, 415]) { const note = context.createOscillator(), soft = context.createGain(); note.type = "sawtooth"; note.frequency.value = pitch; soft.gain.value = 0.03; note.connect(soft).connect(audio.output); note.start(); }
+const buffer = context.createBuffer(1, context.sampleRate / 20, context.sampleRate), samples = buffer.getChannelData(0);
+for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * 0.3 * (1 - i / samples.length) ** 3;
+setInterval(() => { const hit = context.createBufferSource(); hit.buffer = buffer; hit.connect(audio.output); hit.start(); }, 250);`),
     // Its own context and its own mute: the page can't reach it.
     private: `<!doctype html><script>const context = new AudioContext(), hum = context.createOscillator();
 hum.connect(context.destination); hum.start(); addEventListener("pointerdown", () => context.resume());</script>`,
@@ -92,7 +119,11 @@ async function run(name, { required = false, allow } = {}) {
         await tab.waitForTimeout(300);
         const report = { status: "passed", stages: [] };
         await soundStage(tab, report, { required });
-        return { report: report.status, ...report.stages[0] };
+        return {
+            report: report.status,
+            warnings: report.warnings ?? [],
+            ...report.stages[0],
+        };
     } finally {
         await tab.close();
     }
@@ -135,3 +166,56 @@ test(
         );
     }
 );
+test(
+    "a quiet game passes: nothing has to play all the time",
+    { skip },
+    async () => {
+        const quiet = await run("quiet", { required: true });
+        assert.equal(quiet.status, "passed", quiet.error);
+        assert.deepEqual(quiet.warnings, []);
+        // The check's own tone is not the game's sound.
+        assert.match((await run("loose")).error, /^SOUND_NOT_ROUTED/);
+    }
+);
+test(
+    "a hiss under the game is said, and does not block",
+    { skip },
+    async () => {
+        const hiss = await run("hiss", { required: true });
+        assert.equal(hiss.status, "passed", hiss.error);
+        assert.deepEqual(
+            hiss.warnings.map((w) => w.code),
+            ["SOUND_HISS"]
+        );
+        assert.ok(hiss.facts.audioHiss > -55 && hiss.facts.audioHiss < -20);
+        const drums = await run("drums", { required: true });
+        assert.equal(drums.status, "passed", drums.error);
+        assert.deepEqual(drums.warnings, []);
+    }
+);
+test(
+    "a loud game is told by how much, and is not blocked",
+    { skip },
+    async () => {
+        const loud = await run("loud", { required: true });
+        assert.equal(loud.status, "passed", loud.error);
+        assert.deepEqual(
+            loud.warnings.map((w) => w.code),
+            ["SOUND_LOUD"]
+        );
+        const fair = await run("routed", { required: true });
+        assert.deepEqual(fair.warnings, []);
+    }
+);
+test("loudness advice: which way, how far, and none within reason", () => {
+    const of = (audioLoudness, audioTarget = -24) =>
+        loudnessAdvice({ audioLoudness, audioTarget });
+    assert.equal(of(-14).code, "SOUND_LOUD");
+    assert.match(of(-14).message, /down by about 10 dB, a gain of 0\.32/);
+    assert.equal(of(-36).code, "SOUND_QUIET");
+    assert.match(of(-36).message, /up by about 12 dB, a gain of 3\.98/);
+    assert.equal(of(-19), null);
+    // Nothing heard yet, or a game with an older SDK.
+    assert.equal(of(null), null);
+    assert.equal(loudnessAdvice({}), null);
+});

@@ -10,6 +10,7 @@
         "./facts": "./src/facts.js",
         "./page": "./src/page.ts",
         "./probe": "./src/probe.js",
+        "./bodies": "./src/bodies.ts",
         "./motion/locomotion.json": "./motion/locomotion.json",
         "./motion/emotes.json": "./motion/emotes.json"
     },

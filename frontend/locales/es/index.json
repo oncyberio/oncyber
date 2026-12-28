@@ -1,4 +1,11 @@
 {
+    "PAY": "Pagar",
+    "PAY_PRICE": "Pagar {price}",
+    "PAYMENT_FOR": "Pago de {item}",
+    "RETURN_TO_PAYMENT": "Volver al pago",
+    "CANCEL_PAYMENT": "Cancelar el pago",
+    "FINISH_PAYMENT_WINDOW": "Completa el pago en la ventana de pago.",
+    "ALLOW_PAYMENT_WINDOW": "Permite las ventanas emergentes para pagar.",
     "ARTWORK_HISTORY_UNAVAILABLE": "El historial de la obra no está disponible por ahora.",
     "LOADING_ARTWORK_HISTORY": "Cargando el historial de la obra…",
     "NO_ARTWORK_HISTORY": "No hay actividad reciente.",

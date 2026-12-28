@@ -1,4 +1,11 @@
 {
+    "PAY": "支払う",
+    "PAY_PRICE": "{price}を支払う",
+    "PAYMENT_FOR": "{item}のお支払い",
+    "RETURN_TO_PAYMENT": "支払いに戻る",
+    "CANCEL_PAYMENT": "支払いをキャンセル",
+    "FINISH_PAYMENT_WINDOW": "支払い画面で手続きを完了してください。",
+    "ALLOW_PAYMENT_WINDOW": "支払うにはポップアップを許可してください。",
     "ARTWORK_HISTORY_UNAVAILABLE": "作品の履歴を一時的に取得できません。",
     "LOADING_ARTWORK_HISTORY": "作品の履歴を読み込み中…",
     "NO_ARTWORK_HISTORY": "最近のアクティビティはありません。",

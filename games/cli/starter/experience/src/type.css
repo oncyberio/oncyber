@@ -1,0 +1,4 @@
+/* The interface's typeface, from the kit's shelf. Choose the one that fits
+   your place (docs/games/interface.md lists them), name it in ui.css and
+   credit it in game.json. */
+@import "@oncyber/game-ui/type/cinzel.css";

@@ -63,6 +63,17 @@ export const SIGN_IN_ERRORS: Record<string, Row> = {
         cancelled: true,
     },
 
+    // Confirming an account that is already signed in (confirmAccount.ts).
+    "confirm/other-account": {
+        message:
+            "That’s a different account. Use the one you’re signed in with.",
+        retry: true,
+    },
+    "confirm/refused": {
+        message: "Couldn’t confirm it’s you. Try again.",
+        retry: true,
+    },
+
     // Wallets.
     "wallet/not-installed": {
         message:

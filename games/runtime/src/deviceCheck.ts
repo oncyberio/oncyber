@@ -1,4 +1,5 @@
 import type { RuntimeSession } from "./index.ts";
+import { onUiControl } from "./uiControls.ts";
 
 /**
  * In-frame half of the device profiles of `pnpm games:check`. The check
@@ -7,7 +8,7 @@ import type { RuntimeSession } from "./index.ts";
  * pressed by the check script on the real control (a touch on the on-screen
  * stick or button, a button of a stand-in gamepad) instead of being handed
  * to the session. The step passes once the session has seen the input
- * arrive. See scripts/games/devices.mjs and docs/games/devices.md.
+ * arrive, or a button on screen has taken it (uiControls.ts). See scripts/games/devices.mjs and docs/games/devices.md.
  */
 export type CheckProfile = "desktop" | "phone" | "gamepad";
 export const DEVICE_INPUT = "oncyber:check-input";
@@ -64,6 +65,45 @@ export function deviceAct(
         original(action, value);
         seen[action] = value;
     };
+    // "Start" on the menu is pressed instead of the game: that arrived too.
+    onUiControl((action, value) => {
+        seen[action] = value;
+    });
+    // A real HTML button can own an action instead of duplicating it on
+    // the virtual pad. Count only an actual touch on that enabled button.
+    // The release must deliver a trusted click, so a covered or cancelled
+    // control cannot pass from its geometry or the synthetic .click() API.
+    if (profile === "phone" && typeof document !== "undefined") {
+        const held = new WeakMap<Element, string>();
+        const button = (event: Event) =>
+            event.isTrusted && event.target instanceof Element
+                ? event.target.closest<HTMLButtonElement>(
+                      "button[data-control]:enabled"
+                  )
+                : null;
+        document.addEventListener(
+            "pointerdown",
+            (event) => {
+                const el = button(event);
+                const action = el?.dataset.control;
+                if (event.pointerType !== "touch" || !el || !action) return;
+                held.set(el, action);
+                seen[action] = 1;
+            },
+            true
+        );
+        document.addEventListener(
+            "click",
+            (event) => {
+                const el = button(event);
+                const action = el && held.get(el);
+                if (!el || !action) return;
+                held.delete(el);
+                seen[action] = 0;
+            },
+            true
+        );
+    }
     let next = 0;
     return async (action, value) => {
         const id = ++next;

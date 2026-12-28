@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { crouchPose } from "./arrival.ts";
+import { bodyWatch, type Joints } from "./bodies.ts";
+import { createCarry, type Carry } from "./carry.ts";
 import {
     clipRate,
     clipWeights,
@@ -23,6 +25,26 @@ export interface VrmLike {
     update(seconds: number): void;
     dispose?(): void;
 }
+
+/** So long a pose of the game's own takes to die down in the clips (s). */
+const BACK = 0.2;
+
+/** The joints a body is watched by (bodies.ts). */
+const JOINTS = [
+    "hips",
+    "chest",
+    "neck",
+    "head",
+    "leftHand",
+    "rightHand",
+    "leftLowerLeg",
+    "rightLowerLeg",
+    "leftFoot",
+    "rightFoot",
+    "leftToes",
+    "rightToes",
+];
+let made = 0;
 
 // The lobby's clips are authored on this skeleton.
 const SOURCE_BONES: Record<string, string> = {
@@ -123,7 +145,7 @@ export function retargetClip(
 }
 
 /**
- * One somersault for a stand-in or an older rig without the lobby clip.
+ * One somersault for an older rig without the lobby clip.
  * Pass a feet-anchored, +z facing model (not the group used for movement).
  * Keep its midpoint in place. The walker owns elevation and landing.
  */
@@ -147,37 +169,6 @@ export function createJumpTurn(height: number) {
     };
 }
 
-/** A plain figure for while an avatar loads, or when a player has none. */
-function standInBody(height: number, color: number) {
-    const group = new THREE.Group();
-    group.name = "stand-in";
-    const k = height / 1.75;
-    const part = (
-        geometry: THREE.BufferGeometry,
-        tint: number,
-        y: number,
-        x = 0
-    ) => {
-        const mesh = new THREE.Mesh(
-            geometry,
-            new THREE.MeshLambertMaterial({ color: tint })
-        );
-        mesh.position.set(x * k, y * k, 0);
-        mesh.castShadow = true;
-        group.add(mesh);
-    };
-    part(new THREE.CapsuleGeometry(0.24 * k, 0.5 * k, 6, 12), color, 1.05);
-    part(new THREE.SphereGeometry(0.2 * k, 16, 12), 0xf1d2b6, 1.58);
-    for (const side of [-1, 1])
-        part(
-            new THREE.CapsuleGeometry(0.085 * k, 0.5 * k, 4, 8),
-            0x2a2f45,
-            0.34,
-            side * 0.12
-        );
-    return group;
-}
-
 interface Clip {
     action: THREE.AnimationAction;
     weight: number;
@@ -196,13 +187,24 @@ interface Rig {
     mixer: THREE.AnimationMixer;
     clips: Map<string, Clip>;
     sourceHeight: number;
+    /** The bones a body is watched by; none unless the check is on. */
+    joints: Record<string, THREE.Object3D>;
+    /** Every bone as the clips left it last, kept when something else goes
+     * to work on them (`bent`). */
+    clean: {
+        bone: THREE.Object3D;
+        turned: THREE.Quaternion;
+        at: THREE.Vector3;
+    }[];
+    bent: boolean;
 }
 
 export interface Avatar {
     /** Position and turn this. The body faces +z. */
     readonly root: THREE.Group;
     readonly height: number;
-    readonly kind: "vrm" | "stand-in" | "none";
+    /** "none" until an avatar is attached: nothing is drawn in its place. */
+    readonly kind: "vrm" | "none";
     readonly vrm: VrmLike | null;
     /** The scaled group the VRM sits in, for a game that poses the rig itself. */
     readonly holder: THREE.Group | null;
@@ -213,9 +215,9 @@ export interface Avatar {
     /** The clip that carries the most weight right now. */
     readonly playing: string;
     /**
-     * Swap the stand-in for a loaded avatar, or the avatar worn until now
-     * for another: the body keeps its place, its motion and its clips, and
-     * the old one is disposed.
+     * Wear a loaded avatar, in place of the one worn until now if there is
+     * one: the body keeps its place, its motion and its clips, and the old
+     * one is disposed.
      */
     attach(vrm: VrmLike): void;
     /** Add lobby clips (`{ IDLE: {...}, ... }`). Safe before `attach`. */
@@ -288,24 +290,19 @@ function idleFloor(vrm: VrmLike, holder: THREE.Group, hips: THREE.Object3D) {
 export function createAvatar(
     options: {
         height?: number;
-        standIn?: boolean;
-        color?: number;
         phase?: number;
     } = {}
 ): Avatar {
     const height = options.height ?? 1.75;
     const root = new THREE.Group();
     root.name = "avatar";
-    const probe = drawProbe();
+    // While the check plays the game, every body is looked at as it is drawn.
+    const watched = bodyWatch();
+    const who = `avatar ${++made}`;
+    let unseen = 0,
+        looked = true;
+    const probe = drawProbe(watched ? look : undefined);
     const watch = (object: THREE.Object3D) => probe.watch(object);
-    let standIn: THREE.Group | null =
-        options.standIn === false
-            ? null
-            : standInBody(height, options.color ?? 0x2f7bff);
-    if (standIn) {
-        root.add(standIn);
-        watch(standIn);
-    }
     let rig: Rig | null = null;
     const turn = createJumpTurn(height);
     let turnBase: number | null = null;
@@ -317,8 +314,30 @@ export function createAvatar(
     const duration = (name: string) =>
         rig?.clips.get(name)?.action.getClip().duration ?? 0;
     let emote = "",
-        bob = 0,
         playing = "";
+    /** What was on screen as a standing pose began to take over. */
+    let held: { into: string; weights: Record<string, number> } | null = null;
+
+    function look() {
+        if (looked || !rig) return;
+        looked = true;
+        const { motion } = avatar;
+        const joints: Joints = {};
+        for (const name in rig.joints)
+            joints[name] = new THREE.Vector3().setFromMatrixPosition(
+                rig.joints[name].matrixWorld
+            );
+        watched!.see(who, joints, unseen, {
+            doing: manual ? "a pose of the game's own" : playing,
+            tall: height * v.setFromMatrixScale(root.matrixWorld).y,
+            facing: Math.atan2(
+                v.setFromMatrixColumn(root.matrixWorld, 2).x,
+                v.z
+            ),
+            carried: manual || !!(motion.air || motion.emote || motion.carried),
+        });
+        unseen = 0;
+    }
 
     const addTo = (r: Rig, data: Record<string, ClipData>) => {
         if (data.IDLE && r.clips.size === 0)
@@ -346,8 +365,34 @@ export function createAvatar(
         }
     };
 
+    // A mixer writes a bone only in the frames its clip moves it. What a
+    // crouch or a game's own pose does to one that a clip keeps still would
+    // stay: the visitor arrives and is hunched until their first step. So
+    // the bones are put back as the clips left them before the clips go on.
+    const keep = (r: Rig) => {
+        if (r.bent) return;
+        r.bent = true;
+        for (const { bone, turned, at } of r.clean) {
+            turned.copy(bone.quaternion);
+            at.copy(bone.position);
+        }
+    };
+    const unbend = (r: Rig) => {
+        if (!r.bent) return;
+        r.bent = false;
+        for (const { bone, turned, at } of r.clean) {
+            bone.quaternion.copy(turned);
+            bone.position.copy(at);
+        }
+    };
+
+    /** How much of the legs is the crouch's: soon all of them, so that the
+     * feet stay where they stand. */
+    const crouched = (amount: number) => Math.min(1, amount * 4);
+
     // The crouch sits on top of whatever the clips did this frame.
     const applyCrouch = (r: Rig, amount: number) => {
+        keep(r);
         const pose = crouchPose(amount, r.upperLeg, r.lowerLeg);
         const flip = r.vrm0 ? -1 : 1;
         const blend = (
@@ -364,7 +409,7 @@ export function createAvatar(
             bone.quaternion.slerp(q, weight);
         };
         // Legs take the exact knee bend at once so the feet stay planted.
-        const legs = Math.min(1, amount * 4);
+        const legs = crouched(amount);
         for (const side of ["left", "right"]) {
             blend(r.bones[`${side}UpperLeg`], pose.upperLeg, 0, 0, legs);
             blend(r.bones[`${side}LowerLeg`], pose.lowerLeg, 0, 0, legs);
@@ -400,13 +445,23 @@ export function createAvatar(
         turnBase = null;
     };
 
+    let manual = false;
+    /** Takes the body from a game's own pose back into the clips. */
+    let carry: Carry | null = null,
+        back = 0;
     const avatar: Avatar = {
         root,
         height,
         motion: {},
-        manual: false,
+        get manual() {
+            return manual;
+        },
+        set manual(value) {
+            if (value && rig) keep(rig);
+            manual = value;
+        },
         get kind() {
-            return rig ? "vrm" : standIn ? "stand-in" : "none";
+            return rig ? "vrm" : "none";
         },
         get vrm() {
             return rig?.vrm ?? null;
@@ -453,10 +508,10 @@ export function createAvatar(
             const hipsY = vrm.scene.worldToLocal(raw.getWorldPosition(v)).y;
             // Leg lengths in the rig's own units, measured on the real bones.
             const worldScale = vrm.scene.getWorldScale(w).y || 1;
+            const node = (name: string) =>
+                vrm.humanoid.getRawBoneNode?.(name) ?? bones[name];
             const joint = (name: string) =>
-                (
-                    vrm.humanoid.getRawBoneNode?.(name) ?? bones[name]
-                )?.getWorldPosition(new THREE.Vector3());
+                node(name)?.getWorldPosition(new THREE.Vector3());
             const length = (a: string, b: string) => {
                 const p = joint(a),
                     n = joint(b);
@@ -482,7 +537,27 @@ export function createAvatar(
                 mixer: new THREE.AnimationMixer(vrm.proxyRoot ?? vrm.scene),
                 clips: new Map(),
                 sourceHeight: 1,
+                joints: Object.fromEntries(
+                    (watched ? JOINTS : []).flatMap((name) => {
+                        const bone = node(name);
+                        return bone ? [[name, bone]] : [];
+                    })
+                ),
+                clean: Object.values(bones).flatMap((bone) =>
+                    bone
+                        ? [
+                              {
+                                  bone,
+                                  turned: new THREE.Quaternion(),
+                                  at: new THREE.Vector3(),
+                              },
+                          ]
+                        : []
+                ),
+                bent: false,
             };
+            if (manual) keep(rig);
+            watched?.cut(who);
             for (const data of given) addTo(rig, data);
             for (const sample of pose) {
                 const clip = rig.clips.get(sample.name);
@@ -492,11 +567,6 @@ export function createAvatar(
                 clip.action.paused = sample.paused;
                 clip.action.enabled = true;
                 clip.action.setEffectiveWeight(sample.weight);
-            }
-            if (standIn) {
-                root.remove(standIn);
-                disposeMeshes(standIn);
-                standIn = null;
             }
             watch(vrm.scene);
         },
@@ -511,34 +581,38 @@ export function createAvatar(
                 : given.some((data) => name in data);
         },
         drive(seconds, crouch = 0) {
+            unseen += seconds;
+            looked = false;
             const motion = avatar.motion;
             if (!rig) {
-                // The stand-in bobs when it moves and sinks when it crouches.
-                if (!standIn) return;
-                bob += seconds * (4 + (motion.speed ?? 0) * 2);
-                turn(
-                    standIn,
-                    motion,
-                    seconds,
-                    ((motion.speed ?? 0) > 0.3
-                        ? Math.abs(Math.sin(bob)) * 0.05
-                        : 0) -
-                        crouch * 0.42 * height * 0.5
-                );
-                standIn.scale.y = 1 - crouch * 0.25;
+                // No body yet; what it will be doing when it arrives.
                 playing = Object.entries(clipWeights(motion)).sort(
                     (a, b) => b[1] - a[1]
                 )[0][0];
                 return;
             }
-            if (avatar.manual) return;
+            if (manual) {
+                (carry ??= createCarry(avatar)).saw(seconds);
+                back = BACK;
+                return;
+            }
             const r = rig;
+            unbend(r);
             const {
                 weights: want,
                 restart,
                 direct,
+                into,
                 gaitPhase,
             } = play(motion, seconds, duration, playing, crouch);
+            // Somebody who stops is between two gaits, or three: the pose
+            // they stand in takes over from all of them, as they were.
+            if (!into) held = null;
+            else if (held?.into !== into) {
+                held = { into, weights: {} };
+                for (const [name, { weight }] of r.clips)
+                    held.weights[name] = weight;
+            }
             if (restart) {
                 const action = r.clips.get(restart)?.action;
                 if (action) {
@@ -564,7 +638,10 @@ export function createAvatar(
             let top = 0,
                 idleWeight = 0;
             for (const [name, clip] of r.clips) {
-                const target = want[name] ?? 0;
+                const target =
+                    held && name !== into
+                        ? (held.weights[name] ?? 0) * (1 - want[into])
+                        : want[name] ?? 0;
                 if (!target && !clip.weight) continue;
                 const timed =
                     name.startsWith("JUMP") ||
@@ -602,16 +679,24 @@ export function createAvatar(
                     bone?.quaternion.identity();
             if (!r.clips.size) r.bones.hips?.position.copy(r.hipsRest);
             if (crouch > 0) applyCrouch(r, crouch);
+            if (back > 0) {
+                if (back === BACK) carry!.next(BACK);
+                carry!.update(seconds);
+                back -= seconds;
+                if (back <= 0) carry!.cut();
+            }
             r.vrm.update(seconds);
             if (turnBase === null)
                 r.floor(
-                    motion.air || crouch
+                    motion.air
                         ? 0
-                        : THREE.MathUtils.smoothstep(idleWeight, 0.65, 1)
+                        : (1 - crouched(crouch)) *
+                              THREE.MathUtils.smoothstep(idleWeight, 0.65, 1)
                 );
         },
         rest() {
             if (!rig) return;
+            keep(rig);
             rig.floor(0);
             for (const bone of Object.values(rig.bones))
                 bone?.quaternion.identity();
@@ -622,7 +707,6 @@ export function createAvatar(
         },
         dispose() {
             root.parent?.remove(root);
-            if (standIn) disposeMeshes(standIn);
             release();
         },
     };

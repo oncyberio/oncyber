@@ -11,6 +11,15 @@ lobby, gallery spaces rendered with WebGPU, and a content host that runs
 outside 3D experiences in a sandboxed frame. Visitors bring an identity,
 avatar, friends and voice as they travel between spaces.
 
+## Public product boundary
+
+Keep the production gallery frontend and Studio here. Game links, publishing,
+the portable SDK, multiplayer and the Regulars are part of this open project.
+Keep the separate consumer console, its artwork, ranking UI and managed
+payment services out of this repository. Do not import private code or
+configure a public build to use private services. Preserve existing MIT
+and asset notices. The Regulars inventory is in frontend/public/models/LICENSE.md.
+
 ## Repository map
 
 | Path                            | What it is                                                                                     | Install with                  |
@@ -71,7 +80,7 @@ cp frontend/.env.example frontend/.env.local   # only if you have none yet
 pnpm dev                                        # http://localhost:13000
 ```
 
-With no keys at all, the landing page and docs run, and the console lists
+With no keys at all, the landing page and docs run, and the browser console lists
 the missing Firebase settings. Add services as your work needs them; every
 key comes from `frontend/.env.local`, nothing falls back to Oncyber's own
 accounts.
@@ -266,12 +275,14 @@ A game is not added to this repository. Make it in a folder of its own
 (`npx oncyber new <id>`), where done is `npx oncyber check` passing, and
 ship it with `npx oncyber publish`: it is then a draft under its owner's
 "My games" until it is listed ([docs/games/publishing.md](docs/games/publishing.md)).
-The repository keeps one starter, `games/lantern-tag`, which the site does
-not serve; `pnpm games:new <id>` and `pnpm games:check <id>` work on a copy
+The repository keeps one starter, `games/empty-space`, which the site does
+not serve: a grid floor under a black sky where people walk around and see
+each other. `pnpm games:new <id>` and `pnpm games:check <id>` work on a copy
 of it in a checkout, for changes to the SDK itself, and builds are
-git-ignored. When the SDK gains or changes a helper, update `games/llms.txt` in
-the same change; `pnpm games:test` fails when it names something that isn't
-there.
+git-ignored. Rounds, scores and a winner are an example to add to it
+([docs/games/rounds.md](docs/games/rounds.md)). When the SDK gains or
+changes a helper, update `games/llms.txt` in the same change;
+`pnpm games:test` fails when it names something that isn't there.
 
 Keep games built against the portable SDK 0.3.0 contract working. Add new
 checks as warnings or require them only for features a game opts into.

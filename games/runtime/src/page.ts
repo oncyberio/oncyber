@@ -18,8 +18,10 @@ import {
     type EnterData,
     type Trip,
 } from "./contract.ts";
+import { MATCH_PROTOCOL } from "./match.ts";
 import type { ArrivalDeclaration, PartyDeclaration } from "./manifest.ts";
 import { pageOrigin } from "./pageOrigin.ts";
+import { connectPartyMirror, type CastHud } from "./partyMirror.ts";
 
 export interface PageIdentity {
     name: string;
@@ -39,6 +41,8 @@ export interface PagePeer {
     [key: string]: unknown;
 }
 export interface PageOptions {
+    /** Scores and aiming marks for the TV only. Draw into the copy, never the game. */
+    drawCastHud?: CastHud;
     /** From game.json, so the page knows how to reveal this game. */
     arrival?: ArrivalDeclaration;
     party?: PartyDeclaration;
@@ -55,6 +59,10 @@ type Events = {
     revealed: void;
     /** The page asks for the last frame: see departure.ts. */
     departure: "self" | "party";
+    /** The page called the trip off: the visitor stays (departure.ts). */
+    "departure-cancelled": void;
+    /** The page's back arrow, pressed inside a scene (scene.ts). */
+    "scene-exit": void;
     dispose: void;
 };
 
@@ -66,6 +74,8 @@ export function connectPage(options: PageOptions = {}) {
     const embedded = win.parent !== win;
     // The page's origin: the build's own, or the one a dev frame names.
     const origin = pageOrigin(win.location);
+    let stopMirror: (() => void) | undefined;
+    let stopCast: (() => void) | undefined;
     const listeners: {
         [K in keyof Events]?: Array<(value: Events[K]) => void>;
     } = {};
@@ -93,9 +103,28 @@ export function connectPage(options: PageOptions = {}) {
                 origin
             );
     };
+    // Oncyber's own avatars are addressed from the site's root. A build is
+    // served from the site, so they are right as they stand; in a dev frame
+    // (docs/games/live-dev.md) the root is the game's own server, where
+    // nobody's avatar is, so they are read against the page's site.
+    const elsewhere = origin !== win.location.origin;
+    const avatarAddress = (value: string) =>
+        elsewhere && /^\/(?!\/)/.test(value) ? origin + value : value;
     const setTrip = (next: Trip | null) => {
         const before = JSON.stringify(trip);
-        trip = next && { ...next, self: next.self || selfId };
+        const dressed = <T extends { avatarUrl: string }>(members: T[]) =>
+            elsewhere
+                ? members.map((member) => ({
+                      ...member,
+                      avatarUrl: avatarAddress(member.avatarUrl),
+                  }))
+                : members;
+        trip = next && {
+            ...next,
+            members: dressed(next.members),
+            arrived: dressed(next.arrived),
+            self: next.self || selfId,
+        };
         if (JSON.stringify(trip) !== before) fire("party", trip);
     };
     const receive = (event: MessageEvent) => {
@@ -107,7 +136,7 @@ export function connectPage(options: PageOptions = {}) {
             identity = {
                 name: text(data.name, NAME_MAX) || "You",
                 pfp: text(data.pfp, 2048),
-                avatarUrl: text(data.avatarUrl, 2048),
+                avatarUrl: avatarAddress(text(data.avatarUrl, 2048)),
                 motion: data.motion === true,
             };
             clearInterval(helloTimer);
@@ -122,6 +151,22 @@ export function connectPage(options: PageOptions = {}) {
                 .forEach((resolve) => resolve({ ...enter!, trip }));
         } else if (kind === "party") {
             setTrip(readTrip(data.party));
+        } else if (
+            kind === "party-mirror" &&
+            embedded &&
+            event.ports?.length === 1
+        ) {
+            if (data.purpose === "cast") {
+                stopCast?.();
+                stopCast = connectPartyMirror(
+                    event.ports[0],
+                    true,
+                    options.drawCastHud
+                );
+            } else {
+                stopMirror?.();
+                stopMirror = connectPartyMirror(event.ports[0]);
+            }
         } else if (kind === "self") {
             selfId = text(data.id, 64);
             fire("self", selfId);
@@ -140,6 +185,8 @@ export function connectPage(options: PageOptions = {}) {
                             id: p.id.slice(0, 64),
                             name: text(p.name, NAME_MAX) || "Player",
                         };
+                        if (elsewhere && typeof row.vrm === "string")
+                            row.vrm = avatarAddress(row.vrm);
                         if (
                             row.moveMs !== undefined &&
                             (!Number.isInteger(row.moveMs) ||
@@ -162,12 +209,22 @@ export function connectPage(options: PageOptions = {}) {
             fire("revealed", undefined);
         } else if (kind === "departure") {
             fire("departure", data.reason === "party" ? "party" : "self");
-        } else if (kind === "dispose") fire("dispose", undefined);
+        } else if (kind === "departure-cancelled") {
+            fire("departure-cancelled", undefined);
+        } else if (kind === "scene-exit") {
+            fire("scene-exit", undefined);
+        } else if (kind === "dispose") {
+            stopMirror?.();
+            stopCast?.();
+            fire("dispose", undefined);
+        }
     };
     win.addEventListener("message", receive);
     const hello = () =>
         post("hello", {
             contract: CONTRACT_VERSION,
+            // This runtime keeps match packets in order over direct links.
+            match: MATCH_PROTOCOL,
             arrival: options.arrival ?? null,
             party: options.party ?? null,
         });
@@ -270,6 +327,8 @@ export function connectPage(options: PageOptions = {}) {
             post("net", { data });
         },
         dispose() {
+            stopCast?.();
+            stopMirror?.();
             clearInterval(helloTimer);
             win.removeEventListener("message", receive);
         },

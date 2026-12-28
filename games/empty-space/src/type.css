@@ -1,0 +1,7 @@
+/* The typeface of your interface. There is none yet, because there are no
+   words on the screen. Import one of the kit's (docs/games/interface.md
+   lists them) and name it in ui.css:
+
+   @import "@oncyber/game-ui/type/fredoka.css";
+
+   A font needs its credit in game.json, and its licence in public/licenses. */

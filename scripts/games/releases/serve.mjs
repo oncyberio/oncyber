@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { serveGuestAvatar } from "../motion-page.mjs";
 
 const { NETWORK_FILE, releaseContentSecurityPolicy } = createRequire(
     import.meta.url
@@ -77,6 +78,7 @@ export function serveReleases({
     root = resolve(root);
     const server = createServer((req, res) => {
         const url = new URL(req.url, "http://localhost");
+        if (serveGuestAvatar(url, res)) return;
         if (Object.hasOwn(pages, url.pathname)) {
             res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
             return res.end(pages[url.pathname]);

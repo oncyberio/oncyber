@@ -21,6 +21,7 @@ credit:
 | File | Title | Author (from metadata) | Declared license |
 | --- | --- | --- | --- |
 | `Summer_L1.vrm` | summer.jpg | NeonGlitch86 | CC0; commercial use: Allow |
+| `figure_male.packed.vrm` | Base_Male | VRoidプロジェクト | CC0 |
 | `Summer_Unlit_1.vrm` | summer.jpg | NeonGlitch86 | CC0; commercial use: Allow |
 | `big.vrm` | summer.jpg | NeonGlitch86 | CC0; commercial use: Allow |
 | `reduced.vrm` | summer.jpg | NeonGlitch86 | CC0; commercial use: Allow |
@@ -45,6 +46,16 @@ credit:
 | `regulars/luna-lemonade.vrm` | Luna Lemonade | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
 | `regulars/luna-boats.vrm` | Luna Boats | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
 | `regulars/pip.vrm` | Pip | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
+| `regulars/zenith.vrm` | Zenith | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
+| `regulars/reed.vrm` | Reed | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
+| `regulars/onyx.vrm` | Onyx | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
+| `regulars/rex.vrm` | Rex | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
+| `regulars/bramble.vrm` | Bramble | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
+| `regulars/clothes.png` | The light on the clothes of these five, to dye them another colour | Oncyber Regulars | CC0 |
+| `regulars/kit.glb` | Regulars wardrobe parts and Pip | Oncyber Regulars / Summer rig by NeonGlitch86 | CC0 |
+| `regulars/fabric.ktx2` | Regulars fabric sheet | Oncyber Regulars | CC0 |
+| `regulars/prints.ktx2` | Regulars uniform prints | Oncyber Regulars | CC0 |
+| `regulars/paint.ktx2` | Pip's painted sheet | Oncyber Regulars | CC0 |
 
 ## Used by Oncyber with permission
 

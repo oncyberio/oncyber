@@ -4,9 +4,62 @@ import {
     GUEST_IDENTITY,
 } from "@features/frame/accountIdentity";
 import { rememberTravelAvatar } from "@utils/travelAvatar";
+import catalogue from "@components/_3DExhibit-v2/three/factory/player/vrms.json";
+import { guestOutfitKey } from "@features/avatar-picker/regularShirts";
 import { resolveLobbyAvatar } from "./avatarSelection";
 
-afterEach(() => sessionStorage.clear());
+const characters = [catalogue["regulars-orange"], catalogue["regulars-orbit"]];
+
+afterEach(() => {
+    sessionStorage.clear();
+    localStorage.clear();
+});
+test("the same colored model is resolved for another device, the lobby and a game", async () => {
+    const [, orbit] = characters;
+    const identity = {
+        walletId: "account",
+        settings: { vrm: orbit.id, vrmShirt: { id: orbit.id, color: 4 } },
+    };
+    const url = "/models/regulars/shirts/4/orbit.vrm";
+    expect((await resolveLobbyAvatar(identity)).url).toBe(url);
+    expect((await presentAccount(identity)).identity.avatarUrl).toBe(url);
+});
+test("direct game arrival honors a guest outfit without carrying it into an account", async () => {
+    localStorage.setItem(
+        guestOutfitKey,
+        JSON.stringify({ id: characters[0].id, shirt: 3 })
+    );
+    expect((await presentAccount(null)).identity.avatarUrl).toBe(
+        "/models/regulars/shirts/3/orange.vrm"
+    );
+    expect((await presentAccount({ walletId: "owner" })).avatar.id).toBe(
+        "square"
+    );
+});
+test.each([0, -1, 7, 3.5, 999])(
+    "color %p cannot select a non-existent variant",
+    async (color) => {
+        const [orange, orbit] = characters;
+        const vrmShirt = { id: orange.id, color };
+        expect(
+            (
+                await resolveLobbyAvatar({
+                    settings: { vrm: orange.id, vrmShirt },
+                })
+            ).url
+        ).toBe(orange.url);
+        expect(
+            (
+                await resolveLobbyAvatar({
+                    settings: {
+                        vrm: orbit.id,
+                        vrmShirt: { ...vrmShirt, color: 3 },
+                    },
+                })
+            ).url
+        ).toBe(orbit.url);
+    }
+);
 
 test("a new guest gets the same Summer model in the lobby and a framed game", async () => {
     const summer = {

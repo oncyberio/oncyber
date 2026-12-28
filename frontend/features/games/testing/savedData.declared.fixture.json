@@ -23,7 +23,7 @@
             "maxBytes": 262144
         }
     },
-    "lantern-tag": {
+    "tile-rush": {
         "best": {
             "scope": "visitor",
             "stateVersion": 1,

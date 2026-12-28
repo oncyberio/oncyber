@@ -1,4 +1,4 @@
-import jwt from "jsonwebtoken";
+import { verifySession } from "../auth/session";
 
 // Opaque content and cross-origin subresources cannot borrow browser account
 // cookies. CORS alone does not stop simple requests from executing on the
@@ -68,14 +68,10 @@ export function auth(req): Promise<string> {
     return verify(token);
 }
 
-export function verify(token): Promise<string> {
-    return new Promise((resolve, reject) => {
-        jwt.verify(token, process.env.SECRET_JWT_KEY, function (err, decoded) {
-            if (err) {
-                reject("Failed to authenticate token.");
-            } else {
-                return resolve(decoded.user);
-            }
-        });
-    });
+export async function verify(token): Promise<string> {
+    try {
+        return verifySession(token);
+    } catch {
+        throw "Failed to authenticate token.";
+    }
 }

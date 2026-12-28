@@ -55,6 +55,9 @@ export interface LobbyRenderStats {
     nativeAvatars?: number;
     surrogateAvatars?: number;
     crowdPages?: number;
+    /** Regulars drawn from their shared kit, and their distinct looks. */
+    regulars?: number;
+    looks?: number;
     portraitBytes?: number;
     transformUploads?: number;
     animationUploads?: number;

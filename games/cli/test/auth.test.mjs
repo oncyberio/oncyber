@@ -17,6 +17,7 @@ import {
     credentialsPath,
     forgetCredentials,
     forgetLogin,
+    gamePath,
     login,
     projectSite,
     readCredentials,
@@ -25,6 +26,9 @@ import {
     savedSites,
     sessionToken,
     siteName,
+    siteToKeep,
+    startCodeLogin,
+    waitForApproval,
 } from "../lib/auth.mjs";
 import { createSite } from "../lib/site.mjs";
 import { createStandin } from "./standin.mjs";
@@ -261,6 +265,74 @@ test("login --code: a sign-in older than a day is started again", async () => {
     );
 });
 
+test("only an OO game page moves to the root", () => {
+    const site = "https://oo.gg";
+    const id = "sky-run";
+    const url = "/games/sky-run?version=7#view";
+    assert.equal(gamePath(site, id), "/sky-run");
+    assert.equal(
+        gamePath(site, id, { url: site + url }),
+        "/sky-run?version=7#view"
+    );
+    assert.equal(
+        gamePath(site, id, { url, slug: "sky" }),
+        "/sky?version=7#view"
+    );
+    assert.equal(gamePath(site, id, { slug: "sky" }), "/sky");
+    for (const host of [DEFAULT_BASE_URL, BETA_SITE, "https://oo.gg.example"]) {
+        assert.equal(gamePath(host, id), "/games/sky-run");
+        assert.equal(gamePath(host, id, { url }), url);
+    }
+    for (const path of [
+        "/sky",
+        "/games/mine",
+        "/cli-auth",
+        "/api/games/releases/sky-run/r/",
+        "/api/games/uploads/x/",
+        "/games/sky-run/scoreboard",
+        "https://elsewhere.example/games/sky-run",
+    ])
+        assert.equal(gamePath(site, id, { url: path }), path);
+});
+
+test("OO login accepts a Privy account without a wallet and keeps its own token", async () => {
+    const path = join(home, "oo.json");
+    const pending = join(home, "oo-pending.json");
+    const site = "https://oo.gg";
+    assert.equal(baseUrl({ ONCYBER_BASE_URL: "oo" }), site);
+    assert.equal(siteName(site), "oo");
+    assert.equal(siteToKeep("oo"), site);
+    assert.equal(siteToKeep("https://www.oo.gg/games/test"), site);
+    assert.equal(
+        siteToKeep("https://www.oo.gg.example"),
+        "https://www.oo.gg.example"
+    );
+    assert.equal(chosenSite({ flag: "oo", env: {}, path }).site, site);
+    saveCredentials(
+        { baseUrl: DEFAULT_BASE_URL, userId: "legacy", token: "old" },
+        path
+    );
+    assert.equal(sessionToken({ site, env: {}, path }), null);
+    const link = new URL(startCodeLogin({ site, path: pending }));
+    assert.equal(link.origin + link.pathname, "https://oo.gg/cli-auth");
+    const answer = await waitForApproval({
+        site,
+        pending,
+        path,
+        rpc: async (service, method) => {
+            assert.equal(service + "." + method, "cli.claim");
+            return { pending: false, userId: "oo_native", token: "new" };
+        },
+    });
+    assert.equal(answer.userId, "oo_native");
+    assert.equal(sessionToken({ site, env: {}, path }), "new");
+    assert.equal(
+        sessionToken({ site: DEFAULT_BASE_URL, env: {}, path }),
+        "old"
+    );
+    assert.equal(sessionToken({ site: BETA_SITE, env: {}, path }), null);
+});
+
 test("a site by name: beta is where games are published during the beta", async () => {
     const { BETA_SITE } = await import("../lib/auth.mjs");
     assert.equal(baseUrl({ ONCYBER_BASE_URL: "beta" }), BETA_SITE);
@@ -379,7 +451,7 @@ test("the site is said once: a flag, the environment, the game's package.json, t
         );
         assert.throws(
             () => chosenSite({ env: {}, cwd: game, path: file }),
-            /"oncyber": \{ "site" \} in package\.json is not a URL: nowhere \(a URL, or beta, oncyber, local\)/
+            /"oncyber": \{ "site" \} in package\.json is not a URL: nowhere \(a URL, or oo, beta, oncyber, local\)/
         );
         assert.throws(
             () => chosenSite({ env: {}, cwd: game, flag: "ftp://x" }),

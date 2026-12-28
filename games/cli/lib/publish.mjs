@@ -12,8 +12,10 @@ import {
     writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { sdk } from "./paths.mjs";
+import { PACKED, sdk } from "./paths.mjs";
+import { gamePath, NAMED_SITES } from "./auth.mjs";
 import { SiteError } from "./site.mjs";
 
 /** The contract's limits on a release. */
@@ -25,7 +27,12 @@ export const MAX_THUMBNAIL_BYTES = 512 * 1024;
 /** Mode `storage`: files on their way to the site's storage at once. */
 export const STORAGE_CONCURRENCY = 4;
 
-const load = (path) => import(pathToFileURL(sdk(path)).href);
+/** A script of the SDK. They read its TypeScript, which Node leaves alone in
+ * an installed package (ts-hook.mjs). */
+const load = async (path) => {
+    if (PACKED) await import("./register.mjs");
+    return import(pathToFileURL(sdk(path)).href);
+};
 const storage = () => load("scripts/games/releases/storage.mjs");
 const listing = () => load("scripts/games/listing.mjs");
 
@@ -100,7 +107,7 @@ export async function describeRelease({ id, out, manifest }) {
         );
     let entry;
     try {
-        entry = catalogEntry(id, manifest);
+        entry = catalogEntry(id, manifest, files);
     } catch (error) {
         // catalogEntry names the file as the repository would.
         throw new Error(String(error.message).replace(`games/${id}/`, ""));
@@ -232,14 +239,18 @@ export async function passedCheckStands(project) {
 
 /**
  * What the last check advised and did not block on: the scene profile's
- * numbers over budget (docs/games/scene-profile.md), menus off the UI kit.
+ * numbers over budget (docs/games/scene-profile.md), menus off the UI kit,
+ * a controller layout the game doesn't have yet (docs/games/controllers.md).
  */
 export function readAdvice({ reports }) {
     try {
         const report = JSON.parse(
             readFileSync(join(reports, "check.json"), "utf8")
         );
-        return (report.warnings ?? []).filter(
+        const controller = (report.devices?.notes ?? []).filter((one) =>
+            /^(CONTROLLER|UI)_/.test(String(one?.code))
+        );
+        return [...(report.warnings ?? []), ...controller].filter(
             (one) => one && typeof one.code === "string"
         );
     } catch {
@@ -408,16 +419,128 @@ async function uploadToStorage({ site, upload, out, files, thumbnail, log }) {
 }
 
 /**
- * Mode `pinata`: the site hands out a short-lived address in its own
- * storage account and the release would travel there as one CAR archive.
- * The contract calls that shape provisional and says the command may
- * refuse it; this version does, with nothing sent.
+ * Pin the checked files, with the card's picture beside them. Paths are
+ * relative to the directory root, so /ipfs/<cid>/index.html works without an
+ * extra dist/ wrapper. Reports and private version sources are never part of
+ * the public CAR.
  */
-function refusePinata() {
-    throw new SiteError(
-        "this site stores releases on Pinata, which this version of the command cannot upload to. Nothing was uploaded. Publish to a site that takes uploads itself (a development or self-hosted server)",
-        { code: "UPLOAD_MODE" }
+async function uploadToPinata({
+    site,
+    upload,
+    out,
+    files,
+    thumbnail,
+    id,
+    release,
+    log,
+}) {
+    if (upload.as !== "car")
+        throw new SiteError(
+            "Expected a Pinata CAR upload. Nothing was uploaded",
+            {
+                code: "UPLOAD_MODE",
+            }
+        );
+    const { url } = upload;
+    if (
+        typeof url !== "string" ||
+        storageAddressProblem(url) ||
+        new URL(url).origin !== "https://uploads.pinata.cloud" ||
+        new URL(url).hash
+    )
+        throw new SiteError("Invalid Pinata address. Nothing was uploaded", {
+            code: "UPLOAD_ADDRESS",
+        });
+    const { createDirectoryEncoderStream, CAREncoderStream } = await import(
+        "ipfs-car"
     );
+    const entries = files.map(({ path, bytes, sha256 }) => {
+        const data = readFileSync(join(out, path));
+        if (
+            bytes !== data.length ||
+            sha256 !== createHash("sha256").update(data).digest("hex")
+        )
+            throw new SiteError(
+                `dist/${path} changed after the check. Nothing was uploaded`,
+                { code: "RELEASE_MISMATCH" }
+            );
+        return new File([data], path);
+    });
+    // Not one of the checked files: a site that predates pictures on IPFS
+    // leaves it alone, and one that takes them looks for it at this name.
+    const picture = thumbnail ? readFileSync(join(out, thumbnail)) : null;
+    if (picture && picture.length > MAX_THUMBNAIL_BYTES)
+        log(
+            `  ${thumbnail} is larger than 512 KiB and was not sent; the game is published without a card picture`
+        );
+    else if (picture) entries.push(new File([picture], thumbnail));
+    // The directory block is emitted last. The archive header needs that CID
+    // first, so buffer the bounded release (at most 30 MiB) before encoding.
+    const blocks = await Array.fromAsync(createDirectoryEncoderStream(entries));
+    const root = blocks.at(-1).cid;
+    const archive = ReadableStream.from(blocks).pipeThrough(
+        new CAREncoderStream([root])
+    );
+    const form = new FormData();
+    form.append("network", "public");
+    form.append("car", "true");
+    form.append(
+        "file",
+        new Blob(await Array.fromAsync(archive), {
+            type: "application/vnd.ipld.car",
+        }),
+        `game-${id}-${release}.car`
+    );
+    // The signed address is the only credential. Never forward a site token
+    // or include the address in an error.
+    const response = await site
+        .send(url, {
+            method: "POST",
+            redirect: "error",
+            credentials: "omit",
+            body: form,
+        })
+        .catch(() => {
+            throw new SiteError("Could not reach Pinata for the game upload", {
+                code: "UNREACHABLE",
+            });
+        });
+    if (!response.ok)
+        throw new SiteError(`Pinata refused the upload (${response.status})`, {
+            status: response.status,
+            code: "UPLOAD_REFUSED",
+        });
+    const result = await response.json().catch(() => null);
+    if (result?.data?.cid !== root.toString())
+        throw new SiteError("Pinata did not return the checked directory CID", {
+            code: "UPLOAD_REFUSED",
+        });
+    return root.toString();
+}
+
+// Pinata imports the CAR asynchronously. Only retry the site's verification,
+// never the upload. Permanent verification failures must stop immediately.
+async function finishPinata(site, uploadId, address, log) {
+    const waits = [1000, 2000, 4000, 8000, 12000, 15000, 15000];
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await site.rpc("gamePublish", "finish", {
+                uploadId,
+                address,
+            });
+        } catch (error) {
+            if (
+                attempt >= waits.length ||
+                !/PINATA_PENDING/.test(error.message)
+            )
+                throw new SiteError(`${error.message} (ipfs://${address})`, {
+                    code: error.code,
+                    status: error.status,
+                });
+            if (!attempt) log(`waiting for Pinata to import ipfs://${address}`);
+            await delay(waits[attempt]);
+        }
+    }
 }
 
 /**
@@ -447,6 +570,13 @@ export async function publishGame({ project, site, log = () => {}, preview }) {
     if (typeof begun.uploadId !== "string" || !begun.uploadId)
         throw new SiteError("the site began no upload", { code: "REFUSED" });
     if (preview) {
+        if (begun.upload?.mode === "pinata")
+            throw new SiteError(
+                "Private versions cannot be published on public IPFS",
+                {
+                    code: "UPLOAD_MODE",
+                }
+            );
         if (!Array.isArray(begun.missing))
             throw new Error("This site does not support private versions.");
         for (const index of begun.missing) {
@@ -459,6 +589,7 @@ export async function publishGame({ project, site, log = () => {}, preview }) {
             });
         }
     }
+    let address;
     if (begun.stored)
         log(`release ${release} is already stored; nothing to upload`);
     else {
@@ -470,27 +601,46 @@ export async function publishGame({ project, site, log = () => {}, preview }) {
             await uploadToSite({ site, upload, out, files, thumbnail, log });
         else if (upload.mode === "storage")
             await uploadToStorage({ site, upload, out, files, thumbnail, log });
-        else if (upload.mode === "pinata") refusePinata();
+        else if (upload.mode === "pinata")
+            address = await uploadToPinata({
+                site,
+                upload,
+                out,
+                files,
+                thumbnail,
+                id,
+                release,
+                log,
+            });
         else
             throw new SiteError(
                 `the site asked for an upload this version of the command does not know (${upload.mode}). Nothing was uploaded`,
                 { code: "UPLOAD_MODE" }
             );
     }
-    const finished = await site.rpc("gamePublish", "finish", {
-        uploadId: begun.uploadId,
-    });
+    const finished = address
+        ? await finishPinata(site, begun.uploadId, address, log)
+        : await site.rpc("gamePublish", "finish", { uploadId: begun.uploadId });
+    const url = gamePath(site.baseUrl, id, finished);
     return {
         ...finished,
+        url,
         release: finished?.release ?? release,
-        link: new URL(finished?.url ?? `/games/${id}`, `${site.baseUrl}/`).href,
+        link: new URL(url, site.baseUrl).href,
         files: files.length,
         bytes: described.bytes,
     };
 }
 
 /** The account's games. */
-export const listGames = (site) => site.rpc("gamePublish", "mine");
+export async function listGames(site) {
+    const games = await site.rpc("gamePublish", "mine");
+    if (site.baseUrl !== NAMED_SITES.oo || !games) return games;
+    return games.map((game) => ({
+        ...game,
+        url: gamePath(site.baseUrl, game.id, game),
+    }));
+}
 
 /** A game's field health, for the account that published it. */
 export const gameHealth = (site, id) =>
@@ -501,8 +651,12 @@ export const gameHealth = (site, id) =>
  * Only its owner can, and the name must be free on the site: not a page,
  * not a space's link, not another game's.
  */
-export const linkGame = (site, id, slug) =>
-    site.rpc("gamePublish", "link", { id, slug });
+export async function linkGame(site, id, slug) {
+    const game = await site.rpc("gamePublish", "link", { id, slug });
+    return site.baseUrl === NAMED_SITES.oo
+        ? { ...game, url: gamePath(site.baseUrl, id, game) }
+        : game;
+}
 
 /** Take a game down. Only its owner can. */
 export const unpublishGame = (site, id) =>

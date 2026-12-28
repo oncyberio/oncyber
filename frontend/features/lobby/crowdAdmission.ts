@@ -34,7 +34,13 @@ export function admitCrowd(
     previous: ReadonlySet<string>,
     budget: ReturnType<typeof crowdBudget>,
     defaultUrl: string,
-    previousModels: ReadonlySet<string> = new Set()
+    previousModels: ReadonlySet<string> = new Set(),
+    /**
+     * Which shared model draws an avatar address. Most addresses are their
+     * own model; the Regulars all draw from one kit, so a crowd of them
+     * counts once against the budget, not once each.
+     */
+    modelOf: (url: string) => string = (url) => url
 ) {
     const seen = new Set<string>();
     const nearest = participants
@@ -61,18 +67,20 @@ export function admitCrowd(
                 a.score - b.score || a.person.id.localeCompare(b.person.id)
         )
         .slice(0, budget.maxAvatars);
-    const models = new Set([defaultUrl]);
+    const models = new Set([modelOf(defaultUrl)]);
     const requestedModels = new Set(
-        nearest.map(({ person }) => person.vrmUrl || defaultUrl)
+        nearest.map(({ person }) => modelOf(person.vrmUrl || defaultUrl))
     );
     for (const url of previousModels) {
         if (models.size >= budget.maxModels) break;
-        if (requestedModels.has(url)) models.add(url);
+        const model = modelOf(url);
+        if (requestedModels.has(model)) models.add(model);
     }
     return nearest.map(({ person }) => {
         const requested = person.vrmUrl || defaultUrl;
-        if (models.size < budget.maxModels) models.add(requested);
+        const model = modelOf(requested);
+        if (models.size < budget.maxModels) models.add(model);
         // Keep presence/name/portrait visible while bounding distinct VRM assets.
-        return { person, url: models.has(requested) ? requested : defaultUrl };
+        return { person, url: models.has(model) ? requested : defaultUrl };
     });
 }

@@ -28,6 +28,7 @@ import { pinataSigner, pinnedUploadsConfig } from "./pinnedUploads";
 import {
     PUBLISH_MAX_GAMES,
     PUBLISH_MAX_RELEASES_PER_DAY,
+    PUBLISH_MAX_UPLOADS_PER_DAY,
     PUBLISH_THUMBNAIL_MAX,
     PUBLISH_UPLOAD_TTL_MS,
     publishBeginSchema,
@@ -46,11 +47,13 @@ import {
     loadRegisteredGame,
     loadRegisteredGameBySlug,
     minePublished,
+    publishedNpcCast,
     publishedSavedKeys,
     recordsResults,
     setGameLink,
     unpublishGame,
 } from "./publishedGamesServer";
+import { PARK } from "../townsfolk/npcCast";
 import { publishedGameHoldsLink } from "../gameSlugServer";
 import { searchUrl } from "@utils/siteUrl";
 import { ADMINS } from "@utils/siteAdmins";
@@ -169,8 +172,16 @@ const send = (
     });
 
 /** begin, every file, finish: as the command does. */
-async function publish(owner: string, id: string, build = BUILD, now = NOW) {
-    const begun = await beginPublish(owner, inputFor(id, build), { now });
+async function publish(
+    owner: string,
+    id: string,
+    build = BUILD,
+    now = NOW,
+    manifest = {}
+) {
+    const input = inputFor(id, build);
+    Object.assign(input.manifest, manifest);
+    const begun = await beginPublish(owner, input, { now });
     for (const [path, text] of Object.entries(build))
         expect(
             (
@@ -256,6 +267,15 @@ describe("mode site, end to end", () => {
             }
         }
     );
+    test("the server independently checks a product image before creating an upload", async () => {
+        const input = inputFor("toy-shop");
+        const toy = { name: "Toy", cents: 1, image: "img/toy.png" };
+        input.manifest.commerce = { products: { toy } };
+        await expect(
+            beginPublish("user-a", input, { now: NOW })
+        ).rejects.toThrow(/commerce\.products\.toy\.image.*img\/toy\.png/);
+        expect(memoryDocs.size).toBe(0);
+    });
 
     test("begin, upload, finish: the release is stored whole and the game registered", async () => {
         const begun = await beginPublish("user-a", inputFor("my-game"), {
@@ -737,6 +757,18 @@ describe("ids, ownership and limits", () => {
         expect((await minePublished("user-a", NOW)).length).toBe(10);
     });
 
+    test("an admin's eleventh game is published, and listed with the rest", async () => {
+        for (let i = 0; i <= PUBLISH_MAX_GAMES; i++)
+            await publish(ADMINS[0], `house-${i}x`, {
+                ...BUILD,
+                "assets/a.js": `export default ${i}`,
+            });
+        const mine = await minePublished(ADMINS[0], NOW);
+        expect(mine.map(({ id }) => id)).toContain(
+            `house-${PUBLISH_MAX_GAMES}x`
+        );
+    });
+
     test("twenty releases a day", async () => {
         memoryDocs.set("gamePublishers/user-a", {
             games: ["my-game"],
@@ -761,6 +793,64 @@ describe("ids, ownership and limits", () => {
         });
     });
 
+    test("only an existing house game on dev can use the rest of the daily upload allowance", async () => {
+        const admin = ADMINS[0];
+        const path = `gamePublishers/${admin}`;
+        process.env.VERCEL_ENV = "preview";
+        process.env.VERCEL_GIT_COMMIT_REF = "dev";
+        await publish(admin, "house-game");
+        const spent = {
+            games: ["house-game"],
+            day: "2026-11-17",
+            releases: PUBLISH_MAX_RELEASES_PER_DAY,
+            uploads: PUBLISH_MAX_RELEASES_PER_DAY,
+        };
+        memoryDocs.set(path, spent);
+        await expect(publish(admin, "new-title")).rejects.toThrow(
+            /20 releases/
+        );
+        await expect(publish("user-a", "house-game")).rejects.toThrow(
+            /another account/
+        );
+        await publish("user-a", "my-game");
+        memoryDocs.set("gamePublishers/user-a", {
+            ...spent,
+            games: ["my-game"],
+        });
+        await expect(publish("user-a", "my-game")).rejects.toThrow(
+            /20 releases/
+        );
+        await publish(admin, "house-game", { ...BUILD, "credits.json": "[]" });
+        expect(memoryDocs.get(path)).toMatchObject({
+            releases: 21,
+            uploads: 21,
+        });
+        process.env.VERCEL_GIT_COMMIT_REF = "other";
+        await expect(publish(admin, "house-game")).rejects.toThrow(
+            /20 releases/
+        );
+        process.env.VERCEL_GIT_COMMIT_REF = "dev";
+        process.env.VERCEL_ENV = "production";
+        await expect(publish(admin, "house-game")).rejects.toThrow(
+            /20 releases/
+        );
+        process.env.VERCEL_ENV = "preview";
+        memoryDocs.set(path, {
+            ...spent,
+            uploads: PUBLISH_MAX_UPLOADS_PER_DAY,
+        });
+        await expect(publish(admin, "house-game")).rejects.toThrow(
+            /Too many uploads/
+        );
+        memoryDocs.set(path, {
+            ...spent,
+            releases: PUBLISH_MAX_UPLOADS_PER_DAY,
+        });
+        await expect(publish(admin, "house-game")).rejects.toThrow(
+            /60 releases/
+        );
+    });
+
     test("uploads nobody finished are cleared away", async () => {
         const old = await beginPublish("user-a", inputFor("my-game"), {
             now: NOW,
@@ -779,15 +869,23 @@ describe("editable game versions", () => {
     const id = "branch-game",
         owner = "creator";
     const bytes = Buffer.from("owner-only source");
+    const guide = {
+        id: "guide",
+        name: "Mira",
+        personality: "A patient librarian who enjoys puzzles.",
+        knowledge: "The library closes at sunset. The key is by the sundial.",
+    };
     async function prepareVersion(
         release: string,
         value = "2",
-        branch = "effects"
+        branch = "effects",
+        npcs: unknown = [guide]
     ) {
         const build = { ...BUILD, "assets/a.js": "export default " + value };
         const input = inputFor(id, build);
         input.entry.title = "Preview " + value;
         input.manifest.hostFeatures = ["commerce", "moments"];
+        input.manifest.npcs = npcs;
         const begun = await beginPublish(owner, {
             ...input,
             version: {
@@ -807,6 +905,46 @@ describe("editable game versions", () => {
             }
         return { uploadId: begun.uploadId };
     }
+    test("direct publishing replaces and clears the cast even for identical files", async () => {
+        await publish(owner, id, BUILD, NOW, { npcs: [guide] });
+        const first = (await loadRegisteredGame(id))!.frame.npcCast!;
+        expect(first.revision).toMatch(/^[a-f0-9]{32}$/);
+        expect(await publishedNpcCast(id, first.revision)).toEqual([guide]);
+        expect(await publishedNpcCast(id, 1)).toBeNull();
+        expect(
+            (await loadRegisteredGame(id, "1"))!.frame.npcCast
+        ).toBeUndefined();
+        expect(JSON.stringify(await minePublished(owner, NOW))).not.toContain(
+            guide.knowledge
+        );
+
+        const replacement = { ...guide, name: "Emil" };
+        await publish(owner, id, BUILD, NOW, { npcs: [replacement] });
+        const second = (await loadRegisteredGame(id))!.frame.npcCast!;
+        expect(second.revision).not.toBe(first.revision);
+        expect(await publishedNpcCast(id, first.revision)).toBeNull();
+        expect(await publishedNpcCast(id, second.revision)).toEqual([
+            replacement,
+        ]);
+        await publish(owner, id);
+        expect((await loadRegisteredGame(id))!.frame.npcCast).toBeUndefined();
+        expect(await publishedNpcCast(id, second.revision)).toBeNull();
+    });
+    test("publishing refuses malformed casts and reserves Luna's cast", async () => {
+        const original = await publish(owner, id);
+        const input = inputFor(id);
+        input.manifest.npcs = "not a cast";
+        await expect(beginPublish(owner, input)).rejects.toThrow(/npcs/);
+        await expect(
+            prepareVersion(original.release, "2", "effects", [
+                { ...guide, id: "" },
+            ])
+        ).rejects.toThrow(/npcs/);
+        input.manifest.npcs = [guide];
+        await expect(
+            beginPublish(owner, { ...input, id: PARK })
+        ).rejects.toThrow(/park/);
+    });
     test("private parts fail closed, checked previews leave live alone and promotion restores metadata", async () => {
         const original = await publish(owner, id);
         const upload = await prepareVersion(original.release);
@@ -821,6 +959,7 @@ describe("editable game versions", () => {
         await writePart(owner, put);
         const ready = await finishPublish(owner, upload);
         expect(ready.url).toBe("/games/branch-game?version=2");
+        expect(await publishedNpcCast(id, 2)).toBeNull();
         expect((await loadRegisteredGame(id))?.frame.release).toBe(
             original.release
         );
@@ -833,6 +972,7 @@ describe("editable game versions", () => {
             preview: 2,
         });
         expect(preview.props.frame.hostFeatures).toBeUndefined();
+        expect(preview.props.frame.npcCast).toBeUndefined();
         expect(preview.props.game.title).toBe("Preview 2");
         expect(preview.props.game.socialRoom).toBeUndefined();
         expect(preview.props.game.saved).toBeUndefined();
@@ -866,6 +1006,15 @@ describe("editable game versions", () => {
             "commerce",
             "moments",
         ]);
+        expect((await loadRegisteredGame(id))?.frame.npcCast).toMatchObject({
+            revision: 2,
+            npcs: [guide],
+        });
+        expect(await publishedNpcCast(id, 2)).toMatchObject([guide]);
+        expect(await publishedNpcCast(id, 3)).toBeNull();
+        expect(
+            (await loadRegisteredGame(id, "2"))?.frame.npcCast
+        ).toBeUndefined();
         expect(
             (await loadRegisteredGame(id, "2"))?.frame.hostFeatures
         ).toBeUndefined();
@@ -880,6 +1029,8 @@ describe("editable game versions", () => {
         });
         expect(again.live).toBe(1);
         expect(again.heads.effects).toBe(2);
+        expect((await loadRegisteredGame(id))?.frame.npcCast).toBeUndefined();
+        expect(await publishedNpcCast(id, 2)).toBeNull();
         expect(
             (await loadRegisteredGame(id))?.frame.hostFeatures
         ).toBeUndefined();
@@ -981,6 +1132,70 @@ describe("editable game versions", () => {
         expect((await promote(3)).live).toBe(3);
     });
 
+    test("the direct cast moves to revision 1 and comes back on rollback", async () => {
+        const npcs = [{ ...guide, name: "Marin" }];
+        const original = await publish(owner, id, BUILD, NOW, { npcs });
+        const direct = (await loadRegisteredGame(id))!.frame.npcCast!;
+        const upload = await prepareVersion(original.release);
+        await writePart(owner, {
+            ...upload,
+            index: 0,
+            bytes: bytes.toString("base64"),
+        });
+        await finishPublish(owner, upload);
+        expect(memoryDocs.get("publishedGames/" + id)?.npcCast).toBeUndefined();
+        expect((await loadRegisteredGame(id))!.frame.npcCast).toEqual(direct);
+        expect(await publishedNpcCast(id, direct.revision)).toEqual(npcs);
+        expect(await publishedNpcCast(id, 1)).toBeNull();
+        const live = await changeVersion(owner, {
+            id,
+            revision: 2,
+            generation: 1,
+            action: "promote",
+        });
+        expect(await publishedNpcCast(id, direct.revision)).toBeNull();
+        expect(await publishedNpcCast(id, 1)).toBeNull();
+        expect(await publishedNpcCast(id, 2)).toEqual([guide]);
+        await changeVersion(owner, {
+            id,
+            revision: 1,
+            generation: live.generation,
+            action: "rollback",
+        });
+        expect((await loadRegisteredGame(id))!.frame.npcCast).toEqual(direct);
+        expect(await publishedNpcCast(id, direct.revision)).toEqual(npcs);
+    });
+    test("NPC replies see pauses and takedowns even with a cached game page", async () => {
+        const { release } = await publish(owner, id, BUILD, NOW, {
+            npcs: [guide],
+        });
+        const { revision } = (await loadRegisteredGame(id))!.frame.npcCast!;
+        process.env.GAMES_DISABLED = id + "@" + release;
+        expect(await publishedNpcCast(id, revision)).toBeNull();
+        delete process.env.GAMES_DISABLED;
+        expect(await publishedNpcCast(id, revision)).toEqual([guide]);
+
+        // A store can reorder fields. A different cast needs a new revision.
+        const path = "publishedGames/" + id;
+        const live = memoryDocs.get(path)!;
+        const reordered = Object.fromEntries(Object.entries(guide).reverse());
+        memoryDocs.set(path, {
+            ...live,
+            npcCast: { revision, npcs: [reordered] },
+        });
+        expect(await publishedNpcCast(id, revision)).toEqual([guide]);
+        memoryDocs.set(path, {
+            ...live,
+            npcCast: { revision, npcs: [{ ...guide, name: "Other" }] },
+        });
+        expect(await publishedNpcCast(id, revision)).toBeNull();
+
+        // A different server takes the game down without touching our cache.
+        memoryDocs.set(path, { ...live, status: "unpublished" });
+        expect(await publishedNpcCast(id, revision)).toBeNull();
+        memoryDocs.set("publishedGames/" + PARK, { ...live, id: PARK });
+        expect(await publishedNpcCast(PARK, revision)).toBeNull();
+    });
     test("two agents start from the same checkout, only the first can finish on that branch", async () => {
         const initial = await publish(owner, id);
         const first = await prepareVersion(initial.release);
@@ -1318,9 +1533,7 @@ describe("the page and the releases route", () => {
         forgetPublishedGames();
         expect(await page("nobody-published-this")).toEqual({ notFound: true });
         // A catalogued game is still the catalog's.
-        expect(
-            (await page("lantern-tag")).props.game.registered
-        ).toBeUndefined();
+        expect((await page("padel")).props.game.registered).toBeUndefined();
     });
 
     test("a game of the site's own keeps its room and has its results recorded; anyone else's does not", async () => {
@@ -1383,7 +1596,7 @@ describe("the page and the releases route", () => {
         expect("saved" in (await page("my-game")).props.game).toBe(false);
         expect(await publishedSavedKeys("my-game")).toBeNull();
         expect(await publishedSavedKeys("nobody-published-this")).toBeNull();
-        expect(await publishedSavedKeys("lantern-tag")).toBeNull();
+        expect(await publishedSavedKeys("padel")).toBeNull();
     });
 
     test("its release is served with the release headers, from the local folder", async () => {
@@ -1502,7 +1715,7 @@ describe("mode pinata, against a stand-in", () => {
     };
     const pinned = { signer, gateway: GATEWAY };
     /** What the stand-in gateway holds, by URL. */
-    let held: Record<string, string>;
+    let held: Record<string, string | Buffer>;
     beforeEach(() => {
         delete process.env.GAMES_RELEASES_DIR;
         signer.sign.mockClear();
@@ -1515,16 +1728,29 @@ describe("mode pinata, against a stand-in", () => {
         get.mockImplementation(async (url) => ({
             status: held[url.href] === undefined ? 404 : 200,
             headers: {},
-            body: Readable.from([Buffer.from(held[url.href] ?? "not found")]),
+            body: Readable.from([
+                Buffer.from((held[url.href] ?? "not found") as string),
+            ]),
         }));
     });
 
-    test("off unless a person switched it on, whatever keys are set", () => {
+    test("Pinata is the default with its key, and reads through an HTTPS gateway", () => {
         const keys = {
             PINATA_JWT_KEY: "key",
             GAMES_RELEASES_GATEWAY: `${GATEWAY}/`,
         };
-        expect(pinnedUploadsConfig(keys)).toBeNull();
+        expect(pinnedUploadsConfig(keys)?.gateway).toBe(GATEWAY);
+        // With only the key gallery uploads use, games go where those go.
+        for (const blank of [undefined, "", " "])
+            expect(
+                pinnedUploadsConfig({
+                    PINATA_JWT_KEY: "key",
+                    GAMES_RELEASES_GATEWAY: blank,
+                })?.gateway
+            ).toBe("https://cyber.mypinata.cloud");
+        expect(pinnedUploadsConfig({})).toBeNull();
+        expect(pinnedUploadsConfig({ ...keys, GAMES_PUBLISHING_PINATA: "off" })).toBeNull();
+        expect(pinnedUploadsConfig({ ...keys, GAMES_RELEASES_GATEWAY: "https://user:password@example.org" })).toBeNull();
         expect(
             pinnedUploadsConfig({ ...keys, GAMES_PUBLISHING_PINATA: "car" })
                 ?.gateway
@@ -1544,7 +1770,8 @@ describe("mode pinata, against a stand-in", () => {
         ).toBeNull();
     });
 
-    test("without it, begin says the mode is not available here", async () => {
+    test("with uploads disabled, no other target is selected", async () => {
+        process.env.GAMES_PUBLISHING_PINATA = "off";
         process.env.PINATA_JWT_KEY = "key";
         process.env.GAMES_RELEASES_GATEWAY = GATEWAY;
         await expect(
@@ -1573,7 +1800,10 @@ describe("mode pinata, against a stand-in", () => {
         const [asked, init] = fetcher.mock.calls[0] as any;
         expect(asked).toBe("https://uploads.pinata.cloud/v3/files/sign");
         expect(init.headers.Authorization).toBe("Bearer key");
-        expect(JSON.parse(init.body)).toEqual({
+        const { date, ...body } = JSON.parse(init.body);
+        // Pinata counts the expiry from this moment, in seconds.
+        expect(Math.abs(date - Date.now() / 1000)).toBeLessThan(60);
+        expect(body).toEqual({
             network: "public",
             expires: 1800,
             filename: "game-my-game-1",
@@ -1600,6 +1830,18 @@ describe("mode pinata, against a stand-in", () => {
             ).rejects.toThrow();
     });
 
+    test("public games use IPFS even alongside the gallery's Firebase bucket", async () => {
+        process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET = "gallery.example";
+        const begun = await beginPublish("user-a", inputFor("my-game"), { now: NOW, pinned });
+        expect(begun.upload.mode).toBe("pinata");
+    });
+
+    test("explicit IPFS publishing cannot fall back to the local folder", async () => {
+        process.env.GAMES_PUBLISHING_PINATA = "car";
+        process.env.GAMES_RELEASES_DIR = root;
+        await expect(beginPublish("user-a", inputFor("my-game"), { now: NOW, pinned: null })).rejects.toThrow(/configure Pinata/);
+    });
+
     test("begin hands out the address; finish reads every file back before it registers", async () => {
         const begun = await beginPublish("user-a", inputFor("my-game"), {
             now: NOW,
@@ -1615,7 +1857,7 @@ describe("mode pinata, against a stand-in", () => {
             },
         });
         expect(signer.sign).toHaveBeenCalledWith({
-            name: `game-my-game-${begun.release}`,
+            name: `game-my-game-${begun.release}.car`,
             maxBytes: 32 * 1024 * 1024,
             expiresSeconds: 1800,
         });
@@ -1648,7 +1890,7 @@ describe("mode pinata, against a stand-in", () => {
             /not the one that was checked: assets\/a\.js \(SHA-256 differs\)/
         );
         delete held[`${base}assets/a.js`];
-        await expect(finish(CID)).rejects.toThrow(/gateway answered 404/);
+        await expect(finish(CID)).rejects.toThrow(/PINATA_PENDING: gateway answered 404/);
         held[`${base}assets/a.js`] = BUILD["assets/a.js"] + "x".repeat(1000);
         await expect(finish(CID)).rejects.toThrow(/longer than/);
         expect(memoryDocs.has("publishedGames/my-game")).toBe(false);
@@ -1659,8 +1901,9 @@ describe("mode pinata, against a stand-in", () => {
             id: "my-game",
             status: "unlisted",
         });
+        // The listed files, then the card's picture, which this one has not.
         expect(get.mock.calls.map(([url]) => url.href).sort()).toEqual(
-            Object.keys(BUILD)
+            [...Object.keys(BUILD), "thumbnail.jpg"]
                 .map((path) => `${base}${path}`)
                 .sort()
         );
@@ -1704,6 +1947,103 @@ describe("mode pinata, against a stand-in", () => {
                 .status
         ).toBe(404);
         expect(get).not.toHaveBeenCalled();
+    });
+
+    /** begin and finish one build whose files are in the folder `cid`. */
+    const pin = async (cid = CID, picture?: string | Buffer) => {
+        for (const [path, text] of Object.entries(BUILD))
+            held[`${GATEWAY}/ipfs/${cid}/${path}`] = text;
+        if (picture !== undefined)
+            held[`${GATEWAY}/ipfs/${cid}/thumbnail.jpg`] = picture;
+        const { uploadId } = await beginPublish("user-a", inputFor("my-game"), {
+            now: NOW,
+            pinned,
+        });
+        await finishPublish(
+            "user-a",
+            { uploadId, address: cid },
+            { now: NOW, pinned }
+        );
+        forgetPublishedGames();
+        const { releases } = memoryDocs.get("publishedGames/my-game");
+        expect(releases).toHaveLength(1);
+        return releases[0];
+    };
+
+    test("the card's picture beside the files is the game's, and is served", async () => {
+        const { release, thumbnail } = await pin(CID, JPEG);
+        expect(thumbnail).toBe(true);
+        const [mine] = await minePublished("user-a", NOW);
+        expect(mine.thumbnail).toBe(
+            `/api/games/releases/my-game/${release}/thumbnail.jpg`
+        );
+        const path = ["my-game", release, "thumbnail.jpg"];
+        const served = await fetchRelease(path);
+        expect(served.status).toBe(200);
+        expect(served.headers["content-type"]).toBe("image/jpeg");
+    });
+
+    test.each([
+        ["none is there", undefined],
+        ["it is not a JPEG", "<svg onload=alert(1)>"],
+        [
+            "it is too large",
+            Buffer.alloc(512 * 1024 + 1, "\xff\xd8\xff", "latin1"),
+        ],
+    ])("the game is published without a picture when %s", async (_why, one) => {
+        expect(await pin(CID, one)).not.toHaveProperty("thumbnail");
+        expect((await minePublished("user-a", NOW))[0].thumbnail).toBe("");
+    });
+
+    test("a gateway that fails on the picture is asked once more", async () => {
+        const answer = get.getMockImplementation();
+        let failures = 1;
+        get.mockImplementation(async (url) => {
+            if (url.pathname.endsWith("/thumbnail.jpg") && failures-- > 0)
+                throw new Error("Timed out");
+            return answer(url);
+        });
+        expect((await pin(CID, JPEG)).thumbnail).toBe(true);
+        failures = 2;
+        memoryDocs.clear();
+        expect(await pin(CID, JPEG)).not.toHaveProperty("thumbnail");
+    });
+
+    test("the same build published again is served from the folder with the picture, never away from it", async () => {
+        const other = CID.replace(/.$/, "a");
+        const at = (cid: string) => ({
+            backend: "pinata",
+            address: cid,
+            base: `${GATEWAY}/ipfs/${cid}/`,
+        });
+        expect(await pin(CID)).toMatchObject(at(CID));
+        expect(await pin(other, JPEG)).toMatchObject({
+            ...at(other),
+            thumbnail: true,
+        });
+        // An older command sends no picture: the game keeps the one it has.
+        expect(await pin(CID)).toMatchObject({
+            ...at(other),
+            thumbnail: true,
+        });
+    });
+
+    test("a gateway still silent on a new folder is asked again later, like one that has not found it", async () => {
+        const { uploadId } = await beginPublish("user-a", inputFor("my-game"), {
+            now: NOW,
+            pinned,
+        });
+        const finish = () =>
+            finishPublish(
+                "user-a",
+                { uploadId, address: CID },
+                { now: NOW, pinned }
+            );
+        const answer = get.getMockImplementation();
+        get.mockRejectedValue(new Error("Timed out"));
+        await expect(finish()).rejects.toThrow(/^PINATA_PENDING: Timed out/);
+        get.mockImplementation(answer);
+        expect(await finish()).toMatchObject({ id: "my-game" });
     });
 });
 

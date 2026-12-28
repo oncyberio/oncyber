@@ -78,6 +78,23 @@ const filterTags = {
     uploaded: true,
 };
 
+// The public catalog can be merged with unfinished personal uploads. Keep
+// invalid records out of template search without hiding them in the uploader.
+function isTemplateRoom(room: Destination) {
+    return (
+        typeof room?.slug === "string" &&
+        !!room.slug.trim() &&
+        typeof room.name === "string" &&
+        !!room.name.trim() &&
+        ((room.slug === "cyberwarehouse" && room.tag == null) ||
+            (Array.isArray(room.tag) &&
+                room.tag.every((tag) => typeof tag === "string"))) &&
+        [room.image, room.thumbnail, room.description].every(
+            (value) => value == null || typeof value === "string"
+        )
+    );
+}
+
 interface RoomsProviderProps {
     rooms?: Destination[];
     context:
@@ -186,6 +203,8 @@ export function RoomsProvider({
                     // await Promise.all(Object.entries(proxyWallets).map(([index,walletData]) => fetchMarketplaceRooms(walletData?.walletId,token).then(x=>{fetchedRooms=fetchedRooms.concat(x)})))
                 }
 
+                if (context === "template")
+                    fetchedRooms = fetchedRooms.filter(isTemplateRoom);
                 fetchedRooms = fetchedRooms.map(withDefaultTemplateTags);
 
                 fetchedRooms.forEach((it) => {

@@ -27,7 +27,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { baseUrl, sessionToken } from "../../games/cli/lib/auth.mjs";
+import { baseUrl, gamePath, sessionToken } from "../../games/cli/lib/auth.mjs";
 import { gameOut, gameSource } from "./layout.mjs";
 import { originalPlace } from "./source-map.mjs";
 
@@ -529,7 +529,7 @@ export async function liveDrafts({
     const memory = readMemory(dir);
     let last = memory.modules ?? null;
     let lastCommit = memory.commit ?? "";
-    const page = `${site}/games/${id}`;
+    const page = site + gamePath(site, id);
     let reminded = false;
     const send = async ({ code, modules, map, root }) => {
         const commit = commitOf(dir);

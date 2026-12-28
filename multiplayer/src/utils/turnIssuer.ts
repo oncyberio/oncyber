@@ -16,6 +16,9 @@ function relayUrls(urls: unknown): string[] {
     return list.filter((url): url is string => typeof url === "string" && /^turns?:/.test(url) && !/:53(\?|$)/.test(url)).slice(0, 8);
 }
 
+/** Whether this server can hand out relay credentials at all. */
+export const hasTurn = (env: Env) => !!((env.CLOUDFLARE_TURN_KEY_ID && env.CLOUDFLARE_TURN_API_TOKEN) || (env.TURN_SECRET && env.TURN_HOST));
+
 /**
  * Short-lived TURN credentials for one visitor.
  * - Cloudflare Realtime TURN when CLOUDFLARE_TURN_KEY_ID and

@@ -224,3 +224,161 @@ test("a failed or unusable stage still answers, with no view", async () => {
     assert.equal(firstPerson.sent[1].view, null);
     assert.equal(firstPerson.sent[1].problem, "DEPARTURE_AVATAR_BEHIND_CAMERA");
 });
+
+// The last frame is the avatar alone on black: it must not be a dead end.
+function held(options = {}) {
+    const sent = [];
+    const timers = new Map();
+    let next = 1,
+        resumes = 0;
+    const departure = createDeparture({
+        post: (kind, data) => sent.push({ kind, ...data }),
+        stage: options.stage ?? (() => shot),
+        frame: async () => {},
+        resume: options.resume === false ? undefined : () => void resumes++,
+        holdMs: options.holdMs,
+        timer: {
+            set(run, ms) {
+                timers.set(next, { run, ms });
+                return next++;
+            },
+            clear: (id) => void timers.delete(id),
+        },
+    });
+    return {
+        departure,
+        sent,
+        kinds: () => sent.map((m) => m.kind),
+        resumes: () => resumes,
+        timers,
+        /** Let the one pending hold run out. */
+        expire() {
+            const [[id, { run }]] = timers;
+            timers.delete(id);
+            run();
+        },
+    };
+}
+
+test("a page that never takes the game away gets the game back", async () => {
+    const h = held();
+    h.departure.receive("departure", { reason: "self" });
+    await settle();
+    assert.equal(h.departure.phase, "staged");
+    assert.equal(h.sent.at(-1).resumable, true);
+    assert.deepEqual(
+        [...h.timers.values()].map((t) => t.ms),
+        [12_000]
+    );
+    assert.equal(h.resumes(), 0);
+    h.expire();
+    assert.equal(h.resumes(), 1);
+    assert.equal(h.departure.phase, "playing");
+    assert.equal(h.departure.view, null);
+    assert.deepEqual(h.kinds(), [
+        "departure-staging",
+        "departure-ready",
+        "departure-resumed",
+    ]);
+    // Playing again: the next exit is a whole new trip.
+    h.departure.leave();
+    h.departure.receive("departure", { reason: "self" });
+    await settle();
+    assert.deepEqual(h.kinds().slice(3), [
+        "exit",
+        "departure-staging",
+        "departure-ready",
+    ]);
+    assert.equal(h.timers.size, 1);
+});
+
+test("the page calling the trip off takes the stage back at once", async () => {
+    const h = held();
+    assert.equal(h.departure.receive("departure-cancelled"), true);
+    assert.equal(h.resumes(), 0, "nothing staged, nothing to undo");
+    h.departure.receive("departure", { reason: "self" });
+    await settle();
+    h.departure.receive("departure-cancelled");
+    assert.equal(h.resumes(), 1);
+    assert.equal(h.departure.phase, "playing");
+    assert.equal(h.timers.size, 0, "the hold went with the stage");
+    assert.equal(h.kinds().at(-1), "departure-resumed");
+    // Twice changes nothing.
+    h.departure.receive("departure-cancelled");
+    assert.equal(h.resumes(), 1);
+});
+
+test("called off while the stage is being set, the game answers with no last frame", async () => {
+    let finish;
+    const h = held({
+        stage: () => new Promise((resolve) => (finish = () => resolve(shot))),
+    });
+    h.departure.receive("departure", { reason: "self" });
+    h.departure.receive("departure-cancelled");
+    assert.equal(h.resumes(), 0, "the stage is not torn down half set");
+    finish();
+    await settle();
+    assert.equal(h.resumes(), 1);
+    assert.deepEqual(h.kinds(), ["departure-staging", "departure-resumed"]);
+    assert.equal(h.departure.phase, "playing");
+    assert.equal(h.timers.size, 0);
+});
+
+test("an exit the page calls off before it began can be asked again", () => {
+    const h = held();
+    h.departure.leave();
+    assert.equal(h.departure.phase, "asked");
+    h.departure.receive("departure-cancelled");
+    assert.equal(h.departure.phase, "playing");
+    h.departure.leave();
+    assert.deepEqual(h.kinds(), ["exit", "exit"]);
+});
+
+test("a page that asks again is still leaving: the frame is held as long again", async () => {
+    const h = held({ holdMs: 500 });
+    h.departure.receive("departure");
+    await settle();
+    const [first] = h.timers.keys();
+    h.departure.receive("departure");
+    assert.equal(h.timers.size, 1);
+    assert.notEqual([...h.timers.keys()][0], first);
+    assert.equal([...h.timers.values()][0].ms, 500);
+    assert.equal(h.resumes(), 0);
+});
+
+test("a game taken away, or one with no way back, holds its last frame", async () => {
+    const taken = held();
+    taken.departure.receive("departure");
+    await settle();
+    taken.departure.stop();
+    assert.equal(taken.timers.size, 0);
+    assert.equal(taken.departure.phase, "staged");
+
+    const never = held({ holdMs: 0 });
+    never.departure.receive("departure");
+    await settle();
+    assert.equal(never.timers.size, 0);
+
+    // Without `resume` nothing is undone and nothing is claimed.
+    const old = held({ resume: false });
+    old.departure.receive("departure");
+    await settle();
+    assert.equal(old.timers.size, 0);
+    assert.equal(old.sent.at(-1).resumable, undefined);
+    old.departure.receive("departure-cancelled");
+    assert.equal(old.departure.phase, "staged");
+    assert.deepEqual(old.kinds(), ["departure-staging", "departure-ready"]);
+});
+
+test("disposing during staging prevents a late ready or resume", async () => {
+    let finish;
+    const h = held({
+        stage: () => new Promise((resolve) => (finish = () => resolve(shot))),
+    });
+    h.departure.receive("departure");
+    h.departure.stop();
+    finish();
+    await settle();
+    assert.deepEqual(h.kinds(), ["departure-staging"]);
+    assert.equal(h.timers.size, 0);
+});

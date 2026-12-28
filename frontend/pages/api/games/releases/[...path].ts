@@ -101,6 +101,10 @@ function releaseHeaders(
         TYPES[extname(path).toLowerCase()] ?? "application/octet-stream"
     );
     res.setHeader("Access-Control-Allow-Origin", "*");
+    // Lets the frame add up its downloads, and tell a copy a cache kept
+    // from one this server just wrote (games/runtime/src/downloads.ts).
+    res.setHeader("Timing-Allow-Origin", "*");
+    res.setHeader("Server-Timing", `made;dur=${Math.floor(Date.now() / 1000)}`);
     // A page is answered differently when opened as a tab (refused, below),
     // so no shared cache may hand one answer to the other.
     if (PAGE_FILE.test(path)) {

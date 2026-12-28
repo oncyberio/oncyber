@@ -1352,16 +1352,10 @@ function inkColour(u: Uniforms, v: FigureVertexData) {
         })
             .ElseIf(abs(part.sub(partId("brow"))).lessThan(0.5), () => {
                 const first = right.mul(BROW_KNOTS);
-                const count = select(
-                    right.equal(0),
-                    u.browCount.x,
-                    u.browCount.y
-                );
-                const size = select(
-                    right.equal(0),
-                    u.browSize.xy,
-                    u.browSize.zw
-                );
+                // Three r180 in the game starter emits a float for a bare 0.
+                const left = right.equal(i32(0));
+                const count = select(left, u.browCount.x, u.browCount.y);
+                const size = select(left, u.browSize.xy, u.browSize.zw);
                 // The line's middle and half its thickness, here along it.
                 const k0 = u.browKnots.element(first);
                 const middle = f32(k0.y).toVar();

@@ -2,6 +2,7 @@ import * as THREE from "three/webgpu";
 import { MeshLambertNodeMaterial, MeshBasicNodeMaterial } from "three/webgpu";
 import {
     applyNativeAvatarMaterials,
+    applyRegularShirt,
     cloneNativeAvatarMaterial,
     supportsNativeAvatarMaterial,
 } from "./avatarMaterials";
@@ -260,4 +261,34 @@ test("lobby, native and crowd avatars share a stable avatar-only light profile",
     expect(lobbyLights.map((l) => l.position.toArray())).toEqual(
         nativeLights.map((l) => l.position.toArray())
     );
+});
+
+test("the local Regular gets dye only on its shirt and custom rigs stay untouched", () => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute(
+        "position",
+        new THREE.BufferAttribute(new Float32Array(1700 * 3), 3)
+    );
+    const material = new MeshBasicNodeMaterial({ map: new THREE.Texture() });
+    const body = new THREE.SkinnedMesh(geometry, material);
+    const root = new THREE.Group().add(body);
+    applyRegularShirt(
+        root,
+        "https://example.org/models/regulars/haze.vrm",
+        "red"
+    );
+    expect(geometry.getAttribute("shirt")).toBeUndefined();
+    applyRegularShirt(root, "/models/regulars/haze.vrm", "#436dff");
+    const shirt = geometry.getAttribute("shirt");
+    expect(shirt.getX(1083)).toBe(0);
+    expect(shirt.getX(1084)).toBe(1);
+    expect(shirt.getX(1626)).toBe(1);
+    expect(shirt.getX(1627)).toBe(0);
+    // A Color passed as a vec3 object lacks x/y/z, rendering black.
+    const vectors: number[][] = [];
+    material.colorNode.traverse((node: any) => {
+        if (node.isConstNode && node.value?.isVector3)
+            vectors.push(node.value.toArray());
+    });
+    expect(vectors).toContainEqual(new THREE.Color("#436dff").toArray());
 });

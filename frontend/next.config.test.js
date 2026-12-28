@@ -2,7 +2,13 @@
 // The `analyze` script sets ANALYSE=true; the config must then add one static
 // bundle report per compiler and leave regular builds untouched.
 
-const variables = ["ANALYSE", "ANALYZE"];
+const variables = [
+    "ANALYSE",
+    "ANALYZE",
+    "VERCEL_ENV",
+    "VERCEL_GIT_COMMIT_REF",
+    "NEXT_PUBLIC_LOBBY_REGIONS",
+];
 const saved = Object.fromEntries(
     variables.map((name) => [name, process.env[name]])
 );
@@ -135,6 +141,17 @@ describe("static file caching", () => {
     });
 });
 
+test("sandboxed games can measure downloads of public builds", async () => {
+    const headers = await loadConfig({}).headers();
+    expect(headers).toContainEqual({
+        source: "/game-builds/:id/:path*",
+        headers: [
+            { key: "Access-Control-Allow-Origin", value: "*" },
+            { key: "Timing-Allow-Origin", value: "*" },
+        ],
+    });
+});
+
 test("sandboxed games can fetch the public Regulars without credentials", async () => {
     const headers = await loadConfig({}).headers();
     expect(headers).toContainEqual({
@@ -184,5 +201,33 @@ describe("which arena a preview plays on", () => {
                 NEXT_PUBLIC_ARENA_URL: "https://example.test",
             })
         ).toBe("https://example.test");
+    });
+});
+
+describe("lobby preview routing", () => {
+    const preview = { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "dev" };
+    const regions = (env) => loadConfig(env).env.NEXT_PUBLIC_LOBBY_REGIONS;
+
+    test("the dev preview joins its own shared world", () => {
+        expect(JSON.parse(regions(preview))).toEqual([
+            {
+                id: "dev",
+                httpUrl: "https://oncyber-lobby-dev.fly.dev",
+                protocol: 2,
+            },
+        ]);
+    });
+
+    test("production, local builds and other previews keep their lobby", () => {
+        expect(regions({})).toBe("");
+        expect(regions({ ...preview, VERCEL_ENV: "production" })).toBe("");
+        expect(regions({ ...preview, VERCEL_GIT_COMMIT_REF: "some-pr" })).toBe(
+            ""
+        );
+        const configured =
+            '[{"id":"eu","httpUrl":"https://lobby.example.test"}]';
+        expect(
+            regions({ ...preview, NEXT_PUBLIC_LOBBY_REGIONS: configured })
+        ).toBe(configured);
     });
 });

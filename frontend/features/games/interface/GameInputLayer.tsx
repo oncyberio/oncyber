@@ -65,6 +65,7 @@ export default function GameInputLayer({
         if (next === "mute") {
             toggleSound();
         } else if (
+            next === "chat" &&
             !choosingAvatar &&
             !panelOpen &&
             !gamePauseHeld() &&

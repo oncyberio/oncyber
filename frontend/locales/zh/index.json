@@ -1,4 +1,11 @@
 {
+    "PAY": "支付",
+    "PAY_PRICE": "支付 {price}",
+    "PAYMENT_FOR": "支付 {item}",
+    "RETURN_TO_PAYMENT": "返回支付页面",
+    "CANCEL_PAYMENT": "取消支付",
+    "FINISH_PAYMENT_WINDOW": "请在支付窗口完成支付。",
+    "ALLOW_PAYMENT_WINDOW": "请允许弹出窗口以进行支付。",
     "SETTINGS": "设置",
     "GRAPHICS_QUALITY": "图形质量",
     "LOW_QUALITY_TITLE": "低画质",

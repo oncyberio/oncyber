@@ -8,7 +8,9 @@ the other people in its party.
 
 People travel in groups of one to eight. The page puts a party in a room of
 its own and tells the game who is there in one message, the trip:
-`continuity.trip` in `enter()`, then `party(trip)` when it changes.
+`continuity.trip` in `enter()`, then `party(trip)` when it changes. On oo.gg
+a party can be any size: up to eight of its people play, and whoever comes
+after them is an extra, who watches or plays solo.
 
 ```js
 import { createPartyLink } from "@oncyber/game-runtime/partyLink";
@@ -36,14 +38,19 @@ link.on("host", ({ self }) => {}); // one member simulates; it can change
 -   A game that is one shared place for everyone declares `"shared"` with a
     sentence saying why.
 -   There is no helper yet for handing a running match to a new host or for
-    late joins; the starter's `src/match.js` (`games/lantern-tag/src/match.js`)
-    is a worked example.
+    late joins. `docs/games/rounds.md` has both, in a `src/match.js` to copy
+    into your game.
+-   On oo.gg the party can stay open in a small window over other apps, with
+    your game's live picture in it. You write nothing
+    ([below](#the-picture-in-the-partys-window)).
 
 ## The rule
 
 A game states, in `game.json`, what it offers a party of **1, 2, 3, 4 and
-5 to 8**, and what **late**, **dropped** and **extra** players get. Every
-size includes a **solo** option: no member ever waits on another to play.
+5 to 8**, and what **late**, **dropped** and **extra** players get. A bigger
+party, where a site allows one, gets what eight get, and the others are extra:
+a room holds 32 people, eight of them with a `player` seat. Every size
+includes a **solo** option: no member ever waits on another to play.
 `pnpm games:check <id>` reads the statement, then holds the game to it.
 
 ```json
@@ -74,6 +81,9 @@ size includes a **solo** option: no member ever waits on another to play.
 -   `play`: an option two members can start together. The check starts it
     and drops a member mid-match. Leave it out only if no option is played
     between members yet.
+-   `matchmaking`: optional, `true` when the game also seats strangers
+    together, so someone on their own can find a match
+    ([matchmaking.md](matchmaking.md#say-so-in-gamejson)).
 -   `shared`: for a game that is one activity for everyone whatever the
     count (an island everyone shares). Say why in a sentence; `formats` then
     offers the same option throughout and the check skips the live part.
@@ -136,7 +146,8 @@ link.on("offline", () => playOnAlone());
 ### Roster
 
 `link.roster` is `{ self, host, online, members }`; each member is
-`{ id, session, name, pfp, avatarUrl, seat, state, order }`.
+`{ id, session, name, pfp, avatarUrl, seat, state, order }`, and `with` for
+someone who plays on another member's computer (below).
 
 -   **`id` is stable** for the visit, reconnects and page reloads included.
     Key scores, seats and draws by it. `session` is the member's current id
@@ -161,6 +172,13 @@ link.on("offline", () => playOnAlone());
     keeps its last roster. Do not freeze: play on alone, and sort out who
     has the truth when you are back.
 
+### Two on one computer
+
+A friend with a second controller is a member too, with `with`: the id of
+the member whose computer they play on. A visitor who came alone then has a
+trip of two, with no room. Only a game with `"local"` in `party` hears of
+them. See [controllers.md](controllers.md#two-people-two-controllers).
+
 ### Formats and draws
 
 `partyFormats(size)` returns the default menu for a party (1 v 1 for two,
@@ -176,8 +194,8 @@ See [multiplayer.md](multiplayer.md) for request IDs, recovery snapshots
 and the distinction between social presence and party play. An event can
 be lost on disconnect or overflow. Always include the result in state.
 
-About thirty packets a second per member, relayed by the party's room to
-the other members (or to one, with `to`). The server enforces, per sender:
+About thirty packets a second per member, to
+the other members (or to one, with `to`). The page and the room enforce, per sender:
 32 packets a second with a burst of 16, and 1200 characters of JSON a
 packet. What exceeds that is dropped and you are told (`match-limit`).
 
@@ -194,11 +212,48 @@ link.on("match", ({ from, kind, data }) => { ... });
 -   One member simulates (`matchAuthority(roster, playerIds)`), the others
     send input and draw what they receive. Do not run the simulation on
     two machines and hope they agree.
--   The channel is a WebSocket today: ordered, and it stalls briefly when
-    a packet is lost. Design for a snapshot arriving late, not out of
-    order.
+-   Packets go straight to the other player where they may, else by the
+    room. The channel keeps each sender's order either way: an event comes
+    before any state sent after it, and the last state always arrives
+    ([direct.md](direct.md)). Design for a snapshot arriving late or not at
+    all, not out of order.
 -   Never trust a packet's contents: clamp numbers, check ids against the
     roster, ignore senders who aren't in your match.
+
+### The picture in the party's window
+
+On oo.gg the party can stay open in a small window over other apps, and that
+window shows the running game, so somebody in another tab sees when it is
+their turn. You write nothing for it.
+
+-   The page sends `party-mirror` with a message port. `connectPage` answers
+    it, and `LiveSession` copies the next frame your game draws each time the
+    page asks, at most 640 by 360 pixels and about twelve a second.
+-   It never moves the game's clock, and nothing is copied while the window
+    is closed. A copy that fails ends the picture, never the round.
+-   A game that doesn't run in `LiveSession`, or was built with an SDK before
+    0.3.2, has a "Show game" button in that window instead.
+
+### The picture on a TV
+
+On oo.gg a player can put the game on a TV. The picture is the game's own
+canvas, so what the game draws in HTML, such as the score, is not in it.
+Draw that part for the TV (`oncyber` 0.3.3 or newer):
+
+```js
+connectPage({
+    drawCastHud(context, width, height) {
+        context.font = `700 ${height * 0.05}px sans-serif`;
+        context.fillStyle = "white";
+        context.textAlign = "center";
+        context.fillText(`${mine} : ${theirs}`, width / 2, height * 0.08);
+    },
+});
+```
+
+It is called for each picture the TV asks for, at most 1920 by 1080, and
+never touches the game's own screen. Draw only what someone across the room
+needs. An error ends this drawing and the picture goes on without it.
 
 ## When someone goes mid-match
 
@@ -224,10 +279,11 @@ and write it in `party.dropped`:
     for exactly this ([loading-and-pausing.md](loading-and-pausing.md)); the
     match is not suspended meanwhile.
 
-The starter does all five in `games/lantern-tag/src/match.js` (who runs
-the round, and the snapshot); `games/lantern-tag/test/match.test.js` plays
-whole rounds through an in-memory room and is a template for testing your
-own.
+The rounds example does all five in
+`docs/games/examples/rounds/src/match.js` (who runs the round, and the
+snapshot); `docs/games/examples/rounds/test/match.test.js` plays whole rounds
+through an in-memory room and is a template for testing your own. How to add
+them to your game: [rounds.md](rounds.md).
 
 ## What the check does
 
@@ -274,8 +330,9 @@ headless browser's frame rate (a few frames a second on a software
 renderer), not the channel's: a game sends one state per frame up to
 thirty a second.
 
-On the development server, `/games/<id>?party=2` in two windows is a
-party of two in a real room.
+On the development server, open `/games/<id>?party=2` in two windows
+with different accounts or as two guests. Using one signed-in account
+in both windows moves its avatar to the latest visit.
 
 ## Not built yet
 

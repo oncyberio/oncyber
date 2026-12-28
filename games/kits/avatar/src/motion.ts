@@ -60,6 +60,9 @@ export interface Motion {
     wave?: boolean;
     /** A lobby emote name; plays until it is cleared. */
     emote?: string;
+    /** Something takes them along: a boat, a lift, a board under their
+     * feet. The check then lets their feet move with it (bodies.ts). */
+    carried?: boolean;
 }
 
 const EMOTE_BASE = 8;
@@ -195,6 +198,7 @@ export function createMotionPlayer(seed = 0) {
         let weights = clipWeights(motion, emote, sprint);
         let restart = "";
         let direct = false;
+        let into = "";
         if (sprint && speed > 0.04) {
             // Match the normalized phase of every contributing gait. Feeding
             // three independent action rates makes a foot change sides mid-blend.
@@ -288,6 +292,7 @@ export function createMotionPlayer(seed = 0) {
                 const k = smooth(fade / length);
                 weights = { [from]: 1 - k, [target]: k };
                 direct = true;
+                into = target;
             } else if (target !== "IDLE") {
                 weights[target] = weights.IDLE;
                 delete weights.IDLE;
@@ -305,6 +310,8 @@ export function createMotionPlayer(seed = 0) {
             weights,
             restart,
             direct,
+            /** The pose that takes over from everything still on screen. */
+            into,
             gaitPhase: sprint ? gaitPhase : null,
         };
     };

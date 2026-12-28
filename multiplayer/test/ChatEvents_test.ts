@@ -504,22 +504,32 @@ describe("moderator-only RTM commands", () => {
         assert.strictEqual(received.length, 1);
     });
 
-    it("names Oncyber's moderators in a game's room by `proof`, and keeps their other window", async () => {
+    it("replaces only a verified moderator's earlier game avatar", async () => {
         const GAME = "oncyber-luna-luna-1987-social-v1";
         const game = { label: GAME, currentSpace: GAME };
         const room = await colyseus.createRoom("cyber", game);
-        const proven = { ...joinOpts(ADMIN), ...game, proof: sessionToken(ADMIN) };
+        const proof = sessionToken(ADMIN);
+        const proven = { ...joinOpts(ADMIN), ...game, proof, token: proof };
+        const anonymous = await colyseus.connectTo(room, { ...joinOpts(ADMIN), ...game });
         const first = await colyseus.connectTo(room, proven);
+        let closeCode: number;
+        first.onLeave((code) => { closeCode = code; });
         const second = await colyseus.connectTo(room, proven);
         // The name alone, or someone else's proof, names nobody.
         const claimed = await colyseus.connectTo(room, { ...joinOpts(ADMIN), ...game });
         const borrowed = await colyseus.connectTo(room, { ...joinOpts("0xvisitor"), ...game, proof: sessionToken(ADMIN) });
         const received = collect(claimed, "chat-channel");
-        for (const client of [first, second, borrowed]) collect(client, "chat-channel");
+        for (const client of [second, borrowed]) collect(client, "chat-channel");
+        // A legacy login and a token without game proof cannot take over.
+        claimed.send("login", [proof, "u", "a", ADMIN]);
+        const legacy = await colyseus.connectTo(room, { ...moderatorOpts(), ...game });
         await settle();
         const players = (room as any).state.players;
 
-        assert.strictEqual(players.get(first.sessionId)?.isAdmin, true, "the first window is still in the room");
+        assert.strictEqual(closeCode, 4001);
+        assert.strictEqual(players.has(first.sessionId), false);
+        assert.strictEqual(players.get(anonymous.sessionId).isAdmin, false);
+        assert.strictEqual(players.get(legacy.sessionId).isAdmin, false);
         assert.strictEqual(players.get(second.sessionId)?.isAdmin, true);
         assert.strictEqual(players.get(claimed.sessionId).isAdmin, false);
         assert.strictEqual(players.get(borrowed.sessionId).isAdmin, false);
@@ -530,6 +540,84 @@ describe("moderator-only RTM commands", () => {
         second.send("chat-channel", command("TRAVEL_ALL_COMMAND"));
         await settle();
         assert.strictEqual(received.length, 1);
+    });
+
+    it("uses the exact world across shards and refuses stale retries until the current connection drops", async () => {
+        const game = { label: "oncyber-luna-luna-1987-social-v1" };
+        const shard = await colyseus.createRoom("cyber", game) as CyberRoom;
+        const other = await colyseus.createRoom("cyber", game) as CyberRoom;
+        const elsewhere = await colyseus.createRoom("cyber", { label: "oncyber-elsewhere-social-v1" }) as CyberRoom;
+        // Keep the first shard alive. The client's label does not define the world.
+        const observer = await colyseus.connectTo(shard, joinOpts("guest"));
+        const proven = { ...joinOpts(ADMIN), proof: sessionToken(ADMIN) };
+        const first = await colyseus.connectTo(shard, proven);
+        const oldClient = shard.clients.find((c) => c.sessionId === first.sessionId);
+        shard.rtcRate.set(first.sessionId, { tokens: 1, last: Date.now() });
+        shard.chatRate.set(first.sessionId, { count: 1, windowStart: Date.now() });
+        shard.userAttributes.set(first.sessionId, new Map());
+        const differentGame = await colyseus.connectTo(elsewhere, proven);
+        assert.ok(shard.state.players.has(first.sessionId));
+        const upper = ADMIN.toUpperCase();
+        const second = await colyseus.connectTo(other, { ...joinOpts(upper), proof: sessionToken(upper) });
+        assert.ok(!shard.state.players.has(first.sessionId));
+        assert.ok(!shard.rtcRate.has(first.sessionId));
+        assert.ok(!shard.chatRate.has(first.sessionId));
+        assert.ok(!shard.userAttributes.has(first.sessionId));
+        await shard.onLeave(oldClient, false);
+        await assert.rejects(
+            colyseus.connectTo(shard, { ...proven, reconnect: true }),
+            (error: any) => error.code === 4001
+        );
+        assert.ok(other.state.players.has(second.sessionId));
+        (second as any).connection.close(4005);
+        await tick();
+        const back = await colyseus.connectTo(shard, { ...proven, reconnect: true });
+        assert.ok(shard.state.players.has(back.sessionId));
+        assert.ok(shard.state.players.has(observer.sessionId));
+        assert.ok(elsewhere.state.players.has(differentGame.sessionId));
+    });
+
+    it("preserves a verified player's party and live table seat only when the same key rejoins", async () => {
+        const party = { label: "oncyber-luna-luna-1987-party-abcdefghijklmnop" };
+        const room = await colyseus.createRoom("cyber", party) as CyberRoom;
+        const proven = { ...joinOpts(ADMIN), ...party, proof: sessionToken(ADMIN), matchKey: "abcdefghijklmnop" };
+        const first = await colyseus.connectTo(room, proven);
+        const guest = await colyseus.connectTo(room, { ...proven, proof: "" });
+        const roster = room.matchChannel.roster;
+        const tables = room.matchTables.tables;
+        const seat = roster.bySession(first.sessionId).id;
+        assert.notStrictEqual(roster.bySession(guest.sessionId).id, seat);
+        first.send("game-table", { op: "join", activity: "boats" });
+        await tick();
+        guest.send("game-table", { op: "join", activity: "boats" });
+        await tick();
+        first.send("game-table", { op: "start" });
+        await tick();
+        assert.strictEqual(tables.tableOf(first.sessionId).phase, "playing");
+        const reload = await colyseus.connectTo(room, proven);
+        assert.strictEqual(roster.bySession(reload.sessionId).id, seat);
+        assert.strictEqual(tables.memberOf(reload.sessionId).id, seat);
+        assert.strictEqual(tables.memberOf(first.sessionId), null);
+        const another = await colyseus.connectTo(room, { ...proven, matchKey: "qrstuvwxyzabcdef" });
+        assert.strictEqual(roster.byId(seat), null);
+        assert.strictEqual(roster.members.length, 2);
+        assert.strictEqual(tables.memberOf(another.sessionId), null);
+        assert.strictEqual(tables.tableOf(guest.sessionId).members.length, 1);
+    });
+
+    it("keeps a gallery's statusless replacement close and allows repeat login on the same connection", async () => {
+        const room = await colyseus.createRoom("cyber", SPACE) as CyberRoom;
+        const first = await colyseus.connectTo(room, moderatorOpts());
+        let closeCode: number;
+        first.onLeave((code) => { closeCode = code; });
+        const late = await colyseus.connectTo(room, joinOpts("anon"));
+        const login = [sessionToken(ADMIN), "u", "a", ADMIN];
+        late.send("login", login);
+        late.send("login", login);
+        await tick();
+        assert.strictEqual(closeCode, 1005);
+        assert.ok(!room.state.players.has(first.sessionId));
+        assert.ok(room.state.players.get(late.sessionId)?.isAdmin);
     });
 
     it("does not read `proof` in a space's room", async () => {

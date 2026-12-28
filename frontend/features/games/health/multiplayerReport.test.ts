@@ -123,9 +123,17 @@ test("filter by site and game before the cap, then decode numeric strings", asyn
         };
     }) as unknown as typeof fetch;
     const env = { POSTHOG_PERSONAL_API_KEY: "test", POSTHOG_PROJECT_ID: "42" };
+    for (const branch of ["dev-commerce", "other", undefined]) {
+        await readFieldHealth(
+            ["ace"],
+            { ...env, VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: branch },
+            fetcher
+        );
+    }
+    expect(queries).toHaveLength(0);
     const { ace } = await readFieldHealth(
         ["ace", "bad'input"],
-        { ...env, VERCEL_ENV: "preview" },
+        { ...env, VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "dev" },
         fetcher
     );
     expect(queries[0]).toContain("gameEnvironment = 'dev'");

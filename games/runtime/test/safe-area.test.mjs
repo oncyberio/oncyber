@@ -154,7 +154,7 @@ test("a contract game hears oncyber:game:safe-area, with or without an id", () =
     }
 });
 
-test("a game on its own (no parent page) keeps zero insets", () => {
+test("a game on its own (no parent page) keeps to the phone's own edges", () => {
     const { view, receive, variables } = fakeWindow();
     view.parent = view;
     const watch = watchSafeArea({ game: "ace", window: view });
@@ -163,7 +163,11 @@ test("a game on its own (no parent page) keeps zero insets", () => {
         insets: { top: 9, right: 9, bottom: 9, left: 9 },
     });
     assert.deepEqual(watch.insets, { top: 0, right: 0, bottom: 0, left: 0 });
-    assert.equal(variables["--oncyber-safe-right"], "0px");
+    assert.equal(
+        variables["--oncyber-safe-right"],
+        "env(safe-area-inset-right, 0px)",
+        "the notch of a phone on its side, where no page speaks for it"
+    );
 });
 
 test("hudRects lists laid-out elements by data-hud name or id", () => {

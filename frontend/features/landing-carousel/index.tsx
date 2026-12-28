@@ -28,6 +28,7 @@ import {
     phoneHeaderRight,
 } from "@features/content-host/experienceChrome";
 import { ActionButton, actionButton, outlineAction } from "@styles/brand";
+import { baseTokens, landingTokens } from "@styles/tokens";
 import EmptyState from "@ui/components/EmptyState";
 import ExperienceControlIcon from "@ui/components/ExperienceControlIcon";
 import {
@@ -1136,7 +1137,7 @@ const FallbackLinks = styled.div`
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 20px;
-    background: #101010;
+    background: ${landingTokens.color.canvas};
     a {
         position: relative;
         min-height: 180px;
@@ -1223,8 +1224,8 @@ const LobbyPage = styled(Page)`
     }
     /* Under the pointer it is white. */
     .jump-in:hover:not(:disabled) {
-        color: #fff;
-        border-color: #fff;
+        color: ${baseTokens.color.white};
+        border-color: ${baseTokens.color.white};
     }
     .jump-group {
         display: inline-flex;

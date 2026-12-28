@@ -86,7 +86,7 @@ a shared SDK rule once the evidence generalizes to another game.
     onError: (error) => health.stageFailed("update", error);
     ```
 
-    The starter does this in `games/lantern-tag/src/host.js`.
+    The starter does this in `games/empty-space/src/host.js`.
 
 3. Don't catch an error just to hide it. An uncaught error is how a broken
    game shows up; a swallowed one leaves a frozen game that looks healthy.
@@ -108,14 +108,15 @@ One PostHog event, `game health`, per fact. Every event carries the game
 id, the release id (`release.json`), the device type (`phone`, `tablet`,
 `headset` or `desktop`) and a `kind`:
 
-| `kind`         | Fields                                            | Why                                                            |
-| -------------- | ------------------------------------------------- | -------------------------------------------------------------- |
-| `first-frame`  | `ms`: the game's own `first-frame` loading signal | How long visitors wait, per release and device. One per visit. |
-| `frames`       | `medianMs`, `p95Ms`, `frames` for 20 s of play    | Whether a release got slower, and on which devices.            |
-| `error`        | `message`, `where` (`file.js:line`), `afterReady` | A game that throws for visitors but not in its check.          |
-| `stage-failed` | `stage`, `message`, `where`                       | Which lifecycle stage broke: `prepare`, `enter`, `update`, ... |
-| `load-failed`  | `reason`: `error` (the game said so) or `timeout` | Visitors who never saw the game (the page waits two minutes).  |
-| `multiplayer`  | Room kind, occupancy band, intervals, late count, timing variation, drops and recoveries | Sampled shared play on dev |
+| `kind`               | Fields                                                                                   | Why                                                                             |
+| -------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `first-frame`        | `ms`: the game's own `first-frame` loading signal                                        | How long visitors wait, per release and device. One per visit.                  |
+| `frames`             | `medianMs`, `p95Ms`, `frames` for 20 s of play                                           | Whether a release got slower, and on which devices.                             |
+| `error`              | `message`, `where` (`file.js:line`), `afterReady`                                        | A game that throws for visitors but not in its check.                           |
+| `stage-failed`       | `stage`, `message`, `where`                                                              | Which lifecycle stage broke: `prepare`, `enter`, `update`, ...                  |
+| `load-failed`        | `reason`: `error` (the game said so) or `timeout`                                        | Visitors who never saw the game (the page waits two minutes).                   |
+| `multiplayer`        | Room kind, occupancy band, intervals, late count, timing variation, drops and recoveries | Sampled shared play on dev                                                      |
+| `voice`, `downloads` | Totals of seconds and bytes, with the site's `build`                                     | What a visit costs to carry, one visit in five: [telemetry.md](../telemetry.md) |
 
 How it is collected:
 
@@ -135,13 +136,19 @@ How it is collected:
     ([loading-and-pausing.md](loading-and-pausing.md)), read by the page's
     one reader of it (`readGameLoadingMessage`). A build that only says
     `ready` has no first-frame time. The page adds the release and device.
+-   The frame also adds up its own downloads (`downloads.ts`) and tells the
+    page the totals: counts and bytes, never a file's name.
 -   Limits per visit: ten failures (each distinct one once), thirty frame
     windows (ten minutes). Frame times are sent for one visit in five
     (`FRAME_SAMPLE_RATE`); failures and the first frame for every visit.
     Frame windows that began before the first frame are dropped.
 
-On the dev preview, `NEXT_PUBLIC_GAME_HEALTH_KEY` enables game health
-only. Private game-version reviews are excluded. The page sends the release, device, host build and a random visit ID.
+The game-only preview sender requires a preview build, the public branch
+ref `dev` and the public game health setting. Other previews, including
+`dev-commerce`, neither contribute to the dev sample nor read it through
+the field report. They can still inspect an aggregate export offline.
+Isolated version previews are excluded on every branch. The page
+sends the release, device, host build and a random visit ID.
 It omits exception text and locations, disables person profiles and
 geolocation, and sends no peer IDs or coordinates. The page samples 5% of
 visits for multiplayer after the game is ready, using existing room updates

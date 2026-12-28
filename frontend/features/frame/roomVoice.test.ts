@@ -66,6 +66,28 @@ test("an unplugged microphone stops reporting live and the next press replaces i
     expect(b.track.stop).toHaveBeenCalledTimes(1);
     expect(jest.getTimerCount()).toBe(0);
 });
+test("forwarded mute never acquires or re-enables a previously granted microphone", async () => {
+    const { room, capture, mock } = setup();
+    const source = input();
+    capture.mockResolvedValue(source.stream);
+    room.mute();
+    expect(capture).not.toHaveBeenCalled();
+    await room.toggle();
+    room.mute();
+    room.mute();
+    expect(source.track.enabled).toBe(false);
+    expect(room.state).toBe("muted");
+    await room.toggle();
+    // The device disconnected before the browser dispatched its ended event.
+    source.track.readyState = "ended";
+    room.mute();
+    expect(room.state).toBe("muted");
+    expect(source.track.enabled).toBe(false);
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(mock.replaceLocalTrack).not.toHaveBeenCalled();
+    room.close();
+});
+
 test("overlapping clicks request one mic and leaving during the permission prompt releases it", async () => {
     const { room, capture, mock } = setup();
     const a = input();
@@ -132,4 +154,25 @@ test("only a live input can transfer, disabled, to a matching room", async () =>
     expect(held.track.stop).not.toHaveBeenCalled();
     room.restoreInput(held.track as any);
     expect(held.track.stop).toHaveBeenCalled();
+});
+
+test("a mute while the permission sheet is up discards the late stream", async () => {
+    const { room, capture, mock } = setup();
+    const inputA = input();
+    let grant: (s: unknown) => void;
+    capture.mockReturnValue(
+        new Promise((resolve) => {
+            grant = resolve;
+        })
+    );
+    const pending = room.toggle();
+    await Promise.resolve();
+    expect(room.state).toBe("connecting");
+    room.mute();
+    grant(inputA.stream);
+    await pending;
+    expect(inputA.track.stop).toHaveBeenCalledTimes(1);
+    expect(mock.publish).not.toHaveBeenCalled();
+    expect(room.state).toBe("muted");
+    room.close();
 });

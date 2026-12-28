@@ -3,6 +3,9 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { UserContext } from "@components/context/UserContext";
 import { getUserDestinations } from "@utils/saveToDb";
+import { fetchMarketplaceRooms } from "@dapp/cyberRooms";
+import { createTemplateCards } from "@features/landing-carousel/templateCards";
+import { roomSections } from "./roomSections";
 import { deferred } from "@utils/js";
 import { RoomsContextState, RoomsProvider, useRooms } from "./useRooms";
 
@@ -20,6 +23,7 @@ jest.mock(
                 throw new Error(response.message || "Server error");
         },
         preprocessDestination: (room) => room,
+        fetchMarketplaceRooms: jest.fn(),
     }),
     { virtual: true }
 );
@@ -29,7 +33,11 @@ jest.mock("@utils/analytics", () => ({}));
 jest.mock("../../utils", () => ({}));
 jest.mock("@utils/auth/proxyWallets", () => ({}));
 jest.mock("@components/Dialogs", () => ({}));
-jest.mock("@features/studio/utils", () => ({}));
+jest.mock("@features/studio/utils", () => ({
+    getLinkedWallets: () => [],
+    getLinkedWalletsUserProxyObject: () => ({}),
+    isEthAddressOrEthAddressLinked: () => false,
+}));
 jest.mock("next/router", () => ({ useRouter: () => ({ query: {} }) }));
 
 const fetchUploads = getUserDestinations as jest.Mock;
@@ -53,11 +61,14 @@ function ReadRooms() {
     state = useRooms();
     return <div>{state.rooms.map((room) => room._id).join(",")}</div>;
 }
-function render(account: any = alice) {
+function render(
+    account: any = alice,
+    context: "uploader" | "template" = "uploader"
+) {
     act(() =>
         root.render(
             <UserContext.Provider value={account}>
-                <RoomsProvider context="uploader">
+                <RoomsProvider context={context}>
                     <ReadRooms />
                 </RoomsProvider>
             </UserContext.Provider>
@@ -223,4 +234,28 @@ it("does not report errors from the previous account after the current account l
     expect(container.textContent).toBe("bob-private");
     expect(state.loadingError).toBeNull();
     expect(state.isLoadinUploads).toBe(false);
+});
+
+it("keeps search and ownership intact when the signed-in catalog includes unfinished rooms", async () => {
+    const pending = deferred<any>();
+    (fetchMarketplaceRooms as jest.Mock).mockReturnValueOnce(pending.promise);
+    render(alice, "template");
+    await resolve(pending, [
+        null,
+        { slug: "cyberwarehouse", name: "Broken", tag: {} },
+        { _id: "draft", slug: "draft", name: "Unfinished" },
+        { ...room("untitled"), name: null },
+        { ...room("missing-slug"), name: "Draft", slug: null },
+        { ...room("bad-tags"), name: "Draft", tag: "active" },
+        { ...room("pending-art"), name: "Draft", thumbnail: {} },
+        { ...room("mine"), name: "My gallery" },
+        { ...room("paid"), name: "Collectible", tag: ["factory"] },
+    ]);
+    const groups = roomSections(state.rooms, state.ownedRooms, "template");
+    const cards = createTemplateCards(groups, state.ownedRooms, "", "all");
+    expect(cards.map((card) => [card.title, card.templateStatus])).toEqual([
+        ["My gallery", "owned"],
+        ["Blank canvas", "free"],
+        ["Collectible", "uncollected"],
+    ]);
 });

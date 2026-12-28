@@ -194,7 +194,7 @@ function getAnnouncedEthProviders(): Map<string, any> {
 // talking to another wallet — e.g. Phantom with EVM dApp interaction turned
 // off fails with "DApp interaction is disabled". Resolve the real MetaMask
 // provider via EIP-6963, then legacy fallbacks.
-function getMetamaskProvider() {
+export function getMetamaskProvider() {
     const announced = getAnnouncedEthProviders();
 
     const metamask =

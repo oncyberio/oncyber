@@ -1,11 +1,11 @@
-// `oncyber look`, for real: the starter's own things and a set of shapes
-// with one known fault each, drawn in Chromium by the starter's own Vite
-// and three, and what the look measures of each.
+// `oncyber look`, for real: the starter's world, the guide page's example
+// and a set of shapes with one known fault each, drawn in Chromium by the
+// starter's own Vite and three, and what the look measures of each.
 //
 //   pnpm games:look:test
 //
 // It needs what a look needs: Playwright with Chromium on the machine, and
-// the starter's packages (`npm ci --prefix games/lantern-tag`, which the
+// the starter's packages (`npm ci --prefix games/empty-space`, which the
 // script runs first). Without them the tests are skipped on a person's
 // machine and fail in CI.
 import assert from "node:assert/strict";
@@ -22,11 +22,12 @@ import {
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { STARTER_ID } from "../../layout.mjs";
 import { LookProblem, look } from "../../look.mjs";
 import { browserForTests, inCi } from "../browser.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
-const game = join(repo, "games/lantern-tag");
+const game = join(repo, "games", STARTER_ID);
 const FIXTURES = ".oncyber/look-test";
 const SHAPES = `${FIXTURES}/shapes.js`;
 const MODEL = `${FIXTURES}/square.vrm`;
@@ -49,7 +50,7 @@ const example = blocks.find(
         language === "js" && text.includes("export function createWell")
 )?.text;
 const sample = blocks.find(({ text }) =>
-    text.startsWith("createLantern()  src/world.js")
+    text.startsWith("createWell()  src/well.js")
 )?.text;
 
 // Shapes with one known fault each. They sit in the game's folder so they
@@ -99,7 +100,40 @@ export function bead() {
     return ball;
 }
 
-/** Forty thin pickets, each a mesh of its own, and a lamp. */
+/** A lamp on a post: its halo adds light, as brightly as it is told. */
+export function lamp({ level = 0 } = {}) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const paint = canvas.getContext("2d");
+    paint.fillStyle = "#ffe2a0";
+    paint.fillRect(32, 32, 64, 64);
+    const root = new THREE.Group();
+    const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.05, 0.07, 2, 8).translate(0, 1, 0),
+        wood()
+    );
+    const bulb = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.2, 0).translate(0, 2.1, 0),
+        new THREE.MeshBasicMaterial({ color: level ? 0xffe2a0 : 0x2a2f45 })
+    );
+    const halo = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+            map: new THREE.CanvasTexture(canvas),
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            transparent: true,
+            opacity: level,
+        })
+    );
+    halo.position.y = 2.1;
+    halo.scale.setScalar(3);
+    root.add(post, bulb, halo);
+    return { root };
+}
+/** The same by a name of its own, since a sheet is named for its export. */
+export const litLamp = (options) => lamp(options);
+
+/** Forty thin pickets, each a mesh of its own, and a light. */
 export function fence() {
     const group = new THREE.Group();
     const geometry = new THREE.BoxGeometry(0.08, 1, 0.04);
@@ -249,8 +283,7 @@ const { skip: noBrowser } = browserForTests();
 const installed =
     existsSync(join(game, "node_modules/vite")) &&
     existsSync(join(game, "node_modules/three"));
-const NOT_INSTALLED =
-    "the starter's packages are not installed (npm ci --prefix games/lantern-tag; `pnpm games:look:test` runs it first)";
+const NOT_INSTALLED = `the starter's packages are not installed (npm ci --prefix games/${STARTER_ID}; \`pnpm games:look:test\` runs it first)`;
 if (!installed && inCi())
     test("the starter's packages are installed", () =>
         assert.fail(`${NOT_INSTALLED}. In CI these tests must run.`));
@@ -258,15 +291,15 @@ const skip = noBrowser || (installed ? false : NOT_INSTALLED);
 
 /** Every look these tests read, asked once. */
 const asked = {
-    lantern: { file: "src/world.js", exportName: "createLantern" },
+    well: { file: WELL },
+    world: { file: "src/world.js", exportName: "createWorld", span: 30 },
+    lamp: { file: SHAPES, exportName: "lamp" },
     lit: {
-        file: "src/world.js",
-        exportName: "createLantern",
+        file: SHAPES,
+        exportName: "litLamp",
         args: [{ level: 1 }],
         paper: "dark",
     },
-    bearer: { file: "src/world.js", exportName: "createBearer", args: [1.75] },
-    yard: { file: "src/world.js", exportName: "createWorld", span: 30 },
     openCan: { file: SHAPES, exportName: "openCan" },
     insideOut: { file: SHAPES, exportName: "insideOut" },
     floatingHat: { file: SHAPES, exportName: "floatingHat" },
@@ -281,7 +314,6 @@ const asked = {
     steelPole: { file: SHAPES, exportName: "steelPole" },
     nodeBall: { file: SHAPES, exportName: "nodeBall" },
     model: { file: MODEL },
-    well: { file: WELL },
     sign: { file: SHAPES, exportName: "sign" },
     styled: { file: STYLED },
     // What cannot be looked at.
@@ -365,63 +397,31 @@ function pngSize(path) {
     return [data.readUInt32BE(16), data.readUInt32BE(20)];
 }
 
-test("the starter's lantern: a sheet, and what it is made of", { skip }, () => {
-    const { facts, picture, report, reportPath, lines } = got.lantern;
-    assert.deepEqual(pngSize(picture), [1544, 1094]);
-    assert.ok(statSync(picture).size > 20_000, "the sheet is not blank");
-    assert.equal(picture, join(game, ".oncyber/look/createLantern.png"));
-    // Its surfaces: the pole and the hat, not the glow around the lamp.
-    near(facts.size[0], 0.59);
-    near(facts.size[1], 2.52);
-    near(facts.size[2], 0.68);
-    near(facts.min[1], 0);
-    assert.equal(facts.triangles, 74);
-    assert.equal(facts.drawCalls, 5);
-    assert.equal(facts.meshes, 4);
-    assert.equal(facts.sprites, 1);
-    assert.equal(facts.materials, 4);
-    assert.equal(facts.textures.count, 1);
-    assert.deepEqual(facts.textures.largest, { width: 128, height: 128 });
-    assert.equal(facts.figure, true);
-    assert.equal(facts.grid, 0.5);
-    assert.equal(facts.renderer, "webgl");
-    assert.deepEqual(report.faults, []);
-    // Its halo and its pool of light add to what is behind them.
-    assert.equal(facts.glows, 2);
-    assert.equal(report.notes.length, 1);
-    assert.match(report.notes[0], /--paper dark draws it as at night/);
-    assert.equal(lines[0], "createLantern()  src/world.js");
-    assert.equal(lines[1], "  picture    .oncyber/look/createLantern.png");
-    assert.ok(lines.includes("  faults     none measured"));
-    assert.equal(report.picture, ".oncyber/look/createLantern.png");
-    assert.equal(reportPath, join(game, ".oncyber/look/createLantern.json"));
-});
-
 test(
-    "the guide page shows what the command prints for the starter's lantern",
-    { skip },
-    () => {
-        assert.ok(sample, "docs/games/shapes.md has no sample of the lines");
-        assert.equal(
-            sample.trimEnd(),
-            got.lantern.lines.join("\n"),
-            "docs/games/shapes.md: paste what `npx oncyber look src/world.js createLantern` prints in games/lantern-tag"
-        );
-    }
-);
-
-test(
-    "the guide page's example draws as the page says, with no fault",
+    "the guide page's example: a sheet, and what the page says it is made of",
     { skip },
     () => {
         assert.ok(example, "docs/games/shapes.md has no createWell example");
-        const { facts, report, lines } = got.well;
+        const { facts, picture, report, reportPath, lines } = got.well;
+        assert.deepEqual(pngSize(picture), [1544, 1094]);
+        assert.ok(statSync(picture).size > 20_000, "the sheet is not blank");
+        assert.equal(picture, join(game, ".oncyber/look/createWell.png"));
         assert.equal(lines[0], `createWell()  ${WELL}`);
+        assert.equal(lines[1], "  picture    .oncyber/look/createWell.png");
+        assert.ok(lines.includes("  faults     none measured"));
+        assert.equal(report.picture, ".oncyber/look/createWell.png");
+        assert.equal(reportPath, join(game, ".oncyber/look/createWell.json"));
         // "2.3 m wide, 2.4 m tall, 208 triangles in 3 draw calls, no faults."
         near(facts.size[0], 2.3);
         near(facts.size[1], 2.4);
+        near(facts.min[1], 0);
         assert.equal(facts.triangles, 208);
         assert.equal(facts.drawCalls, 3);
+        assert.equal(facts.meshes, 3);
+        assert.equal(facts.materials, 3);
+        assert.equal(facts.figure, true);
+        assert.equal(facts.grid, 0.5);
+        assert.equal(facts.renderer, "webgl");
         assert.match(
             page,
             /2\.3 m wide, 2\.4 m tall, 208\s+triangles in 3 draw calls, no faults/
@@ -433,42 +433,59 @@ test(
     }
 );
 
-test("called with arguments, on dark paper", { skip }, () => {
-    const { facts, report, lines } = got.lit;
-    assert.equal(lines[0], 'createLantern({"level":1})  src/world.js');
-    assert.equal(facts.paper, "dark");
-    assert.match(lines[2], /six views on dark paper;/);
-    assert.deepEqual(report.notes, []);
+test("the guide page shows what the command prints for it", { skip }, () => {
+    assert.ok(sample, "docs/games/shapes.md has no sample of the lines");
+    // On the page the file is the reader's own src/well.js.
+    assert.equal(
+        sample.trimEnd(),
+        got.well.lines.join("\n").replace(WELL, "src/well.js"),
+        "docs/games/shapes.md: paste what `npx oncyber look src/well.js` prints for the page's example"
+    );
 });
 
 test(
-    "the starter's figure is one piece: its head sits on its cloak",
+    "what glows is drawn, not measured, and wants dark paper",
     { skip },
     () => {
-        const { facts, report } = got.bearer;
-        near(facts.size[1], 1.75);
-        near(facts.min[1], 0);
-        assert.equal(facts.meshes, 5);
+        const { facts, report } = got.lamp;
+        // Its surfaces: the post and the bulb, not the glow around the bulb.
+        near(facts.size[0], 0.4);
+        near(facts.size[1], 2.3);
+        assert.equal(facts.sprites, 1);
+        assert.equal(facts.textures.count, 1);
+        assert.deepEqual(facts.textures.largest, { width: 128, height: 128 });
         assert.deepEqual(report.faults, []);
-        // A head that floated a hand over the cloak was a note here.
-        assert.deepEqual(facts.apart, { groups: 0, gaps: null, found: [] });
-        assert.deepEqual(report.notes, []);
-        // The report beside the sheet is what was returned.
-        assert.deepEqual(
-            JSON.parse(readFileSync(got.bearer.reportPath, "utf8")),
-            report
-        );
+        assert.equal(facts.glows, 1);
+        assert.equal(report.notes.length, 1);
+        assert.match(report.notes[0], /--paper dark draws it as at night/);
     }
 );
 
-test("the starter's yard, framed by --span", { skip }, () => {
-    const { facts, report } = got.yard;
+test("called with arguments, on dark paper", { skip }, () => {
+    const { facts, report, lines } = got.lit;
+    assert.equal(lines[0], `litLamp({"level":1})  ${SHAPES}`);
+    assert.equal(facts.paper, "dark");
+    assert.match(lines[2], /six views on dark paper;/);
+    assert.deepEqual(report.notes, []);
+    // The report beside the sheet is what was returned.
+    assert.deepEqual(
+        JSON.parse(readFileSync(got.lit.reportPath, "utf8")),
+        report
+    );
+});
+
+test("the starter's world, framed by --span", { skip }, () => {
+    const { facts, report, picture } = got.world;
+    assert.equal(picture, join(game, ".oncyber/look/createWorld.png"));
     assert.deepEqual(facts.framed.span, 30);
-    near(facts.framed.whole[0], 180, 1);
+    near(facts.framed.whole[0], 100, 1);
+    near(facts.min[1], 0);
     assert.equal(facts.lights, 2);
-    assert.equal(facts.points, 1);
-    assert.equal(facts.sprites, 12);
     assert.equal(facts.grid, 5);
+    // Its floor is one plane, drawn by a node material (TSL).
+    assert.equal(facts.renderer, "webgl, node materials");
+    assert.equal(facts.triangles, 2);
+    assert.equal(facts.drawCalls, 1);
     assert.deepEqual(report.faults, []);
     assert.match(report.notes[0], /^the picture frames 30 m around its origin/);
     assert.ok(
@@ -693,7 +710,7 @@ test(
         // A sound thing misses nothing and logs nothing. One that imports a
         // stylesheet brings the dev server's own client into the page, which
         // looks for a socket this server does not keep: not the thing's error.
-        for (const name of ["lantern", "well", "styled"]) {
+        for (const name of ["world", "well", "styled"]) {
             assert.deepEqual(got[name].report.missing, [], name);
             assert.deepEqual(got[name].report.logged, [], name);
         }
@@ -825,17 +842,17 @@ test("the command: `oncyber look` in the game's folder", { skip }, async () => {
                     done({ code: error?.code ?? 0, stdout, stderr })
             )
         );
-    const looked = await run("src/world.js", "createLantern", "--json");
+    const looked = await run("src/world.js", "createFloor", "--json");
     assert.equal(looked.code, 0, looked.stderr);
     const report = JSON.parse(looked.stdout);
-    assert.equal(report.picture, ".oncyber/look/createLantern.png");
-    assert.equal(report.triangles, 74);
+    assert.equal(report.picture, ".oncyber/look/createFloor.png");
+    assert.equal(report.meshes, 1);
     assert.deepEqual(report.faults, []);
     // A mistake in what was asked: one line, exit 1, no stack.
     const wrong = await run("src/world.js", "createLamp");
     assert.equal(wrong.code, 1);
     assert.equal(
         wrong.stderr.trim(),
-        "oncyber: src/world.js has no export named createLamp. It exports createBearer, createLantern and createWorld: `npx oncyber look src/world.js createBearer`."
+        "oncyber: src/world.js has no export named createLamp. It exports createFloor and createWorld: `npx oncyber look src/world.js createFloor`."
     );
 });

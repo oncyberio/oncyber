@@ -5,6 +5,7 @@ import {
     guestId,
     guestName,
     isGuestId,
+    isGuestName,
     resetGuestIdentity,
     shownName,
     visitorName,
@@ -25,6 +26,18 @@ test("a guest goes by Guest and the end of their id", () => {
     // An older id may end in a dash or an underscore: letters and digits.
     expect(guestName("Anon-Xy_9-")).toBe("Guest NXY9");
     expect(guestName("")).toBe("Guest");
+});
+
+test("a guest is known by name where only the name is sent", () => {
+    for (const guest of [
+        guestName(guestId()),
+        guestName("Anon-0b1c2d3e-aaaa-bbbb-cccc-0123456789ab"),
+        guestName(""),
+        "Anon-12345678",
+    ])
+        expect(isGuestName(guest)).toBe(true);
+    for (const account of ["rae", "Guesthouse", "guest-list", "", "0xabc"])
+        expect(isGuestName(account)).toBe(false);
 });
 
 test("an account's name wins; a guest id is never shown as a name", () => {

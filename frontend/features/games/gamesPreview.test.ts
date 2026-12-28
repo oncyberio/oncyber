@@ -71,7 +71,7 @@ test("a hidden game's files do not answer: the bundle, its reports, its folder",
         "/game-builds/ace/release.json",
         "/game-builds/ace/assets/index-DEde1qxS.js",
         "/game-builds/padel/avatars/square-catalogue.vrm",
-        "/game-builds/lantern-tag/licenses/three-MIT.txt",
+        "/game-builds/loop-rally/licenses/three-MIT.txt",
         // A folder's address: a host answers it with the index file inside.
         "/game-builds/ace",
         "/game-builds/ace/",

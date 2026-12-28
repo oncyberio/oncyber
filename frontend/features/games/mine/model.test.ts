@@ -9,14 +9,14 @@ import {
 } from "./model";
 
 const game = (more: Partial<MyGame> = {}): MyGame => ({
-    id: "lantern-tag",
-    title: "Lantern Tag",
-    tagline: "light the lanterns before the night ends",
-    thumbnail: "/api/games/releases/lantern-tag/1111111111111111/thumbnail.jpg",
+    id: "tile-rush",
+    title: "Tile Rush",
+    tagline: "be the first on the lit tile",
+    thumbnail: "/api/games/releases/tile-rush/1111111111111111/thumbnail.jpg",
     status: "unlisted",
     release: "1".repeat(16),
     publishedAt: "2026-12-08T17:00:00.000Z",
-    url: "/games/lantern-tag",
+    url: "/games/tile-rush",
     slug: null,
     ...more,
 });
@@ -30,21 +30,21 @@ describe("my games", () => {
 
     test("a card opens the game at its address and says it is a draft", () => {
         expect(myGameCard(game())).toMatchObject({
-            id: "lantern-tag",
-            title: "Lantern Tag",
-            href: "/games/lantern-tag",
-            actionLabel: "Play Lantern Tag",
-            description: "light the lanterns before the night ends",
+            id: "tile-rush",
+            title: "Tile Rush",
+            href: "/games/tile-rush",
+            actionLabel: "Play Tile Rush",
+            description: "be the first on the lit tile",
             imageUrls: [
-                "/api/games/releases/lantern-tag/1111111111111111/thumbnail.jpg",
+                "/api/games/releases/tile-rush/1111111111111111/thumbnail.jpg",
             ],
             destinationStatus: "Draft",
             buildStatus: "Published Dec 8, 2026",
         });
         // Its short address, when it holds one.
         expect(
-            myGameCard(game({ url: "/lantern-tag", slug: "lantern-tag" })).href
-        ).toBe("/lantern-tag");
+            myGameCard(game({ url: "/tile-rush", slug: "tile-rush" })).href
+        ).toBe("/tile-rush");
         // No picture and no tagline is still a card.
         expect(
             myGameCard(game({ thumbnail: "", tagline: undefined }))
@@ -87,11 +87,11 @@ describe("my games", () => {
         ];
         const ids = (query: string) =>
             filterMyGames(games, query).map((one) => one.id);
-        expect(ids("")).toEqual(["lantern-tag", "ace", "padel"]);
+        expect(ids("")).toEqual(["tile-rush", "ace", "padel"]);
         expect(ids("tennis")).toEqual(["ace"]);
-        expect(ids("LANTERN tag")).toEqual(["lantern-tag"]);
+        expect(ids("TILE rush")).toEqual(["tile-rush"]);
         expect(ids("taken down")).toEqual(["padel"]);
-        expect(ids("draft")).toEqual(["lantern-tag", "ace"]);
+        expect(ids("draft")).toEqual(["tile-rush", "ace"]);
         expect(ids("nothing")).toEqual([]);
     });
 });

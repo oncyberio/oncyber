@@ -1,0 +1,7 @@
+{
+    // Try it with `npx wrangler dev`. Deploying is the owner's decision.
+    "name": "oncyber-game-clock",
+    "main": "worker.js",
+    "compatibility_date": "2026-10-01",
+    "vars": { "ORIGINS": "https://oncyber.io http://localhost:13000 http://127.0.0.1:14390" }
+}

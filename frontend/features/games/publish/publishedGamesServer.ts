@@ -63,7 +63,10 @@ import { localReleasesDir } from "./gameReleaseServer";
 import { GAME_SLUG, gamePath } from "../gameSlug";
 import { gameLinkRef } from "../gameSlugServer";
 import type { SavedDeclarations } from "../saved/savedData";
+import type { NpcDefinition } from "../townsfolk/npcCast";
+import { gameKillSwitch, killSwitchForRelease } from "../health/gameDisabled";
 import {
+    pinnedPicture,
     pinnedReleaseBase,
     pinnedUploadsConfig,
     verifyPinnedRelease,
@@ -79,6 +82,7 @@ import {
 } from "./publishedGamesStorage";
 import {
     PUBLISH_MAX_BYTES,
+    PUBLISH_MAX_HOUSE_GAMES,
     PUBLISH_THUMBNAIL,
     PUBLISH_THUMBNAIL_MAX,
     PUBLISH_UPLOAD_TTL_MS,
@@ -86,6 +90,7 @@ import {
     RELEASE_MANIFEST,
     UPLOAD_ID,
     hasCurrentBuild,
+    checkedNpcs,
     houseOwner,
     mayPublish,
     planBegin,
@@ -103,6 +108,7 @@ import {
     recordSlug,
     registeredGameEntry,
     registeredGameFrame,
+    publishedProducts,
     releaseFilesProblem,
     releaseIdOf,
     releaseManifestText,
@@ -125,6 +131,8 @@ export type UploadMode = "site" | "storage" | "pinata";
 export interface PendingUpload {
     version?: Stage;
     features?: ReturnType<typeof hostFeatures>;
+    npcs?: NpcDefinition[];
+    products?: ReturnType<typeof publishedProducts>;
     id: string;
     owner: string;
     game: string;
@@ -203,6 +211,13 @@ export async function publishedGame(
     if (!publishingEnabled()) return null;
     const cached = cache.get(id);
     if (cached && now - cached.at < CACHE_MS) return cached.record;
+    const found = await readGame(id);
+    if (cache.size >= CACHE_MAX) cache.clear();
+    cache.set(id, { at: now, record: found });
+    return found;
+}
+
+async function readGame(id: string): Promise<PublishedGame | null> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const record = await Promise.race([
         db
@@ -216,10 +231,30 @@ export async function publishedGame(
     ])
         .catch(() => null)
         .finally(() => clearTimeout(timer));
-    const found = record?.id === id ? record : null;
-    if (cache.size >= CACHE_MAX) cache.clear();
-    cache.set(id, { at: now, record: found });
-    return found;
+    return record?.id === id ? record : null;
+}
+
+/** A reply must see a rollback or takedown even while the page is cached. */
+export async function publishedNpcCast(
+    gameId: string,
+    revision: number | string
+): Promise<NpcDefinition[] | null> {
+    if (
+        !publishingEnabled() ||
+        publishIdProblem(gameId) ||
+        (typeof revision === "string"
+            ? !/^[a-f0-9]{32}$/.test(revision)
+            : !Number.isSafeInteger(revision) || revision < 1)
+    )
+        return null;
+    const record = await readGame(gameId);
+    if (
+        !record ||
+        killSwitchForRelease(gameKillSwitch(gameId), record.current).paused
+    )
+        return null;
+    const cast = registeredGameFrame(record).npcCast;
+    return cast?.revision === revision ? cast.npcs : null;
 }
 
 /**
@@ -373,11 +408,9 @@ async function sweepStaging(root: string, now: number) {
 // ---------------------------------------------------------------------------
 // begin
 
-/**
- * Where this server stores an upload, or a refusal that says why not. In
- * this order: the bucket when `GAMES_PUBLISHING_STORAGE=on` chose it; the
- * local releases folder, where there is one; the bucket, where one is
- * configured; Pinata, where a person switched that on.
+/** Never select the gallery's Firebase bucket implicitly for a new game.
+ * An explicitly configured local folder remains useful for offline work.
+ * Only a self-hosted deployment that opts into storage may sign bucket writes.
  */
 function uploadTarget(
     pinned: PinnedUploads | null,
@@ -386,13 +419,34 @@ function uploadTarget(
     | { mode: "site"; root: string }
     | { mode: "storage"; storage: StorageUploads }
     | { mode: "pinata"; pinned: PinnedUploads } {
+    if (process.env.GAMES_PUBLISHING_PINATA?.trim() === "car") {
+        if (pinned) return { mode: "pinata", pinned };
+        return refuse("Publishing is not available on this server: configure Pinata and its HTTPS gateway.");
+    }
     if (storage?.forced) return { mode: "storage", storage };
     const root = localReleasesDir();
     if (root) return { mode: "site", root };
-    if (storage) return { mode: "storage", storage };
     if (pinned) return { mode: "pinata", pinned };
     return refuse(
-        "Publishing is not available on this server: it has no releases folder (GAMES_RELEASES_DIR), no storage bucket, and uploads to its storage account are not switched on."
+        "Publishing is not available on this server: configure Pinata or a local releases folder."
+    );
+}
+
+/** Where the build of a private version goes: never to IPFS, where anyone
+ * could read it. A local folder or this server's private bucket, whatever
+ * public games use. Asking for it is setting `GAMES_SOURCE_BUCKET`, without
+ * which `sourceStore` refuses the version's source.
+ */
+function versionTarget(
+    storage: StorageUploads | null
+):
+    | { mode: "site"; root: string }
+    | { mode: "storage"; storage: StorageUploads } {
+    const root = localReleasesDir();
+    if (root && !storage?.forced) return { mode: "site", root };
+    if (storage) return { mode: "storage", storage };
+    throw new PublishRefused(
+        "Private versions require local or Cloud Storage publishing."
     );
 }
 
@@ -411,7 +465,12 @@ export async function beginPublish(
     {
         now = new Date(),
         pinned = pinnedUploadsConfig(),
-        storage = storageUploadsConfig(),
+        // Public games use the bucket only where it is switched on. A private
+        // version may use it all the same (versionTarget).
+        storage = input.version ||
+        process.env.GAMES_PUBLISHING_STORAGE?.trim().toLowerCase() === "on"
+            ? storageUploadsConfig()
+            : null,
     }: {
         now?: Date;
         pinned?: PinnedUploads | null;
@@ -440,26 +499,34 @@ export async function beginPublish(
                 "Declare standard gamepad bindings in game.json runtime.input before claiming controller support."
             );
     }
-    const filesProblem = releaseFilesProblem(input.files);
+    // Use one snapshot of the validated fields for the check, release ID
+    // and upload signing, even across an asynchronous registry lookup.
+    const files = input.files.map(({ path, bytes, sha256, md5 }) => ({
+        path,
+        bytes,
+        sha256,
+        md5,
+    }));
+    const filesProblem = releaseFilesProblem(files);
     if (filesProblem)
         refuse(`This build cannot be published: ${filesProblem}.`);
-    const release = releaseIdOf(input.files);
+    const release = releaseIdOf(files);
     if (input.check.release !== release)
         refuse(
             "The check result is for other files than these; run the check again and publish what it checked."
         );
-    const target = uploadTarget(pinned, storage);
-    if (input.version && target.mode === "pinata")
-        throw new PublishRefused(
-            "Private versions require local or Cloud Storage publishing."
-        );
+    const target = input.version
+        ? versionTarget(storage)
+        : uploadTarget(pinned, storage);
     const sources = input.version
         ? sourceStore(input.id, target.mode === "site")
         : undefined;
     // Hold saved keys to what a published game may keep (every scope,
-    // for a game of the site's own).
+    // for a game of the site's own), and check the rest of the manifest
+    // before creating an upload.
+    const npcs = checkedNpcs(input.id, input.manifest.npcs);
+    const products = publishedProducts(input.manifest.commerce, files);
     const saved = publishedSaved(input.manifest.saved, houseOwner(owner));
-    // And whether it is one place for everyone at its link.
     const together = sharedPlace(input.manifest);
     const upload: PendingUpload = {
         id: randomBytes(18).toString("base64url"),
@@ -467,9 +534,11 @@ export async function beginPublish(
         ...(input.version
             ? { version: input.version, features: hostFeatures(input.manifest) }
             : {}),
+        ...(npcs.length ? { npcs } : {}),
+        ...(products ? { products } : {}),
         game: input.id,
         release,
-        files: input.files.map(({ path, bytes, sha256 }) => ({
+        files: files.map(({ path, bytes, sha256 }) => ({
             path,
             bytes,
             sha256,
@@ -550,17 +619,15 @@ export async function beginPublish(
                 // Nothing to send for a release that is already stored.
                 files: stored
                     ? []
-                    : await signStorageUploads(
-                          bucket,
-                          upload,
-                          input.files
-                      ).catch((error) => storageFailed("begin", error)),
+                    : await signStorageUploads(bucket, upload, files).catch(
+                          (error) => storageFailed("begin", error)
+                      ),
             },
         };
     }
     const url = await target.pinned.signer
         .sign({
-            name: `game-${input.id}-${release}`,
+            name: `game-${input.id}-${release}.car`,
             // The folder as one archive: its files and a little framing.
             maxBytes: PUBLISH_MAX_BYTES + 2 * 1024 * 1024,
             expiresSeconds: expires,
@@ -759,11 +826,13 @@ export async function finishPublish(
         pinned = pinnedUploadsConfig(),
         storage = storageUploadsConfig(),
         verify = verifyPinnedRelease,
+        picture = pinnedPicture,
     }: {
         now?: Date;
         pinned?: PinnedUploads | null;
         storage?: StorageUploads | null;
         verify?: typeof verifyPinnedRelease;
+        picture?: typeof pinnedPicture;
     } = {}
 ) {
     const upload = await readUpload(input.uploadId);
@@ -776,6 +845,7 @@ export async function finishPublish(
     // An upload may have started before these checks were required.
     requirePublishCheck(upload, upload.entry, upload.manifestGamepad);
     const { game, release, files } = upload;
+    const npcs = upload.version ? undefined : upload.npcs;
     const gameRef = db.collection(GAMES).doc(game);
     // Before anything is stored under the id: it is free, or this account's.
     const before = await gameRef.get();
@@ -833,6 +903,8 @@ export async function finishPublish(
             id: game,
             entry: upload.entry,
             saved: upload.saved,
+            products: upload.products,
+            npcs,
             together: upload.together === true,
             release: stored,
             now,
@@ -855,6 +927,13 @@ export async function finishPublish(
             );
         // Every file, read back through the gateway the site will serve from.
         const problems = await verify(base, files);
+        // Pinata imports CAR archives asynchronously. The CLI can retry
+        // this upload ID without signing a new upload or pinning it twice.
+        if (problems.length && problems.every(({ problem }) =>
+            /^(gateway answered (404|429|502|503|504)|Timed out)$/.test(problem)
+        )) {
+            refuse(`PINATA_PENDING: ${problems[0].problem}. Retry finish with the same CID.`);
+        }
         if (problems.length)
             refuse(
                 `The stored release is not the one that was checked: ${problems
@@ -864,6 +943,7 @@ export async function finishPublish(
         stored.backend = "pinata";
         stored.address = input.address;
         stored.base = base;
+        if (await picture(base)) stored.thumbnail = true;
     }
 
     const publisherRef = db.collection(PUBLISHERS).doc(owner);
@@ -887,6 +967,8 @@ export async function finishPublish(
                 id: game,
                 entry: upload.entry,
                 saved: upload.saved,
+                products: upload.products,
+                npcs,
                 together: upload.together === true,
                 release: stored,
                 now,
@@ -901,7 +983,8 @@ export async function finishPublish(
                     next.record,
                     upload.version,
                     now,
-                    upload.features
+                    upload.features,
+                    upload.npcs
                 );
                 if (!prior.versions)
                     transaction.set(
@@ -965,7 +1048,7 @@ export async function minePublished(owner: string, now = new Date()) {
         now
     );
     const records = await Promise.all(
-        publisher.games.slice(0, 50).map(async (id) => {
+        publisher.games.slice(0, PUBLISH_MAX_HOUSE_GAMES).map(async (id) => {
             const doc = await db.collection(GAMES).doc(id).get();
             return doc.exists ? readPublishedGame(doc.data()) : null;
         })
@@ -1171,5 +1254,7 @@ async function previewGame(record: PublishedGame, version: unknown) {
     game.relay = false;
     const frame = registeredGameFrame(target);
     delete frame.hostFeatures;
+    delete frame.products;
+    delete frame.npcCast;
     return { game, frame: { ...frame, preview: row.number } };
 }

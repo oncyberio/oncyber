@@ -2,7 +2,7 @@
 
 /** What `--site` says on every command that talks to a site. */
 const SITE_HELP =
-    "the site this command talks to: oncyber, local or a URL (default: the game's package.json, then the last sign-in)";
+    "choose oo (https://oo.gg), oncyber, beta, local or a URL (default: the game's package.json, then the last sign-in)";
 
 /**
  * Each command: its arguments, the flags it takes (true = with a value),
@@ -12,29 +12,66 @@ const SITE_HELP =
 export const COMMANDS = {
     new: {
         usage: 'new <id> [--name "Name"] [--experience] [--site <site>]',
-        about: "Writes a working starter into ./<id> that passes the check as created: a small game with rounds, or with --experience a place to be together (no rounds, scores or results). The id is 3 to 32 lowercase letters, digits or dashes.",
+        about: "Writes a working starter into ./<id> that passes the check as created: an empty space where people walk around as their avatars and see each other, or with --experience a furnished one, a rooftop at sunset. The id is 3 to 32 lowercase letters, digits or dashes.",
         min: 1,
         max: 1,
         flags: { name: true, site: true, experience: false },
         help: {
             experience:
-                "start from a place to hang out instead of a game: a rooftop at sunset, everyone in the party together, a model loaded through the models kit",
+                "start from a furnished place instead of an empty one: a rooftop at sunset with a title card, sounds and a model loaded through the models kit",
             name: "the title visitors read (default: the id)",
-            site: "the site the game's commands talk to, written into its package.json (default: oncyber, oncyber.io)",
+            site: "save oo (https://oo.gg), oncyber, beta, local or a URL in package.json (default: ONCYBER_BASE_URL or oncyber)",
         },
     },
     dev: {
-        usage: "dev [-- <vite arguments>]",
-        about: "The game alone, on a local port (npm run dev). What follows -- goes to Vite.",
+        usage: "dev [--commerce [--players <count>] [--game]] [-- <vite arguments>]",
+        about: "Run the game locally with Vite or try purchases in a simulated multiplayer room.",
         max: 0,
         rest: true,
-        flags: {},
+        flags: { commerce: false, players: true, game: false },
+        help: {
+            commerce:
+                "run a loopback-only checkout simulator with sample players and test credits",
+            players: "number of players in the simulator, 1 to 8 (default 2)",
+            game: "use the game's built dist/ instead of the sample controls in each frame",
+        },
+        more: "social-sdk",
     },
     build: {
         usage: "build",
         about: "Builds the game to ./dist (npm run build).",
         max: 0,
         flags: {},
+    },
+    netbench: {
+        usage: "netbench <football|basketball|./experiment.mjs> [--sessions <n>] [--generations <n>] [--holdout <n>] [--seed <n>] [--hz <60|120>] [--full-window] [--regressions <file>] [--verify <report.json>] [--json]",
+        about: "Tune input delivery locally. Built-in fixtures work offline. Only run trusted experiment modules, which execute with your user permissions.",
+        min: 1,
+        max: 1,
+        flags: {
+            sessions: true,
+            generations: true,
+            holdout: true,
+            seed: true,
+            hz: true,
+            "full-window": false,
+            verify: true,
+            regressions: true,
+            json: false,
+        },
+        help: {
+            regressions:
+                "include failures from prior verification reports in training",
+            verify: "retest a fixed recommendation on fresh seeds (default 512), fail on regression",
+            "full-window": "try 250 ms history (all peers must opt in)",
+            sessions: "shared training seeds per candidate (default 64)",
+            generations: "generations of seven candidates (default 3)",
+            holdout: "fresh seeds for the two-peer replay gate (default 12)",
+            seed: "positive starting seed (default 173)",
+            hz: "simulation frequency of the built-in fixture (default 60)",
+            json: "print the complete report including rejected candidates",
+        },
+        more: "netbench",
     },
     webgpu: {
         usage: "webgpu [--dry-run]",
@@ -45,6 +82,17 @@ export const COMMANDS = {
             "dry-run": "review the proposed files and blockers without writing",
         },
         more: "contract",
+    },
+    controller: {
+        usage: "controller [--kind <kind>] [--write]",
+        about: "Suggests a controller layout for the actions in game.json that have none, from what players expect in this kind of game, and names the ones to ask the game's developer about. A game published before controllers gets them this way. Changes nothing without --write.",
+        max: 0,
+        flags: { kind: true, write: false },
+        help: {
+            kind: "the kind of game: explore, platformer, shooter, action, racing, flight, football, court, fighting, puzzle, strategy or rhythm (guessed from game.json without it)",
+            write: "put the suggested buttons and rumble in game.json; bindings the game has are kept",
+        },
+        more: "controls-sheet",
     },
     check: {
         usage: "check [--only <stages>] [--no-build] [--video] [--headed] | check --portability",
@@ -226,7 +274,7 @@ export const COMMANDS = {
     ),
     live: {
         usage: 'live [--once] [--note "what changed"] [--wait <seconds>] [--site <site>]',
-        about: "Sends the game's source to its open <site>/games/<id> page as a draft on every save; the page swaps it in without reloading. Says how each draft went in the page: running, or rolled back with the error and the place in your source. The game must be published once.",
+        about: "Sends the game's source to its open game page as a draft on every save. The page swaps it in without reloading. Says how each draft went in the page: running, or rolled back with the error and the place in your source. The game must be published once.",
         max: 0,
         flags: { once: false, note: true, wait: true, site: true },
         help: {
@@ -266,7 +314,7 @@ export const COMMANDS = {
     },
     link: {
         usage: "link <id> <slug> | link <id> --clear",
-        about: "Gives a published game the address /<slug> beside /games/<id>, when the name is free.",
+        about: "Gives a published game the address /<slug> when the name is free. The original game link still works.",
         min: 1,
         max: 2,
         flags: { clear: false, site: true },
@@ -296,7 +344,7 @@ export const COMMANDS = {
 };
 
 /** Commands that reach no site: `--site` on them is taken and ignored. */
-const NO_SITE = ["dev", "build", "check", "look", "docs"];
+const NO_SITE = ["dev", "build", "check", "look", "docs", "netbench"];
 
 /**
  * A mistake in the command line. `command` is the command it was made on,
@@ -476,11 +524,14 @@ export function parseArgs(argv) {
 
 export const HELP = `oncyber: build a game for Oncyber
 
-  oncyber new <id> [--name "Name"]   a working starter game in ./<id>
-  oncyber new <id> --experience      a place to be together instead: no rounds
-  oncyber dev                        in a game folder: the game alone, on a local port
+  oncyber new <id> [--name "Name"]   an empty space to build on, in ./<id>
+  oncyber new <id> --experience      a rooftop at sunset to start from instead
+  oncyber dev                        run the game alone on a local port
+  oncyber dev --commerce --players 4  try the multiplayer checkout locally
   oncyber build                      build the game to ./dist
   oncyber webgpu [--dry-run]         convert supported WebGL code before publishing
+  oncyber netbench <experiment>      tune input delivery with local matches
+  oncyber controller [--write]       a controller layout that fits the game
   oncyber check [--video]            build, then the checks a published game is
                                      held to (--no-build checks ./dist as it is).
                                      It names each stage as it ends, about 90 s
@@ -519,7 +570,7 @@ export const HELP = `oncyber: build a game for Oncyber
   oncyber health [id]                how a published game starts and runs for real
                                      visitors, by device, and what that asks for
   oncyber link <id> <slug>           give a published game the address /<slug>
-  oncyber link <id> --clear          give that address up; /games/<id> stays
+  oncyber link <id> --clear          return to the game's original link
   oncyber world spaces               the spaces this account owns or edits
   oncyber world pull|push <space>    a space's artworks, kitbash and info as
                                      a file: pull, change it, push
@@ -534,14 +585,13 @@ Run it as \`npx oncyber <command>\` in a game's folder (or \`oncyber\` where it
 is installed globally). \`npx oncyber <command> --help\` says what one
 command does and what each of its flags is for.
 
-The site a command talks to is, first of: --site <url|name>;
-ONCYBER_BASE_URL; "oncyber": { "site": ... } in the game's package.json
-(\`oncyber new\` writes "oncyber"); the site of the last
-sign-in; https://oncyber.io. Names: oncyber, local. Each site keeps
-its own login.
+The CLI checks --site <url|name>, ONCYBER_BASE_URL, oncyber.site in
+package.json and the last sign-in, in that order. It falls back to
+https://oncyber.io. A new project saves --site or ONCYBER_BASE_URL.
+Use --site oo for https://oo.gg. Each site keeps its own login.
 
 Environment:
-  ONCYBER_BASE_URL        the site: a URL, or oncyber or local
+  ONCYBER_BASE_URL        the site: oo, oncyber, beta, local or a URL
   ONCYBER_SESSION_TOKEN   a session token, used in place of a saved login
   GAMES_CHECK_TIMEOUT_S   how long the check waits for the game (default 180;
                           set 600 or more on a machine with no GPU)

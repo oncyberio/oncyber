@@ -16,6 +16,7 @@ import {
     PUBLISH_KEEP_RELEASES,
     PUBLISH_MAX_BYTES,
     PUBLISH_MAX_GAMES,
+    PUBLISH_MAX_HOUSE_GAMES,
     PUBLISH_MAX_RELEASES_PER_DAY,
     PUBLISH_MAX_UPLOADS_PER_DAY,
     PublishRefused,
@@ -170,7 +171,7 @@ describe("ids", () => {
         ["my-game-", /single dashes/],
         // Ids of the catalog: a registered game never takes one.
         ["ace", /catalog/],
-        ["lantern-tag", /catalog/],
+        ["tile-rush", /catalog/],
         ["garden", /catalog/],
         // Another game's party rooms are `oncyber-<id>-party-<party>`.
         ["ace-party-abc", /party rooms/],
@@ -385,6 +386,22 @@ describe("what begin takes", () => {
                 entry: { ...entry, room: 12, media: "face", peers: "many" },
             }).success
         ).toBe(true);
+    });
+
+    test("whether strangers can find a match is kept, and never guessed", () => {
+        const kept = (matchmaking: unknown) =>
+            publishBeginSchema.parse({
+                ...input,
+                entry: { ...entry, matchmaking },
+            }).entry;
+        expect(kept(true).matchmaking).toBe(true);
+        // An older command sends nothing, and its record says nothing.
+        for (const other of [undefined, false, "yes"])
+            expect("matchmaking" in kept(other)).toBe(false);
+        expect(
+            registeredGameEntry(record({ entry: kept(true) })).matchmaking
+        ).toBe(true);
+        expect("matchmaking" in registeredGameEntry(record())).toBe(false);
     });
 
     test("the listing is tidied", () => {
@@ -657,6 +674,29 @@ describe("the record's moves", () => {
         expect(
             refused(() => publish(record(), { publisher: full }))
         ).toBeNull();
+    });
+
+    test("an admin's games are the site's own, and may be more", () => {
+        const owner = ADMINS[0];
+        const holding = (count: number) =>
+            publisher({
+                games: Array.from({ length: count }, (_, i) => `g-${i}x`),
+            });
+        const tries = (count: number) => [
+            refused(() =>
+                planBegin({
+                    record: null,
+                    publisher: holding(count),
+                    owner,
+                    id: "my-game",
+                })
+            ),
+            refused(() => publish(null, { owner, publisher: holding(count) })),
+        ];
+        expect(tries(PUBLISH_MAX_GAMES)).toEqual([null, null]);
+        expect(tries(PUBLISH_MAX_HOUSE_GAMES - 1)).toEqual([null, null]);
+        for (const answer of tries(PUBLISH_MAX_HOUSE_GAMES))
+            expect(answer).toMatch(/at most 50 games/);
     });
 
     test("new checks replace earlier evidence on an identical build", () => {

@@ -6,6 +6,18 @@ Oncyber is a web application for creating and visiting 3D spaces. This repositor
 contains the Next.js frontend (with its API routes and three.js scene runtime),
 the multiplayer services, Firebase functions and asset-processing tools.
 
+## What ships here
+
+The home page is for discovering art and visiting spaces. Studio, the
+[Regulars](frontend/public/models/LICENSE.md), multiplayer server, game SDK
+and [publishing tools](docs/games/publishing.md) remain available. Open a
+game by link, including [Luna Luna](https://oncyber.io/games/luna-luna-1987).
+The gallery host does not provide game checkout.
+
+For public releases, configure a Pinata key and gateway on the host. A build
+published to IPFS is public even if its page is unlisted. The development
+server can still publish locally without external services.
+
 ## Repository map
 
 | Directory                       | Purpose                                                            | Dependency installation    |
@@ -33,7 +45,7 @@ pnpm dev:local
 `pnpm dev:local` runs the whole site at [localhost:13000](http://localhost:13000)
 with no Firebase account and no keys: the Firebase emulators on your machine,
 a sample space at [/welcome](http://localhost:13000/welcome), and the
-multiplayer lobby (press **Jump In**). If the emulators' Java 21 isn't
+multiplayer lobby (open `/?lobby=1`). If the emulators' Java 21 isn't
 installed, the first run downloads a private copy into the project. Sign in with Email and
 `demo@example.com`; the sign-in link prints in the terminal. What you change
 is kept between runs; `pnpm dev:local --reset` starts again from the samples.

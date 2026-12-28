@@ -1,7 +1,7 @@
 import { cookieSettings } from "../../../utils/cookieSettings";
 import { corsMiddleware } from "../../../utils/middlewares/corsMiddleware";
 
-const jwt = require("jsonwebtoken");
+import { signSession } from "../../../utils/auth/session";
 var cookie = require("cookie");
 
 export default async (req, res) => {
@@ -26,9 +26,7 @@ export default async (req, res) => {
             message: "Not permitted.",
         });
 
-    const token = jwt.sign({ user: owner, type }, process.env.SECRET_JWT_KEY, {
-        expiresIn: "30d",
-    });
+    const token = signSession(owner, type);
 
     console.log(owner);
 

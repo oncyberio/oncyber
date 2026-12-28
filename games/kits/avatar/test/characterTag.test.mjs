@@ -25,7 +25,7 @@ test("a single centred chat target spans the name, portrait and desktop T", () =
             }
             const width = 5.25;
             tag.setPillWidth(width);
-            for (const ppm of [45, 80, 116, 400]) {
+            for (const ppm of [45, 80, 100, 116, 122, 400]) {
                 for (const x of [0.05, 0.5, 0.95]) {
                     const hit = tag.place(x, 0.25, 390, ppm, touch);
                     assert.equal(hit.x, x);
@@ -36,9 +36,12 @@ test("a single centred chat target spans the name, portrait and desktop T", () =
                     assert.ok(
                         Math.abs(hit.pixelsPerMetre * 0.081 - hit.em) < 1e-6
                     );
-                    assert.ok(
-                        hit.em >= (compact ? 12 : 13) &&
-                            hit.em <= (compact ? (touch ? 14 : 13) : 17)
+                    const min = compact ? (touch ? 13 : 12) : touch ? 16 : 13;
+                    const max = compact ? (touch ? 14 : 13) : 17;
+                    const px = ppm * (compact ? 0.11 : 0.145);
+                    assert.equal(
+                        hit.em,
+                        0.7 * Math.min(max, Math.max(min, px))
                     );
                     assert.equal(tag.controls, controls);
                 }

@@ -22,6 +22,7 @@
     "devices": ["desktop", "phone", "gamepad"],
     "avatars": {
         "others": "avatar",
+        "speech": "lines",
         "arrival": "pose",
         "change": true
     },
@@ -103,7 +104,8 @@
             "jump": {
                 "keyboard": ["Space"],
                 "touch": "button:Jump",
-                "gamepad": "button-a"
+                "gamepad": "button-a",
+                "haptic": "jump"
             },
             "run": {
                 "keyboard": ["ShiftLeft", "ShiftRight"],

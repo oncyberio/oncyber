@@ -145,6 +145,18 @@ under the name the page knows them by, not the game's own label. In a party the 
 sends the summary through the party's room, so every member's page shows
 it; that packet goes page to page and is never handed to a game.
 
+## What the card offers next
+
+The [gallery host's result card](../../frontend/features/games/results/useGameResults.tsx)
+shows a summary. Other hosts can offer rematches or suggest another game
+based on its [listing](listing.md). Keep a way to play again inside the
+game. For a matchmaking table, use the SDK's
+[rematch controls](matchmaking.md#play-again).
+
+A game that reports no result gets no card. Its own round-over screen stays
+in front. Keep the bottom right above the dock free of buttons that must be
+pressed ([safe-area.md](safe-area.md)).
+
 ## The check
 
 `pnpm games:check <id>` records every `result` the game posts and fails

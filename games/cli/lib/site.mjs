@@ -85,9 +85,11 @@ export function explain(message, { status, method, site, gate }) {
                     ? ""
                     : ` (${text})`
             }. ${
-                /^https:\/\/(www\.)?oncyber\.(io|com)$/.test(site ?? "")
-                    ? "It does not publish games yet; nothing was sent"
-                    : 'Games are published to oncyber.io: `--site oncyber` on this command (sign in there first: `npx oncyber login --site oncyber`), or "oncyber": { "site": "oncyber" } in the game\'s package.json so every command in its folder goes there'
+                /^https:\/\/(www\.)?(oncyber\.(io|com)|oo\.gg)$/.test(
+                    site ?? ""
+                )
+                    ? "Check that publishing is enabled for this site and try again."
+                    : "Choose your intended host with `--site oo` or `--site oncyber`. Sign in to that same site before publishing."
             }`,
         };
     if (/is not a game this account has published/i.test(text))
@@ -132,7 +134,7 @@ export function createSite({
             throw new SiteError(
                 `cannot reach ${baseUrl}: ${
                     error?.cause?.message ?? error?.message ?? error
-                }. \`--site <url|oncyber|local>\` chooses the site`,
+                }. \`--site <url|oo|oncyber|beta|local>\` chooses the site`,
                 { code: "UNREACHABLE" }
             );
         }

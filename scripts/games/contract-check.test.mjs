@@ -13,6 +13,7 @@ import {
     plannedVisit,
 } from "./contract-check.mjs";
 import { CONTRACT_VERSION } from "../../games/runtime/src/contract.ts";
+import { STARTER_ID } from "./layout.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const party = {
@@ -103,6 +104,28 @@ test("direct browser dependencies in gameplay fail the contract", () => {
             .map((line) => "src/host.js:" + line)
             .sort()
     );
+});
+
+test("commerce images must ship as nonempty files at the exact path in the build", () => {
+    const item = { name: "Ball", cents: 1, image: "images/ball.png" };
+    const check = (files) =>
+        contractFindings({
+            root: repo,
+            id: "toy",
+            listed: false,
+            files,
+            manifest: { name: "Toy", commerce: { products: { ball: item } } },
+        }).findings;
+    for (const files of [
+        [],
+        [{ path: "images/Ball.png", bytes: 32 }],
+        [{ path: item.image, bytes: 0 }],
+    ]) {
+        const [problem] = check(files);
+        assert.equal(problem.path, "commerce.products.ball.image");
+        assert.match(problem.message, /images\/ball\.png/);
+    }
+    assert.deepEqual(check([{ path: item.image, bytes: 32 }]), []);
 });
 
 test("a listed game with no lifecycle or no scenario fails", () => {
@@ -267,10 +290,9 @@ test("after the run, enter() must have received the staged visit", () => {
 });
 
 test("in this repository: the starter meets the contract, and is not a game the site lists", () => {
-    const id = "lantern-tag";
-    // The starter is a template: the catalog has no entry for it
-    // (layout.mjs, `STARTER_ID`). It is held to the contract all the same,
-    // as the game it becomes will be.
+    const id = STARTER_ID;
+    // The starter is a template: the catalog has no entry for it. It is
+    // held to the contract all the same, as the game it becomes will be.
     assert.equal(isListed(repo, id), false);
     const read = contractFindings({
         root: repo,

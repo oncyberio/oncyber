@@ -34,6 +34,12 @@ export const RESERVED_KEYS: Readonly<
 export const PAGE_CHORDS: Readonly<Record<string, "mute">> = Object.freeze({
     KeyM: "mute",
 });
+/**
+ * O opens the page's Oncyber menu, as Start does on a controller. It is not
+ * reserved: a game that binds it keeps it, and its visitors open the menu
+ * with the page's button.
+ */
+export const MENU_KEY = "KeyO";
 /** True for a key event that is one of the page's chords. */
 export function isPageChord(event: {
     code: string;
@@ -51,9 +57,9 @@ export type PageKeyIntent = "chat" | "mute";
 
 /** Messages of this area, after the prefix (`oncyber:game:`, or `<game>:` in older builds). */
 export const KEY_MESSAGES = Object.freeze({
-    /** game -> page: `{ code }`, a reserved key was pressed in the game; `{ code, mod: true }`, one of the page's chords. */
+    /** game -> page: `{ code }`, a key of the page's was pressed in the game; `{ code, mod: true }`, one of its chords; `{ hands }`, the answer to `ask`: which keys and buttons the game hands over though it need not. */
     key: "key",
-    /** page -> game: `{ paused, reason }`. */
+    /** page -> game: `{ paused, reason }`; `ask: true` wants `hands` back, now and as it changes. */
     input: "input",
     /** page -> game: `{ muted }`. */
     muted: "muted",

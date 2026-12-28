@@ -3,19 +3,18 @@
 // browser as it is created.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-    existsSync,
-    mkdtempSync,
-    readFileSync,
-    readdirSync,
-    rmSync,
-    statSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { createStarter, packageSpec, starterProblem } from "../lib/starter.mjs";
+import {
+    checkInterface,
+    filesOf,
+    replayGameplay,
+    staticProblems,
+} from "./made-game.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const dir = mkdtempSync(join(tmpdir(), "oncyber-starter-"));
@@ -23,43 +22,11 @@ after(() => rmSync(dir, { recursive: true, force: true }));
 const target = join(dir, "sky-run");
 const made = createStarter({ target, id: "sky-run", name: "Sky Run" });
 const read = (file) => readFileSync(join(target, file), "utf8");
-const all = (at = target) =>
-    readdirSync(at).flatMap((name) =>
-        statSync(join(at, name)).isDirectory()
-            ? all(join(at, name))
-            : [join(at, name)]
-    );
+const TEXT = /\.(m?js|json|html|css|md)$/;
 
-async function replayGameplay(folder) {
-    const { action, default: step } = await import(
-        pathToFileURL(join(folder, "test/gameplay.mjs")).href
-    );
-    const manifest = JSON.parse(
-        readFileSync(join(folder, "game.json"), "utf8")
-    );
-    assert.ok(Object.hasOwn(manifest.runtime.input, action));
-    const held = { [action]: 1 };
-    const idle = step(undefined, { [action]: 0 }, 1 / 60);
-    const first = step(undefined, held, 1 / 60);
-    assert.notDeepEqual(first, idle);
-    const saved = JSON.stringify(first);
-    const next = step(first, held, 1 / 60);
-    assert.deepEqual(step(JSON.parse(saved), held, 1 / 60), next);
-    assert.notDeepEqual(next, JSON.parse(saved));
-    return { idle, next };
-}
-
-function checkInterface(folder) {
-    const read = (file) => readFileSync(join(folder, "src", file), "utf8");
-    const game = read("game.js");
-    const ui = read("ui.js");
-    assert.match(game, /import \{ createUi \} from "\.\/ui\.js"/);
-    assert.doesNotMatch(game, /\bdocument\.|\bquerySelector\(/);
-    assert.match(ui, /from "\.\/ui\.html\?raw"/);
-    assert.match(ui, /from "\.\/ui\.css\?inline"/);
-    assert.doesNotMatch(ui, /from "\.\/(?:game|rules|round|match)\.js"/);
-    assert.match(read("ui.html"), /data-hud="title-card"/);
-}
+/** `lookOf` and what the check says of a game that wears the rooftop's. */
+const interfaceCheck = () =>
+    import(join(repo, "scripts/games/interface-check.mjs"));
 
 test("the starter has every file a game is held to, and none of the template's leftovers", () => {
     for (const file of [
@@ -74,43 +41,42 @@ test("the starter has every file a game is held to, and none of the template's l
         "vite.config.js",
         "src/game.js",
         "src/host.js",
+        "src/leaving.js",
+        "src/renderer.js",
+        "src/rules.js",
+        "src/sound.js",
+        "src/type.css",
         "src/world.js",
-        "src/round.js",
-        "src/match.js",
         "test/gameplay.mjs",
-        "test/round.test.js",
+        "test/rules.test.js",
         "public/licenses/three-MIT.txt",
     ])
         assert.ok(existsSync(join(target, file)), file);
-    assert.deepEqual(
-        made.files,
-        all()
-            .map((path) => path.slice(target.length + 1))
-            .sort()
-    );
+    assert.deepEqual(made.files, filesOf(target));
     for (const file of ["package-lock.json", "node_modules", ".check", "dist"])
         assert.ok(!existsSync(join(target, file)), file);
-    for (const path of all())
-        if (/\.(m?js|json|html|css|md)$/.test(path))
-            assert.doesNotMatch(
-                readFileSync(path, "utf8"),
-                /lantern-tag|Lantern Tag|%[A-Z]+%/,
-                path
-            );
+    for (const file of made.files.filter((file) => TEXT.test(file)))
+        assert.doesNotMatch(
+            read(file),
+            /empty-space|Empty Space|%[A-Z]+%/,
+            file
+        );
 });
 
 test("the starter is named as asked, and speaks as itself", () => {
     assert.match(read("src/game.js"), /createPoseSender\(/);
     assert.match(read("README.md"), /oncyber docs multiplayer/);
+    assert.match(read("README.md"), /oncyber docs rounds/);
     const manifest = JSON.parse(read("game.json"));
     assert.equal(manifest.name, "Sky Run");
     // The site sets a published game's rooms itself.
-    assert.deepEqual(manifest.page, { crowdLabel: "in the courtyard" });
+    assert.deepEqual(manifest.page, { crowdLabel: "in the space" });
     const pkg = JSON.parse(read("package.json"));
     assert.equal(pkg.name, "sky-run");
     // Its id, and the site its commands talk to: oncyber.io.
     assert.deepEqual(pkg.oncyber, { id: "sky-run", site: "oncyber" });
     assert.equal(pkg.scripts.build, "vite build");
+    assert.equal(pkg.scripts.test, "node --test test/*.test.js");
     assert.match(pkg.devDependencies.oncyber, /^file:/);
     assert.ok(pkg.dependencies.three);
     assert.match(read("src/host.js"), /game: "sky-run"/);
@@ -120,76 +86,47 @@ test("the starter is named as asked, and speaks as itself", () => {
         /^# Brief: Sky Run\n\n> \*\*Starter brief\.\*\*/
     );
     assert.match(read("README.md"), /^# Sky Run\n/);
-    // The title's logo is drawn from the manifest's name, a word at a
-    // time: nothing in the interface spells the starter's.
-    assert.match(read("src/game.js"), /name: manifest\.name,/);
     checkInterface(target);
-    assert.match(read("src/ui.html"), /<h1 class="logo"><\/h1>/);
-    assert.match(read("src/ui.html"), /<template id="option-template">/);
-    assert.match(read("src/ui.html"), /<template id="row-template">/);
 });
 
-test("the config is a few lines, and the source says where to start", () => {
+test("it is one empty place for everyone: walking, no rounds, nothing drawn over it", async () => {
+    const manifest = JSON.parse(read("game.json"));
+    assert.equal(manifest.format, "world");
+    assert.ok(manifest.party.shared);
+    assert.equal(manifest.locomotion, "lobby");
+    assert.ok(!("results" in manifest) && !("saved" in manifest));
+    assert.deepEqual(manifest.runtime.assets, []);
+    // No look to wear by mistake: a game gets its own (UI_STARTER).
+    const { lookOf, starterReport } = await interfaceCheck();
+    const rooftop = join(repo, "games/cli/starter/experience");
+    assert.deepEqual(
+        starterReport(lookOf(rooftop), lookOf(target), "the page").warnings,
+        []
+    );
+    assert.match(read("src/ui.html"), /<div class="hud" id="hud"><\/div>/);
+});
+
+test("the config is a few lines, and game.json is the template's own text", () => {
     const config = read("vite.config.js");
     assert.match(config, /from "oncyber\/vite"/);
     assert.ok(config.split("\n").length < 10);
-    for (const [file, word] of [
-        ["src/world.js", "the world"],
-        ["src/round.js", "the rules"],
-        ["src/match.js", "the party's match"],
-        ["src/game.js", "the game the page runs"],
-        ["src/ui.js", "the interface's parts"],
-    ])
-        assert.ok(read(file).startsWith(`// STARTER: ${word}`), file);
-    // A stylesheet's note is a comment in its own language, closed before
-    // the first rule, and it says what the check will.
-    const look = read("src/ui.css");
-    assert.ok(look.startsWith("/* STARTER: the interface's look."), "ui.css");
-    assert.match(look.slice(0, look.indexOf("*/")), /UI_STARTER/);
-    assert.doesNotMatch(look.slice(0, look.indexOf("*/")), /^\/\//m);
-});
-
-test("as created, the starter wears the starter's look, and is told so", async () => {
-    const { lookOf, starterReport } = await import(
-        join(repo, "scripts/games/interface-check.mjs")
-    );
-    const { marks, warnings } = starterReport(
-        lookOf(join(repo, "games/lantern-tag")),
-        lookOf(target),
-        "`npx oncyber docs interface`"
-    );
-    // Renaming the game changed none of its look.
-    assert.deepEqual(marks, ["palette", "typeface", "icon"]);
-    assert.deepEqual(
-        warnings.map((warning) => warning.code),
-        ["UI_STARTER"]
+    // Written over, a list like "sizes" would take a line for each number,
+    // and the rounds patch (docs/games/rounds.md) would not fit.
+    assert.equal(
+        read("game.json"),
+        readFileSync(join(repo, "games/empty-space/game.json"), "utf8")
+            .split("empty-space")
+            .join("sky-run")
+            .split("Empty Space")
+            .join("Sky Run")
     );
 });
 
 test("as created, the starter passes the brief, party, bot and contract checks", async () => {
-    const { briefWarnings, readGameFiles, staticFindings } = await import(
+    const { briefWarnings } = await import(
         join(repo, "scripts/games/process.mjs")
     );
-    const { contractFindings } = await import(
-        join(repo, "scripts/games/contract-check.mjs")
-    );
-    const { checkListing } = await import(
-        join(repo, "scripts/games/listing.mjs")
-    );
-    const manifest = JSON.parse(read("game.json"));
-    assert.deepEqual(
-        await staticFindings({ manifest, files: readGameFiles(target) }),
-        []
-    );
-    const contract = contractFindings({
-        root: repo,
-        id: "sky-run",
-        manifest,
-        source: target,
-        listed: true,
-    });
-    assert.deepEqual(contract.findings, []);
-    assert.deepEqual(checkListing(manifest).findings, []);
+    assert.deepEqual(await staticProblems(repo, target, "sky-run"), []);
     // It passes, and is told to write its own brief: the check knows the
     // starter's by the note `oncyber new` puts on top of it.
     assert.deepEqual(
@@ -199,19 +136,21 @@ test("as created, the starter passes the brief, party, bot and contract checks",
 });
 
 test("the starter's own tests pass where it was created", () => {
-    const run = spawnSync(
-        process.execPath,
-        ["--test", "test/round.test.js", "test/match.test.js"],
-        { cwd: target, encoding: "utf8" }
-    );
+    const run = spawnSync(process.execPath, ["--test", "test/rules.test.js"], {
+        cwd: target,
+        encoding: "utf8",
+    });
     assert.equal(run.status, 0, run.stdout + run.stderr);
 });
 
-test("a step into reach catches the first lantern once across a save", async () => {
+test("walking off the floor is not possible, across a save too", async () => {
     const { idle, next } = await replayGameplay(target);
-    assert.equal(idle.round.scores.self, 0);
-    assert.equal(next.round.scores.self, 1);
-    assert.deepEqual(next.round.lit, {});
+    assert.ok(next.z < idle.z, "a step towards the edge is a step");
+    const { default: step } = await import(join(target, "test/gameplay.mjs"));
+    let at = next;
+    for (let i = 0; i < 600; i++) at = step(at, { up: 1 }, 1 / 60);
+    const { EDGE } = await import(join(target, "src/rules.js"));
+    assert.ok(at.z > -EDGE && at.z < 1 - EDGE, `${at.z}`);
 });
 
 test("an id or a name that would not survive is refused, and nothing is overwritten", () => {
@@ -271,7 +210,7 @@ test("from a checkout, a new game names this package by where it is", () => {
     );
 });
 
-test("--experience writes a place: format world, one shared party, no rounds", async () => {
+test("--experience writes a furnished place: a rooftop with a look of its own", async () => {
     const place = join(dir, "sun-deck");
     const made = createStarter({
         target: place,
@@ -280,6 +219,7 @@ test("--experience writes a place: format world, one shared party, no rounds", a
         experience: true,
     });
     const at = (file) => join(place, file);
+    const read = (file) => readFileSync(at(file), "utf8");
     for (const file of [
         "BRIEF.md",
         "README.md",
@@ -289,39 +229,30 @@ test("--experience writes a place: format world, one shared party, no rounds", a
         "scenario.json",
         "index.html",
         "src/game.js",
+        // The template's own, under a place's files.
         "src/host.js",
-        "src/world.js",
-        "src/motion.js",
+        "src/leaving.js",
+        "src/renderer.js",
         "src/rules.js",
+        "src/type.css",
+        "src/world.js",
         "test/gameplay.mjs",
+        "test/rules.test.js",
         "public/models/sculpture.glb",
         "public/licenses/Cinzel-OFL-1.1.txt",
         "public/licenses/three-MIT.txt",
     ])
         assert.ok(existsSync(at(file)), file);
-    for (const file of [
-        "src/round.js",
-        "src/match.js",
-        "test/round.test.js",
-        "test/match.test.js",
-        "public/licenses/Fredoka-OFL-1.1.txt",
-    ])
-        assert.ok(!existsSync(at(file)), file);
-    assert.deepEqual(
-        made.files,
-        all(place)
-            .map((path) => path.slice(place.length + 1))
-            .sort()
-    );
-    for (const path of all(place))
-        if (/\.(m?js|json|html|css|md)$/.test(path))
-            assert.doesNotMatch(
-                readFileSync(path, "utf8"),
-                /lantern-tag|Lantern Tag|Rooftop|%[A-Z]+%|round\.js|match\.js/,
-                path
-            );
-    const manifest = JSON.parse(readFileSync(at("game.json"), "utf8"));
+    assert.deepEqual(made.files, filesOf(place));
+    for (const file of made.files.filter((file) => TEXT.test(file)))
+        assert.doesNotMatch(
+            read(file),
+            /empty-space|Empty Space|Rooftop|%[A-Z]+%|round\.js|match\.js/,
+            file
+        );
+    const manifest = JSON.parse(read("game.json"));
     checkInterface(place);
+    assert.match(read("src/ui.html"), /data-hud="title-card"/);
     assert.equal(manifest.name, "Sun Deck");
     assert.equal(manifest.format, "world");
     assert.deepEqual(manifest.runtime.input.camera.keyboard, ["KeyQ"]);
@@ -331,25 +262,31 @@ test("--experience writes a place: format world, one shared party, no rounds", a
     assert.ok(manifest.party.shared);
     assert.ok(!("results" in manifest) && !("saved" in manifest));
     assert.ok(manifest.runtime.assets.includes("models/sculpture.glb"));
-    const pkg = JSON.parse(readFileSync(at("package.json"), "utf8"));
+    const pkg = JSON.parse(read("package.json"));
     assert.deepEqual(pkg.oncyber, { id: "sun-deck", site: "oncyber" });
-    // The CLI checks movement on the roof without a match test suite.
-    assert.ok(!("test" in pkg.scripts));
+    assert.deepEqual(await staticProblems(repo, place, "sun-deck"), []);
+    const tests = spawnSync(process.execPath, ["--test"], {
+        cwd: place,
+        encoding: "utf8",
+    });
+    assert.equal(tests.status, 0, tests.stdout + tests.stderr);
     const { idle, next } = await replayGameplay(place);
     assert.ok(next.x > idle.x && next.z < idle.z);
     assert.ok(Math.abs(Math.hypot(next.x, next.z) - 1.4) < 1e-10);
-    assert.match(
-        readFileSync(at("src/world.js"), "utf8"),
-        /^\/\/ STARTER: the place/
+    assert.match(read("README.md"), /--experience/);
+    assert.match(read("README.md"), /oncyber docs multiplayer/);
+    assert.match(read("src/game.js"), /createPoseSender\(/);
+    assert.match(read("BRIEF.md"), /\*\*Starter brief\.\*\*/);
+    // It wears the rooftop's look, and is told so.
+    const { lookOf, starterReport } = await interfaceCheck();
+    const { marks, warnings } = starterReport(
+        lookOf(join(repo, "games/cli/starter/experience")),
+        lookOf(place),
+        "`npx oncyber docs interface`"
     );
-    assert.match(readFileSync(at("README.md"), "utf8"), /--experience/);
-    assert.match(
-        readFileSync(at("README.md"), "utf8"),
-        /oncyber docs multiplayer/
-    );
-    assert.match(readFileSync(at("src/game.js"), "utf8"), /createPoseSender\(/);
-    assert.match(
-        readFileSync(at("BRIEF.md"), "utf8"),
-        /\*\*Starter brief\.\*\*/
+    assert.deepEqual(marks, ["palette", "typeface"]);
+    assert.deepEqual(
+        warnings.map((warning) => warning.code),
+        ["UI_STARTER"]
     );
 });

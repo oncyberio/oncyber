@@ -123,6 +123,10 @@ const ARENA_PREVIEW_BRANCHES = [
     "claude/project-thread-w2jhut",
 ];
 
+const onDevSite =
+    process.env.VERCEL_ENV === "preview" &&
+    process.env.VERCEL_GIT_COMMIT_REF === "dev";
+
 /** @type {import('next').NextConfig} */
 // The world host must be another site, not another name under this one.
 const worldOrigin =
@@ -169,6 +173,12 @@ const nextConfig = {
             (process.env.VERCEL_ENV === "preview" &&
             ARENA_PREVIEW_BRANCHES.includes(process.env.VERCEL_GIT_COMMIT_REF)
                 ? "https://oncyber-arena.fly.dev"
+                : ""),
+        // The dev lobby has its own shared world (multiplayer/fly.world.dev.toml).
+        NEXT_PUBLIC_LOBBY_REGIONS:
+            process.env.NEXT_PUBLIC_LOBBY_REGIONS ||
+            (onDevSite
+                ? '[{"id":"dev","httpUrl":"https://oncyber-lobby-dev.fly.dev","protocol":2}]'
                 : ""),
         // Café Terrace leads the staff picks on previews; production
         // only once NEXT_PUBLIC_FEATURED_WORLDS=1 is set there.
@@ -399,7 +409,10 @@ const nextConfig = {
         // public static files with no credentials.
         headers.push({
             source: `${GAME_BUILDS_PATH}/:id/:path*`,
-            headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
+            headers: [
+                { key: "Access-Control-Allow-Origin", value: "*" },
+                { key: "Timing-Allow-Origin", value: "*" },
+            ],
         });
         // A game reaches its own files and the hosts it declared, nothing
         // else (features/games/publish/networkPolicy.js, docs/games/trust.md).

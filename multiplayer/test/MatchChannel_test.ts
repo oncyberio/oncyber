@@ -167,11 +167,12 @@ describe("party roster rules", () => {
     });
 
     it("keeps the seat key and the token out of a failed join's log line", () => {
-        const body = { userId: "u", label: PARTY, matchKey: key("a"), token: "secret-token", accessProof: "proof" };
+        const body = { userId: "u", label: PARTY, matchKey: key("a"), token: "secret-token", proof: "secret-game-session", accessProof: "proof" };
         const logged = redactJoinBody(body);
         assert.strictEqual(logged.userId, "u");
         assert.strictEqual(logged.label, PARTY);
-        for (const field of ["matchKey", "token", "accessProof"]) assert.strictEqual(logged[field], "[redacted]");
+        for (const field of ["matchKey", "token", "proof", "accessProof"]) assert.strictEqual(logged[field], "[redacted]");
+        assert.ok(!JSON.stringify(logged).includes(body.proof));
         assert.strictEqual(body.matchKey, key("a"), "the request itself is unchanged");
         assert.ok(!JSON.stringify(logged).includes(key("a")));
         assert.strictEqual(redactJoinBody(undefined), undefined);

@@ -54,8 +54,11 @@ export const CAMERA = {
     lookHeight: 1.2,
     /** Resting pitch, radians. Negative looks down. */
     pitch: -0.28,
-    pitchMin: -0.65,
-    pitchMax: 0.05,
+    /** How far it tilts. Looking up, the camera comes in close, so it
+     * never sinks below `floor`, in metres over the ground. */
+    pitchMin: -0.9,
+    pitchMax: 0.4,
+    floor: 0.35,
     /** Vertical field of view, degrees. */
     fov: 58,
     /** Field of view when the view is narrower than `narrowWidth` CSS px. */

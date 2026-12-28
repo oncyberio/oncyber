@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Oncyber · Checkout lab</title>
+    <link rel="stylesheet" href="style.css" />
+    <main>
+        <header>
+            <div>
+                <small>ONCYBER / DEVELOPER TOOLS</small>
+                <h1>Checkout lab</h1>
+            </div>
+            <div class="stack">
+                <strong>Simulation · No real money</strong
+                ><small>Test credits reset when the server restarts</small>
+            </div>
+        </header>
+        <nav>
+            <div id="summary"></div>
+            <button id="advance">Advance 15 minutes</button>
+            <label
+                >Next order
+                <select id="fault">
+                    <option value="">Normal</option>
+                    <option value="decline">Decline</option>
+                    <option value="duplicate">Replay same order</option>
+                    <option value="drop">Disconnect after payment</option>
+                </select></label
+            >
+        </nav>
+        <p id="status" role="status">
+            Each player starts with 100¢ in credits. Receiving is on for these
+            test players.
+        </p>
+        <section id="players"></section>
+        <dialog>
+            <form method="dialog">
+                <small>ONCYBER / SIMULATION</small>
+                <h2 id="title"></h2>
+                <p id="details"></p>
+                <div id="options" class="stack"></div>
+                <div class="row">
+                    <button value="cancel" type="submit" autofocus>
+                        Cancel</button
+                    ><button
+                        class="primary"
+                        id="confirm"
+                        value="confirm"
+                    ></button>
+                </div>
+            </form>
+        </dialog>
+    </main>
+    <script type="module" src="host.mjs"></script>
+</html>

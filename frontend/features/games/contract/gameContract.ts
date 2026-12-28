@@ -73,6 +73,8 @@ export interface GameDeclaration {
     contract: number;
     /** Null when the game didn't say; the page then waits as for a walkable one. */
     walkable: boolean | null;
+    /** The match protocol its runtime speaks (matchConfig.ts); 0 if unsaid. */
+    match: number;
 }
 export function readGameDeclaration(hello: any): GameDeclaration {
     return {
@@ -81,6 +83,7 @@ export function readGameDeclaration(hello: any): GameDeclaration {
             typeof hello?.arrival?.walkable === "boolean"
                 ? hello.arrival.walkable
                 : null,
+        match: Number.isInteger(hello?.match) ? hello.match : 0,
     };
 }
 

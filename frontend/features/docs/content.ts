@@ -84,6 +84,8 @@ export function aboutPage(): AboutPage {
 const DIR = path.join(process.cwd(), "content", "docs");
 
 function parse(slug: string, raw: string): DocPage {
+    // Treat docs checked out with Windows line endings like the deployed files.
+    raw = raw.replace(/\r\n/g, "\n");
     const match = raw.match(/^---\n([\s\S]*?)\n---\n/);
     const meta: Record<string, string> = {};
     (match?.[1] || "").split("\n").forEach((line) => {
@@ -176,11 +178,18 @@ export function llmsText(
         "",
         "## Where to publish",
         "",
-        "Asked to publish a game or experience? First look at the folder you",
-        "work in: if it holds a 3D project (a three.js scene, a game, a Vite or",
-        "plain HTML app), say in one line which one you found and that you",
-        "will publish it, and go on unless the person says otherwise. If it",
-        "holds none, ask what they want to make, or make what they described.",
+        "Inspect the folder before editing. Read the brief, game.json, package.json",
+        "and the entry point if present. If several projects fit, ask which one.",
+        "For a new game, ask what players should do. For an existing game,",
+        "summarize its controls and networking and ask what should change.",
+        "Keep an Oncyber project in place. Adapt other projects alongside the original.",
+        "",
+        "Ask up to three questions together. Skip known answers and suggest defaults.",
+        "Offer solo play, multiplayer with friends or a shared world, and ask which",
+        "devices to support (desktop, phone, gamepad). Wait for answers if you asked.",
+        "Explain the path to a playable link before starting. A new game publishes",
+        "as an unlisted draft that anyone with the link can play. Updating a",
+        "published game can change what people see at its existing link.",
         "",
         "Build and test without signing in. When the creator is ready to publish,",
         "confirm the destination if the only clue is the stock /about prompt,",
@@ -202,19 +211,19 @@ export function llmsText(
         `interactive 3D experience for it? Read ${origin}/games/llms.txt first`,
         "and do every step yourself with the `oncyber` command (npm package",
         "`oncyber`, Node 22.18 or newer): the person you work for types",
-        "nothing. Only sign in on the chosen platform. Reuse a valid login.",
-        "If the CLI asks for approval, have the creator click",
+        "nothing in a terminal. Only sign in on the chosen platform.",
+        "Reuse a valid login. If the CLI asks for approval, have the creator click",
         "Authorize on the link `npx oncyber login --site <site>` prints (it also opens it",
         "where it can). Give them that link every time: it works on any",
         "device, their phone too, and for a day. Working in the cloud (no",
         "browser of theirs on your machine)? Ask them to paste back the code",
         "the page shows after Authorize, then run `npx oncyber login --site <site> --code",
         '<code>`. If the command says "not approved yet", run it again: it',
-        "waits on the same link. A three.js",
-        "project they already",
-        'made: follow the guide\'s "Bring an experience you already made". From',
+        "waits on the same link. For a three.js project without the SDK,",
+        'follow the guide’s "Bring an experience you already made". From',
         'an empty folder: `npx oncyber@latest new <id> --name "Its Name"`',
-        "(add `--experience` for a place, not a game), `cd <id> && npm install`, `npm install",
+        "(an empty space to build on, where people already walk around and see",
+        "each other), `cd <id> && npm install`, `npm install",
         "--save-dev playwright`, `npx oncyber check` (1 to 3 minutes: give it",
         "a long timeout), `npx oncyber login --site <site>`, `npx oncyber publish --site <site>` (prints",
         "the link visitors open).",

@@ -7,6 +7,8 @@ not op_mini all
 maintained node versions
 
 [development]
-last 1 chrome version
-last 1 firefox version
-last 1 safari version
+# Fixed versions, not "last 1 version": Next's compiler falls back to ES5 for a
+# browser newer than it knows, and ES5's Math.pow can't take a BigInt.
+chrome 130
+firefox 130
+safari 17.4

@@ -272,7 +272,11 @@ for (const singlePort of [false, true]) describe(`shared world cross-worker admi
         assert.notEqual(a.ticket.wsUrl, b.ticket.wsUrl);
         if (singlePort) {
             assert.equal(new URL(a.ticket.wsUrl).port, "2660");
-            assert.equal((await fetch("http://127.0.0.1:2664/lobby/metrics")).status, 200);
+            const metrics = await fetch("http://127.0.0.1:2664/lobby/metrics");
+            assert.equal(metrics.status, 200);
+            const { now } = (await metrics.json() as any).server;
+            assert.equal(now.service, "lobby");
+            assert(now.rssMb > 1 && now.sentBytes >= 0 && Number.isInteger(now.players));
         }
         const ca = await connect(a.ticket),
             cb = await connect(b.ticket);

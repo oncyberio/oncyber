@@ -9,6 +9,7 @@ import {
     fitName,
     layoutTag,
     needsShaping,
+    pickTag,
     tagName,
 } from "./layout";
 import { coverageToSdf } from "./sdf";
@@ -129,4 +130,17 @@ describe("drawnDepth", () => {
         expect(px).toBeGreaterThanOrEqual(T.minPx - 1e-6);
         expect(px).toBeLessThanOrEqual(T.maxPx + 1e-6);
     });
+});
+
+test("a click picks the nearest tag under it, with finger room", () => {
+    const tags = [
+        { id: "far", x: 100, y: 100, width: 80, height: 20, depth: 9 },
+        { id: "near", x: 110, y: 100, width: 80, height: 20, depth: 3 },
+        { id: "behind", x: 400, y: 100, width: 80, height: 20, depth: -1 },
+    ];
+    expect(pickTag(tags, 105, 100)).toBe("near");
+    expect(pickTag(tags, 62, 100)).toBe("far");
+    expect(pickTag(tags, 100, 115)).toBeNull();
+    expect(pickTag(tags, 100, 115, 10)).toBe("near");
+    expect(pickTag(tags, 400, 100)).toBeNull();
 });

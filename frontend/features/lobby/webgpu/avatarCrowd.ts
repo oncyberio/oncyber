@@ -29,8 +29,25 @@ import {
     type LobbyAvatar,
     type LobbyBakedClip,
 } from "./avatarAdapter";
-import { createLobbyLocomotion } from "../locomotion";
+import { createLobbyLocomotion, type LobbyClipMetadata } from "../locomotion";
 import { LOBBY_GUEST_PORTRAIT } from "../lobbyIdentity";
+import {
+    isRegularsKit,
+    regularChoices,
+    regularHeight,
+    REGULARS_KIT_URL,
+    type RegularsKit,
+} from "../../regulars/kit";
+import { RegularLooks } from "../../regulars/looks";
+import {
+    regularColor,
+    regularWorn,
+    type RegularsSheetNodes,
+} from "../../regulars/material";
+import { regularLookOf, type RegularLook } from "../../regulars/recipes";
+import { loadRegularsSheets, type RegularsSheets } from "../../regulars/sheets";
+import { regularsDraw, regularsFromKit } from "../../regulars/switch";
+import { regularWearGeometry, regularWearKey } from "../../regulars/wear";
 
 export const CROWD_PAGE_CAPACITY = 256;
 const CAPACITY = CROWD_PAGE_CAPACITY;
@@ -39,8 +56,13 @@ const PORTRAIT_TILE_SIZE = 128;
 const FADE_SECONDS = 0.18;
 const MAX_ATLAS_BYTES = 32 * 1024 * 1024;
 const toHalfFloat = THREE.DataUtils.toHalfFloat;
-/** Per-visitor floats: frames A/B, blend, portrait tile, reveal front/band. */
-const INSTANCE_STRIDE = 13;
+/**
+ * Per-visitor floats: frames A/B, blend, portrait tile, reveal front/band,
+ * and for a Regular the row of its look.
+ */
+const INSTANCE_STRIDE = 14;
+/** The Regulars share one model, whatever their addresses. */
+const REGULARS_MODEL = "regulars:" + REGULARS_KIT_URL;
 /** Reveal front far above anyone: the avatar draws in full. */
 const REVEAL_DONE = 1e5;
 
@@ -67,8 +89,29 @@ interface Instance {
     /** Build-up from the feet, 0 hidden to 1 whole; same look as the local arrival. */
     reveal: number;
     height: number;
+    /** The root's scale before the visitor's own size: 1.8 over rest height. */
+    fit: number;
+    /** A Regular's row in the looks table. */
+    look: number;
     disposed: boolean;
 }
+/** One Regular drawn from the kit: its own address and what it wears. */
+interface Regular {
+    url: string;
+    look: RegularLook;
+}
+/** What the Regulars share on top of a model: the kit, sheets and looks. */
+interface Family {
+    kit: RegularsKit;
+    looks: RegularLooks;
+    sheets: RegularsSheets;
+    nodes: RegularsSheetNodes;
+    /** Rest height of the kit's whole mesh, which the model was sized by. */
+    height: number;
+    motion: Map<number, Record<string, LobbyClipMetadata>>;
+}
+/** This one look cannot be drawn from the kit; the kit itself is fine. */
+class LookUnavailable extends Error {}
 interface Portrait {
     slot: number;
     refs: number;
@@ -85,6 +128,7 @@ interface Page {
     blend: THREE.InterleavedBufferAttribute;
     portrait: THREE.InterleavedBufferAttribute;
     reveal: THREE.InterleavedBufferAttribute;
+    look: THREE.InterleavedBufferAttribute;
     canvas: HTMLCanvasElement;
     context: CanvasRenderingContext2D;
     texture: THREE.CanvasTexture;
@@ -93,6 +137,11 @@ interface Page {
     portraits: Map<string, Portrait>;
     portraitSlots: Set<number>;
     portraitLoads: Map<number, HTMLImageElement>;
+    /**
+     * For Regulars drawn one look at a time: the parts this page's mesh
+     * holds (`regularWearKey`). Everyone on the page wears exactly those.
+     */
+    wear?: string;
     disposed: boolean;
 }
 interface PartAtlas {
@@ -110,6 +159,9 @@ interface Model {
     atlases: PartAtlas[];
     frameCount: number;
     disposed: boolean;
+    family?: Family;
+    /** Whether any part shows the visitor's portrait (a head screen). */
+    portraits: boolean;
 }
 interface Entry {
     model?: Model;
@@ -124,6 +176,44 @@ function animationName(value: string | number) {
 }
 function cancelled() {
     return new DOMException("Avatar loading cancelled", "AbortError");
+}
+
+const GAIT_SPEEDS: Record<string, [number, number]> = {
+    WALK: [0.8, 2.4],
+    RUN: [2.5, 6],
+    SPRINT: [2.5, 10],
+};
+/**
+ * A model's clip table for a body of another height on the same skeleton.
+ * A gait's ground speed is measured on the model at its display size, so
+ * a look that stands shorter at rest (and is scaled up more to reach the
+ * same height) covers more ground per stride. Everything else in the table
+ * is in the skeleton's own proportions and is shared as it is, including
+ * clips that finish loading later.
+ */
+export function fitCrowdMotion(
+    clips: Record<string, LobbyClipMetadata>,
+    factor: number
+): Record<string, LobbyClipMetadata> {
+    if (!(Math.abs(factor - 1) > 1e-6)) return clips;
+    const fitted = new WeakMap<LobbyClipMetadata, LobbyClipMetadata>();
+    return new Proxy(clips, {
+        get(target, name: string) {
+            const clip = target[name];
+            if (!clip || clip.speed === undefined) return clip;
+            let own = fitted.get(clip);
+            if (!own) {
+                const [low, high] = GAIT_SPEEDS[name] ||
+                    GAIT_SPEEDS[clip.turn?.gait] || [0, Infinity];
+                own = {
+                    ...clip,
+                    speed: Math.max(low, Math.min(high, clip.speed * factor)),
+                };
+                fitted.set(clip, own);
+            }
+            return own;
+        },
+    });
 }
 
 /** Frame interpolation includes the terminal sample, including one-shot emotes. */
@@ -153,7 +243,13 @@ export function configureCrowdSkinning(
     material: THREE.NodeMaterial,
     geometry: THREE.BufferGeometry,
     atlas: PartAtlas,
-    boneCount: number
+    boneCount: number,
+    /**
+     * For a mesh that holds more than any one instance shows: whether this
+     * instance draws this vertex. The rest fold to one point, unposed, so
+     * their triangles cover nothing and cost no bone reads.
+     */
+    drawn?: ReturnType<typeof regularWorn>
 ) {
     const indices = attribute("skinIndex", "uvec4");
     const weights = attribute("skinWeight", "vec4");
@@ -202,7 +298,7 @@ export function configureCrowdSkinning(
         pose(frame.x)
             .mul(tslFloat(1).sub(frame.z))
             .add(pose(frame.y).mul(frame.z));
-    const skin = voidFn(() => {
+    const posed = () => {
         const matrix = interpolate(b).toVar();
         If(blend.lessThan(1), () => {
             matrix.assign(
@@ -211,6 +307,22 @@ export function configureCrowdSkinning(
                     .add(matrix.mul(blend))
             );
         });
+        return matrix;
+    };
+    const skin = voidFn(() => {
+        let matrix = drawn ? undefined : posed();
+        if (drawn) {
+            // A vertex this instance does not draw gets no pose at all: the
+            // empty matrix folds it to one point. The position itself is
+            // set below, outside the branch, where the renderer expects
+            // its first use.
+            const none = mat4(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            const worn = none.toVar();
+            If(drawn, () => {
+                worn.assign(posed());
+            });
+            matrix = worn;
+        }
         positionLocal.assign(matrix.mul(vec4(positionLocal, 1)).xyz);
         if (geometry.hasAttribute("normal"))
             normalLocal.assign(matrix.mul(vec4(normalLocal, 0)).xyz);
@@ -226,7 +338,9 @@ export function configureCrowdSkinning(
     material.customProgramCacheKey = () =>
         `lobby-webgpu-baked-v1-${boneCount}-${geometry.hasAttribute(
             "normal"
-        )}-${geometry.hasAttribute("tangent")}-${baseKey()}`;
+        )}-${geometry.hasAttribute("tangent")}-${
+            drawn ? "worn-" : ""
+        }${baseKey()}`;
 }
 
 /**
@@ -236,7 +350,8 @@ export function configureCrowdSkinning(
  */
 export function crowdRevealFront(amount: number, base: number, height: number) {
     if (!(amount < 0.9999)) return [REVEAL_DONE, 0];
-    const size = Number.isFinite(height) && height > 0 ? Math.max(0.6, height) : 1.8;
+    const size =
+        Number.isFinite(height) && height > 0 ? Math.max(0.6, height) : 1.8;
     const band = size * 0.22;
     return [base + amount * (size + band * 2) - band, band];
 }
@@ -263,11 +378,21 @@ export class LobbyAvatarCrowd {
     private projection = new THREE.Matrix4();
     private sphere = new THREE.Sphere();
     private worldScale = new THREE.Vector3();
+    /** Draw the Regulars from their shared kit, not each from its file. */
+    private regulars = regularsFromKit();
+    /**
+     * Draw the kit once for each set of parts on screen, from a mesh of
+     * those parts alone, instead of once for everyone from the whole kit.
+     */
+    private perLook = regularsDraw() === "looks";
     readonly stats = {
         instances: 0,
         visible: 0,
         batches: 0,
         models: 0,
+        /** Regulars on screen drawn from the kit, and their distinct looks. */
+        regulars: 0,
+        looks: 0,
         textureBytes: 0,
         crowdPages: 0,
         portraitBytes: 0,
@@ -312,23 +437,63 @@ export class LobbyAvatarCrowd {
         return avatar;
     }
 
+    /**
+     * Which shared model draws this address. Every Regular answers with the
+     * same one, so a crowd of them counts as one model, not one each.
+     */
+    modelOf(url: string): string {
+        return this.enabled && this.regulars && regularLookOf(url)
+            ? REGULARS_MODEL
+            : url;
+    }
+
     async create(url: string, options: Options = {}): Promise<LobbyAvatar> {
         if (this.disposed || options.signal?.aborted) throw cancelled();
         if (!this.enabled) return this.createLiveAvatar(url, options);
-        let entry = this.entries.get(url);
+        const look = this.regulars ? regularLookOf(url) : null;
+        if (look) {
+            try {
+                return await this.share(REGULARS_MODEL, options, { url, look });
+            } catch (error) {
+                if (this.disposed || options.signal?.aborted) throw cancelled();
+                // Without the kit every Regular still has a file of its
+                // own, drawn like any other avatar, and the kit is not
+                // asked for again. A look the kit lacks, or a load that
+                // something else called off, says nothing about the kit:
+                // this visitor takes the file and the next one asks again.
+                if (
+                    !(error instanceof LookUnavailable) &&
+                    error?.name !== "AbortError"
+                )
+                    this.regulars = false;
+            }
+        }
+        return this.share(url, options);
+    }
+
+    private async share(
+        key: string,
+        options: Options,
+        regular?: Regular
+    ): Promise<LobbyAvatar> {
+        let entry = this.entries.get(key);
         if (!entry) {
             const owned: Entry = { refs: 0, promise: undefined };
             entry = owned;
-            owned.promise = this.prepare(url, (model) => {
-                owned.model = model;
-                if (this.disposed || !owned.refs) this.disposeModel(model);
-            });
-            this.entries.set(url, entry);
+            owned.promise = this.prepare(
+                regular ? REGULARS_KIT_URL : key,
+                (model) => {
+                    owned.model = model;
+                    if (this.disposed || !owned.refs) this.disposeModel(model);
+                },
+                !!regular
+            );
+            this.entries.set(key, entry);
         }
         entry.refs++;
         const release = () => {
             if (--entry.refs !== 0) return;
-            if (this.entries.get(url) === entry) this.entries.delete(url);
+            if (this.entries.get(key) === entry) this.entries.delete(key);
             if (entry.model) this.disposeModel(entry.model);
             void entry.promise
                 .then((model) => this.disposeModel(model))
@@ -338,7 +503,7 @@ export class LobbyAvatarCrowd {
         try {
             model = await entry.promise;
             if (this.disposed || options.signal?.aborted) throw cancelled();
-            const handle = this.addInstance(model, options);
+            const handle = this.addInstance(model, options, regular);
             const dispose = handle.dispose;
             handle.dispose = () => {
                 if (handle.root.userData.lobbyDisposed) return;
@@ -350,14 +515,44 @@ export class LobbyAvatarCrowd {
         } catch (error) {
             release();
             if (this.disposed || options.signal?.aborted) throw cancelled();
+            if (regular) throw error;
             // Morphs, spring bones and nonstandard materials keep native behavior.
-            return this.createLiveAvatar(url, options);
+            return this.createLiveAvatar(key, options);
         }
+    }
+
+    /**
+     * What the Regulars share: the kit's table, its sheets and the looks
+     * on screen. Refuses anything that is not the kit this code draws (the
+     * loader answers a missing file with a stand-in avatar).
+     */
+    private async prepareFamily(source: LobbyAvatar): Promise<Family> {
+        const geometry =
+            source.bakeParts.length === 1 && source.bakeParts[0].geometry;
+        const kit = geometry && geometry.userData?.regulars;
+        if (!geometry?.getAttribute("_part") || !isRegularsKit(kit))
+            throw new Error("The Regulars kit did not load");
+        const sheets = await loadRegularsSheets(kit);
+        const looks = new RegularLooks(kit);
+        return {
+            kit,
+            looks,
+            sheets,
+            nodes: {
+                looks: looks.node,
+                fabric: textureBinding(sheets.fabric),
+                prints: textureBinding(sheets.prints),
+                paint: textureBinding(sheets.paint),
+            },
+            height: 1.8 / source.root.scale.y,
+            motion: new Map(),
+        };
     }
 
     private async prepare(
         url: string,
-        onModel: (model: Model) => void
+        onModel: (model: Model) => void,
+        family = false
     ): Promise<Model> {
         const source = await createAvatar(url);
         if (this.disposed || !source.bakeParts?.length || !source.bakeClip) {
@@ -373,10 +568,20 @@ export class LobbyAvatarCrowd {
             atlases: [],
             frameCount: 0,
             disposed: false,
+            portraits: source.bakeParts.some((part) => part.isPfp),
         };
         onModel(model);
         try {
             if (model.disposed) throw cancelled();
+            if (family) {
+                const shared = await this.prepareFamily(source);
+                if (this.disposed || model.disposed) {
+                    shared.looks.dispose();
+                    shared.sheets.dispose();
+                    throw cancelled();
+                }
+                model.family = shared;
+            }
             await this.ensureClip(model, "IDLE");
             if (this.disposed) throw cancelled();
             // Start drawing idle immediately; warm a bounded motion set once per
@@ -479,7 +684,11 @@ export class LobbyAvatarCrowd {
         return work;
     }
 
-    private newPage(model: Model): Page {
+    /**
+     * `choices`, for the Regulars drawn one look at a time: what the page's
+     * visitors wear. Its mesh is then those parts of the kit and no others.
+     */
+    private newPage(model: Model, choices?: readonly number[]): Page {
         // WebGPU guarantees eight vertex buffers. Pack all per-visitor fields
         // together so avatar geometry and the portrait tile fit that baseline.
         const data = new THREE.InstancedInterleavedBuffer(
@@ -514,6 +723,7 @@ export class LobbyAvatarCrowd {
             blend: instanceAttribute(1, 6),
             portrait: instanceAttribute(4, 7),
             reveal: instanceAttribute(2, 11),
+            look: instanceAttribute(1, 13),
             canvas,
             context,
             texture,
@@ -522,11 +732,18 @@ export class LobbyAvatarCrowd {
             portraits: new Map(),
             portraitSlots: new Set(),
             portraitLoads: new Map(),
+            wear: choices && regularWearKey(choices),
             disposed: false,
         };
         try {
             model.source.bakeParts.forEach((part, index) => {
-                const geometry = part.geometry.clone();
+                const geometry = choices
+                    ? regularWearGeometry(part.geometry, choices)
+                    : part.geometry.clone();
+                if (choices && !geometry.index.count) {
+                    geometry.dispose();
+                    throw new LookUnavailable("The kit has no such look");
+                }
                 if (!geometry.getAttribute("skinIndex")) {
                     geometry.setAttribute(
                         "skinIndex",
@@ -551,6 +768,14 @@ export class LobbyAvatarCrowd {
                 geometry.setAttribute("lobbyBlend", page.blend);
                 geometry.setAttribute("lobbyPortrait", page.portrait);
                 geometry.setAttribute("lobbyReveal", page.reveal);
+                const family = model.family;
+                if (family) {
+                    geometry.setAttribute("lobbyLook", page.look);
+                    // Unlit: nothing reads them, and each attribute is a
+                    // buffer out of the eight WebGPU guarantees.
+                    geometry.deleteAttribute("normal");
+                    geometry.deleteAttribute("tangent");
+                }
                 const material = (
                     part.isPfp
                         ? new THREE.MeshBasicNodeMaterial({
@@ -569,11 +794,23 @@ export class LobbyAvatarCrowd {
                         portrait.xy.add(uv().mul(portrait.zw))
                     );
                 }
+                const look = family && attribute("lobbyLook", "float");
+                if (family)
+                    // No avatar has a picture of its own: the colour is its
+                    // look's dye under the shared fabric's shade.
+                    material.colorNode = vec4(
+                        regularColor(family.nodes, look, family.kit),
+                        1
+                    );
                 configureCrowdSkinning(
                     material,
                     geometry,
                     model.atlases[index],
-                    part.boneCount
+                    part.boneCount,
+                    // A mesh of one look's parts has nothing to fold away.
+                    family && !choices
+                        ? regularWorn(family.nodes.looks, look)
+                        : undefined
                 );
                 configureCrowdReveal(material);
                 const mesh = new THREE.InstancedMesh(
@@ -716,11 +953,55 @@ export class LobbyAvatarCrowd {
         page.portraitLoads.delete(portrait.slot);
     }
 
-    private addInstance(model: Model, options: Options): LobbyAvatar {
-        const page =
-            model.pages.find(
-                (candidate) => candidate.instances.size < CAPACITY
-            ) || this.newPage(model);
+    private addInstance(
+        model: Model,
+        options: Options,
+        regular?: Regular
+    ): LobbyAvatar {
+        const family = model.family;
+        let look = 0;
+        let fit = model.source.root.scale.y;
+        let motionClips = model.source.motionClips || {};
+        let lift = 0;
+        /** For a Regular drawn one look at a time: the parts it wears. */
+        let wear: readonly number[] | undefined;
+        if (regular) {
+            const choices = family && regularChoices(regular.look, family.kit);
+            const body = choices && regularHeight(choices, family.kit);
+            if (!body || !(body.height > 0))
+                throw new LookUnavailable("The kit has no such look");
+            // Each look is sized by what it wears, as its own file is: a
+            // tall sprout does not make everyone else smaller.
+            fit = 1.8 / body.height;
+            // The model stands on the kit's lowest point; this look on its.
+            lift = -body.low * fit;
+            const factor = family.height / body.height;
+            const fitted = Math.round(factor * 1e4);
+            motionClips = family.motion.get(fitted);
+            if (!motionClips) {
+                motionClips = fitCrowdMotion(
+                    model.source.motionClips || {},
+                    factor
+                );
+                family.motion.set(fitted, motionClips);
+            }
+            look = family.looks.acquire(regular.look);
+            if (look < 0) throw new LookUnavailable("The kit has no such look");
+            if (this.perLook) wear = choices;
+        }
+        const worn = wear && regularWearKey(wear);
+        let page: Page;
+        try {
+            page =
+                model.pages.find(
+                    (candidate) =>
+                        candidate.wear === worn &&
+                        candidate.instances.size < CAPACITY
+                ) || this.newPage(model, wear);
+        } catch (error) {
+            if (regular) family.looks.release(regular.look);
+            throw error;
+        }
         let slot = 0;
         while (page.slots.has(slot)) slot++;
         page.slots.add(slot);
@@ -732,7 +1013,10 @@ export class LobbyAvatarCrowd {
             Number.isFinite(options.scale) && options.scale > 0
                 ? THREE.MathUtils.clamp(options.scale, 0.2, 4)
                 : 1;
-        root.scale.copy(model.source.root.scale).multiplyScalar(scale);
+        if (regular) {
+            root.scale.setScalar(fit * scale);
+            root.position.y += lift * scale;
+        } else root.scale.copy(model.source.root.scale).multiplyScalar(scale);
         const updatePosture = createCrowdPosture(
             THREE as unknown as Parameters<typeof createCrowdPosture>[0],
             root as unknown as Parameters<typeof createCrowdPosture>[1]
@@ -740,23 +1024,21 @@ export class LobbyAvatarCrowd {
         const idle = model.clips.get("IDLE");
         const seed = Math.random();
         const phase = seed * idle.duration;
-        const locomotion = createLobbyLocomotion(
-            model.source.motionClips || {},
-            seed,
-            (name) => {
-                warmMotionClip(name);
-                return model.clips.has(name);
-            }
-        );
+        const locomotion = createLobbyLocomotion(motionClips, seed, (name) => {
+            warmMotionClip(name);
+            return model.clips.has(name);
+        });
+        // A model with no head screen shows no portrait: none is loaded,
+        // and the page's portrait sheet stays one blank tile.
+        const portraitUrl = (model.portraits && options.profilePhoto) || "";
         const instance: Instance = {
             root,
             page,
             slot,
-            portraitSlot: this.acquirePortrait(
-                page,
-                options.profilePhoto || ""
-            ),
-            portraitUrl: options.profilePhoto || "",
+            portraitSlot: model.portraits
+                ? this.acquirePortrait(page, portraitUrl)
+                : 0,
+            portraitUrl,
             current: idle,
             previous: idle,
             currentTime: phase,
@@ -765,6 +1047,8 @@ export class LobbyAvatarCrowd {
             requested: "IDLE",
             reveal: 1,
             height: model.source.height * scale,
+            fit,
+            look,
             disposed: false,
         };
         page.instances.add(instance);
@@ -821,7 +1105,8 @@ export class LobbyAvatarCrowd {
         return {
             root,
             height: model.source.height * scale,
-            sourceUrl: model.source.sourceUrl,
+            // A Regular answers to its own address, not the kit's.
+            sourceUrl: regular ? regular.url : model.source.sourceUrl,
             update: (dt, animation, motion) => {
                 if (instance.disposed) return;
                 const step = Math.max(
@@ -929,7 +1214,9 @@ export class LobbyAvatarCrowd {
                 root.removeFromParent();
                 page.instances.delete(instance);
                 page.slots.delete(slot);
-                this.releasePortrait(page, instance.portraitUrl);
+                if (model.portraits)
+                    this.releasePortrait(page, instance.portraitUrl);
+                if (regular) family.looks.release(regular.look);
                 if (!page.instances.size) {
                     this.disposePage(page);
                     model.pages.splice(model.pages.indexOf(page), 1);
@@ -944,6 +1231,8 @@ export class LobbyAvatarCrowd {
             this.stats.visible =
             this.stats.batches =
             this.stats.models =
+            this.stats.regulars =
+            this.stats.looks =
             this.stats.textureBytes =
             this.stats.crowdPages =
             this.stats.portraitBytes =
@@ -968,6 +1257,10 @@ export class LobbyAvatarCrowd {
                 (n, atlas) => n + atlas.data.byteLength,
                 0
             );
+            if (model.family) {
+                this.stats.textureBytes += model.family.sheets.bytes;
+                this.stats.looks += model.family.looks.size;
+            }
             for (const page of model.pages) {
                 this.stats.crowdPages++;
                 this.stats.portraitBytes +=
@@ -1012,7 +1305,7 @@ export class LobbyAvatarCrowd {
                         instance.root.matrixWorld
                     );
                     this.sphere.center
-                        .set(0, 0.9 / model.source.root.scale.y, 0)
+                        .set(0, 0.9 / instance.fit, 0)
                         .applyMatrix4(instance.root.matrixWorld);
                     this.sphere.radius =
                         (1.8 *
@@ -1021,7 +1314,7 @@ export class LobbyAvatarCrowd {
                                 this.worldScale.y,
                                 this.worldScale.z
                             )) /
-                        model.source.root.scale.y;
+                        instance.fit;
                     if (
                         instance.reveal <= 0 ||
                         !this.frustum.intersectsSphere(this.sphere)
@@ -1064,6 +1357,7 @@ export class LobbyAvatarCrowd {
                     );
                     write(offset + 11, front);
                     write(offset + 12, band);
+                    write(offset + 13, instance.look);
                     const elements = instance.root.matrixWorld.elements;
                     for (let element = 0; element < 16; element++) {
                         const value = Math.fround(elements[element]);
@@ -1076,6 +1370,7 @@ export class LobbyAvatarCrowd {
                     index++;
                 }
                 this.stats.visible += index;
+                if (model.family) this.stats.regulars += index;
                 if (index) this.stats.batches += page.meshes.length;
                 for (const mesh of page.meshes) {
                     mesh.count = index;
@@ -1115,6 +1410,8 @@ export class LobbyAvatarCrowd {
         model.pages.forEach((page) => this.disposePage(page));
         model.pages.length = 0;
         model.atlases.forEach((atlas) => atlas.texture.dispose());
+        model.family?.looks.dispose();
+        model.family?.sheets.dispose();
         model.source.dispose();
     }
 

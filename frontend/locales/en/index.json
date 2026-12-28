@@ -1,4 +1,11 @@
 {
+    "PAY": "Pay",
+    "PAY_PRICE": "Pay {price}",
+    "PAYMENT_FOR": "Payment for {item}",
+    "RETURN_TO_PAYMENT": "Return to payment",
+    "CANCEL_PAYMENT": "Cancel payment",
+    "FINISH_PAYMENT_WINDOW": "Finish in the payment window.",
+    "ALLOW_PAYMENT_WINDOW": "Allow pop-ups to pay.",
     "ARTWORK_HISTORY_UNAVAILABLE": "Artwork history is temporarily unavailable.",
     "LOADING_ARTWORK_HISTORY": "Loading artwork history…",
     "NO_ARTWORK_HISTORY": "No recent activity found.",

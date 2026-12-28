@@ -6,7 +6,7 @@
 //
 //   sdk/games/runtime/         the lifecycle runtime (TypeScript source)
 //   sdk/games/kits/            every kit: avatar, locomotion, ui, models, physics, look
-//   sdk/games/lantern-tag/     the starter game's template
+//   sdk/games/empty-space/     the starter's template
 //   sdk/games/llms.txt, BRIEF.md, licenses.json
 //   sdk/scripts/games/         the check tool
 //   sdk/frontend/features/procedural-avatar/figure/   the procedural figure
@@ -77,7 +77,11 @@ function write(path, text) {
 const isTest = (path) =>
     /\.test\.m?[jt]s$/.test(path) || /(^|\/)test(\/|$)/.test(path);
 
-copy("games/runtime", { skip: isTest });
+copy("games/runtime", {
+    // The optional native research suite has its own compiler toolchains.
+    skip: (path) =>
+        isTest(path) || path.startsWith("games/runtime/bench/kernels"),
+});
 copy("games/kits", {
     skip: (path) =>
         // The avatar check loads one fixture; the other tests stay behind.
@@ -85,14 +89,16 @@ copy("games/kits", {
             !"games/kits/avatar/test/fixtures/square.vrm".startsWith(path)) ||
         /^games\/kits\/[^/]+\/scripts(\/|$)/.test(path),
 });
-copy("games/lantern-tag");
+copy("games/empty-space");
 // The procedural figure (@oncyber/figure) and the crowd material it reads,
 // where its relative import expects it.
 copy("frontend/features/procedural-avatar/figure", { skip: isTest });
+copy("frontend/public/models/figure_male.packed.vrm");
 copy("frontend/features/lobby/webgpu/crowdMaterial.ts");
 copy("frontend/features/lobby/touchPad.ts");
 // Runtime movement buttons use the same tokens and artwork as the page.
 copy("frontend/styles/tokens/dock.ts");
+copy("frontend/styles/tokens/glass.ts");
 copy("frontend/public/icons/arrow-up.svg");
 copy("frontend/public/icons/run.svg");
 copy("scripts/games", {

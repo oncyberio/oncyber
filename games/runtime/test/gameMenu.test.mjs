@@ -6,13 +6,21 @@ const items = [
     { id: "map", label: "Park map" },
     { id: "camera", label: "Switch camera" },
 ];
-function setup({ embedded = true, onAction } = {}) {
+function setup({ embedded = true, onAction, items: list = items } = {}) {
     const sent = [],
         ready = [],
         actions = [];
     const parent = {
         postMessage(data, origin) {
-            sent.push({ data, origin });
+            sent.push({
+                data: data.items
+                    ? {
+                          ...data,
+                          items: data.items.map((item) => ({ ...item })),
+                      }
+                    : data,
+                origin,
+            });
         },
     };
     let handle;
@@ -34,7 +42,7 @@ function setup({ embedded = true, onAction } = {}) {
     if (!embedded) win.parent = win;
     const menu = connectGameMenu({
         window: win,
-        items,
+        items: list,
         onReady: (ids) => ready.push(ids),
         onAction: onAction ?? ((id) => actions.push(id)),
     });
@@ -101,4 +109,41 @@ test("reply ports travel only on confirmed parent menu actions", () => {
         ["camera", port],
         ["camera", undefined],
     ]);
+});
+
+test("a picture follows as pixels, and one that fails leaves a plain row", async (t) => {
+    const closed = [];
+    const bitmap = (width, height) => ({
+        width,
+        height,
+        close: () => closed.push(width),
+    });
+    t.mock.method(console, "warn", () => {});
+    t.mock.method(globalThis, "fetch", async (url) => ({
+        ok: url === "./map.webp",
+        status: 404,
+        blob: async () => bitmap(1280, 680),
+    }));
+    globalThis.createImageBitmap = async (source, size) =>
+        bitmap(
+            size?.resizeWidth ?? source.width,
+            size?.resizeHeight ?? source.height
+        );
+    t.after(() => delete globalThis.createImageBitmap);
+    const { menu, sent } = setup({
+        items: [
+            { ...items[0], image: "./map.webp", note: "18 places" },
+            { ...items[1], image: "./gone.webp", note: "Lost" },
+        ],
+    });
+    assert.deepEqual(sent[0].data.items, items);
+    await new Promise((done) => setTimeout(done, 5));
+    assert.equal(sent.length, 2);
+    const [map, camera] = sent[1].data.items;
+    assert.equal(map.note, "18 places");
+    assert.deepEqual([map.image.width, map.image.height], [640, 340]);
+    assert.deepEqual(camera, items[1]);
+    menu.dispose();
+    assert.deepEqual(sent.at(-1).data.items, []);
+    assert.deepEqual(closed, [1280, 640]);
 });

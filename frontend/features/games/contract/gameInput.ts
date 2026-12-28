@@ -2,7 +2,7 @@
  * The page's half of keys and focus for games (docs/games/keys-focus.md).
  * Escape releases pointer lock. The page owns Enter (chat), M (sound, as in
  * galleries and the lobby: features/sound) and, with Cmd or Ctrl held, the
- * shortcuts of its control panel (Cmd+M, sound too). A game hands those
+ * shortcuts of its control panel (Ctrl+M for a room mic). A game hands those
  * over when it has focus, and gets no input while the visitor types in the
  * page or a page menu is open. Every other key is the game's.
  *
@@ -29,7 +29,15 @@ export const GAME_PAGE_CHORDS: Readonly<Record<string, "mute">> = Object.freeze(
         KeyM: "mute",
     }
 );
-export type GameKeyIntent = "chat" | "mute";
+/** The room dock handles this Control chord. The game only forwards a key. */
+export const GAME_MIC_KEY = "KeyM";
+/**
+ * O opens the Oncyber menu, as Start does on a controller. Not reserved: a
+ * game that binds it keeps it, and the page has its own button. Same key as
+ * `MENU_KEY` in games/runtime/src/keys.ts.
+ */
+export const GAME_MENU_KEY = "KeyO";
+export type GameKeyIntent = "chat" | "mute" | "menu" | "dock";
 const own = (table: object, code: unknown): code is string =>
     typeof code === "string" &&
     Object.prototype.hasOwnProperty.call(table, code);
@@ -73,6 +81,14 @@ export interface GameInputHostOptions {
     intent(intent: GameKeyIntent): void;
     /** Opt in while the world is ready and the page has no panel open. */
     tabToChat?(): boolean;
+    /** Present when the page has a voice shortcut. Frame requests may only mute. */
+    readonly muteMicrophone?: () => void;
+    /**
+     * The game said which of the page's shortcuts it hands over though it
+     * may keep them: `GAME_MENU_KEY`, and `dpad-down` for the page's own
+     * buttons. Only those are worth a label.
+     */
+    hands?(shortcuts: readonly string[]): void;
     muted?: boolean;
 }
 
@@ -110,7 +126,7 @@ export function createGameInputHost(
     let told: string | null = null;
     const reason = () => (holds.values().next().value as string) ?? "";
     // Only changes go to the game: one message per pause, reason or resume.
-    const tell = () => {
+    const tell = (ask = false) => {
         const state = holds.size ? reason() : "";
         if (state === told) return;
         told = state;
@@ -118,6 +134,7 @@ export function createGameInputHost(
             type: `${prefix}input`,
             paused: holds.size > 0,
             reason: state,
+            ...(ask ? { ask } : {}),
         });
     };
     const host: GameInputHost = {
@@ -145,14 +162,35 @@ export function createGameInputHost(
             if (tell) options.send({ type: `${prefix}muted`, muted });
         },
         receive(kind, data) {
+            // Start on a controller, pressed in the game: the page's menu.
+            if (kind === "pad") {
+                const button = (data as { button?: unknown })?.button;
+                if (button === "button-start") options.intent("menu");
+                // D-pad down: onto the page's bottom panel.
+                else if (button === "dpad-down") options.intent("dock");
+                return true;
+            }
             if (kind !== "key") return false;
-            const { code, mod } = (data ?? {}) as {
+            const { code, mod, hands } = (data ?? {}) as {
                 code?: unknown;
                 mod?: unknown;
+                hands?: unknown;
             };
-            if (mod === true) {
-                if (own(GAME_PAGE_CHORDS, code))
+            if (Array.isArray(hands)) {
+                options.hands?.(
+                    [GAME_MENU_KEY, "dpad-down"].filter((one) =>
+                        hands.includes(one)
+                    )
+                );
+            } else if (mod === true) {
+                // The frame can invent any key message. Never synthesize a
+                // page key or call the microphone toggle on its behalf.
+                if (code === GAME_MIC_KEY && options.muteMicrophone)
+                    options.muteMicrophone();
+                else if (own(GAME_PAGE_CHORDS, code))
                     options.intent(GAME_PAGE_CHORDS[code]);
+            } else if (code === GAME_MENU_KEY) {
+                options.intent("menu");
             } else if (own(GAME_RESERVED_KEYS, code)) {
                 // Older builds still forward Escape on a native unlock.
                 const intent = GAME_RESERVED_KEYS[code];
@@ -162,7 +200,8 @@ export function createGameInputHost(
         },
         sync() {
             told = null;
-            tell();
+            // A build from before the question says nothing back.
+            tell(true);
             options.send({ type: `${prefix}muted`, muted });
         },
         watch(document, { keys = true } = {}) {
@@ -203,6 +242,15 @@ export function createGameInputHost(
                     (event.metaKey || event.ctrlKey) &&
                     !event.altKey &&
                     own(GAME_PAGE_CHORDS, event.code);
+                // Leave Ctrl+M untouched for the dock's window listener.
+                // It handles disabled actions, typing and the actual toggle.
+                if (
+                    chord &&
+                    event.ctrlKey &&
+                    event.code === GAME_MIC_KEY &&
+                    options.muteMicrophone
+                )
+                    return;
                 const modified = event.metaKey || event.ctrlKey || event.altKey;
                 const intent = chord
                     ? GAME_PAGE_CHORDS[event.code]

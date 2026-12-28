@@ -115,6 +115,9 @@ export function readGamepad(pad: PadLike | null | undefined, dt: number) {
         lookYaw: 0 - lookX * GAMEPAD.lookYawRate * frame(dt),
         lookPitch: 0 - lookY * GAMEPAD.lookPitchRate * frame(dt),
         running: GAMEPAD.runButtons.some(down),
-        jump: down(GAMEPAD.jumpButton),
+        // On a Nintendo pad A is on the right, and the browser's second button.
+        jump: down(
+            /057e|nintendo|joy-con/i.test(pad.id ?? "") ? 1 : GAMEPAD.jumpButton
+        ),
     };
 }

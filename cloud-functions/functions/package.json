@@ -8,7 +8,7 @@
         "start": "npm run shell",
         "deploy": "firebase deploy --only functions",
         "logs": "firebase functions:log",
-        "test": "tsc && tsc-alias && node --test lib/https/optimize_v2_ipfs/modelIO.test.js"
+        "test": "tsc && tsc-alias && node --test lib/https/optimize_v2_ipfs/modelIO.test.js lib/middleware/auth.test.js"
     },
     "engines": {
         "node": "22"

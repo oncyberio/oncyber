@@ -410,8 +410,12 @@ export function createLook(
             ? 0
             : 1;
     });
+    // Once the four samples are one picture nobody reads them again, so
+    // they are never written to memory: three targets of them would be 96
+    // bytes for every pixel, every frame (docs/games/performance.md).
     const scenePass = pass(scene, camera, {
         samples: options.msaa ?? 4,
+        storeMultisampledColorBuffer: false,
     } as any);
     scenePass.setMRT(
         mrt({

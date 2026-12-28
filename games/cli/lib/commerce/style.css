@@ -1,0 +1,149 @@
+:root {
+    color-scheme: dark;
+    font: 14px/1.45 system-ui, sans-serif;
+    background: #101010;
+    color: #fafafa;
+}
+body,
+h1,
+h2,
+p {
+    margin: 0;
+}
+h1,
+h2 {
+    font-weight: 550;
+    letter-spacing: -0.035em;
+}
+main {
+    max-width: 1240px;
+    margin: auto;
+    padding: 32px clamp(12px, 4vw, 44px);
+}
+header,
+nav,
+.row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    justify-content: space-between;
+}
+header {
+    padding-bottom: 24px;
+}
+small,
+#details,
+#status,
+#feedback {
+    font-size: 13px;
+    color: #bcbcbc;
+}
+small:first-child {
+    font: 11px ui-monospace, monospace;
+    letter-spacing: 0.07em;
+}
+nav {
+    border-top: 1px solid #333;
+    padding: 16px 0 8px;
+}
+#players {
+    display: grid;
+    gap: 14px;
+    margin-top: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(min(465px, 100%), 1fr));
+}
+article,
+dialog {
+    border: 1px solid #3b3b3b;
+    background: #1a1a1a;
+    border-radius: 20px;
+    padding: 18px;
+    min-width: 0;
+}
+.stack,
+form {
+    display: grid;
+    gap: 8px;
+}
+form {
+    gap: 16px;
+}
+article .row:first-child {
+    font-size: 17px;
+}
+article small {
+    overflow-wrap: anywhere;
+}
+button,
+select {
+    font: inherit;
+    font-size: 13px;
+    color: inherit;
+    background: #2b2b2b;
+    padding: 7px 10px;
+    border-radius: 9px;
+    border: 1px solid #444;
+    cursor: pointer;
+}
+button:hover {
+    background: #414141;
+}
+button:disabled {
+    opacity: 0.5;
+}
+button.primary {
+    background: white;
+    color: #111;
+    flex: 1;
+    font-weight: 600;
+}
+iframe {
+    width: 100%;
+    border: 0;
+    margin: 8px 0;
+    background: #111;
+    border-radius: 12px;
+    height: 292px;
+}
+iframe.game {
+    height: 470px;
+}
+.sample {
+    background: #111;
+    padding: 12px;
+}
+.sample .row {
+    border-bottom: 1px solid #282828;
+    padding: 5px 0;
+    gap: 5px;
+}
+.sample .row span,
+.sample select {
+    flex: 1;
+    overflow-wrap: anywhere;
+}
+#feedback {
+    margin: 8px 0;
+    overflow-wrap: anywhere;
+}
+dialog {
+    width: min(330px, 80vw);
+    padding: 24px;
+}
+dialog::backdrop {
+    background: #000b;
+}
+dialog button {
+    min-height: 42px;
+}
+label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+input[type="checkbox"] {
+    accent-color: white;
+    width: 18px;
+    height: 18px;
+}

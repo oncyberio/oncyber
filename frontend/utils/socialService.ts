@@ -15,3 +15,26 @@ export function socialServiceUrl(path: string) {
         process.env.SOCIAL_SERVICE_URL || "http://localhost:8788"
     }${path}`;
 }
+
+export type SocialIdentity = { uid: string; name: string };
+
+/** One question to an account's friends graph, as that account. */
+export async function askFriends(
+    { uid, name }: SocialIdentity,
+    action: string,
+    input = {}
+) {
+    const response = await fetch(socialServiceUrl("/internal/oncyber/social"), {
+        method: "POST",
+        headers: socialServiceHeaders(),
+        signal: AbortSignal.timeout(6000),
+        redirect: "error",
+        body: JSON.stringify({
+            identity: { uid, name },
+            operation: "/friends/" + action,
+            input,
+        }),
+    });
+    if (!response.ok) throw new Error("SOCIAL_UNAVAILABLE");
+    return response.json();
+}

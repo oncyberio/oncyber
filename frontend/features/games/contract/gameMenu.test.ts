@@ -36,3 +36,27 @@ test("a malformed row rejects the entire menu", () => {
     ])
         expect(readGameMenu(value)).toBeNull();
 });
+
+test("a picture crosses as pixels, and a bad one leaves a plain row", () => {
+    class Bitmap {
+        constructor(public width: number, public height: number) {}
+    }
+    (globalThis as any).ImageBitmap = Bitmap;
+    const image = new Bitmap(640, 356);
+    expect(readGameMenu([{ ...row, note: " 18 places ", image }])).toEqual([
+        { ...row, note: "18 places", image },
+    ]);
+    for (const bad of [
+        "https://example.org/map.png",
+        new Bitmap(0, 10),
+        new Bitmap(4096, 10),
+        {},
+    ])
+        expect(
+            readGameMenu([{ ...row, note: "18 places", image: bad }])
+        ).toEqual([row]);
+    expect(readGameMenu([{ ...row, note: "<b>", image }])).toEqual([
+        { ...row, image },
+    ]);
+    delete (globalThis as any).ImageBitmap;
+});

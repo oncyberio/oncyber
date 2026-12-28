@@ -1,0 +1,30 @@
+{
+    "source": "Independent regional runner, supplied aggregates, 2026-12-25. No raw traces.",
+    "browser": "Chromium 151.0.7922.34",
+    "regions": { "iad": "Ashburn", "fra": "Frankfurt", "sin": "Singapore" },
+    "machines": 3,
+    "ramMBPerVM": 1024,
+    "pairs": 3,
+    "pageConnectionsPerMachine": 2,
+    "transport": "srflx at both ends, UDP, IPv6, isolated private signaling",
+    "fieldPageSha256": "26d030a9c6c58ac469413d9381d9a0b54fbaab7c93fbfc372590ed6cc84d4350",
+    "startUtc": "18:04:57",
+    "endUtc": "18:06:19",
+    "packetsPerDirection": { "inputs": 210, "snapshots": 210, "events": 30 },
+    "bytesPerDirection": { "inputs": 36960, "snapshots": 87780, "events": 4320 },
+    "receivedAndEchoed": { "inputs": 1260, "snapshots": 1260, "events": 180 },
+    "skipped": 0,
+    "echoDropped": 0,
+    "crossChecked": true,
+    "appDeleted": true,
+    "columns": ["from", "to", "input", "snapshot", "events"],
+    "rttMs": ["p50", "p95", "p99", "max"],
+    "rows": [
+        ["sin", "fra", [166.9, 167.3, 168.4, 169.4], [166.9, 167.6, 169.8, 178], [167.2, 167.7, 173.6, 173.6]],
+        ["fra", "sin", [166.9, 167.5, 168.5, 177.3], [166.9, 167.4, 167.9, 168.5], [167.2, 167.8, 168.8, 168.8]],
+        ["fra", "iad", [88.5, 89.3, 90.3, 94.8], [88.4, 89.2, 90.5, 92.1], [89, 90.2, 94.1, 94.1]],
+        ["iad", "fra", [88.3, 89.4, 90.1, 92.8], [88.2, 89.2, 89.7, 90.8], [88.5, 89.4, 90.6, 90.6]],
+        ["sin", "iad", [234.4, 235.3, 237.3, 242.7], [234.3, 235.7, 238.3, 245.1], [234.8, 236.8, 242.7, 242.7]],
+        ["iad", "sin", [233.9, 234.8, 239.3, 246.2], [234, 234.9, 236.9, 244.3], [234.2, 235.6, 246.3, 246.3]]
+    ]
+}

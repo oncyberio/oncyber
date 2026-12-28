@@ -19,7 +19,7 @@ Outside the repository, `pnpm games:new <id>` is `npx oncyber new <id>` and
 | The page's keys      | Escape releases pointer lock. Enter and NumpadEnter focus chat. The page takes M only with Cmd or Ctrl. Typing in chat must not move the player.                                                                                                                                                                                                | `docs/games/keys-focus.md`          |
 | Devices              | `game.json` → `devices` lists what works: `desktop`, `phone`, `gamepad`. The site offers the game only on those. Claim a device only when it passes.                                                                                                                                                                                            | `docs/games/devices.md`             |
 | Loading and pausing  | Report progress; the page shows the loading. Never make a loading screen, splash, spinner or progress bar of your own unless your human explicitly asks for one. Signal the first frame before `ready`, redraw on resize. One pause path: a solo game suspends, a match between people never does.                                              | `docs/games/loading-and-pausing.md` |
-| Sound                | All sound goes through the SDK's one output (`connectGameAudio`). The page owns volume, mute and the first gesture. No private mute.                                                                                                                                                                                                            | `docs/games/sound.md`               |
+| Sound                | All sound goes through the SDK's one output (`connectGameAudio`). The page owns volume, mute and the first gesture. Send each sound to an `audio.bus`. No private mute and no volume sliders.                                                                                                                                                   | `docs/games/sound.md`               |
 | Screen space         | Keep the HUD inside the page's safe areas (`--oncyber-safe-*`).                                                                                                                                                                                                                                                                                 | `docs/games/safe-area.md`           |
 | Chat and voice       | Never build your own. No `getUserMedia`, no `RTCPeerConnection`, no chat box.                                                                                                                                                                                                                                                                   | `docs/games/voice-chat.md`          |
 | A party statement    | `game.json` → `party` says what a party of 1 to 8 is offered and what late, dropped and extra players get. A solo option at every size. A solo-only game states that; it still needs the statement.                                                                                                                                             | `docs/games/party.md`               |
@@ -53,7 +53,7 @@ order matters and the checks depend on it:
 A visit opened with `?check=<stage>` is the check driving the game. Play
 `scenario.json` (`runCheck`) on the plain check visit only; skip it for the
 `avatars`, `party`, `results`, `locomotion`, `saved` and `process` visits.
-See the starter's `src/host.js` (`games/lantern-tag/src/host.js`).
+See the starter's `src/host.js` (`games/empty-space/src/host.js`).
 
 ### What the game may ask its host, in short
 
@@ -68,8 +68,8 @@ what it may ask for; the runtime refuses anything else with
 -   Every other name is the game's own. A call such as
     `services.call("travel", "lobby", null, signal)` reaches the
     `call(capability, operation, value)` in `src/host.js`, which answers it
-    with the runtime helper for it. The starter has `travel`, `results` and
-    `saved`.
+    with the runtime helper for it. The starter's answers `travel`,
+    `results` and `saved`; its `game.json` lists `travel`, the one it uses.
 -   To add one: list the name, answer it in the host's `call`, pass plain
     JSON both ways.
 
@@ -86,7 +86,7 @@ the same rules with a different screen, controller and renderer.
     Keep asset loading, saves and networking behind services or the party link.
 -   Let `host.js` talk to the page, `ui.js` draw the HUD and `sound.js`
     use the game's audio output. The starters put renderer setup in
-    `renderer.js` and painted textures in `world.js`. A new host can replace
+    `renderer.js` and what it draws in `world.js`. A new host can replace
     those pieces independently.
 
 Run `npx oncyber check --portability` while editing. It scans the source
@@ -218,6 +218,45 @@ A WebGL or mixed run fails with `WEBGPU_REQUIRED`, even if the game reports
 WebGPU. The check observes render passes on the main thread. It cannot
 verify a worker-only renderer or a canvas updated solely by texture copies.
 
+### Recovering from graphics loss
+
+When a phone loses its graphics device, keep the frame open. The page
+hands over the visitor's identity once. Use `LiveSession` in the host and
+wire each renderer to the surface the game receives, as the starter does.
+
+```js
+const renderer = new WebGPURenderer({
+    canvas: graphics.canvas,
+    forceWebGL: graphics.webgl === true,
+});
+if (graphics.deviceLost) renderer.onDeviceLost = graphics.deviceLost;
+```
+
+On loss the session replaces the canvas in place and sets `graphics.webgl`
+to `true`. Read the current `graphics.canvas` for each renderer. Attach
+view controls to `window` and only start a drag when
+`event.target === graphics.canvas`. Keep loaded models if useful, but
+never reuse a renderer tied to the lost device.
+
+Before entry, the session disposes the old game and prepares a fresh
+instance. It replays `enter` only if the host already sent the visit.
+After entry it uses the [live swap](live.md) lifecycle with the same
+factory. Save the current screen, round and position in `suspend()` and
+restore them when `how.handed` is true. A paused game stays paused.
+
+A game that can keep its simulation and connections may instead return
+an optional `async rebuildGraphics()` alongside `update`. After entry the
+session holds ticks and calls it with the new canvas already in place.
+Rebuild the renderer, passes and other device resources and draw again.
+When work is asynchronous, stop if `context.signal.aborted` or the canvas
+has changed again. Keep `dispose()` safe even when setup finished only
+partly.
+
+The session tries at most three replacement canvases per visit. Observe
+`hostGraphicsRecoveries` through `inspect()`. Pass `onError(error)` to
+`LiveSession` to report a terminal replacement failure. The
+[phone check](devices.md#graphics-recovery) tests a loss after entry.
+
 ## Rules for a coding agent
 
 1. **Implement the lifecycle.** The game module's default export is a
@@ -260,7 +299,17 @@ verify a worker-only renderer or a canvas updated solely by texture copies.
    `page.arrivalReady()` once the arrival frame is drawn. The page's
    `entered` then reveals the game; `connectPage()` hands it on as the
    `revealed` event. The starter's `src/host.js`
-   (`games/lantern-tag/src/host.js`) is this order in full.
+   (`games/empty-space/src/host.js`) is this order in full.
+   For a continuous Home arrival a walkable game can advertise
+   `arrival.homeRise: true` in `hello`. The page offers a live avatar with
+   top-level `homeRise: true` in `enter` only when the live stage is available.
+   A game accepting the offer draws the scene without its local body and
+   acknowledges with `homeRise: true` in `arrival-ready`. Home keeps its rig
+   through the 700 ms rise from `entered`. After drawing the standing player
+   the game posts `home-standing` once. The page then releases the live rig,
+   with a bounded timeout if the game stalls. Without the offer and
+   acknowledgement, the normal arrival path applies.
+
 5. **Declare `arrival` and `party` in `game.json`:**
 
     ```json
@@ -312,7 +361,9 @@ reach.
 
 The starter's own names are `travel` (`lobby`: leave for the lobby),
 `results` (`begin`, `report`, `abandon`) and `saved` (`get`, `set`), each
-answered in `src/host.js` by the runtime helper for it. Nothing outside the
+answered in `src/host.js` by the runtime helper for it. It lists only
+`travel`: add `results` and `saved` when your game has rounds and something
+to keep. Nothing outside the
 game reads these names: they are not permissions the page grants. To add
 one, list it, answer it in the host's `call(capability, operation, value)`
 and throw for anything the host does not know (`HOST_SERVICE_UNAVAILABLE`
@@ -354,23 +405,24 @@ loading, sound, saved data, results, leaving, voice, health) is in one list,
 the tests on both sides fail on a kind that is used and not listed, and on a
 listed kind its file no longer handles.
 
-| From | Kind                       | Meaning                                                                                                 |
-| ---- | -------------------------- | ------------------------------------------------------------------------------------------------------- |
-| game | `hello`                    | `{ contract, arrival, party }` from `game.json`. Repeated until `identity` arrives.                     |
-| page | `identity`                 | `{ name, pfp, avatarUrl, motion }`. The name is at most 24 characters; `motion: true` offers the clips. |
-| game | `ready`                    | Prepared: the game can be entered.                                                                      |
-| page | `enter`                    | `{ arrival, trip }` for `enter()`. With `identity` on a direct visit; just before the reveal on a trip. |
-| game | `arrival-ready`            | The arrival frame is drawn.                                                                             |
-| page | `entered`                  | The game is revealed. Hold the clock from `arrival-ready` until this on a lobby trip.                   |
-| page | `party`                    | `{ party: trip }`: the trip changed (members named, someone arrived or left, the roster changed).       |
-| both | `match`                    | The party room's real-time channel: `{ data, to? }` from the game, `{ from, data }` to it.              |
-| page | `match-limit`              | `{ dropped }`: packets of this game's that broke the channel's limits.                                  |
-| both | `table`, `table-data`      | [Matchmaking](matchmaking.md) in any game room: requests and the table's state, and its packets.        |
-| page | `table-limit`              | `{ dropped }`: table packets of this game's that broke the channel's limits.                            |
-| page | `self`, `peers`, `net`     | The room: the visitor's room id, everyone else, relayed packets.                                        |
-| game | `movement-hint`            | Optional `{ mode, moved }` for [first-visit walking and flight keys](keys-focus.md).                    |
-| game | `pose`, `net`              | The visitor's pose, a packet for the room.                                                              |
-| both | `exit`, `error`, `dispose` | Back to the lobby, failed to load, the visit is over.                                                   |
+| From | Kind                       | Meaning                                                                                                                                                                |
+| ---- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| game | `hello`                    | `{ contract, match, arrival, party }`: `match` is the runtime's match protocol ([direct.md](direct.md)), the rest from `game.json`. Repeated until `identity` arrives. |
+| page | `identity`                 | `{ name, pfp, avatarUrl, motion }`. The name is at most 24 characters; `motion: true` offers the clips.                                                                |
+| game | `ready`                    | Prepared: the game can be entered.                                                                                                                                     |
+| page | `enter`                    | `{ arrival, trip }` for `enter()`. With `identity` on a direct visit; just before the reveal on a trip.                                                                |
+| game | `arrival-ready`            | The arrival frame is drawn.                                                                                                                                            |
+| page | `entered`                  | The game is revealed. Hold the clock from `arrival-ready` until this on a lobby trip.                                                                                  |
+| page | `party`                    | `{ party: trip }`: the trip changed (members named, someone arrived or left, the roster changed).                                                                      |
+| both | `match`                    | The party room's real-time channel: `{ data, to?, sure? }` from the game, `{ from, data }` to it. `sure`: nothing follows it, so it goes by the room.                  |
+| page | `match-limit`              | `{ dropped }`: packets of this game's that broke the channel's limits.                                                                                                 |
+| both | `room-time`                | `{ id }` asks the party room its time; `{ id, at, clock, within? }` answers. See [direct.md](direct.md).                                                               |
+| both | `table`, `table-data`      | [Matchmaking](matchmaking.md) in any game room: requests and the table's state, and its packets.                                                                       |
+| page | `table-limit`              | `{ dropped }`: table packets of this game's that broke the channel's limits.                                                                                           |
+| page | `self`, `peers`, `net`     | The room: the visitor's room id, everyone else, relayed packets.                                                                                                       |
+| game | `movement-hint`            | Optional `{ mode, moved }` for [first-visit walking and flight keys](keys-focus.md).                                                                                   |
+| game | `pose`, `net`              | The visitor's pose, a packet for the room.                                                                                                                             |
+| both | `exit`, `error`, `dispose` | Back to the lobby, failed to load, the visit is over.                                                                                                                  |
 
 ### Movement timing
 
@@ -396,6 +448,9 @@ their normal loaders.
 
 ### Game actions in More
 
+Hosts can expose More in the dock or in an
+[optional system menu](keys-focus.md#optional-host-menu).
+
 Register secondary actions once per visit, after the page answers `hello`.
 Keep a keyboard or touch fallback until the page confirms all actions.
 Standalone and older pages leave it in place.
@@ -404,7 +459,15 @@ Standalone and older pages leave it in place.
 import { connectGameMenu } from "@oncyber/game-runtime/game-menu";
 
 const menu = connectGameMenu({
-    items: [{ id: "map", label: "Park map" }],
+    items: [
+        {
+            id: "map",
+            label: "Park map",
+            image: "./assets/map-card.webp",
+            note: "18 places to visit",
+        },
+        { id: "camera", label: "Switch camera" },
+    ],
     onReady() {
         localMapButton.hidden = true;
     },
@@ -421,6 +484,22 @@ const menu = connectGameMenu({
     lowercase letters, digits or hyphens). Labels are plain text, trimmed
     to 1–32 characters. Markup, control characters and invalid lists are
     rejected. The host decides how the actions appear.
+-   An item may carry an `image`: a file of the game's own, or a canvas.
+    It is then drawn as a picture card with its label and an optional
+    `note` (up to 48 characters) under it; the others stay plain rows. Use
+    a landscape picture of what the item opens, about 640 by 340, made by
+    you, with no words in it. Pictures are never required. The helper lists
+    the items at once and sends the pixels when they have loaded, as an
+    `ImageBitmap` up to 2048 pixels a side, never an address. One that
+    can't be loaded leaves its item a row.
+-   Oncyber's own actions always stand first: the controller as the menu's one
+    big piece, then Settings and people in large type. A game can't move,
+    rename or cover them, so don't repeat them among its items.
+-   On oo.gg your actions stand in the menu that Start opens. Plain ones are
+    among its big words while there is room for them, and in its More when
+    there is not. One with a picture is a card in More. An item with the id
+    `controls` is your game's own guide, such as a list of tricks: the first
+    row of the menu's Controls.
 -   The page answers `menu-ready` with `{ ids }` in registration order.
     Selecting an item dismisses More and sends `menu-action` with `{ id }`.
     The helper accepts only the registered IDs from the expected parent
@@ -503,6 +582,33 @@ const settings = connectGameSettings({
     ([saved-data.md](saved-data.md)).
 -   Actions are not settings: "Take a photo" stays a menu action above.
 
+### What of Oncyber is on the screen
+
+On oo.gg a game has nearly the whole screen. Over it stand only small round
+buttons: the menu and Cast at the top left, the visitor's account (Sign in
+for a guest) at the top right, and the chat with the microphone at the
+bottom left, so people play together. Visitors open Controls from the main
+menu. They can pin People, Party or Settings beside the game. On Oncyber's
+own site the header and the dock stay over a game, as over a gallery. Lay
+out inside the safe area and both work. To show people and the party from
+the start on oo.gg, call
+
+```ts
+import { showOnScreen } from "@oncyber/game-runtime/screen";
+
+showOnScreen(["people", "party"]);
+```
+
+-   The game sends `screen` with `{ parts }`: any of `people`, `party`,
+    `settings` and `account` (name, picture and balance, for a
+    game that sells something). Names the page doesn't know are left out.
+    `[]`, like saying nothing, asks for nothing more.
+-   Say it once after `hello` and again whenever it changes.
+-   It is where a visitor starts, not a rule. What they pinned or took off
+    themselves stays that way in this game, also on their next visit.
+-   They stand over the frame's edges, so they are part of the
+    [safe area](safe-area.md).
+
 ## Versions
 
 `hello` carries the contract a build was made for (`CONTRACT_VERSION`), and
@@ -554,7 +660,7 @@ build was not rebuilt after the runtime changed ([../games.md](../games.md),
 | `games/runtime/test/parity.test.mjs`               | Both halves loaded and compared: version, prefix, limits, and every reader |
 | `games/runtime/test/contract.fixtures.json`        | The cases both halves must answer the same way                             |
 | `scripts/games/contract-check.mjs`                 | The check stage                                                            |
-| `games/lantern-tag/`                               | The reference: `src/host.js` (host), `src/game.js` (game), `scenario.json` |
+| `games/empty-space/`                               | The reference: `src/host.js` (host), `src/game.js` (game), `scenario.json` |
 
 ### Optional Luna Luna People actions
 

@@ -168,6 +168,9 @@ test("a pinned release is fetched from its gateway and sent with the release hea
         // The route's own type for the extension, not the gateway's.
         "content-type": "text/html; charset=utf-8",
         "access-control-allow-origin": "*",
+        // So the frame can add up its downloads (docs/telemetry.md).
+        "timing-allow-origin": "*",
+        "server-timing": expect.stringMatching(/^made;dur=[0-9]{10}$/),
         "cache-control": "private, max-age=31536000, immutable",
         vary: "Sec-Fetch-Dest",
         "x-content-type-options": "nosniff",
@@ -220,6 +223,22 @@ test("content types come from the route's table", async () => {
             "content-type"
         ]
     ).toBe("application/octet-stream");
+});
+
+test("an empty file is sent as one, with its length", async () => {
+    // As gatewayGet hands on Pinata's 204 (pinnedGateway.test.ts).
+    gateway[`${GATEWAY}assets/empty.css`] = {
+        status: 200,
+        headers: { "content-length": "0" },
+    };
+    const css = await request(["ace", CURRENT, "assets", "empty.css"]);
+    expect(css.status).toBe(200);
+    expect(css.body).toBe("");
+    expect(css.headers).toMatchObject({
+        "content-type": "text/css",
+        "content-length": "0",
+        "cache-control": "public, max-age=31536000, immutable",
+    });
 });
 
 test("the policy is read once per release, and HEAD sends no body", async () => {

@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
+import { nodeEnv } from "@env";
 import styled from "styled-components";
 import { fromFrame } from "../frame/frameOrigin";
 import {
@@ -45,6 +46,7 @@ import { useGameDockPanels } from "./interface/useGameDockPanels";
 import {
     committedFrame,
     frameBase,
+    LOCAL_RELEASES_PATH,
     type GameFrame,
 } from "./publish/gameRelease";
 import {
@@ -98,16 +100,26 @@ import { useGameResults } from "./results/useGameResults";
 import { releaseAssetResponder } from "./loading/releaseAssets";
 import { watchGameStartup } from "./loading/watchGameStartup";
 import { useGameLoading } from "./loading/GameLoadingCover";
-import { gamePauseHeld, useGamePause } from "./contract/gamePause";
+import {
+    gamePauseHeld,
+    holdGamePause,
+    useGamePause,
+} from "./contract/gamePause";
 import { useGameAudio } from "./interface/GameSound";
 import { soundStore } from "./contract/gameAudio";
 import { MOTION_OFFER, useGameMotion } from "./motion/useGameMotion";
 import { attachSavedData, signedInAccount } from "./saved/savedDataBridge";
 import { createRemoteSavedStore } from "./saved/savedDataRemote";
 import { joinedParty, rememberGameParty } from "./room/gamePartyJoin";
+import { createGameScenes } from "./room/gameScene";
+import { matchConfig, unsaidTableRoute } from "./room/matchConfig";
+import { edgeClock } from "./room/edgeClock";
+import type { GameUsage } from "./health/gameUsage";
+import { useTransportHealth } from "./health/useTransportHealth";
+import { fieldHealthGame } from "./health/previewHealth";
 import { useGameHealth } from "./health/gameHealth";
 import { useGameAvatar } from "./interface/useGameAvatar";
-import { useGameLive } from "./live/useGameLive";
+import { useGameLive, type LiveMode } from "./live/useGameLive";
 import { useGameMedia } from "./media/useGameMedia";
 import {
     MovementHint,
@@ -157,13 +169,29 @@ function readPose(value: any): GamePose | null {
 export default function GamePage({
     game,
     frame: gameFrame,
+    liveMode = "auto",
 }: {
     game: GameEntry;
+    liveMode?: LiveMode;
     /** Where the frame loads from; the committed build when not given. */
     frame?: GameFrame;
 }) {
     const { id: GAME, room: sharedRoom, title: gameName, crowdLabel } = game;
     const preview = gameFrame?.preview;
+    // Only the server-selected live release can offer its published cast.
+    // The park keeps its own attendants, including on its branch builds.
+    const npcCast =
+        GAME !== PARK &&
+        game.registered &&
+        gameFrame?.source === "hosted" &&
+        preview === undefined &&
+        gameFrame.release &&
+        gameFrame.src ===
+            `${LOCAL_RELEASES_PATH}/${GAME}/${gameFrame.release}/index.html` &&
+        gameFrame.npcCast?.npcs.length
+            ? gameFrame.npcCast
+            : undefined;
+    const hasWorkers = GAME === PARK || !!npcCast;
     const branchRoom =
         gameFrame?.source === "branch" ? gameFrame.branchRoom : undefined;
     const isolated = !!preview || !!branchRoom;
@@ -219,10 +247,16 @@ export default function GamePage({
     const relay = party ? true : game.relay;
     const [room, setRoom] = useState<GameRoom | null>(null);
     const [roomState, setRoomState] = useState<GameRoomState | null>(null);
+    const [displacedVisit, setDisplacedVisit] = useState<string | null>(null);
+    const visitId = JSON.stringify([roomLabel, accountId]);
+    const replaced = displacedVisit === visitId;
+    const hasSession = !!(accountId && token);
     // The frame's origin is opaque, so no target origin can name it; the
     // message goes to this frame's window only, and carries public fields.
     // The form the game greeted with; until then both forms go out.
     const dialect = useRef<GameDialect | null>(null);
+    // The match protocol its runtime speaks; known before the room is joined.
+    const matchProtocol = useRef(0);
     // The one way out to the game. A message typed `<id>:<kind>` (how the
     // page's helpers name kinds) goes out in the form the game speaks, so a
     // contract game only ever hears `oncyber:game:<kind>`.
@@ -299,15 +333,37 @@ export default function GamePage({
     });
     // What breaks and how fast it runs on real visits (gameHealth.ts): it
     // only listens, and times the first frame by the loading signal above.
+    const usage = useRef<GameUsage | null>(null);
+    const healthGame = fieldHealthGame(GAME, !!preview, !!branchRoom);
+    // The route this page asks for once a game speaks the latest protocol.
+    const configuredRoute = matchConfig({
+        game: game.id,
+        protocol: Infinity,
+        policy: nodeEnv.GAME_DIRECT,
+        tried: nodeEnv.GAME_DIRECT_GAMES,
+        except: nodeEnv.GAME_DIRECT_EXCEPT,
+    });
+    const transportHealth = useTransportHealth(
+        healthGame,
+        gameFrame?.release,
+        party ? "party" : "social",
+        !configuredRoute
+            ? "off"
+            : nodeEnv.GAME_DIRECT === "relay"
+            ? "relay"
+            : "direct"
+    );
     const roomHealth = useGameHealth(
-        isolated ? null : GAME,
+        healthGame,
         frame,
         gameFrame?.release,
         ready && !error && playsInRoom
             ? party
                 ? "party"
                 : "social"
-            : undefined
+            : undefined,
+        transportHealth,
+        usage
     );
     // Chat and voice are the page's: carried from the lobby, in this room.
     const social = useGameSocial({
@@ -352,11 +408,22 @@ export default function GamePage({
         name: identity?.name || "Someone",
     });
     const parkTravel = useParkTravel(
-        GAME === PARK && playsInRoom && ready && !preview && !error &&
-            !departure.leaving && !travelAll.travel ? room : null,
+        GAME === PARK &&
+            playsInRoom &&
+            ready &&
+            !preview &&
+            !error &&
+            !departure.leaving &&
+            !travelAll.travel
+            ? room
+            : null,
         postGame.current
     );
     const leave = useRef(departure.leave);
+    const scenes = useRef<ReturnType<typeof createGameScenes>>();
+    scenes.current ||= createGameScenes({
+        post: (kind, data) => postGame.current(kind, data),
+    });
     useEffect(
         () => () => cancelPhoto.current?.(),
         [GAME, gameFrame?.src, error, departure.leaving]
@@ -401,7 +468,8 @@ export default function GamePage({
         game: GAME,
         frame,
         fromGame,
-        signedIn: !isolated && !!accountId,
+        account: isolated ? null : accountId,
+        mode: liveMode,
     });
 
     // The game keeps its HUD clear of whatever this page floats over it.
@@ -606,6 +674,11 @@ export default function GamePage({
             if (!fromGame(event)) return;
             const message = readGameMessage(event.data?.type, GAME);
             const type = message?.kind;
+            if (type === "scene") {
+                if (greeted && !failed && dialect.current === message.dialect)
+                    scenes.current.receive(type, event.data);
+                return;
+            }
             if (type === "movement-hint") {
                 const { mode, moved } = event.data;
                 if (mode === "walk" || mode === "flight" || mode === null)
@@ -650,6 +723,7 @@ export default function GamePage({
                         return;
                     }
                     walkable = declared.walkable;
+                    matchProtocol.current = declared.match;
                 }
                 if (greeted && dialect.current !== message.dialect) {
                     cancelPhoto.current?.();
@@ -658,10 +732,15 @@ export default function GamePage({
                 }
                 greeted = true;
                 dialect.current = message.dialect;
+                scenes.current.reset();
                 deliverIdentity();
             } else if (
-                type === "park-teleport" && GAME === PARK && greeted && !failed &&
-                dialect.current === "contract" && message.dialect === "contract"
+                type === "park-teleport" &&
+                GAME === PARK &&
+                greeted &&
+                !failed &&
+                dialect.current === "contract" &&
+                message.dialect === "contract"
             ) {
                 parkTravel.setAvailable(event.data.available === true);
             } else if (
@@ -811,34 +890,26 @@ export default function GamePage({
 
     // One shared room per visit, joined with the identity the game shows.
     useEffect(() => {
-        if (!identity || !roomLabel) return;
-        const {
-            user: account,
-            authenticated: signedIn,
-            isAnonymous: anon,
-            token: session,
-        } = profile.current;
+        if (replaced || !identity || !roomLabel || (accountId && !hasSession))
+            return;
+        setDisplacedVisit(null);
         let introduced = "";
+        const telemetry = transportHealth.current ?? undefined;
         const gameRoom = new GameRoom(
             {
-                userId:
-                    signedIn && !anon && account?.id
-                        ? account.id
-                        : getGuestId(),
+                userId: accountId || getGuestId(),
                 name: identity.name,
                 pfp: identity.pfp,
                 avatarUrl: wornAvatar.current ?? identity.avatarUrl,
                 // A seat held through a drop: a party's roster, and any
                 // room's matchmaking tables.
                 matchKey: matchSeatKey(),
-                // Lets the room name this account a moderator.
-                proof:
-                    signedIn && !anon && account?.id && session
-                        ? session
-                        : undefined,
+                proof: hasSession ? profile.current.token : undefined,
             },
             (state) => {
+                if (state.replaced) setDisplacedVisit(visitId);
                 roomHealth?.current?.connection(state.status);
+                telemetry?.connection(state.status);
                 setRoomState(state);
                 // Relaying games need their own room id to tell packets apart.
                 if (relay && state.status === "connected") {
@@ -854,7 +925,8 @@ export default function GamePage({
                 }
             },
             roomLabel,
-            game.peers
+            game.peers,
+            telemetry
         );
         if (relay)
             gameRoom.onRelay(
@@ -865,21 +937,44 @@ export default function GamePage({
             );
         // A party's room also carries its roster and the match channel. The
         // roster is part of the trip: the game hears it through `party`.
+        const ice = matchConfig({
+            game: game.id,
+            protocol: matchProtocol.current,
+            policy: nodeEnv.GAME_DIRECT,
+            tried: nodeEnv.GAME_DIRECT_GAMES,
+            except: nodeEnv.GAME_DIRECT_EXCEPT,
+        });
+        usage.current?.voice(() => gameRoom.voiceUse());
         const match = party
-            ? new MatchBridge((kind, data) => {
-                  if (kind !== "roster") return postGame.current(kind, data);
-                  roomFacts.current.roster = (data as any).roster ?? null;
-                  announceTrip.current();
-              })
+            ? new MatchBridge(
+                  (kind, data) => {
+                      if (kind !== "roster")
+                          return postGame.current(kind, data);
+                      roomFacts.current.roster = (data as any).roster ?? null;
+                      announceTrip.current();
+                  },
+                  undefined,
+                  ice,
+                  edgeClock(nodeEnv.GAME_CLOCK),
+                  telemetry
+              )
             : null;
         // Matchmaking works in any game room, public or a party's.
-        const tables = new TablesBridge((kind, data) =>
-            postGame.current(kind, data)
+        const tables = new TablesBridge(
+            (kind, data) => postGame.current(kind, data),
+            undefined,
+            ice,
+            telemetry,
+            unsaidTableRoute(
+                game.id,
+                nodeEnv.GAME_DIRECT,
+                nodeEnv.GAME_DIRECT_GAMES
+            )
         );
         tables.watch(askedTables.current);
-        gameRoom.onRoom = (joined) => {
-            match?.attach(joined);
-            tables.attach(joined);
+        gameRoom.onRoom = (joined, reconnecting) => {
+            match?.attach(joined, reconnecting);
+            tables.attach(joined, reconnecting);
         };
         // The room passes on a moderator's commands only.
         gameRoom.onCommand = (from, command) => {
@@ -908,6 +1003,10 @@ export default function GamePage({
                 match.send(event.data);
                 return;
             }
+            if (match && kind === "room-time") {
+                match.askTime(event.data);
+                return;
+            }
             if (match && kind === "physics") {
                 match.physics(event.data);
                 return;
@@ -922,8 +1021,8 @@ export default function GamePage({
             }
             if (relay && kind === "net") {
                 // Party notices are the page's to send, not the game's.
-                if (!readPartyLeave(event.data.data))
-                    gameRoom.relay(event.data.data);
+                const { data } = event.data;
+                if (!readPartyLeave(data)) gameRoom.relay(data);
                 return;
             }
             if (kind !== "pose") return;
@@ -938,6 +1037,8 @@ export default function GamePage({
             lastSample = performance.now();
             const players = gameRoom.samplePeers();
             roomHealth?.current?.sample(players, gameRoom.state.players);
+            telemetry?.poseSample(players, gameRoom.state.players);
+            telemetry?.tick(gameRoom.state.players);
             if (playsInRoom) postGame.current("peers", { players });
             // In a party's room, the roster is who has arrived.
             if (party) {
@@ -960,9 +1061,35 @@ export default function GamePage({
             if (roomNow.current === gameRoom) roomNow.current = null;
             setRoom(null);
             setRoomState(null);
+            usage.current?.voice(null);
+            match?.dispose();
+            tables.dispose();
             void gameRoom.close();
         };
-    }, [identity, roomLabel, relay, playsInRoom]);
+    }, [
+        identity,
+        roomLabel,
+        relay,
+        playsInRoom,
+        accountId,
+        hasSession,
+        replaced,
+        visitId,
+    ]);
+
+    // Release input when another tab takes over the room. Switching
+    // tabs or refreshing a login must never silently take the avatar back.
+    useEffect(() => {
+        if (!replaced) return;
+        document.exitPointerLock?.();
+        const game = frame.current;
+        game?.setAttribute("inert", "");
+        const resume = holdGamePause();
+        return () => {
+            game?.removeAttribute("inert");
+            resume();
+        };
+    }, [replaced]);
 
     // Removed by a moderator: say so, then back to where they came from.
     const removed = !!roomState?.removed;
@@ -1138,8 +1265,9 @@ export default function GamePage({
         if (chatHidden) setChatOpen(false);
     }, [chatHidden]);
     const staff = useWorkerTalk({
-        active:
-            !preview && GAME === PARK && ready && !error && !departure.leaving,
+        active: !preview && hasWorkers && ready && !error && !departure.leaving,
+        gameId: GAME,
+        npcCast,
         account: accountId || undefined,
         name: identity?.name,
         avatar: identity?.pfp,
@@ -1153,12 +1281,11 @@ export default function GamePage({
         showChat: () => setChatShown(true),
     });
     const chat =
-        ready && !error && (roomLabel || GAME === PARK)
+        ready && !error && (roomLabel || hasWorkers)
             ? {
                   social: staff.social,
                   directRequest: staff.directRequest,
-                  onDirectChange:
-                      GAME === PARK ? staff.onDirectChange : undefined,
+                  onDirectChange: hasWorkers ? staff.onDirectChange : undefined,
                   open: chatOpen && !chatHidden,
                   onOpenChange: setChatOpen,
                   hidden: chatHidden,
@@ -1270,7 +1397,9 @@ export default function GamePage({
                         dockAway={avatarPicker.isOpen}
                         title={gameName}
                         onExit={() => leave.current()}
-                        onBack={() => leave.current()}
+                        onBack={() => {
+                            if (!scenes.current.back()) leave.current();
+                        }}
                         status={
                             error
                                 ? "Could not load"
@@ -1283,7 +1412,8 @@ export default function GamePage({
                                 ? {
                                       state: connected
                                           ? "connected"
-                                          : roomState?.status === "error"
+                                          : replaced ||
+                                            roomState?.status === "error"
                                           ? "offline"
                                           : "connecting",
                                       count: roomState?.players ?? 0,
@@ -1300,7 +1430,14 @@ export default function GamePage({
                         actions={ready && !error ? actions : []}
                         chat={chat}
                         notice={
-                            removed
+                            replaced
+                                ? {
+                                      message:
+                                          "You joined this world elsewhere.",
+                                      actionLabel: "Play here",
+                                      onRetry: () => setDisplacedVisit(null),
+                                  }
+                                : removed
                                 ? {
                                       message:
                                           "A moderator removed you from this world.",
@@ -1331,7 +1468,7 @@ export default function GamePage({
                 onGo={travelAll.go}
                 onStay={travelAll.stay}
             />
-            {!error && (
+            {!error && !replaced && (
                 <GameInputLayer
                     choosingAvatar={avatarPicker.isOpen}
                     tabToChat={
@@ -1343,7 +1480,9 @@ export default function GamePage({
                         !departure.leaving
                     }
                     panelOpen={
-                        !!dockPanels.panel || !!credits.panel || media.prompting ||
+                        !!dockPanels.panel ||
+                        !!credits.panel ||
+                        media.prompting ||
                         !!parkTravel.summon
                     }
                     game={GAME}

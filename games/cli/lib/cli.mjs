@@ -18,6 +18,8 @@ import {
     finishCodeLogin,
     forgetCredentials,
     forgetLogin,
+    gamePath,
+    NAMED_SITES,
     login,
     savedSites,
     sessionToken,
@@ -210,12 +212,14 @@ const commands = {
             result.link
         );
     },
-    async new({ args: [id], flags }, { cwd }) {
+    async new({ args: [id], flags }, { cwd, env }) {
         const target = resolve(cwd, id);
         // --site names the site the game's own commands talk to.
         const site =
             typeof flags.site === "string"
                 ? siteToKeep(flags.site)
+                : env.ONCYBER_BASE_URL
+                ? siteToKeep(env.ONCYBER_BASE_URL, "ONCYBER_BASE_URL")
                 : STARTER_SITE;
         const { files } = createStarter({
             target,
@@ -239,14 +243,15 @@ const commands = {
             ? `Rewrite BRIEF.md for your place, then change src/world.js (the place),
   src/game.js (arrival, walking, what changes over time) and the interface
   in src/ui.html, src/ui.css and src/ui.js. Your own models
-  go in public/models/ (\`npx oncyber docs models\`).
-  npx oncyber look src/world.js createWorld`
-            : `Rewrite BRIEF.md for your game, then change src/world.js (the world),
-  src/round.js (the rules), src/match.js (the party's match) and
-  src/ui.html, src/ui.css and src/ui.js (layout, style and UI actions).
-  npx oncyber look src/world.js createLantern`;
-        console.log(`${at}/ created: the starter ${
-            experience ? "experience" : "game"
+  go in public/models/ (\`npx oncyber docs models\`).`
+            : `Rewrite BRIEF.md for your game, then build it: src/world.js (what people
+  see), src/rules.js (where they may walk, and your rules), src/game.js
+  (what happens) and src/ui.html, src/ui.css and src/ui.js (what is on the
+  screen). For rounds, scores and a winner: \`npx oncyber docs rounds\`.`;
+        console.log(`${at}/ created: ${
+            experience
+                ? "a rooftop at sunset"
+                : "an empty space, where people walk around and see each other"
         }, ${
             files.length
         } files. It passes \`npx oncyber check\` as it is. Next:
@@ -254,24 +259,55 @@ const commands = {
   npx oncyber docs      how a game fits Oncyber, and the helper for each thing
   npx oncyber dev       the game alone, on a local port
   ${change}
+  npx oncyber look src/world.js createWorld
                         one thing you shaped, alone, from six sides, with
                         its numbers: seconds, each time you change it
   npx oncyber check     builds, then checks; done is this exiting 0
   npx oncyber login     once; its link works on any device, for a day
   npx oncyber publish   build, check, upload; prints the game's link
-  npx oncyber live      your drafts, live in your open game page
+  ${
+      site === NAMED_SITES.oo
+          ? "npx oncyber games     list your published games and their OO links"
+          : "npx oncyber live      your drafts, live in your open game page"
+  }
 The game's package.json names the site these talk to ("oncyber": { "site":
 "${site}" }${
             site === STARTER_SITE ? ", oncyber.io" : ""
         }), so none of them needs --site.`);
     },
-    dev: ({ rest }, { cwd }) => npmRun(readProject(cwd), "dev", rest),
+    async dev({ flags, rest }, { cwd }) {
+        if (!flags.commerce) {
+            if (flags.players || flags.game)
+                throw new UsageError(
+                    "--players and --game require --commerce",
+                    "dev"
+                );
+            return npmRun(readProject(cwd), "dev", rest);
+        }
+        if (rest.length)
+            throw new UsageError(
+                "--commerce cannot forward Vite arguments",
+                "dev"
+            );
+        const { serveCommerce } = await import("./commerce/serve.mjs");
+        const { server, url } = await serveCommerce(cwd, flags);
+        console.log("Oncyber · Simulated checkout · No real money", url);
+        await new Promise((resolve) => server.once("close", resolve));
+    },
     build: (_, { cwd }) => npmRun(readProject(cwd), "build"),
+    async netbench({ args, flags }, { cwd }) {
+        const { netbench } = await import("./netbench.mjs");
+        return netbench(args[0], flags, cwd);
+    },
     async webgpu({ flags }, { cwd }) {
         await webgpu(readProject(cwd), {
             write: !flags["dry-run"],
             explicit: true,
         });
+    },
+    async controller({ flags }, { cwd }) {
+        const { controllerCommand } = await import("./controller.mjs");
+        return controllerCommand(readProject(cwd), flags);
     },
     // The check holds the code as it is now: it builds first, so an edit
     // since the last build is never passed on an old one.
@@ -578,16 +614,15 @@ Ask the person for the code the page shows after Authorize, then
             for (const one of advice)
                 console.log(`  ${one.code}: ${one.message}`);
         }
-        // The fast loop from here: drafts into the open page, no publish.
-        console.log(
-            `To change it from here without publishing: open ${
-                connection.baseUrl
-            }/games/${
-                project.id
-            } signed in as this account, then \`npx oncyber live${siteFlagText(
-                context
-            )} --once --note "what changed"\` after each change swaps it into that page.`
-        );
+        // OO production does not run the development live-draft server.
+        if (connection.baseUrl !== NAMED_SITES.oo)
+            console.log(
+                `To change it from here without publishing: open ${
+                    published.link
+                } signed in as this account, then \`npx oncyber live${siteFlagText(
+                    context
+                )} --once --note "what changed"\` after each change swaps it into that page.`
+            );
         console.log(
             `Once people have played: \`npx oncyber health${siteFlagText(
                 context
@@ -654,7 +689,7 @@ Ask the person for the code the page shows after Authorize, then
                     game.release,
                     game.publishedAt,
                     new URL(
-                        game.url ?? `/games/${game.id}`,
+                        game.url ?? gamePath(connection.baseUrl, game.id),
                         `${connection.baseUrl}/`
                     ).href,
                 ]
@@ -701,13 +736,11 @@ Ask the person for the code the page shows after Authorize, then
             );
         const connection = requireLogin(context);
         const linked = await linkGame(connection, id, slug ?? null);
-        const address = new URL(
-            linked?.url ?? `/games/${id}`,
-            `${connection.baseUrl}/`
-        ).href;
+        const path = gamePath(connection.baseUrl, id);
+        const address = new URL(linked?.url ?? path, connection.baseUrl).href;
         console.log(
             linked?.slug
-                ? `${id}: its address is now ${address} (/games/${id} still opens it).`
+                ? `${id}: its address is now ${address} (${path} still opens it).`
                 : `${id}: its link is given up. Its address is ${address}.`
         );
     },

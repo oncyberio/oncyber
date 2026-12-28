@@ -190,6 +190,15 @@ export function variables({ base, action, landing, lobby }) {
 
 export function renderKit(tokens) {
     const vars = variables(tokens);
+    // A token that was renamed or taken out stops here: written on, it would
+    // reach a game as "undefinedpx".
+    const gone = Object.keys(vars).filter((name) =>
+        /undefined|NaN/.test(`${vars[name]}`)
+    );
+    if (gone.length)
+        throw new Error(
+            `the design tokens have no value any more for: ${gone.join(", ")}`
+        );
     const { base } = tokens;
     const declarations = Object.entries(vars)
         .map(([name, value]) => `    --oui-${name}: ${value};`)

@@ -1,27 +1,38 @@
 import { randomBytes } from "crypto";
 import { readGroupLocation } from "../../protocol/group-location";
 import { formationPoses } from "./formation";
-import { isLobbyTravelLive } from "../../protocol/lobby-groups";
+import { isLobbyTravelLive, readLobbyGroupPreview } from "../../protocol/lobby-groups";
 import type { LobbyGroupLocation } from "../../protocol/lobby-groups";
 import type { LobbyGroup, LobbyGroupAction, LobbyGroupDestination, LobbyGroupInvitation, LobbyGroupMember, LobbyGroupPose, LobbyGroupResult, LobbyGroupTravel, LobbyGroupsSnapshot } from "../../protocol/lobby-groups";
 
 const MAX_MEMBERS = 8, MAX_GROUPS = 4, MAX_INVITATIONS = 8, MAX_MESSAGES = 24;
-/** How long someone's parties, invitations and place on a live trip are kept after their connection drops. */
+/** How long a live trip waits for a traveller whose connection dropped, and invitations are kept for someone in no party. */
 export const GROUP_RECONNECT_GRACE_MS = 10_000;
+/** Someone is shown as away after this. A page that only changes to another is back before it. */
+export const PARTY_AWAY_SHOWN_MS = 4000;
+/** A party whose leader is gone this long is led by someone who is here. Longer than any page takes to load. */
+export const PARTY_LEADER_GRACE_MS = 30_000;
+/** How long a place in a party is kept: through a reload, a locked phone, a tunnel. */
+export const PARTY_AWAY_GRACE_MS = 5 * 60_000;
 const code = () => randomBytes(18).toString("base64url");
 const liveTravel = (travel?: LobbyGroupTravel) => !!travel && isLobbyTravelLive(travel.status);
-interface GroupRecord extends Omit<LobbyGroup, "members"> {
+interface GroupRecord extends Omit<LobbyGroup, "members" | "readyIds" | "awayIds" | "play"> {
     members: Set<string>;
     placementAcks: Set<string>;
     entered: Set<string>;
     sealed: boolean;
+    ready: Set<string>;
+    /** The game the leader took everyone to. `started`: someone has arrived, so it ends when nobody is left in it. */
+    game?: { id: string; destination: LobbyGroupDestination; at: number; started: boolean };
 }
 interface InvitationRecord extends LobbyGroupInvitation { inviteeId: string; }
 /**
- * Someone whose connection dropped. Until `until` they stay a member of every party they were in, listed as last seen,
- * and invitations to and from them are kept. `trip` is the party whose live trip they had accepted: that place is kept too.
+ * Someone whose connection dropped. Until `leaves` they stay a member of every party they were in, listed as last seen,
+ * and invitations to and from them are kept; from `leads` on, what they led is led by someone who is here. `trip` is the
+ * party whose live trip they had accepted: that place is kept until `until`. `shown` is when the others are told that
+ * they are away, and 0 once they were.
  */
-interface Absence { member: LobbyGroupMember; identity?: string; until: number; trip?: GroupRecord; }
+interface Absence { member: LobbyGroupMember; identity?: string; shown: number; until: number; leads: number; leaves: number; trip?: GroupRecord; }
 export interface GroupCoordinatorOptions {
     member(id: string): LobbyGroupMember | undefined;
     pose(id: string): LobbyGroupPose | undefined;
@@ -44,6 +55,8 @@ export class LobbyGroups {
     private locations = new Map<string, LobbyGroupLocation>();
     private claims = new Map<string, string>();
     private absent = new Map<string, Absence>();
+    /** Which party game each person is in, as their page says. Kept while they are away, until they no longer lead. */
+    private playing = new Map<string, string>();
     private results = new Map<string, Map<string, LobbyGroupResult>>();
     private now: () => number;
     constructor(private options: GroupCoordinatorOptions) { this.now = options.now || Date.now; }
@@ -65,20 +78,64 @@ export class LobbyGroups {
     private memberships(id: string) { return [...this.groups.values()].filter(group => group.members.has(id)); }
     private count(id: string) { return this.memberships(id).length; }
     private publishMembers(group: GroupRecord) { for (const id of group.members) this.publish(id); }
-    private wireGroup(group: GroupRecord): LobbyGroup {
+    private inLobby(id: string) {
+        return this.connected.has(id) && !this.activeWorld.has(id) && (this.locations.get(id)?.state ?? "lobby") === "lobby";
+    }
+    /** A disconnected member keeps their place, but cannot send or receive signaling during that grace period. */
+    partyRTC(actor: string, { groupId, to, payload }: { groupId: string; to: string; payload: unknown }) {
+        const group = this.groups.get(groupId);
+        if (actor === to || !group?.members.has(actor) || !group.members.has(to)) return;
+        if (!this.connected.has(actor) || !this.connected.has(to)) return;
+        this.options.send(to, "party-rtc", { groupId, from: actor, payload });
+    }
+    /** Ephemeral, view-only updates. No travel command, history or participant-supplied media. */
+    preview(actor: string, value: unknown) {
+        const next = readLobbyGroupPreview(value);
+        if (!next || !this.inLobby(actor) || this.claims.has(actor)) return;
+        const group = this.groups.get(next.groupId);
+        if (!group || group.ownerId !== actor || !group.members.has(actor) || group.members.size < 2 || liveTravel(group.travel)) return;
+        this.setPreview(group, next.cardId);
+    }
+    private setPreview(group: GroupRecord, cardId: string | null) {
+        if ((group.previewCardId ?? null) === cardId) return;
+        if (cardId) group.previewCardId = cardId; else delete group.previewCardId;
+        // A full snapshot includes private chat history. Send a small delta while browsing.
+        for (const id of group.members) if (id !== group.ownerId && this.inLobby(id))
+            this.options.send(id, "lobby-group-preview", { groupId: group.id, ownerId: group.ownerId, cardId });
+    }
+    private clearOwnedPreviews(id: string) {
+        for (const group of this.memberships(id)) if (group.ownerId === id) this.setPreview(group, null);
+    }
+    private wireGroup(group: GroupRecord, viewer: string): LobbyGroup {
         const waitingFor = [...this.absent].filter(([, absence]) => absence.trip === group).map(([id, absence]) => ({ id, name: absence.member.name, until: absence.until }));
         return {
             id: group.id, name: group.name, ownerId: group.ownerId,
             // Someone absent stays listed as last seen, so the owner and a trip never name someone outside the group.
             members: [...group.members].map(id => this.member(id) || (this.absent.has(id) ? { ...this.absent.get(id)!.member } : undefined)).filter(Boolean) as LobbyGroupMember[],
+            ...(group.previewCardId && viewer !== group.ownerId && this.inLobby(viewer) ? { previewCardId: group.previewCardId } : {}),
+            ...(group.ready.size ? { readyIds: [...group.ready] } : {}),
+            ...(this.away(group).length ? { awayIds: this.away(group) } : {}),
+            ...(group.game ? { play: { id: group.game.id, destination: { ...group.game.destination }, at: group.game.at, playerIds: this.players(group) } } : {}),
             joinCode: group.joinCode, messages: group.messages.map(message => ({ ...message })),
             ...(group.travel ? { travel: { ...JSON.parse(JSON.stringify(group.travel)), ...(waitingFor.length ? { waitingFor } : {}) } } : {}),
         };
     }
+    private away(group: GroupRecord) { return [...group.members].filter(id => this.absent.get(id)?.shown === 0); }
+    private players(group: GroupRecord) { return [...group.members].filter(id => this.playing.get(id) === group.game?.id); }
+    /** A party game is over once somebody was in it and nobody is. */
+    private settleGame(group: GroupRecord) {
+        if (!group.game) return;
+        if (this.players(group).length) group.game.started = true;
+        else if (group.game.started) delete group.game;
+    }
+    private lead(group: GroupRecord, id: string) {
+        this.setPreview(group, null);
+        group.ownerId = id;
+    }
     snapshot(id: string): LobbyGroupsSnapshot {
         const snapshot: LobbyGroupsSnapshot = {
-            supported: true, serverNow: this.now(),
-            groups: [...this.groups.values()].filter(group => group.members.has(id)).map(group => this.wireGroup(group)),
+            supported: true, groupPreviewSupported: true, gameTravelSupported: true, partyPlaySupported: true, partyVoice: true, serverNow: this.now(),
+            groups: [...this.groups.values()].filter(group => group.members.has(id)).map(group => this.wireGroup(group, id)),
             invitations: [...this.invitations.values()].filter(invite => invite.inviteeId === id).map(({ inviteeId, ...invite }) => ({ ...invite, inviter: { ...invite.inviter } })),
         };
         // A control frame must fit WebTransport's 16 KiB reliable-frame limit.
@@ -134,6 +191,10 @@ export class LobbyGroups {
             this.require(command.active ? location.state !== "lobby" : location.state !== "space", "Presence and location do not match.");
             if (command.active) this.activeWorld.add(actor); else this.activeWorld.delete(actor);
             this.locations.set(actor, location);
+            if (location.state !== "lobby") this.clearOwnedPreviews(actor);
+            if (command.active && typeof command.playId === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(command.playId)) this.playing.set(actor, command.playId);
+            else this.playing.delete(actor);
+            for (const group of this.memberships(actor)) this.settleGame(group);
             this.options.activeWorld(actor, command.active);
             this.profileChanged(actor);
             return;
@@ -145,8 +206,7 @@ export class LobbyGroups {
             const invitees = Array.isArray(command.memberIds) ? [...new Set(command.memberIds)].filter(id => id !== actor) : [];
             this.require(invitees.length < MAX_MEMBERS && invitees.every(id => typeof id === "string" && this.member(id)), "Choose up to seven people who are here.");
             this.require(invitees.every(target => [...this.invitations.values()].filter(invite => invite.inviteeId === target).length < MAX_INVITATIONS), "Someone has too many pending invitations.");
-            const group: GroupRecord = { id: code(), name, ownerId: actor, members: new Set([actor]), joinCode: code(), messages: [], placementAcks: new Set(), entered: new Set(), sealed: false };
-            this.groups.set(group.id, group);
+            const group = this.open(actor, name, code());
             for (const id of invitees) this.invite(group, actor, id);
             this.publishMembers(group);
             return group.id;
@@ -156,6 +216,16 @@ export class LobbyGroups {
             this.require(group, "This party link is no longer available.");
             this.join(group, actor);
             return group.id;
+        }
+        // Back at a server that restarted and lost the party: whoever holds its code brings it back, and the others join them.
+        if (command.action === "restore") {
+            const joinCode = command.code, name = typeof command.name === "string" ? command.name.trim().slice(0, 40) : "";
+            this.require(typeof joinCode === "string" && /^[A-Za-z0-9_-]{24}$/.test(joinCode) && name, "This party is no longer available.");
+            const group = [...this.groups.values()].find(group => group.joinCode === joinCode);
+            if (!group) this.require(this.count(actor) < MAX_GROUPS, "You can belong to four lobby parties at a time.");
+            const restored = group || this.open(actor, name, joinCode);
+            this.join(restored, actor);
+            return restored.id;
         }
         if (command.action === "respond-invite") {
             const invite = this.invitations.get(command.invitationId || "");
@@ -175,6 +245,24 @@ export class LobbyGroups {
             this.invite(group, actor, command.inviteeId);
         } else if (command.action === "leave") {
             this.removeMember(group, actor);
+        } else if (command.action === "ready") {
+            this.require(typeof command.ready === "boolean", "Say whether you are ready.");
+            if (command.ready) group.ready.add(actor); else group.ready.delete(actor);
+            this.publishMembers(group);
+        } else if (command.action === "transfer") {
+            this.require(group.ownerId === actor, "Only the party leader can choose the next one.");
+            this.require(typeof command.memberId === "string" && group.members.has(command.memberId) && this.connected.has(command.memberId), "Choose someone in the party who is here.");
+            this.require(!liveTravel(group.travel), "Finish the trip first.");
+            this.lead(group, command.memberId);
+            this.publishMembers(group);
+        } else if (command.action === "play") {
+            this.require(group.ownerId === actor, "Only the party leader can start a game.");
+            this.require(!liveTravel(group.travel), "This party already has a trip in progress.");
+            // Everyone's own page takes them there. The id names the room they play in, so it is as hard to guess as the link.
+            group.game = { id: code(), destination: this.destination(command.destination), at: now, started: false };
+            group.ready.clear();
+            this.setPreview(group, null);
+            this.publishMembers(group);
         } else if (command.action === "message") {
             const text = typeof command.text === "string" ? command.text.trim().slice(0, 500) : "";
             this.require(text, "Write a message first.");
@@ -190,6 +278,8 @@ export class LobbyGroups {
             const responses: LobbyGroupTravel["responses"] = {};
             // Someone on another trip, or away while their connection is down, is not asked.
             for (const id of group.members) responses[id] = id === actor ? "accepted" : this.claims.has(id) || this.absent.has(id) ? "declined" : "pending";
+            delete group.previewCardId;
+            this.clearOwnedPreviews(actor);
             group.travel = { id: code(), initiatorId: actor, destination, status: "inviting", responses, readyIds: [], acceptedIds: [actor], poses: { [actor]: { x: anchor.x, y: 0, z: anchor.z, rotation: anchor.rotation } }, expiresAt: now + 30000 };
             group.sealed = false; group.placementAcks.clear(); group.entered.clear();
             this.claims.set(actor, group.travel.id);
@@ -203,6 +293,7 @@ export class LobbyGroups {
                 this.require(!group.sealed && travel.status === "inviting" && travel.responses[actor] === "pending" && typeof command.accepted === "boolean", "This invitation has already been answered.");
                 if (command.accepted) {
                     this.require(!this.claims.has(actor) && !this.activeWorld.has(actor), "Finish your current trip before joining another.");
+                    this.clearOwnedPreviews(actor);
                     this.claims.set(actor, travel.id);
                 }
                 travel.responses[actor] = command.accepted ? "accepted" : "declined";
@@ -226,7 +317,8 @@ export class LobbyGroups {
             } else if (command.action === "travel-entered") {
                 this.require(travel.status === "travelling" && travel.acceptedIds.includes(actor) && !!travel.startAt && now >= travel.startAt, "This trip has not started.");
                 group.entered.add(actor);
-                this.locations.set(actor, { state: "space", destination: { ...travel.destination } });
+                // Older clients reject the entire party snapshot for a game path in presence.
+                this.locations.set(actor, readGroupLocation({ state: "space", destination: travel.destination }) || { state: "space" });
                 this.activeWorld.add(actor); this.options.activeWorld(actor, true);
                 this.advance(group);
             } else throw new GroupActionError("Unknown party action.");
@@ -237,7 +329,7 @@ export class LobbyGroups {
     private destination(value: unknown): LobbyGroupDestination {
         const destination = value as LobbyGroupDestination;
         // Only the existing same-origin destination frame route grammar is valid.
-        this.require(destination && typeof destination.href === "string" && /^\/(?:spaces\/|mints\/)?[a-z0-9@_-]{1,128}\/?$/i.test(destination.href), "This world does not support party travel.");
+        this.require(destination && typeof destination.href === "string" && /^\/(?:spaces\/|mints\/|games\/)?[a-z0-9@_-]{1,128}\/?$/i.test(destination.href), "This world does not support party travel.");
         this.require(typeof destination.id === "string" && /^[a-z0-9@_-]{1,128}$/i.test(destination.id) && typeof destination.title === "string" && destination.title.trim(), "Choose a valid world.");
         return { id: destination.id, title: destination.title.trim().slice(0, 80), href: destination.href };
     }
@@ -254,8 +346,16 @@ export class LobbyGroups {
         }
         this.publish(target);
     }
+    private open(actor: string, name: string, joinCode: string) {
+        const group: GroupRecord = { id: code(), name, ownerId: actor, members: new Set([actor]), joinCode, messages: [], placementAcks: new Set(), entered: new Set(), sealed: false, ready: new Set() };
+        this.groups.set(group.id, group);
+        return group;
+    }
     private join(group: GroupRecord, actor: string) {
         if (!group.members.has(actor)) {
+            // A full party makes room for someone who is here: the member gone longest gives way.
+            const gone = group.members.size >= MAX_MEMBERS && this.away(group).filter(id => this.absent.get(id)!.until <= this.now()).sort((a, b) => this.absent.get(a)!.until - this.absent.get(b)!.until)[0];
+            if (gone) this.removeMember(group, gone);
             this.require(group.members.size < MAX_MEMBERS, "This party is full.");
             this.require(this.count(actor) < MAX_GROUPS, "You can belong to four lobby parties at a time.");
             group.members.add(actor);
@@ -319,8 +419,10 @@ export class LobbyGroups {
     }
     /** They are back in time: their parties, their invitations and any place on a trip move to the connection they returned on. */
     private resume(from: string, to: string) {
-        const absence = this.absent.get(from)!, renamed = (id: string) => id === from ? to : id;
+        const absence = this.absent.get(from)!, renamed = (id: string) => id === from ? to : id, game = this.playing.get(from);
         this.absent.delete(from);
+        // Until their page says where they are now. A reload inside a game is not leaving it.
+        if (game) { this.playing.delete(from); this.playing.set(to, game); }
         let trip = absence.trip;
         // The trip's party first, so the place on a live trip is the last thing a full connection would give up.
         const theirs = this.memberships(from).sort((a, b) => Number(b === trip) - Number(a === trip)), notify = new Set([to]);
@@ -334,6 +436,7 @@ export class LobbyGroups {
                 }
                 group.members = new Set([...group.members].map(renamed));
                 group.ownerId = renamed(group.ownerId);
+                group.ready = new Set([...group.ready].map(renamed));
                 for (const message of group.messages) message.sessionId = renamed(message.sessionId);
                 const travel = group.travel;
                 if (!travel) continue;
@@ -365,14 +468,12 @@ export class LobbyGroups {
         for (const group of theirs) for (const id of group.members) notify.add(id);
         for (const id of notify) this.publish(id);
     }
-    /**
-     * The grace ran out. A trip they were on goes on without them, or ends as any leaving ends it when nobody else is going.
-     * Then they leave every party, and the invitations to and from them go, as both did at once before there was a grace.
-     */
-    private abandon(id: string) {
-        const { trip } = this.absent.get(id)!, travel = trip?.travel;
-        this.absent.delete(id);
-        if (trip && travel && travel.acceptedIds.some(other => other !== id)) {
+    /** A trip waited long enough for them. It goes on without them, or ends as any leaving ends it when nobody else is going. */
+    private missTrip(id: string) {
+        const absence = this.absent.get(id)!, trip = absence.trip, travel = trip?.travel;
+        absence.trip = undefined;
+        if (trip && travel && liveTravel(travel) && !travel.acceptedIds.some(other => other !== id)) this.cancel(trip, "A traveller left the party. Everyone is still in the lobby.");
+        else if (trip && travel) {
             const anchor = travel.poses[id];
             this.claims.delete(id);
             travel.responses[id] = "declined"; delete travel.poses[id];
@@ -388,6 +489,14 @@ export class LobbyGroups {
             }
             this.advance(trip);
         }
+        this.claims.delete(id);
+        if (trip) this.publishMembers(trip);
+    }
+    /** The last grace ran out. They leave every party, and the invitations to and from them go. */
+    private abandon(id: string) {
+        if (this.absent.get(id)!.trip) this.missTrip(id);
+        this.absent.delete(id);
+        this.playing.delete(id);
         for (const group of this.memberships(id)) this.removeMember(group, id);
         this.claims.delete(id);
         this.forgetInvitations(id);
@@ -404,35 +513,40 @@ export class LobbyGroups {
         const travel = group.travel;
         if (liveTravel(travel) && travel!.responses[actor] === "accepted") this.cancel(group, "A traveller left the party. Everyone is still in the lobby.");
         else if (liveTravel(travel) && travel!.responses[actor] === "pending") { travel!.responses[actor] = "declined"; this.advance(group); }
-        group.members.delete(actor);
+        group.members.delete(actor); group.ready.delete(actor);
+        this.settleGame(group);
         if (!group.members.size) {
             this.groups.delete(group.id);
             for (const invite of this.invitations.values()) if (invite.groupId === group.id) { this.invitations.delete(invite.id); this.publish(invite.inviteeId); }
         } else {
             // Ownership passes to someone who is here before someone whose own connection is down.
+            if (group.ownerId === actor || group.members.size < 2) delete group.previewCardId;
             if (group.ownerId === actor) group.ownerId = [...group.members].find(id => this.connected.has(id)) ?? group.members.values().next().value!;
             this.publishMembers(group);
         }
         this.publish(actor);
     }
     /**
-     * A connection dropped. Nobody can tell a blip from leaving, so for `GROUP_RECONNECT_GRACE_MS` they keep their
-     * parties (listed as last seen), the invitations to and from them, and their place on a live trip they had accepted.
+     * A connection dropped. Nobody can tell a blip from leaving, so for `PARTY_AWAY_GRACE_MS` they keep their
+     * parties (listed as last seen, and as away) and the invitations to and from them, and for `GROUP_RECONNECT_GRACE_MS`
+     * their place on a live trip they had accepted.
      * `connect` gives all of it to the connection they return on; `tick` lets go of it when they do not.
      */
     disconnect(id: string) {
         if (this.absent.has(id)) return;
         const member = this.member(id), identity = this.options.identity?.(id), parties = this.memberships(id);
+        this.clearOwnedPreviews(id);
         this.connected.delete(id); this.activeWorld.delete(id); this.locations.delete(id); this.results.delete(id);
         const invited = [...this.invitations.values()].some(invite => invite.inviteeId === id || invite.inviter.id === id);
         if (!member || (!parties.length && !invited)) {
             // Nothing to come back to, or no profile to list them by: they are gone at once.
             for (const group of parties) this.removeMember(group, id);
-            this.claims.delete(id);
+            this.claims.delete(id); this.playing.delete(id);
             this.forgetInvitations(id);
             return;
         }
-        const absence: Absence = { member, identity, until: this.now() + GROUP_RECONNECT_GRACE_MS };
+        const now = this.now(), until = now + GROUP_RECONNECT_GRACE_MS;
+        const absence: Absence = { member, identity, shown: now + PARTY_AWAY_SHOWN_MS, until, leads: now + PARTY_LEADER_GRACE_MS, leaves: parties.length ? now + PARTY_AWAY_GRACE_MS : until };
         this.absent.set(id, absence);
         for (const group of parties) {
             const response = liveTravel(group.travel) ? group.travel!.responses[id] : undefined;
@@ -446,7 +560,24 @@ export class LobbyGroups {
         const now = this.now();
         for (const invite of [...this.invitations.values()]) if (invite.expiresAt <= now) { this.invitations.delete(invite.id); this.publish(invite.inviteeId); }
         // Graces are settled before deadlines, so a trip the wait was holding up moves on instead of timing out.
-        for (const [id, absence] of [...this.absent]) if (absence.until <= now && this.absent.has(id)) this.abandon(id);
+        for (const [id, absence] of [...this.absent]) {
+            if (!this.absent.has(id)) continue;
+            if (absence.leaves <= now) { this.abandon(id); continue; }
+            if (absence.trip && absence.until <= now) this.missTrip(id);
+            if (absence.shown && absence.shown <= now) {
+                absence.shown = 0;
+                for (const group of this.memberships(id)) this.publishMembers(group);
+            }
+            if (absence.leads > now) continue;
+            const inGame = this.playing.delete(id);
+            for (const group of this.memberships(id)) {
+                // Nobody here to lead yet: the first who comes back does.
+                const next = group.ownerId === id && !liveTravel(group.travel) && [...group.members].find(other => this.connected.has(other));
+                if (next) this.lead(group, next);
+                if (inGame) this.settleGame(group);
+                if (next || inGame) this.publishMembers(group);
+            }
+        }
         for (const group of [...this.groups.values()]) if (liveTravel(group.travel) && group.travel!.expiresAt <= now) {
             if (group.travel!.status === "inviting") { this.seal(group); this.advance(group); }
             else this.cancel(group, "The party trip timed out. You can try again from the lobby.");

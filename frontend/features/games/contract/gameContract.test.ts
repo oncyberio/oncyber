@@ -66,8 +66,15 @@ test("the page answers in the game's form, and in both before it knows", () => {
 test("hello carries what the game declared about arriving", () => {
     expect(
         readGameDeclaration({ contract: 3, arrival: { walkable: false } })
-    ).toEqual({ contract: 3, walkable: false });
-    expect(readGameDeclaration({})).toEqual({ contract: 1, walkable: null });
+    ).toEqual({ contract: 3, walkable: false, match: 0 });
+    expect(readGameDeclaration({})).toEqual({
+        contract: 1,
+        walkable: null,
+        match: 0,
+    });
+    // Its runtime's match protocol, for direct links (matchConfig.ts).
+    expect(readGameDeclaration({ contract: 3, match: 2 }).match).toBe(2);
+    expect(readGameDeclaration({ contract: 3, match: "2" }).match).toBe(0);
 });
 
 test("the arrival view is the framing only", () => {

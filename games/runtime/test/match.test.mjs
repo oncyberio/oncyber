@@ -67,6 +67,39 @@ test("state keeps only the newest value; events all go, in order, ahead of state
     );
 });
 
+test("the newest state replaces its recipient on both pump and flush", () => {
+    const { c, sent } = channel();
+    c.state(0, "old");
+    c.state(1, "host");
+    c.pump();
+    c.state(2, "next");
+    c.flush();
+    c.state(3, "host");
+    c.state(4);
+    c.flush();
+    assert.deepEqual(sent, [
+        { packet: [1, 0, 1], to: "host" },
+        { packet: [2, 0, 2], to: "next" },
+        { packet: [3, 0, 4], to: undefined },
+    ]);
+});
+
+test("reset drops queued sends, pacing debt and old sequence numbers", () => {
+    const { c, sent } = channel();
+    c.receive("a", [45, 0, "old"]);
+    c.event("sent");
+    c.flush();
+    c.event("waiting");
+    c.state("waiting");
+    c.reset();
+    assert.equal(c.flush(), 0);
+    c.state("fresh");
+    assert.equal(c.pump(), 1);
+    assert.equal(sent.at(-1).packet[2], "fresh");
+    assert.equal(c.receive("a", [1, 0, "new"]).seq, 1);
+    assert.equal(c.stats.received, 2);
+});
+
 test("flush sends the waiting events and the newest state at once", () => {
     const { c, sent } = channel();
     c.state({ score: 1 });

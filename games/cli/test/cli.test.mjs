@@ -275,10 +275,96 @@ test("a site named wrongly is said where it was written", async () => {
     assert.equal(bad.code, 1);
     assert.match(
         bad.error,
-        /"oncyber": \{ "site" \} in package\.json is not a URL: nowhere \(a URL, or beta, oncyber, local\)/
+        /"oncyber": \{ "site" \} in package\.json is not a URL: nowhere \(a URL, or oo, beta, oncyber, local\)/
     );
     const flag = await run(["games", "--site", "nope"], { cwd: game });
     assert.match(flag.error, /--site is not a URL: nope/);
+});
+
+test("OO starters keep a portable origin for login and publish", async () => {
+    for (const [id, flags, env] of [
+        ["oo-game", ["--site", "oo"], { ONCYBER_BASE_URL: "beta" }],
+        ["oo-place", ["--experience"], { ONCYBER_BASE_URL: "oo" }],
+    ]) {
+        const made = await run(["new", id, ...flags], { env });
+        assert.equal(made.code, 0, made.error);
+        const cwd = join(home, id);
+        const pkg = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
+        assert.deepEqual(pkg.oncyber, { id, site: "https://oo.gg" });
+        assert.match(made.text, /npx oncyber games/);
+        assert.doesNotMatch(made.text, /npx oncyber live/);
+        const publish = await run(["publish"], { cwd });
+        assert.equal(publish.code, 1);
+        assert.match(publish.error, /not signed in to https:\/\/oo\.gg/);
+        assert.match(publish.error, /Run `npx oncyber login`/);
+    }
+    const disabled = explain("Publishing disabled", {
+        site: "https://oo.gg",
+        method: "gamePublish.begin",
+    });
+    assert.equal(disabled.code, "PUBLISHING_OFF");
+    assert.doesNotMatch(disabled.message, /--site oncyber/);
+});
+
+test("OO lists and links games and previews at the root, in text and JSON", async (t) => {
+    const legacy = "/games/sky-run";
+    const methods = {
+        mine: () => [
+            { id: "sky-run", url: legacy },
+            { id: "luna-luna-1987", slug: "luna", url: "/luna" },
+            { id: "no-path" },
+        ],
+        link: ({ slug }) => ({ slug, url: slug ? "/" + slug : legacy }),
+        versions: () => ({
+            id: "sky-run",
+            heads: {},
+            rows: [
+                {
+                    number: 3,
+                    created: "2026-12-01",
+                    url: legacy + "?version=3#view",
+                },
+                { number: 2, created: "2026-11-01", url: "/sky?version=2" },
+                { number: 1, created: "2026-10-01" },
+            ],
+        }),
+    };
+    t.mock.method(globalThis, "fetch", async (url, { body }) => {
+        assert.equal(url, "https://oo.gg/api/_v2/gamePublish");
+        const { method, params } = JSON.parse(body);
+        return Response.json({
+            type: "Success",
+            value: methods[method](...params),
+        });
+    });
+    const oo = async (...args) => {
+        const result = await run([...args, "--site", "oo"], {
+            env: { ONCYBER_SESSION_TOKEN: "test-only" },
+        });
+        assert.equal(result.code, 0, result.error);
+        assert.doesNotMatch(result.text, /\/games\//);
+        return result.text;
+    };
+    assert.match(await oo("games"), /https:\/\/oo\.gg\/sky-run/);
+    assert.deepEqual(
+        JSON.parse(await oo("games", "--json")).map((game) => game.url),
+        ["/sky-run", "/luna", "/no-path"]
+    );
+    assert.match(
+        await oo("link", "sky-run", "sky"),
+        /oo\.gg\/sky \(\/sky-run still opens/
+    );
+    assert.match(await oo("link", "sky-run", "--clear"), /oo\.gg\/sky-run/);
+    assert.match(
+        await oo("versions", "sky-run"),
+        /oo\.gg\/sky-run\?version=3#view/
+    );
+    assert.deepEqual(
+        JSON.parse(await oo("versions", "sky-run", "--json")).rows.map(
+            (row) => row.url
+        ),
+        ["/sky-run?version=3#view", "/sky?version=2", "/sky-run?version=1"]
+    );
 });
 
 test("oncyber new --site: the game names that site instead", async () => {

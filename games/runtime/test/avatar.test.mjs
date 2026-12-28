@@ -8,6 +8,7 @@ import {
     AVATAR_KIND,
     AVATAR_PICKER_KIND,
     connectAvatar,
+    playAs,
     readAvatarMessage,
 } from "../src/avatar.ts";
 
@@ -46,6 +47,23 @@ function frame({ embedded = true } = {}) {
 test("the game and the page name the two messages the same", () => {
     assert.equal(AVATAR_PICKER_KIND, page.AVATAR_PICKER_KIND);
     assert.equal(AVATAR_KIND, page.AVATAR_KIND);
+});
+
+test("a game says whether its visitor plays as themselves", () => {
+    const { win, sent } = frame();
+    playAs("cast", win);
+    playAs("avatar", win);
+    playAs("somebody", win);
+    assert.deepEqual(sent, [
+        { message: { type: "oncyber:game:play-as", who: "cast" }, to: origin },
+        {
+            message: { type: "oncyber:game:play-as", who: "avatar" },
+            to: origin,
+        },
+    ]);
+    const alone = frame({ embedded: false });
+    playAs("cast", alone.win);
+    assert.deepEqual(alone.sent, []);
 });
 
 test("both sides read an avatar message the same way", () => {

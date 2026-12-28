@@ -67,7 +67,7 @@ kit.update(seconds, camera);
 ```
 
 -   Don't write a walk controller or copy the speeds. The starter's
-    `src/game.js` (`games/lantern-tag/src/game.js`) does all of this,
+    `src/game.js` (`games/empty-space/src/game.js`) does all of this,
     with the touch stick and gamepad look; copy it from there.
 -   Place the avatar and aim the camera from the same `pose` (also
     `walker.shown`), never `walker.state`: that one moves in whole steps
@@ -80,7 +80,7 @@ kit.update(seconds, camera);
 
 ### Switchable walking camera
 
-The experience starter opens in third person. Declare a `camera` action in
+The starter opens in third person. Declare a `camera` action in
 `runtime.input` with `"keyboard": ["KeyQ"]` and `"gamepad": "right-stick-press"`.
 Wire the same toggle to `connectGameMenu` and a local touch button until
 the host accepts the action. Return `walkingCamera` as `"follow"` or
@@ -92,7 +92,7 @@ a camera pose. Pass CSS pixel width. On uneven terrain pass the ground's
 world height as `groundY` and include it in `feet.y` along with jump height.
 Follow stays at ground height through the jump. First person moves with
 the feet and places the eye 1.62 lobby metres up by default. Both views
-share the same aim. Hide only the local body, including any stand-in.
+share the same aim. Hide only the local body.
 Keep the mixer and room poses running in both views.
 
 `avatarMotion(pose, walker.speed())` uses the drawn pose's `floor`, `jumpCount`
@@ -103,11 +103,9 @@ The first launch sends `a: 3`, the second sends `a: 5` and a long fall sends
 ## What to do
 
 Use the locomotion kit, `games/kits/locomotion` (TypeScript source, no
-dependencies; in this repository, alias `@oncyber/kit-locomotion` to its
-`src/index.ts` in the game's Vite config, as
-`games/lantern-tag/vite.config.js` does; a game made with `oncyber new`:
-nothing to alias). Do not write a walk controller, and do not copy the
-numbers.
+dependencies; `oncyberGame()` in the game's `vite.config.js` makes
+`@oncyber/kit-locomotion` importable). Do not write a walk controller, and
+do not copy the numbers.
 
 ```js
 import {
@@ -161,7 +159,7 @@ page with nothing else on it. A game that runs through the lifecycle
 ([keys-focus.md](keys-focus.md)) and its touch stick, buttons and gamepad
 are the runtime's ([devices.md](devices.md)). There, declare the lobby's
 actions in `runtime.input` and feed the walker from them, as the starter
-does (`games/lantern-tag/src/game.js`):
+does (`games/empty-space/src/game.js`):
 
 ```js
 // game.json: up/down/left/right (0 to 1), "run" (ShiftLeft, ShiftRight),
@@ -229,7 +227,7 @@ is read back from the camera it placed.
 One file: `games/kits/locomotion/src/constants.ts`. Walk 3.2 m/s, run 5.4,
 acceleration 6.4 m/s², jump 6 m/s against gravity 18 (1 m high, twice);
 camera 5 m back from a point 1.2 m above the feet, pitch -0.28 rad (limits
--0.65 to 0.05), 58° field of view (72° under 600 px wide); drag 0.0032 rad
+-0.9 to 0.4; looking up brings the camera in, 0.35 m over the ground at the lowest), 58° field of view (72° under 600 px wide); drag 0.0032 rad
 per pixel. Two seconds of forward from rest covers 5.6 m.
 
 They are copies of the lobby's own code
@@ -264,7 +262,7 @@ and exposes no walker fails.
 
 ## Today
 
-| Starter                                  | Walks                                                  | `locomotion` |
-| ---------------------------------------- | ------------------------------------------------------ | ------------ |
-| Lantern Tag (`oncyber new`)              | Its courtyard, before and during a round, with the kit | `lobby`      |
-| The rooftop (`oncyber new --experience`) | Its roof, with the kit                                 | `lobby`      |
+| Starter                                  | Walks                        | `locomotion` |
+| ---------------------------------------- | ---------------------------- | ------------ |
+| The empty space (`oncyber new`)          | Its grid floor, with the kit | `lobby`      |
+| The rooftop (`oncyber new --experience`) | Its roof, with the kit       | `lobby`      |

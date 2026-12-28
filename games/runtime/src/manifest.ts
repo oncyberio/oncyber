@@ -3,6 +3,13 @@
  * `validateGameJson` is what `pnpm games:check` runs before the game boots.
  * No dependencies, so the check script, the games and tests share it.
  */
+import {
+    parseStorefront,
+    type DeclaredStorefront,
+    type StorefrontFiles,
+} from "./storefront.ts";
+import { LOCAL_MAX } from "./players.ts";
+import type { NpcDefinition } from "./townsfolk.ts";
 import type { GameManifest } from "./index.ts";
 
 /** How a visitor from the lobby lands. */
@@ -28,14 +35,28 @@ export interface PartyDeclaration {
     sizes: [number, number];
     /** Every size in `sizes` must have at least one format. */
     formats: PartyFormat[];
+    /**
+     * How many can play on one computer, a controller each: 2 to 4. Without
+     * it every controller drives the one visitor. See docs/games/controllers.md.
+     */
+    local?: number;
+    /**
+     * The game seats strangers together (`createMatchmaker` for the game
+     * itself), so a visitor on their own can find a match here. The site
+     * then offers "Find match". See docs/games/matchmaking.md.
+     */
+    matchmaking?: boolean;
 }
 /** The whole of game.json. */
 export interface GameJson {
     name: string;
     avatar?: string;
+    /** Public character cards for the hosted conversation service. */
+    npcs?: NpcDefinition[];
     arrival?: ArrivalDeclaration;
     party?: PartyDeclaration;
     runtime?: GameManifest;
+    commerce?: DeclaredStorefront;
 }
 
 export const PARTY_MAX = 8;
@@ -47,6 +68,8 @@ const size = (v: unknown): v is number =>
     Number.isInteger(v) && (v as number) >= 1 && (v as number) <= PARTY_MAX;
 
 export interface ManifestFinding {
+    /** Dot path inside game.json when the offending field is known. */
+    path?: string;
     code: string;
     message: string;
 }
@@ -77,6 +100,25 @@ export function validateParty(value: unknown): string[] {
     if (!range)
         errors.push(
             `party.sizes must be [min, max] with 1 <= min <= max <= ${PARTY_MAX}`
+        );
+    if (
+        value.local !== undefined &&
+        !(
+            Number.isInteger(value.local) &&
+            value.local >= 2 &&
+            value.local <= LOCAL_MAX &&
+            (!range || value.local <= sizes[1])
+        )
+    )
+        errors.push(
+            `party.local must be how many can play on one computer, 2 to ${LOCAL_MAX}, and at most the largest party`
+        );
+    if (
+        value.matchmaking !== undefined &&
+        typeof value.matchmaking !== "boolean"
+    )
+        errors.push(
+            "party.matchmaking must be true or false: whether the game seats strangers together"
         );
     if (
         !Array.isArray(value.formats) ||
@@ -168,7 +210,7 @@ function validateInput(runtime: Record<string, any>): string[] {
  */
 export function validateGameJson(
     value: unknown,
-    options: { requireContract?: boolean } = {}
+    options: { requireContract?: boolean; files?: StorefrontFiles } = {}
 ): ManifestFinding[] {
     const finding = (message: string): ManifestFinding => ({
         code: "MANIFEST_INVALID",
@@ -178,6 +220,12 @@ export function validateGameJson(
     const findings: ManifestFinding[] = [];
     if (typeof value.name !== "string" || !value.name.trim())
         findings.push(finding("name is required"));
+    if (value.commerce !== undefined) {
+        const { problem } = parseStorefront(value.commerce, {
+            files: options.files,
+        });
+        if (problem) findings.push({ code: "MANIFEST_INVALID", ...problem });
+    }
     if (value.arrival !== undefined)
         findings.push(...validateArrival(value.arrival).map(finding));
     else if (options.requireContract)

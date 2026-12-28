@@ -1,6 +1,6 @@
 import { User } from "../@types/user";
 
-import { auth } from "./middlewares/authMiddleware";
+import { pageSession } from "./auth/session";
 
 import nookies from "nookies";
 
@@ -45,7 +45,7 @@ export const AuthServerSideProps = (
     const resolve = async (context) => {
         const cookies = nookies.get(context);
 
-        let token = cookies?.[cookies?.["_CCA"]];
+        let token: string | undefined;
 
         const isInvite =
             context?.resolvedUrl &&
@@ -68,7 +68,7 @@ export const AuthServerSideProps = (
         console.log("Authenticating user...");
 
         try {
-            walletId = await auth({ cookies });
+            ({ user: walletId, token } = pageSession(cookies, context.res));
         } catch (err) {
             // anon is allowed only for studio
             if (/^\/studio(?:\/|$)/.test((context.resolvedUrl || context.req.url).split("?")[0])) {

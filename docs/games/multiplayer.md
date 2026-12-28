@@ -17,7 +17,14 @@ Projects bundle their SDK. Rebuild an older game to pick up new kit code.
 
 ## A shared place
 
-Use `--experience` for a walkable place. A published `"format": "world"`
+Each signed-in account has one active avatar per world. Entering the
+same world again moves control to the new visit. The previous page releases
+its microphone, peers and checkout. Select **Play here** to take control
+again. Returning to a tab leaves the active visit alone. Different worlds,
+guest visits and players who happen to share a name stay independent.
+Party rooms and public rooms have separate world labels.
+
+`npx oncyber new` makes one. A published `"format": "world"`
 with `party.shared` can show other independent visitors. Visitors arriving
 as a party have a separate room. The public pose list is a nearby view
 and can shrink when a player walks away. Use the roster for membership.
@@ -102,6 +109,8 @@ Check `roster.online` and a nonempty authority before acting.
    avatar via the member's session, which changes on reconnect. Watch
    `link.channel.stats` for dropped, limited and stale packets. The channel
    keeps only the newest queued state and has a bounded event queue.
+   It hands over one sender's events and states in the order they were
+   sent, whichever way they travel ([direct.md](direct.md)).
    Repeat unanswered requests with the same ID and acknowledge in state.
 
 A local save and a live match are separate. Persistent competitive rankings
@@ -123,7 +132,7 @@ still need enforcement for competitive play.
 - Run `npx oncyber check --only party` for the simulated party flow. Record
   this separately from a network test. A simulated roster cannot verify
   two sockets, physical input or the hosted service.
-- Open two independent sessions in the same room. Record the room type,
+- Open two different accounts or guests in the same room. Record the room type,
   client builds and transport. Walk, sprint, reverse, stop, jump and
   teleport. Repeat with uneven delivery, a pause and a slow renderer.
   Check the other avatar's feet, facing, final location and idle clip.

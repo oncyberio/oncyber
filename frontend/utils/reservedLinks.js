@@ -30,6 +30,7 @@ const APP_PATHS = [
     "gl",
     "ingest",
     "ja",
+    "join-player",
     "landing-carousel",
     "marketplace",
     "mints",

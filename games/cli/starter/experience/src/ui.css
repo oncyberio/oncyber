@@ -1,6 +1,9 @@
 /* %NAME%'s interface: dusk plum for surfaces, sun gold for what can be
    pressed and for the golden hour, a rose for the last light, cream for
-   words. The typeface is Cinzel, carved capitals like a rooftop sign. */
+   words. The typeface is Cinzel, carved capitals like a rooftop sign.
+   Your place is another place: draw its look from its own world. The check
+   warns (UI_STARTER) while this is still the rooftop's
+   (docs/games/interface.md). */
 #ui {
     --plum-0: #2a1630;
     --plum-1: #46223f;

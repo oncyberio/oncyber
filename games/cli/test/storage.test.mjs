@@ -22,11 +22,12 @@ import {
     storageAddressProblem,
 } from "../lib/publish.mjs";
 import { createSite } from "../lib/site.mjs";
+import { baseUrl } from "../lib/auth.mjs";
 import { createStandin } from "./standin.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const manifest = JSON.parse(
-    readFileSync(join(repo, "games/lantern-tag/game.json"), "utf8")
+    readFileSync(join(repo, "games/empty-space/game.json"), "utf8")
 );
 const digest = (algorithm, bytes, encoding = "hex") =>
     createHash(algorithm).update(bytes).digest(encoding);
@@ -86,6 +87,42 @@ async function game(id, files = {}) {
 const site = () => createSite({ baseUrl: standin.url, token: TOKEN });
 const stored = () =>
     standin.state.storageRequests.filter((request) => request.method === "PUT");
+
+test("OO publishes with a native account, returns the apex link and keeps the token off storage", async () => {
+    const host = await createStandin({
+        tokens: { [TOKEN]: "oo_native" },
+        upload: "storage",
+    });
+    try {
+        const site = createSite({
+            baseUrl: baseUrl({ ONCYBER_BASE_URL: "oo" }),
+            token: TOKEN,
+            fetch: async (url, init) => {
+                const address = new URL(url);
+                // Redirect only RPC to the local fixture. Its signed uploads
+                // already target a separate loopback server.
+                if (init.method === "POST") {
+                    assert.equal(address.origin, "https://oo.gg");
+                    return fetch(host.url + address.pathname, init);
+                }
+                assert.equal(address.hostname, "127.0.0.1");
+                return fetch(url, init);
+            },
+        });
+        const published = await publishGame({
+            project: await game("oo-run"),
+            site,
+        });
+        assert.equal(published.url, "/oo-run");
+        assert.equal(published.link, "https://oo.gg/oo-run");
+        assert.equal(host.state.games.get("oo-run").owner, "oo_native");
+        assert.ok(host.state.storageRequests.length > 0);
+        for (const request of host.state.storageRequests)
+            assert.ok(!JSON.stringify(request).includes(TOKEN));
+    } finally {
+        await host.close();
+    }
+});
 
 test("publish: every file to its own signed address, with the site's headers and no token", async () => {
     const project = await game("sky-run");

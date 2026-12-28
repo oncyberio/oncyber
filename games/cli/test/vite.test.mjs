@@ -24,15 +24,20 @@ function mapped(name) {
     return null;
 }
 
-test("every SDK import of the starter's source resolves", () => {
-    const source = join(repo, "games/lantern-tag/src");
+test("every SDK import of the starters and the rounds example resolves", () => {
     const names = new Set(
-        readdirSync(source).flatMap((file) =>
-            [
-                ...readFileSync(join(source, file), "utf8").matchAll(
-                    /["'](@oncyber\/[^"']+)["']/g
-                ),
-            ].map((match) => match[1])
+        [
+            "games/empty-space/src",
+            "games/cli/starter/experience/src",
+            "docs/games/examples/rounds/src",
+        ].flatMap((folder) =>
+            readdirSync(join(repo, folder)).flatMap((file) =>
+                [
+                    ...readFileSync(join(repo, folder, file), "utf8").matchAll(
+                        /["'](@oncyber\/[^"']+)["']/g
+                    ),
+                ].map((match) => match[1])
+            )
         )
     );
     assert.ok(names.size >= 15);
@@ -107,19 +112,30 @@ test("a build keeps its source maps for the check, outside the build", () => {
     assert.equal(config.build.sourcemap, "hidden");
     assert.deepEqual(
         config.plugins.map((plugin) => plugin.name),
-        ["oncyber:keep-maps", "oncyber:textures", "oncyber:models"]
+        [
+            "oncyber:keep-maps",
+            "oncyber:guest-avatar",
+            "oncyber:textures",
+            "oncyber:models",
+        ]
     );
     // models: false keeps a build's model files as they are.
     assert.deepEqual(
         oncyberGame({ models: false }).plugins.map((plugin) => plugin.name),
-        ["oncyber:keep-maps", "oncyber:textures"]
+        ["oncyber:keep-maps", "oncyber:guest-avatar", "oncyber:textures"]
     );
     // The game's own plugins are added after it.
     assert.deepEqual(
         oncyberGame({ plugins: [{ name: "mine" }] }).plugins.map(
             (plugin) => plugin.name
         ),
-        ["oncyber:keep-maps", "oncyber:textures", "oncyber:models", "mine"]
+        [
+            "oncyber:keep-maps",
+            "oncyber:guest-avatar",
+            "oncyber:textures",
+            "oncyber:models",
+            "mine",
+        ]
     );
 
     const root = mkdtempSync(join(tmpdir(), "oncyber-maps-"));
@@ -177,9 +193,9 @@ test("every name an SDK package exports resolves to a file", async () => {
 test("every SDK import the guide and the docs show resolves", () => {
     const pages = [
         join(repo, "games/llms.txt"),
-        ...readdirSync(join(repo, "docs/games")).map((file) =>
-            join(repo, "docs/games", file)
-        ),
+        ...readdirSync(join(repo, "docs/games"))
+            .filter((file) => file.endsWith(".md"))
+            .map((file) => join(repo, "docs/games", file)),
     ];
     const names = new Set(
         pages.flatMap((page) =>
@@ -195,4 +211,98 @@ test("every SDK import the guide and the docs show resolves", () => {
         const file = mapped(name);
         assert.ok(file && existsSync(file), `${name} -> ${file}`);
     }
+});
+
+test("the art examples build together and ship only the credited base model", async (t) => {
+    const { build } = await import("vite");
+    const root = mkdtempSync(join(tmpdir(), "oncyber-art-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const examples = (topic) => {
+        const page = readFileSync(
+            join(repo, "docs/games", topic + ".md"),
+            "utf8"
+        );
+        return [...page.matchAll(/\x60{3}js\n([\s\S]*?)\x60{3}/g)].map(
+            ([, js]) => js
+        );
+    };
+    const [guide, greeter] = examples("procedural-avatars");
+    const [fans] = examples("animated-crowds");
+    const [lamps] = examples("procedural-art");
+    const input = [];
+    for (const [name, js] of Object.entries({ guide, greeter, fans, lamps })) {
+        const file = join(root, name + ".js");
+        writeFileSync(file, js);
+        input.push(file);
+    }
+    const { output } = await build(
+        oncyberGame({
+            root,
+            configFile: false,
+            logLevel: "silent",
+            build: {
+                write: false,
+                minify: false,
+                sourcemap: false,
+                rollupOptions: {
+                    input,
+                    preserveEntrySignatures: "strict",
+                    // The starter supplies these. This test runs with only the CLI installed.
+                    external: [/^three($|\/)/, /^@pixiv\//],
+                },
+            },
+        })
+    );
+    const assets = output.filter((part) => part.type === "asset");
+    assert.equal(assets.length, 1);
+    assert.match(
+        assets[0].fileName,
+        /^assets\/figure_male\.packed-[\w-]+\.vrm$/
+    );
+    assert.ok(!output.some((part) => /makeWorker/.test(part.fileName)));
+});
+
+test("a build is quiet about a name a kit has a fallback for, and about nothing else", async (t) => {
+    const { build, createLogger } = await import("vite");
+    const root = mkdtempSync(join(tmpdir(), "oncyber-warnings-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const write = (path, lines) => {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), lines.join("\n"));
+    };
+    write("three.js", ["export class PostProcessing {}"]);
+    write("sdk/games/kits/look/src/webgpu.js", [
+        'import * as THREE from "../../../../../three.js";',
+        "export const known = THREE.RenderPipeline ?? THREE.PostProcessing;",
+        "export const gone = THREE.NoLongerThere;",
+    ]);
+    write("main.js", [
+        'import * as THREE from "./three.js";',
+        'import { gone, known } from "./sdk/games/kits/look/src/webgpu.js";',
+        "console.log(gone, known, THREE.RenderPipeline);",
+    ]);
+    const shown = [];
+    const customLogger = createLogger("silent");
+    customLogger.warn = (message) => shown.push(message);
+    await build(
+        oncyberGame({
+            root,
+            configFile: false,
+            customLogger,
+            build: {
+                write: false,
+                rollupOptions: { input: join(root, "main.js") },
+            },
+        })
+    );
+    const missing = shown.flatMap((message) => [
+        ...message.matchAll(/"(\w+)" is not exported by .* by "([^"]+)"/g),
+    ]);
+    assert.deepEqual(
+        missing.map(([, name, file]) => [name, file.split("/").pop()]).sort(),
+        [
+            ["NoLongerThere", "webgpu.js"],
+            ["RenderPipeline", "main.js"],
+        ]
+    );
 });

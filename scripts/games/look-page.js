@@ -749,14 +749,19 @@ async function main() {
     stage ??= await rendererFor(nodes);
     const { renderer, canvas } = stage;
 
-    // Alone, as it is: what one frame of it costs.
+    // Alone, as it is: what one frame of it costs. Drawn into a target of
+    // its own, since the WebGPU renderer counts the copy it makes to the
+    // canvas (one more draw call, one more triangle) as the thing's.
     const quarter = cameraFor(VIEWS[0], whole);
     if (!options.ownLight) addLights(scene);
-    renderer.setSize(64, 64, false);
+    const aside = new THREE.WebGLRenderTarget(64, 64);
+    renderer.setRenderTarget(aside);
     renderer.render(scene, quarter);
     await nextFrame();
     renderer.render(scene, quarter);
     const cost = stage.calls();
+    renderer.setRenderTarget(null);
+    aside.dispose();
 
     // The stage: ground, the front, a visitor beside it.
     const view = framed.clone();

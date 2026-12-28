@@ -132,13 +132,20 @@ describe("docStructuredData", () => {
             title: "Avatars",
             description: "Everyone has a 3D avatar.",
         });
-        expect(data.url).toBe(searchUrl("/docs/avatars"));
+        const article = graph(data, "TechArticle");
+        expect(article.url).toBe(searchUrl("/docs/avatars"));
+        // An article has no `breadcrumb` property: the trail is its own node.
+        expect(article.breadcrumb).toBeUndefined();
         expect(
-            data.breadcrumb.itemListElement.map((item) => item.name)
+            graph(data, "BreadcrumbList").itemListElement.map(
+                (item) => item.name
+            )
         ).toEqual(["oncyber", "Docs", "Avatars"]);
         expect(
-            (docStructuredData({ slug: "", title: "Oncyber docs" }) as any)
-                .breadcrumb.itemListElement
+            graph(
+                docStructuredData({ slug: "", title: "Oncyber docs" }),
+                "BreadcrumbList"
+            ).itemListElement
         ).toHaveLength(2);
     });
 });
@@ -170,6 +177,51 @@ describe("featuredNames", () => {
 });
 
 describe("featuredSpacesStructuredData", () => {
+    it("keeps the first public link and expands only local thumbnail paths", () => {
+        const cover = "/api/games/releases/luna-luna-1987/123/thumbnail.jpg";
+        const game = {
+            title: "Luna Luna",
+            href: "/games/luna-luna-1987",
+            imageUrls: [cover],
+        };
+        const data = featuredSpacesStructuredData([
+            game,
+            { ...game, title: "Duplicate" },
+            { title: "External", href: "//elsewhere.example" },
+            { title: "External", href: "/\\elsewhere.example" },
+            {
+                title: "Art",
+                href: "/art",
+                imageUrls: ["//elsewhere.example/image"],
+            },
+            {
+                title: "Space",
+                href: "/space",
+                imageUrls: ["javascript:void(0)"],
+            },
+        ]);
+        expect(data.itemListElement).toEqual([
+            expect.objectContaining({
+                name: game.title,
+                position: 1,
+                url: searchUrl(game.href),
+                image: searchUrl(cover),
+            }),
+            {
+                "@type": "ListItem",
+                name: "Art",
+                position: 2,
+                url: searchUrl("/art"),
+            },
+            {
+                "@type": "ListItem",
+                name: "Space",
+                position: 3,
+                url: searchUrl("/space"),
+            },
+        ]);
+    });
+
     it("lists the spaces the home page features, in order", () => {
         const data: any = featuredSpacesStructuredData([
             {
@@ -209,8 +261,8 @@ describe("a docs page written as questions", () => {
             title: "What is Oncyber?",
             faq: [{ question: "Is it free?", answer: "Yes." }],
         });
-        expect(data["@type"]).toBe("FAQPage");
-        expect(data.mainEntity).toEqual([
+        const page = graph(data, "FAQPage");
+        expect(page.mainEntity).toEqual([
             {
                 "@type": "Question",
                 name: "Is it free?",

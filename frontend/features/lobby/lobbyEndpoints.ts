@@ -93,15 +93,19 @@ export async function selectLobbyEndpoint(
     const choices = pinned
         ? endpoints.filter((endpoint) => endpoint.id === pinned)
         : endpoints;
+    // Only a choice of regions needs a second sample to rank latency. Give
+    // a lone region time for a cold connection within the 15s join deadline.
+    const samples = choices.length === 1 ? 1 : 2;
+    const timeoutMs = choices.length === 1 ? 4000 : 1500;
     const results = await Promise.all(
         choices.map(async (endpoint) => {
             const controller = new AbortController();
             const abort = () => controller.abort();
             signal.addEventListener("abort", abort, { once: true });
-            const timer = setTimeout(abort, 1500);
+            const timer = setTimeout(abort, timeoutMs);
             try {
                 let latencyMs = Infinity;
-                for (let attempt = 0; attempt < 2; attempt++) {
+                for (let attempt = 0; attempt < samples; attempt++) {
                     const start = performance.now();
                     const response = await fetch(
                         `${endpoint.httpUrl}/lobby/health`,

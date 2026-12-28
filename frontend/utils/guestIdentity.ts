@@ -107,6 +107,17 @@ export function guestName(guest: string): string {
     return tail ? `Guest ${tail}` : "Guest";
 }
 
+// "Guest", "Guest #234" or "Guest 89AB". A username has no spaces.
+const GUEST_NAME = /^Guest( \S+)?$/;
+
+/**
+ * Whether a name is a guest's (guestName), for a place that knows other
+ * visitors by name only: the lobby never sends their ids.
+ */
+export function isGuestName(name: string): boolean {
+    return isGuestId(name) || GUEST_NAME.test(name);
+}
+
 /** The name others see: the account's, or the guest's own. */
 export function visitorName(
     username: string | null | undefined,

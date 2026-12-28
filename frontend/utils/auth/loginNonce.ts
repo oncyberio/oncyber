@@ -21,8 +21,9 @@ export function openNonce(sealed: string | undefined, now = Date.now()) {
     if (typeof sealed !== "string") return null;
     const at = sealed.lastIndexOf("|");
     const body = sealed.slice(0, at);
-    const given = Buffer.from(sealed.slice(at + 1));
-    const expected = Buffer.from(mac(body));
+    const encoder = new TextEncoder();
+    const given = encoder.encode(sealed.slice(at + 1));
+    const expected = encoder.encode(mac(body));
     if (at < 0 || given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
     const split = body.lastIndexOf("|");
     const expires = Number(body.slice(split + 1));

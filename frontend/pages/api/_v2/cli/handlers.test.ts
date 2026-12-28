@@ -183,3 +183,31 @@ describe("a sign-in by link, finished without the code", () => {
         await expect(ask(other)).rejects.toThrow(/more than one account/);
     });
 });
+
+test("both CLI login flows mint with the new signing key after cutover", async () => {
+    const env = process.env;
+    const key = secret();
+    process.env = {
+        ...env,
+        SESSION_JWT_KEY: key,
+        SESSION_JWT_ROTATE_AT: "2020-01-01T00:00:00Z",
+    };
+    try {
+        const { code } = await mint("acc-1");
+        const verifier = secret();
+        await mint("acc-2", { challenge: challengeOf(verifier) });
+        for (const result of [
+            await trade({ code }),
+            await (claim as any).call({}, { verifier }),
+        ]) {
+            expect(jwt.verify(result.token, key)).toMatchObject({
+                user: result.userId,
+            });
+            expect(() =>
+                jwt.verify(result.token, env.SECRET_JWT_KEY)
+            ).toThrow();
+        }
+    } finally {
+        process.env = env;
+    }
+});

@@ -34,7 +34,7 @@ import { createServer } from "http";
 
 import path from "path";
 
-import { initializeExpress } from "./express";
+import { arenaMetrics, initializeExpress } from "./express";
 
 // const limiter = rateLimit({
 //     windowMs: 15 * 60 * 1000, // 15 minutes
@@ -94,4 +94,5 @@ gameServer.define("game", GameRoom);
 
 gameServer.listen(2567).then(() => {
     console.log(`Listening on ws://localhost:${2567}`);
+    arenaMetrics.start();
 });

@@ -10,12 +10,16 @@ import {
 } from "@features/games/live/liveToken";
 import { pullLiveDraft } from "@utils/firestore/gameLive";
 
+// Allow time to open the page after a push. An explicit ?live visit or a
+// CLI status check can still retrieve the owner's last draft at any age.
+const AUTO_DRAFT_MAX_AGE_MS = 5 * 60_000;
+
 /**
  * The signed-in account's newest draft of a game (docs/games/live.md): its
  * version, what changed (note, files) and how the open page's swap went
  * (status), and when it is newer than `after`, the address its frame loads
  * it from. The open live page asks for the address; the command that
- * pushed asks for the status. Null when the account has pushed none.
+ * pushed asks for the status. Automatic discovery only sees recent pushes.
  */
 export const pull = proc({
     auth: true,
@@ -23,9 +27,10 @@ export const pull = proc({
     schema: z.object({
         game: z.string().min(1).max(63),
         after: z.number().int().min(0),
+        auto: z.boolean().optional(),
     }),
 
-    async handler({ game, after }) {
+    async handler({ game, after, auto }) {
         if (!this.userId) throw new Error("Unauthorized");
         if (!liveEditingAllowed() || !gamesPreviewEnabled())
             throw new Error("Live editing is not on for this site");
@@ -33,6 +38,14 @@ export const pull = proc({
             throw new Error("Unknown game");
         const draft = await pullLiveDraft(game, this.userId, after);
         if (!draft) return null;
+        const now = Date.now();
+        if (
+            auto &&
+            (!Number.isSafeInteger(draft.at) ||
+                draft.at > now ||
+                now - draft.at > AUTO_DRAFT_MAX_AGE_MS)
+        )
+            return null;
         const { code, ...about } = draft;
         if (!code) return about;
         const { version } = draft;
@@ -41,7 +54,7 @@ export const pull = proc({
                 game,
                 user: this.userId,
                 version,
-                expires: Date.now() + LIVE_TOKEN_MS,
+                expires: now + LIVE_TOKEN_MS,
             },
             process.env.SECRET_JWT_KEY ?? ""
         );

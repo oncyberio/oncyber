@@ -21,4 +21,5 @@ them.
     (Studio) can call `tx("...")` without a hook.
 
 `language.test.ts` checks that Spanish covers every older key and keeps
-every placeholder.
+every placeholder, and that English has the words for every `UPPER_SNAKE` key
+the code asks for. Without them the interface shows the key itself.
