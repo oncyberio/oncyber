@@ -651,9 +651,11 @@ site: published from any other account, the game is an ordinary one.
     never changes.
 -   `GAMES_DISABLED` stops a registered game like any other.
 -   An account may hold at most 10 games and publish at most 20 releases a
-    day (UTC), and may begin at most 60 uploads a day. On the `dev` preview
-    only, site admins updating their own existing games may publish up to
-    60 releases within the same 60-upload budget.
+    day (UTC), and may begin at most 60 uploads a day. A game that was taken
+    down keeps its place. Site admins publish Oncyber's own games, and may
+    hold 50. On the `dev` preview only, site admins updating their own
+    existing games may publish up to 60 releases within the same 60-upload
+    budget.
 -   A registered game never takes a catalogued game's id, its rooms or its
     saved data: the id is refused, the rooms are made from the id by the
     site, and what it saves is kept under its own id, one value per visitor

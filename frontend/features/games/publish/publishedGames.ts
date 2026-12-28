@@ -41,6 +41,8 @@ export const PUBLISH_MAX_BYTES = 30 * 1024 * 1024;
 export const PUBLISH_MAX_FILES = 400;
 export const PUBLISH_MAX_PATH = 200;
 export const PUBLISH_MAX_GAMES = 10;
+/** The site's own games (`houseOwner`): as many as "My games" reads. */
+export const PUBLISH_MAX_HOUSE_GAMES = 50;
 export const PUBLISH_MAX_RELEASES_PER_DAY = 20;
 /** Uploads begun per day: a few tries for every release that may land. */
 export const PUBLISH_MAX_UPLOADS_PER_DAY = 60;
@@ -716,6 +718,17 @@ function assertOwner(record: PublishedGame | null, owner: string, id: string) {
         refuse(`${id} is another account's game; choose another id.`);
 }
 
+// A game that was taken down keeps its id, and so its place.
+function assertPlaceFor(
+    record: PublishedGame | null,
+    owner: string,
+    publisher: Publisher
+) {
+    const max = houseOwner(owner) ? PUBLISH_MAX_HOUSE_GAMES : PUBLISH_MAX_GAMES;
+    if (!record && publisher.games.length >= max)
+        refuse(`An account holds at most ${max} games.`);
+}
+
 // The dev site doubles as the playtest environment for house games.
 // The authenticated owner and deployment decide the allowance. Neither
 // the manifest nor a client-supplied house flag grants extra releases.
@@ -750,8 +763,7 @@ export function planBegin(options: {
     if (problem) refuse(problem);
     assertOwner(record, owner, id);
     assertMayTake(owner, id);
-    if (!record && publisher.games.length >= PUBLISH_MAX_GAMES)
-        refuse(`An account holds at most ${PUBLISH_MAX_GAMES} games.`);
+    assertPlaceFor(record, owner, publisher);
     assertReleaseAvailable(record, owner, publisher);
     if (publisher.uploads >= PUBLISH_MAX_UPLOADS_PER_DAY)
         refuse("Too many uploads started today; try again tomorrow.");
@@ -824,8 +836,7 @@ export function planPublish(options: {
     if (problem) refuse(problem);
     assertOwner(record, owner, id);
     assertMayTake(owner, id);
-    if (!record && publisher.games.length >= PUBLISH_MAX_GAMES)
-        refuse(`An account holds at most ${PUBLISH_MAX_GAMES} games.`);
+    assertPlaceFor(record, owner, publisher);
     const listed = record?.releases.find(
         (stored) => stored.release === release.release
     );

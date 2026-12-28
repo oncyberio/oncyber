@@ -757,6 +757,18 @@ describe("ids, ownership and limits", () => {
         expect((await minePublished("user-a", NOW)).length).toBe(10);
     });
 
+    test("an admin's eleventh game is published, and listed with the rest", async () => {
+        for (let i = 0; i <= PUBLISH_MAX_GAMES; i++)
+            await publish(ADMINS[0], `house-${i}x`, {
+                ...BUILD,
+                "assets/a.js": `export default ${i}`,
+            });
+        const mine = await minePublished(ADMINS[0], NOW);
+        expect(mine.map(({ id }) => id)).toContain(
+            `house-${PUBLISH_MAX_GAMES}x`
+        );
+    });
+
     test("twenty releases a day", async () => {
         memoryDocs.set("gamePublishers/user-a", {
             games: ["my-game"],

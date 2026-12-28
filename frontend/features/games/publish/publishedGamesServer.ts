@@ -82,6 +82,7 @@ import {
 } from "./publishedGamesStorage";
 import {
     PUBLISH_MAX_BYTES,
+    PUBLISH_MAX_HOUSE_GAMES,
     PUBLISH_THUMBNAIL,
     PUBLISH_THUMBNAIL_MAX,
     PUBLISH_UPLOAD_TTL_MS,
@@ -1047,7 +1048,7 @@ export async function minePublished(owner: string, now = new Date()) {
         now
     );
     const records = await Promise.all(
-        publisher.games.slice(0, 50).map(async (id) => {
+        publisher.games.slice(0, PUBLISH_MAX_HOUSE_GAMES).map(async (id) => {
             const doc = await db.collection(GAMES).doc(id).get();
             return doc.exists ? readPublishedGame(doc.data()) : null;
         })

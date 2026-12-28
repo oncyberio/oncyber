@@ -16,6 +16,7 @@ import {
     PUBLISH_KEEP_RELEASES,
     PUBLISH_MAX_BYTES,
     PUBLISH_MAX_GAMES,
+    PUBLISH_MAX_HOUSE_GAMES,
     PUBLISH_MAX_RELEASES_PER_DAY,
     PUBLISH_MAX_UPLOADS_PER_DAY,
     PublishRefused,
@@ -673,6 +674,29 @@ describe("the record's moves", () => {
         expect(
             refused(() => publish(record(), { publisher: full }))
         ).toBeNull();
+    });
+
+    test("an admin's games are the site's own, and may be more", () => {
+        const owner = ADMINS[0];
+        const holding = (count: number) =>
+            publisher({
+                games: Array.from({ length: count }, (_, i) => `g-${i}x`),
+            });
+        const tries = (count: number) => [
+            refused(() =>
+                planBegin({
+                    record: null,
+                    publisher: holding(count),
+                    owner,
+                    id: "my-game",
+                })
+            ),
+            refused(() => publish(null, { owner, publisher: holding(count) })),
+        ];
+        expect(tries(PUBLISH_MAX_GAMES)).toEqual([null, null]);
+        expect(tries(PUBLISH_MAX_HOUSE_GAMES - 1)).toEqual([null, null]);
+        for (const answer of tries(PUBLISH_MAX_HOUSE_GAMES))
+            expect(answer).toMatch(/at most 50 games/);
     });
 
     test("new checks replace earlier evidence on an identical build", () => {
